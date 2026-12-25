@@ -7,7 +7,9 @@ import { bake, BONES, CLIPS, ROWS, WIDTH } from '../city/people/gait';
 import { LOOKS } from '../city/people/looks';
 import { jointsOf, slices } from '../city/people/rider';
 import { parseContainer } from '../data/container';
+import { readLanes, Traffic } from '../city/traffic/drive';
 import { signal } from '../engine/signals';
+import { Network } from '../travel/network';
 
 const root = new URL('../../public/city/people/', import.meta.url);
 const bin = (f: string) => parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL(f, root)))).buffer as ArrayBuffer);
@@ -76,4 +78,29 @@ describe('people', () => {
     expect(Math.max(...seen)).toBeLessThan(2.6);
     expect(crowd.all.filter((w) => w.speed > 0.5).length).toBeGreaterThan(crowd.all.length * 0.4);
   });
+  it('are not driven over at a busy junction, and traffic still flows', () => {
+    // Victoria Street and Rochor Road in Bugis
+    const x = 2536, y = -6543, net = new Network((p) => p, 1500), paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), names = JSON.parse(readFileSync(new URL('../../data/nav/index.json', root), 'utf8')).names;
+    const flow = new Traffic(net, { ground: () => 0, deck: () => 0 }, [{ name: 'car', length: 4.5, share: 1, top: 25, least: 6 }], () => Promise.reject(new Error('given below')), dice());
+    for (const i of [0, 1, 2]) for (const j of [-6, -5, -4]) {
+      const k = `${i}_${j}`;
+      net.add(k, i, j, bin(`../../data/nav/${k}.bin`), names); flow.give(k, readLanes(bin(`../traffic/lanes_${k}.bin`))); paths.add(k, readPaths(bin(`walk_${k}.bin`), i, j));
+    }
+    const hit = new Set<object>();
+    let speed = 0, seen = 0, over = 0;
+    for (let t = 0; t < 90; t += 0.05) {
+      crowd.update(0.05, t, x, y, 170, 160, 1, null);
+      const out = crowd.crossing();
+      flow.update(0.05, t, x, y, 350, 90, out.map((p) => ({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true })));
+      if (t < 20) continue;
+      over += out.length;
+      for (const v of flow.all) {
+        const s = Math.sin(v.heading), c = Math.cos(v.heading);
+        speed += v.speed; seen++;
+        // Met by the front half. Somebody may still walk into the side of a car that is passing already
+        for (const p of out) { const dx = p.x - v.x, dy = p.y - v.y, f = dx * s + dy * c; if (v.speed > 1 && f > 0 && f < v.length / 2 && Math.abs(dx * c - dy * s) < 0.9) hit.add(p); }
+      }
+    }
+    expect(over / 1400).toBeGreaterThan(5); expect(hit.size).toBe(0); expect(speed / seen).toBeGreaterThan(3);
+  }, 30000);
 });

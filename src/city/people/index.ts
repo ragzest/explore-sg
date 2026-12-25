@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { afoot } from '../traffic/standing';
 import type { Open } from '../types';
 import { Crowd, Paths, readPaths, type Walker } from './crowd';
 import { Bodies, type Pose } from './draw';
@@ -36,7 +37,7 @@ const open: Open = (city) => {
   const tick = (dt: number, time: number) => {
     const { x, y, distance } = city.focus, near = city.riding || distance < 420;
     root.visible = near;
-    if (!near) { if (crowd.all.length) crowd.clear(); return; }
+    if (!near) { if (crowd.all.length) { crowd.clear(); afoot.delete('people'); } return; }
     // Nothing is fetched before somebody comes down to the street
     // (a pair may bring one more than `most`)
     if (!asked) { asked = true; void list().then(() => { load = 0; }).catch((e) => console.warn('No footpaths', e)); void Bodies.load([0, 1, 2, 3].map((i) => city.load(`cast_${i}.bin`)), city.load('picture.bin'), most + 1 + MOST_GUESTS).then((b) => { bodies = b; host.ready = true; root.add(b.root); }).catch((e) => console.warn('People left out', e)); }
@@ -44,6 +45,8 @@ const open: Open = (city) => {
     if (!bodies) return;
     // Fewer people are out late
     if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, most, 1 - 0.45 * city.night, city.rider);
+    // Traffic brakes for whoever is on the road
+    afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);
     order.length = 0;
     for (const w of crowd.all) order.push({ w, d: Math.hypot(w.x - camera.x, w.y - camera.y, high) });

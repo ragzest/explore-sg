@@ -20,6 +20,8 @@ The items of this part are the 11,698 mapped crossings. They are checked against
 - `gait.ts` works out every pose once, when people first load, and `draw.ts` keeps them in a texture. The feet do not slide: the length of a stride comes from how far the standing foot moves, and each person's steps follow the distance they really cover.
 - `crowd.ts` streams the paths in 1.5 km tiles, finds the ones around you, nearest first, until about 160 people would be on them (60 on phones), and moves people along. They keep left, pass each other, and step aside for you.
 - Everybody is one draw call, their shadows a second, and a soft spot under their feet a third. Bodies are not in the city's shadow map, which is redrawn too seldom for them: their shadows are the bodies themselves laid flat away from the sun.
+- Whoever is on the road is listed in `afoot` of the traffic part, which brakes for them.
+- `guests.ts` lets another part place people that this one draws. The bus part does so for passengers within 130 m; farther off they stay simple figures. How many wait at a stop is invented.
 - `rider.ts` loads `rider.bin`, the person on the bicycle and the scooter, with twice the triangles, a picture of their own and their hands closed.
 
 ## Files
@@ -31,7 +33,6 @@ Run `python pipeline/city/people.py` again after `streets.py` or `build.py`: peo
 ## Gaps
 
 - Nobody uses stairs, footbridges, underpasses or void decks yet, and nobody goes in or out of a door.
-- Cars do not brake for people on a crossing without lights.
-- Passengers at bus stops are still the simple figures of the bus part.
+- People do not look out for cars. Cars brake for them, but now and then somebody walks into the side of a car that is already passing.
 - There are no umbrellas, and nobody sits, runs or uses a wheelchair or a pram.
 - Two people can brush through each other in a tight spot.
