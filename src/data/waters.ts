@@ -45,9 +45,11 @@ export class Waters {
     if (!r.ok) throw new Error(`waters.json: HTTP ${r.status}`);
     return r.json() as Promise<WatersMeta>;
   }
-  static async load(base: string) {
-    const [meta, s] = await Promise.all([Waters.meta(base), loadContainer(`${base}waters.bin`)]);
-    return new Waters(meta, s);
+  /** Set once the maps are here. */
+  static ready?: Waters;
+  private static loading?: Promise<Waters>;
+  static load(base: string) {
+    return Waters.loading ??= Promise.all([Waters.meta(base), loadContainer(`${base}waters.bin`)]).then(([meta, s]) => (Waters.ready = new Waters(meta, s)), (e) => { Waters.loading = undefined; throw e; });
   }
 
   area(id: string) { return this.meta.areas.findIndex((a) => a.id === id); }
