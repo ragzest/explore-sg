@@ -64,6 +64,9 @@ export class Engine {
   private sun = new THREE.DirectionalLight();
   private hemi = new THREE.HemisphereLight();
   private shade = new THREE.Color();
+  /** Set when the worker never came, for example because its file went with an update. Whatever is asked of it would wait for ever. */
+  private broken: Error | null = null;
+  private answered = false;
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private jobs = new Map<number, { ok(v: never): void; fail(e: Error): void }>();
   private jobId = 0;
@@ -170,11 +173,12 @@ export class Engine {
     this.travel = new Travel(host, (s) => this.on.travel?.(s));
 
     this.worker.onmessage = (e) => {
+      this.answered = true;
       const j = this.jobs.get(e.data.id);
       this.jobs.delete(e.data.id);
       if (e.data.error) j?.fail(new Error(e.data.error)); else j?.ok(e.data.data as never);
     };
-    this.worker.onerror = (e) => { for (const j of this.jobs.values()) j.fail(new Error(e.message)); this.jobs.clear(); };
+    this.worker.onerror = (e) => { this.broken = this.answered ? null : new Error(e.message || 'The city’s helper did not load'); for (const j of this.jobs.values()) j.fail(new Error(e.message)); this.jobs.clear(); };
     this.resize();
     addEventListener('resize', this.resize);
     if (!opts.still) this.renderer.setAnimationLoop(() => this.tick());
@@ -182,6 +186,7 @@ export class Engine {
 
   private run<T>(job: Omit<Extract<Job, { type: 'overview' }>, 'id'> | Omit<Extract<Job, { url: string; x: number }>, 'id'>): Promise<T> {
     const id = ++this.jobId;
+    if (this.broken) return Promise.reject(this.broken);
     return new Promise<T>((ok, fail) => { this.jobs.set(id, { ok: ok as never, fail }); this.worker.postMessage({ ...job, id }); });
   }
   private url(p: string) { return new URL(`${this.opts.base ?? '/data/'}${p}`, location.href).href; }
