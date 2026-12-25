@@ -47,8 +47,8 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
 float band(float x, float a, float b, float w){ return smoothstep(a-w, a+w, x) * (1. - smoothstep(b-w, b+w, x)); }
 `;
 
-type Patch = { flat?: boolean; vertPars?: string; vert?: string; vertEnd?: string; fragPars?: string; frag?: string; fragEnd?: string };
-function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
+export type Patch = { flat?: boolean; vertPars?: string; vert?: string; vertEnd?: string; fragPars?: string; frag?: string; fragEnd?: string };
+export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader
@@ -66,106 +66,6 @@ function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
   m.customProgramCacheKey = () => key;
   return m;
 }
-
-const CULL = `if (uShow[int(aInfo.x + .5)] < .5) gl_Position = vec4(0., 0., 2., 1.);`;
-
-export function buildingMaterial() {
-  return patch(new THREE.MeshLambertMaterial(), 'building', {
-    vertPars: /* glsl */ `
-      attribute vec4 aInfo, aWall;
-      uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[6];
-      varying vec3 vBase; varying vec4 vW; varying vec3 vWorldN; varying vec3 vWp; flat varying float vCat;
-      vec3 ramp(float t){ t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(uRamp[i], uRamp[i+1], t - float(i)); }`,
-    vert: /* glsl */ `
-      int cat = int(aInfo.x + .5);
-      vec3 c = uCat[cat] * (.93 + .12 * aWall.z);
-      if (uData > .001) {
-        vec3 none = vec3(.80, .82, .83), d = none;
-        if (uDataKind < .5) { if (aInfo.y > 0.) d = ramp((aInfo.y - 60.) / 60.); }
-        else if (uDataKind < 1.5) d = ramp((aInfo.z - 1.) / 44.);
-        else if (uDataKind < 2.5) d = uTypeCol[cat];
-        else d = uSourceCol[int(aInfo.w + .5)];
-        c = mix(c, d, uData);
-      }
-      vBase = c; vCat = aInfo.x; vW = vec4(aWall.x, position.y - aWall.w, aWall.y, aWall.z);
-      vWorldN = normal; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    vertEnd: CULL,
-    fragPars: /* glsl */ `
-      uniform float uNight, uData, uGlass; uniform vec3 uSky, uAccent[8], uSunDir;
-      varying vec3 vBase; varying vec4 vW; varying vec3 vWorldN; varying vec3 vWp; flat varying float vCat;
-      vec3 gGlow;`,
-    frag: /* glsl */ `
-      vec3 col = vBase; gGlow = vec3(0.);
-      int cat = int(vCat + .5);
-      float u = vW.x, y = vW.y, top = vW.z, tint = vW.w;
-      vec3 accent = uAccent[int(tint * 7.99)];
-      float ink = 1. - .8 * uData;
-      if (abs(vWorldN.y) < .015) {
-        float fh = cat == 1 ? 2.8 : cat == 5 ? 3. : cat == 8 ? 4.5 : 3.4;
-        float ww = cat == 1 ? 3.1 : cat == 6 || cat == 13 ? 1.9 : cat == 8 ? 6. : cat == 2 ? 7.5 : 2.7;
-        float gy = cat == 1 ? y - 3.6 : y;
-        float fu = fwidth(u) / ww, fv = fwidth(y) / fh;
-        float near = 1. - smoothstep(.22, .75, max(fu, fv));
-        vec2 cell = vec2(floor(u / ww), floor(gy / fh)), f = vec2(fract(u / ww), fract(gy / fh));
-        float inside = step(0., gy) * step(gy, top - 1.4);
-        float win = 0.; vec3 pane = mix(vec3(.30, .37, .42), uSky * .75, .35);
-        vec3 wall = col;
-        if (cat == 1) {
-          // Corridor slabs, recessed windows and a painted pilaster every fifth bay
-          float slab = band(f.y, -.1, .3, fv);
-          win = band(f.y, .36, .84, fv) * band(f.x, .16, .84, fu);
-          float bay = step(4., mod(cell.x + floor(tint * 5.), 5.));
-          wall = mix(wall * .95, wall * 1.05, slab);
-          wall = mix(wall, accent, bay * .8 * ink * mix(.35, 1., near));
-          win *= 1. - bay;
-          pane = mix(pane, wall, .42);
-          float deck = band(fract(u / 4.2), .22, 1.1, fwidth(u) / 4.2);
-          if (y < 3.6) { wall = mix(wall, vec3(.33, .33, .35), deck * .72 * ink * step(0., y)); win = 0.; }
-          wall = mix(wall, accent, step(top - 1.3, y) * .55 * ink);
-        } else if (cat == 6 || cat == 13) {
-          win = band(f.y, .1, .92, fv) * band(f.x, .05, .95, fu);
-          pane = mix(vBase * .55, uSky, .30 + .35 * smoothstep(0., 160., y));
-        } else if (cat == 2) {
-          win = band(f.y, .34, .92, fv) * band(f.x, .05, .95, fu); pane = vec3(.27, .28, .3);
-        } else if (cat == 4) {
-          win = band(f.y, .2, .88, fv) * band(f.x, .1, .78, fu);
-          wall = mix(wall, wall * .86, step(.5, fract(cell.x * .25)) * near);
-        } else if (cat == 8) {
-          win = band(f.y, .55, .8, fv) * band(f.x, .08, .92, fu) * .8;
-          wall *= .97 + .03 * sin(u * 5.) * near;
-        } else if (cat != 12) {
-          win = band(f.y, .28, .78, fv) * band(f.x, .2, .8, fu);
-        }
-        win *= inside * near * ink;
-        float cover = cat == 1 ? .16 : cat == 6 || cat == 13 ? .62 : cat == 12 ? 0. : .30;
-        vec3 flatCol = mix(wall, pane, cover * .55 * ink * inside);
-        col = mix(flatCol, mix(wall, pane, win * .82), near);
-        // Soft darkening where walls meet the ground, in place of ambient occlusion
-        col *= mix(.8, 1., smoothstep(0., 13., y));
-        float lit = step(.56, h21(cell + floor(tint * 997.)));
-        vec3 lamp = mix(vec3(1., .72, .38), vec3(.85, .92, 1.), step(.78, h21(cell.yx + 3.)) * .7);
-        gGlow = lamp * uNight * mix(cover * .15 * inside, win * lit * 1.25, near);
-        if (cat == 6 || cat == 13 || cat == 4) {
-          vec3 V = normalize(cameraPosition - vWp);
-          float fres = pow(1. - abs(dot(V, vWorldN)), 3.);
-          float glint = pow(max(dot(reflect(-V, vWorldN), uSunDir), 0.), 60.);
-          col = mix(col, uSky, (.18 + .4 * uGlass) * fres * ink);
-          gGlow += vec3(1., .9, .7) * glint * .5 * (1. - uNight) * ink;
-        }
-      } else if (vWorldN.y < .999 || cat == 5) {
-        if (cat == 5) col = mix(col, mix(vec3(.80, .42, .30), vec3(.62, .36, .30), tint), .8 * ink);
-      } else {
-        col *= .97 + .05 * tint;
-        if (cat == 8) col = mix(col, vec3(.62, .72, .76), .35 * ink * step(.55, tint));
-      }
-      // Painted walls lose their warmth after dark, so lit windows stand out
-      diffuseColor.rgb = mix(col, col * vec3(.50, .56, .74), uNight);`,
-    fragEnd: `outgoingLight += gGlow;`,
-  });
-}
-
-/** Keeps hidden building types out of the shadow map. */
-export const buildingDepth = () => patch(new THREE.MeshDepthMaterial(), 'buildingDepth', { vertPars: 'attribute vec4 aInfo; uniform float uShow[14];', vertEnd: CULL });
 
 export function groundMaterial() {
   const m = new THREE.MeshLambertMaterial({ depthWrite: false });

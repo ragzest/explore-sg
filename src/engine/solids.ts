@@ -1,0 +1,334 @@
+import earcut from 'earcut';
+import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
+import { Buf, hash, longestEdge, pointInRing, polygons, type Lay, type Mesh } from './geometry';
+
+/** What a face is, so the shader knows how to paint it. Keep in step with facades.ts. */
+export const FACE = { SIDE: 0, FRONT: 1, END: 2, PARTY: 3, ROOF: 9, TILES: 10, SOLAR: 11, PLANT: 12, CONCRETE: 13, SOFFIT: 14, FLOOR: 15, CORE: 16, METAL: 17, PARKING: 18 } as const;
+
+export interface Solids extends Mesh {
+  normal: Int8Array; aInfo: Uint8Array; aWall: Float32Array; aSpan: Float32Array; aStyle: Uint8Array; aTone: Uint8Array;
+  /** First index of each solid, plus an end marker. */
+  start: Uint32Array;
+}
+
+/** Wall colours seen on real blocks of each style. A mapped colour always wins over these. */
+const HDB = ['#f7f5f0', '#f3eee3', '#f1f1ee', '#f8f6f1', '#f2e8d6', '#eceeec', '#f5ebde', '#e9eef0'];
+const CONDO = ['#f5f3ee', '#ebe6dc', '#dfdcd6', '#f7f6f3', '#e3ddd0', '#d3d3d0', '#f0e8da', '#c9ccce'];
+const HOUSES = ['#f4f0e6', '#ede3d0', '#e9e6df', '#f0e0c4', '#dcd6cb', '#f3ece0', '#e5d3bd', '#cfd3d2'];
+const SHOPS = ['#f2d8a0', '#a9d0c4', '#f0b9a0', '#9ec4de', '#f6efdf', '#d5e0b0', '#e7a7a3', '#cdb9dc', '#f4c37d', '#8fbcb0', '#f7e6b5', '#e58f7b'];
+const GLASS = ['#6b93ab', '#54748f', '#8aa5b0', '#48627c', '#a3b4bd', '#5f8a94', '#97958c', '#3f5a78', '#7d9db8', '#b4a58e'];
+const OFFICES = ['#e4e0d8', '#d5d2cc', '#c6c4bf', '#eceae4', '#d9ccba', '#b7b8b8', '#e0d3c1'];
+const SHEDS = ['#d9dcdb', '#c6cdd0', '#e2dfd6', '#b7c4cb', '#cfd3cb', '#dcd3c2'];
+const TONES: string[][] = [
+  ['#e8e2d7', '#ddd6ca', '#e4e2dc', '#d9d0c2'], HDB, HDB, HDB, ['#fafaf7', '#f5f3ee', '#eff0f0', '#f6efe5', '#ebeae6'], ['#dcd8cf', '#e6e2d9', '#d2d0ca'], CONDO, CONDO,
+  HOUSES, HOUSES, SHOPS, GLASS, OFFICES, ['#e6e2da', '#d8d3c9', '#cfd2d2', '#efece6'], SHEDS, ['#e2ddd2', '#d3d4d0', '#e9e4d8', '#c9ced0'],
+  ['#f0e6d2', '#ecdcc0', '#e9e6dd', '#f1ddc8', '#e0e3dc'], ['#f5f2ea', '#efe9dc', '#f1e6d2'], ['#efe8da', '#e6ddcc', '#e9e4da'], ['#e9ebea', '#dfe3e3'], ['#d9dbd8', '#c9cfcd'],
+];
+const TILES = ['#a5573f', '#b4674a', '#94503c', '#8a4a3a', '#a86a50', '#7a5a4c', '#6b6460'];
+const linear = (c: number) => Math.round(255 * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+const parse = (h: string) => [1, 3, 5].map((k) => linear(parseInt(h.slice(k, k + 2), 16) / 255));
+const TONE_RGB = TONES.map((l) => l.map(parse)), TILE_RGB = TILES.map(parse);
+/** Mapped colours are often a pure web colour, so pull them towards what paint and tiles look like in daylight. */
+const from565 = (c: number) => {
+  const v = [(c >> 11) / 31, ((c >> 5) & 63) / 63, (c & 31) / 31], hi = Math.max(...v), lo = Math.min(...v), mid = (hi + lo) / 2;
+  const k = hi - lo > 0.4 ? 0.4 / (hi - lo) : 1, m = Math.min(0.88, Math.max(0.22, mid > 0.45 && hi - lo > 0.5 ? mid - 0.05 : mid));
+  return v.map((x) => linear(Math.min(0.95, Math.max(0.1, m + (x - mid) * k))));
+};
+const GREY = parse('#c9c7c1');
+
+const DECK = 3.25;        // underside of the first floor over a void deck
+const TURN = 0.3;         // walls bending less than this read as one curved wall
+
+/** Where each solid stands: ground level for its walls, and the lowest ground its foundation must reach. */
+function footing(s: Sections, scale: number, lay: Lay | undefined, pick?: (i: number) => boolean, dx = 0, dy = 0) {
+  const n = s.b_rings.length, level = new Float32Array(n), low = new Float32Array(n);
+  if (!lay) return { level, low };
+  // Parts of one building share a level, so towers stay on their podium
+  const key = (i: number) => (s.b_id ? s.b_id[i] : i), all = new Map<number, { sum: number; n: number; max: number; top: number }>();
+  for (const { i, flat, ends } of polygons(s, 'b', scale)) {
+    if (pick && !pick(i)) continue;
+    let g = all.get(key(i));
+    if (!g) all.set(key(i), (g = { sum: 0, n: 0, max: 0, top: 0 }));
+    low[i] = Infinity;
+    for (let k = 0; k < ends[0]; k++) {
+      const h = lay(flat[k * 2] - dx, flat[k * 2 + 1] - dy);
+      g.sum += h; g.n++; g.max = Math.max(g.max, h); low[i] = Math.min(low[i], h);
+    }
+    g.top = Math.max(g.top, s.b_top[i] / 10);
+  }
+  for (let i = 0; i < n; i++) { const g = all.get(key(i)); if (g) level[i] = Math.max(g.sum / g.n, g.max + 1.5 - g.top); }
+  return { level, low };
+}
+
+/** Distance along the wall for each edge of a ring, restarting at every real corner. */
+export function runs(flat: number[], from: number, end: number) {
+  const n = end - from, len = new Float64Array(n), dir = new Float64Array(n), u = new Float64Array(n), span = new Float64Array(n);
+  for (let j = 0; j < n; j++) {
+    const a = from + j, b = from + ((j + 1) % n), x = flat[b * 2] - flat[a * 2], y = flat[b * 2 + 1] - flat[a * 2 + 1];
+    len[j] = Math.hypot(x, y) || 1e-3; dir[j] = Math.atan2(y, x);
+  }
+  const corner = (j: number) => Math.abs(Math.atan2(Math.sin(dir[j] - dir[(j + n - 1) % n]), Math.cos(dir[j] - dir[(j + n - 1) % n]))) > TURN;
+  let first = 0;
+  while (first < n && !corner(first)) first++;
+  first %= n;
+  for (let k = 0; k < n;) {
+    const run = [];
+    let at = 0;
+    do { const j = (first + k) % n; run.push(j); u[j] = at; at += len[j]; k++; } while (k < n && !corner((first + k) % n));
+    for (const j of run) span[j] = at;
+  }
+  return { len, dir, u, span };
+}
+
+/** The outline's own box: centre, half sizes and direction of its longest wall, and how much of the box it fills. */
+export function boxOf(flat: number[], n: number) {
+  const { angle } = longestEdge(flat, n), c = Math.cos(angle), s = Math.sin(angle);
+  let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity, area = 0;
+  for (let i = 0; i < n; i++) {
+    const x = flat[i * 2], y = flat[i * 2 + 1], j = (i + 1) % n, a = x * c + y * s, b = y * c - x * s;
+    a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b);
+    area += (x * flat[j * 2 + 1] - flat[j * 2] * y) / 2;
+  }
+  let w = (a1 - a0) / 2, d = (b1 - b0) / 2, ang = angle;
+  const m = (a0 + a1) / 2, k = (b0 + b1) / 2, x = m * c - k * s, y = m * s + k * c;
+  if (d > w) { [w, d] = [d, w]; ang += Math.PI / 2; }
+  return { x, y, w, d, angle: ang, area: Math.abs(area), fill: Math.abs(area) / (4 * w * d || 1) };
+}
+
+/** The outline moved inwards by `d`, with sharp corners kept from shooting off. */
+function inset(flat: number[], n: number, d: number) {
+  const out: number[] = [];
+  for (let j = 0; j < n; j++) {
+    const p = (j + n - 1) % n, q = (j + 1) % n;
+    const ax = flat[j * 2] - flat[p * 2], ay = flat[j * 2 + 1] - flat[p * 2 + 1], bx = flat[q * 2] - flat[j * 2], by = flat[q * 2 + 1] - flat[j * 2 + 1];
+    const la = Math.hypot(ax, ay) || 1, lb = Math.hypot(bx, by) || 1, mx = -ay / la - by / lb, my = ax / la + bx / lb;
+    const k = d / Math.max(0.35, 1 + (ax * bx + ay * by) / (la * lb));
+    out.push(flat[j * 2] + mx * k, flat[j * 2 + 1] + my * k);
+  }
+  return out;
+}
+
+const H = STYLE, isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
+
+/**
+ * Turns footprints into buildings. Scene axes: x east, y up, z south, so a footprint (x, north) maps to (x, -north).
+ * aInfo = category, year - 1900, storeys, height source. aWall = metres along the wall, height, tint, ground height.
+ * aSpan = length of the wall, height where the solid starts. aStyle = style, face, HDB ground floor, seed. aTone = colour, known.
+ */
+export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0, lay?: Lay): Solids {
+  const cap = detail ? 1 << 17 : 1 << 12;
+  const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4)), W = new Buf(new Float32Array(cap * 4));
+  const A = new Buf(new Float32Array(cap * 2)), Y = new Buf(new Uint8Array(cap * 4)), T = new Buf(new Uint8Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
+  let v = 0;
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_style, b_ground, b_roof, b_wall, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy);
+  for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
+    if (pick && !pick(i)) continue;
+    S.push(X.n);
+    if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
+    const land = level[i], height = b_top[i] / 10, top = land + height, cat = b_cat[i], style = b_style?.[i] ?? 0, n = ends[0];
+    const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
+    const m = b_id ? meta[b_id[i]] : undefined, spot = (Math.abs(flat[0] * 12.9898 + flat[1] * 78.233) * 43.7585) % 1;
+    // Neighbouring blocks on one street share a colour scheme, as real precincts do
+    const tint = m?.s ? (hash(m.s) % 997) / 997 : spot, seed = Math.floor(spot * 255.99);
+    const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
+    const tone = b_wall?.[i] ? from565(b_wall[i]) : pickTone(TONE_RGB[style], isHDB(style) ? (tint * 7.3) % 1 : spot);
+    const tiles = b_roofc?.[i] ? from565(b_roofc[i]) : pickTone(TILE_RGB, spot);
+    let face: number = FACE.SIDE, ink = tone, span = 1;
+    const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
+      P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);
+      A.push(span, b_base[i] / 10); Y.push(style, face, b_ground?.[i] ?? 0, seed); T.push(ink[0], ink[1], ink[2], 255);
+      return v++;
+    };
+    /** A flat four-cornered face. Corners run anticlockwise seen from outside, as (east, north, up). */
+    const quad = (c: number[][], u = [0, 0, 0, 0]) => {
+      const [a, b, , d] = c, p = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], q = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+      const e = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]], l = Math.hypot(e[0], e[1], e[2]) || 1;
+      const k = v;
+      c.forEach((w, j) => vert(w[0], w[2], -w[1], e[0] / l, e[2] / l, -e[1] / l, u[j]));
+      X.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    };
+    /** A box standing at (x, y), turned by `angle`, from height z0 to z1. */
+    const box = (x: number, y: number, w: number, d: number, angle: number, z0: number, z1: number, side: number, lid = side, under = false) => {
+      const c = Math.cos(angle), e = Math.sin(angle), at = (p: number, q: number) => [x + p * c - q * e, y + p * e + q * c];
+      const r = [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
+      face = side;
+      for (let j = 0; j < 4; j++) {
+        const a = r[j], b = r[(j + 1) % 4], l = j % 2 ? 2 * d : 2 * w;
+        span = l;
+        quad([[...a, z0], [...b, z0], [...b, z1], [...a, z1]], [0, l, l, 0]);
+      }
+      face = lid;
+      quad(r.map((a) => [...a, z1]));
+      if (under) quad([...r].reverse().map((a) => [...a, z0]));
+      return r;
+    };
+    const cap3 = (pts: number[], hole: number[], y: number, up = true) => {
+      const k = v, tri = earcut(pts, hole);
+      for (let j = 0; j < pts.length / 2; j++) vert(pts[j * 2], y, -pts[j * 2 + 1], 0, up ? 1 : -1, 0);
+      for (let t = 0; t < tri.length; t += 3) {
+        const [p, q, r] = [tri[t], tri[t + 1], tri[t + 2]];
+        const area = (pts[q * 2] - pts[p * 2]) * (pts[r * 2 + 1] - pts[p * 2 + 1]) - (pts[r * 2] - pts[p * 2]) * (pts[q * 2 + 1] - pts[p * 2 + 1]);
+        if (area > 0 === up) X.push(k + p, k + q, k + r); else X.push(k + p, k + r, k + q);
+      }
+    };
+
+    const b = boxOf(flat, n), tall = height - b_base[i] / 10;
+    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > 15));
+    const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
+    // The corridor side of a slab faces one way, and which way is not on record
+    const flip = seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
+
+    // ---- walls
+    let from = 0;
+    for (const end of ends) {
+      const r = runs(flat, from, end);
+      for (let j = from; j < end; j++) {
+        const k = j + 1 === end ? from : j + 1, e = j - from;
+        const x0 = flat[j * 2], z0 = -flat[j * 2 + 1], x1 = flat[k * 2], z1 = -flat[k * 2 + 1], len = r.len[e];
+        const nx = -(z1 - z0) / len, nz = (x1 - x0) / len, along = Math.abs(Math.cos(r.dir[e] - b.angle)), u = r.u[e];
+        face = from ? FACE.SIDE : slab && along > 0.8 ? ((-nz * ax - nx * ay) * flip > 0 ? FACE.FRONT : FACE.SIDE) : slab && along < 0.35 ? FACE.END : FACE.SIDE;
+        if (style === H.SHOPHOUSE || style === H.HOUSE_ROW) face = b.d < 4.6 && b.w > b.d * 1.5 && along > 0.8 ? FACE.PARTY : FACE.SIDE;
+        ink = tone; span = r.span[e];
+        const a = vert(x0, base, z0, nx, 0, nz, u); vert(x1, base, z1, nx, 0, nz, u + len);
+        vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
+        X.push(a, a + 1, a + 2, a, a + 2, a + 3);
+        if (open && !from) {   // columns, set just inside the edge
+          const gap = style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = style === H.CANOPY ? 0.09 : 0.22;
+          const c = Math.max(1, Math.round(len / gap));
+          if (len > 1.6) for (let q = 0; q < c; q++) {
+            const f = (q + 0.08) / c, px = x0 + (x1 - x0) * f + inx * 0.45, py = -z0 - (z1 - z0) * f + iny * 0.45;
+            box(px, py, style === H.CANOPY ? thin : 0.45, thin, r.dir[e], foot, base, FACE.CONCRETE);
+          }
+        }
+      }
+      from = end;
+    }
+    if (open) {
+      ink = tone; face = FACE.SOFFIT;
+      cap3(flat, holes, base, false);
+      if (style !== H.CANOPY) {
+        // Floor slab, then the lift and stair cores that hold the letterboxes
+        const lip = inset(flat, n, -0.25), floor = land + 0.14;
+        face = FACE.FLOOR;
+        cap3(lip, [], floor);
+        face = FACE.CONCRETE;
+        for (let j = 0; j < n; j++) { const k = (j + 1) % n; quad([[lip[j * 2], lip[j * 2 + 1], foot], [lip[k * 2], lip[k * 2 + 1], foot], [lip[k * 2], lip[k * 2 + 1], floor], [lip[j * 2], lip[j * 2 + 1], floor]]); }
+        const cores = Math.max(1, Math.round(b.w / 16)), cw = Math.min(3.4, b.w * 0.3), cd = Math.min(2.6, b.d * 0.42);
+        for (let q = 0; q < cores; q++) {
+          const p = ((q + 0.5) / cores - 0.5) * 2 * b.w, x = b.x + ax * p, y = b.y + ay * p;
+          if ([[cw, cd], [-cw, cd], [cw, -cd], [-cw, -cd], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * ax - h * ay, y + g * ay + h * ax))) box(x, y, cw, cd, b.angle, floor, base, FACE.CORE);
+        }
+      }
+    }
+
+    // ---- roof
+    const hint = b_roof?.[i] ?? 0, homely = style === H.HOUSE || style === H.HOUSE_ROW || style === H.SHOPHOUSE;
+    const wantsPitch = hint >= 2 && hint <= 4 ? b.area < 2600 && b.d < 16 : hint !== 1 && homely && b.area < 700 && b.d < 14;
+    if (wantsPitch && ends.length === 1 && b.fill > 0.72) {
+      ink = tiles; face = FACE.TILES;
+      const row = style === H.SHOPHOUSE || style === H.HOUSE_ROW, narrow = row && b.d < 4.6 && b.w > b.d * 1.5;
+      // The ridge follows the street: across a narrow unit, along anything else
+      const ang = narrow ? b.angle + Math.PI / 2 : b.angle, w = narrow ? b.d : b.w, d = narrow ? b.w : b.d;
+      const hip = hint === 3 || hint === 4 || (!hint && !row), slope = d > 9 ? 0.36 : 0.48, over = 0.5, side = row ? 0.02 : over;
+      const h = Math.min(6.5, d * slope), drop = over * h / d, c = Math.cos(ang), e = Math.sin(ang), at = (p: number, q: number, z: number) => [b.x + p * c - q * e, b.y + p * e + q * c, z];
+      const r = hip ? Math.max(0, w - d) : w + side, ew = w + (hip ? over : side), ed = d + over, lo = top - drop, hi = top + h;
+      const l = 2 * ew;
+      span = l;
+      quad([at(-ew, -ed, lo), at(ew, -ed, lo), at(r, 0, hi), at(-r, 0, hi)], [0, l, l, 0]);
+      quad([at(ew, ed, lo), at(-ew, ed, lo), at(-r, 0, hi), at(r, 0, hi)], [0, l, l, 0]);
+      const gable = (g: number) => { quad(g > 0 ? [at(ew, -ed, lo), at(ew, ed, lo), at(r, 0, hi), at(r, 0, hi)] : [at(-ew, ed, lo), at(-ew, -ed, lo), at(-r, 0, hi), at(-r, 0, hi)], [0, 2 * ed, ed, ed]); };
+      if (!hip) { ink = tone; face = FACE.CONCRETE; }
+      gable(1); gable(-1);
+      ink = tone; face = FACE.SOFFIT;
+      quad([at(-ew, ed, lo), at(ew, ed, lo), at(ew, -ed, lo), at(-ew, -ed, lo)]);
+      continue;
+    }
+    ink = tone; span = 1;
+    face = style === H.CARPARK ? FACE.PARKING : style === H.SHED || style === H.CANOPY || style === H.TANK ? FACE.METAL : FACE.ROOF;
+    if (b_roofc?.[i]) ink = tiles;
+    const edge = detail && ends.length === 1 && face !== FACE.METAL && height > 6 && b.d > 3 ? (style === H.CARPARK ? 1.1 : 0.9) : 0;
+    if (!edge) { cap3(flat, holes, top); }
+    else {
+      // A parapet: the walls rise past the roof, and have a top and an inner face
+      const thick = inset(flat, n, 0.3), roof = top - edge, lid = face;
+      cap3(thick, [], roof);
+      face = FACE.CONCRETE; ink = tone;
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n, a = [flat[j * 2], flat[j * 2 + 1]], c = [flat[k * 2], flat[k * 2 + 1]], d = [thick[k * 2], thick[k * 2 + 1]], e = [thick[j * 2], thick[j * 2 + 1]];
+        quad([[...a, top], [...c, top], [...d, top], [...e, top]]);
+        quad([[...d, roof], [...e, roof], [...e, top], [...d, top]]);
+      }
+      furnish(roof, lid);
+    }
+
+    /** Things that stand on flat roofs: lift rooms, tanks, solar panels, cooling plant. */
+    function furnish(roof: number, lid: number) {
+      if (lid === FACE.PARKING || tall < 9) return;
+      const put = (p: number, q: number, w: number, d: number, h: number, side: number, top_ = side, lift = 0) => {
+        const x = b.x + p * ax - q * ay, y = b.y + p * ay + q * ax;
+        if (![[w, d], [-w, d], [w, -d], [-w, -d]].every(([g, h_]) => pointInRing(flat, n, x + g * ax - h_ * ay, y + g * ay + h_ * ax))) return false;
+        box(x, y, w, d, b.angle, roof + lift, roof + lift + h, side, top_, lift > 0);
+        return true;
+      };
+      if (isHDB(style)) {
+        const cores = Math.max(1, Math.round(b.w / 16)), solar = seed % 10 < 6, d = Math.min(2.6, b.d * 0.4);
+        for (let q = 0; q < cores; q++) {
+          const p = ((q + 0.5) / cores - 0.5) * 2 * b.w;
+          put(p, 0, 3.1, d, 3.4, FACE.CONCRETE);
+          put(p + 5.2, 0, 1.6, Math.min(1.6, d), 2.3, FACE.PLANT);
+          if (solar) for (const f of [-1, 1]) { const g = Math.min(1.5, b.d * 0.22); put(p + f * 8 * (f > 0 ? 1.45 : 1), 0, 3.4, Math.max(g, b.d - 2.4), 0.12, FACE.SOLAR, FACE.SOLAR, 0.7); }
+        }
+        return;
+      }
+      if (style === H.CONDO_TOWER || style === H.CONDO_LOW) { put(0, 0, Math.min(4, b.w * 0.35), Math.min(3, b.d * 0.35), 3.2, FACE.CONCRETE); put(b.w * 0.45, 0, 1.4, 1.4, 2, FACE.PLANT); return; }
+      if (style === H.SHOPHOUSE || homely) return;
+      // Offices, malls, factories: a plant room and rows of cooling units
+      ink = GREY;
+      put(-b.w * 0.25, 0, Math.min(7, b.w * 0.25), Math.min(5, b.d * 0.3), tall > 60 ? 5 : 3.4, FACE.CONCRETE);
+      const cols = Math.min(6, Math.floor(b.w / 7)), rows = b.d > 14 ? 2 : 1;
+      for (let q = 0; q < cols; q++) for (let r = 0; r < rows; r++) put(b.w * 0.12 + q * 4.6, (r - (rows - 1) / 2) * 5, 1.5, 1.1, 1.8, FACE.PLANT);
+      if (style === H.FACTORY && seed % 3 === 0) for (let q = 0; q < 3; q++) put(-b.w * 0.7 + q * 3, b.d * 0.55, 1.3, b.d * 0.2, 0.12, FACE.SOLAR, FACE.SOLAR, 0.7);
+    }
+  }
+  S.push(X.n);
+  return { position: P.done(), normal: N.done(), aInfo: I.done(), aWall: W.done(), aSpan: A.done(), aStyle: Y.done(), aTone: T.done(), index: X.done(), start: S.done() };
+}
+
+/** Block numbers painted on the two narrow end walls, the way HDB does it. */
+export function blockNumbers(s: Sections, scale: number, meta: BuildingMeta[], lay?: Lay): Mesh {
+  const { level } = footing(s, scale, lay);
+  const P = new Buf(new Float32Array(3 << 10)), U = new Buf(new Float32Array(2 << 10)), X = new Buf(new Uint32Array(6 << 10));
+  let v = 0;
+  for (const { i, flat, ends } of polygons(s, 'b', scale)) {
+    const text = meta[s.b_id[i]]?.b, top = s.b_top[i] / 10;
+    if (!text || s.b_cat[i] !== 1 || top < 14) continue;
+    const n = ends[0], { angle } = longestEdge(flat, n), dx = Math.cos(angle), dy = Math.sin(angle);
+    const size = Math.min(5.5, top * 0.12), adv = size * 0.62, need = adv * text.length + 1;
+    for (const dir of [1, -1]) {
+      let best = -1, score = -Infinity;
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n, ex = flat[k * 2] - flat[j * 2], ey = flat[k * 2 + 1] - flat[j * 2 + 1], l = Math.hypot(ex, ey);
+        if (l < need || ((ey / l) * dx - (ex / l) * dy) * dir < 0.8) continue;
+        const reach = (((flat[j * 2] + flat[k * 2]) / 2) * dx + ((flat[j * 2 + 1] + flat[k * 2 + 1]) / 2) * dy) * dir;
+        if (reach > score) { score = reach; best = j; }
+      }
+      if (best < 0) continue;
+      const k = (best + 1) % n, x0 = flat[best * 2], y0 = flat[best * 2 + 1];
+      const ex = flat[k * 2] - x0, ey = flat[k * 2 + 1] - y0, l = Math.hypot(ex, ey), tx = ex / l, ty = ey / l;
+      const off = (l - adv * text.length) / 2, y1 = level[i] + top - 2.2, yb = y1 - size;
+      for (let c = 0; c < text.length; c++) {
+        const g = GLYPHS.indexOf(text[c]);
+        if (g < 0) continue;
+        const a = off + c * adv, b = a + adv, ox = ty * 0.25, oy = -tx * 0.25;
+        const xa = x0 + tx * a + ox, ya = y0 + ty * a + oy, xb = x0 + tx * b + ox, yb2 = y0 + ty * b + oy;
+        P.push(xa, yb, -ya, xb, yb, -yb2, xb, y1, -yb2, xa, y1, -ya);
+        const u0 = g / GLYPHS.length, u1 = (g + 1) / GLYPHS.length;
+        U.push(u0, 0, u1, 0, u1, 1, u0, 1);
+        X.push(v, v + 1, v + 2, v, v + 2, v + 3);
+        v += 4;
+      }
+    }
+  }
+  return { position: P.done(), uv: U.done(), index: X.done() };
+}
+export const GLYPHS = '0123456789ABCDEFGHJKLMNPQRSTUVWXYZ';
