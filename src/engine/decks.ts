@@ -1,3 +1,4 @@
+import type { Solid } from '../travel/solids';
 import type { Sections } from '../data/schema';
 import { type Lay, type Line, type Mesh, Buf } from './geometry';
 
@@ -43,6 +44,16 @@ export class Decks {
    * from the road that runs along beneath it: level 0 only finds the embankments that lead up to a bridge.
    */
   at(x: number, y: number, dx = 0, dy = 0, level?: number): number { return this.find(x, y, dx, dy, level)?.h ?? 0; }
+  /** The piers that hold the flyovers up, for riders below. They match the ones that build() draws. */
+  piers(): Solid[] {
+    const out: Solid[] = [];
+    for (const { from, n } of this.stretches) for (let k = from; k < from + n; k++) {
+      if (!(this.fit[k] & 4)) continue;
+      const p = k > from ? k - 1 : k, q = k < from + n - 1 ? k + 1 : k, tx = this.x[q] - this.x[p], ty = this.y[q] - this.y[p], tl = Math.hypot(tx, ty) || 1, l = this.left[k], r = this.right[k], mid = (l - r) / 2;
+      out.push({ x: this.x[k] - (ty / tl) * mid, y: this.y[k] + (tx / tl) * mid, heading: Math.atan2(tx, ty), w: Math.min(1.7, (l + r) * 0.16) * 2, l: 1.6, z0: 0, z1: this.lift[k] - 0.5 });
+    }
+    return out;
+  }
   /** Height of the deck surface above the sea, or null when no deck is there. A deck is level from side to side. */
   top(x: number, y: number, dx: number, dy: number, level: number | undefined, land: Lay): number | null {
     const f = this.find(x, y, dx, dy, level);

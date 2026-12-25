@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { U } from '../../engine/materials';
 import { live } from '../live';
+import type { Solid } from '../../travel/solids';
 import type { Open } from '../types';
 import { tall, trackMaterial } from './material';
 import { CELL, buildTrack, detail } from './track';
@@ -13,6 +14,8 @@ const open: Open = async (city) => {
   const [track, routes] = await Promise.all([city.load('track.bin'), city.load('routes.bin')]);
   const root = new THREE.Group(), decks = buildTrack(track, material), trains = new Trains(routes);
   for (const m of decks.children) (m as THREE.Mesh).customDepthMaterial = depth;
+  // The piers, as pier() in track.ts draws them
+  root.userData.solids = Array.from(track.q_lift, (lift, i): Solid => ({ x: track.q_xy[i * 2] / 10, y: track.q_xy[i * 2 + 1] / 10, heading: (track.q_dir[i] / 128) * Math.PI, w: track.q_light[i] ? 1.3 : 1.9, l: track.q_light[i] ? 1.2 : 1.7, z0: 0, z1: lift / 100 - 1.7 }));
   root.add(decks, trains.root);
   live.trains = trains.list;
   return {
