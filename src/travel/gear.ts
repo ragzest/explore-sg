@@ -74,15 +74,37 @@ export function backpack(body = '#24324b', cord = '#e0672c') {
   return g;
 }
 
-/** Shoulder straps through points given in the space of the chest, flat like webbing with padding. */
-export function strap(points: P3[], width: number, out: (p: THREE.Vector3) => THREE.Vector3, colour = '#1b2536') {
-  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), at: number[] = [], pos: number[] = [], n = 40;
-  for (let i = 0; i <= n; i++) {
-    const p = curve.getPoint(i / n), t = curve.getTangent(i / n), up = out(p).normalize(), side = t.clone().cross(up).normalize();
-    for (const [u, v] of [[-1, 0], [-0.8, 0.011], [0.8, 0.011], [1, 0]]) pos.push(...p.clone().addScaledVector(side, (u * width) / 2).addScaledVector(up, v).toArray());
-    if (i < n) for (let k = 0; k < 3; k++) { const a = i * 4 + k; at.push(a, a + 4, a + 1, a + 1, a + 4, a + 5); }
+/**
+ * Shoulder straps that lie on the clothes and move with them. `rough` runs over one shoulder in the standing body's space;
+ * every point is moved out to the cloth, away from the middle of the chest at `heart`.
+ */
+export function straps(body: THREE.BufferGeometry, rough: P3[][], heart: THREE.Vector3, width = 0.05) {
+  const cloth = new THREE.Mesh(body, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(), n = 44, at: number[] = [], pos: number[] = [], bone: number[] = [], weight: number[] = [];
+  const P = body.attributes.position, near = new THREE.Vector3(), from = new THREE.Vector3(), out = new THREE.Vector3();
+  const press = (p: THREE.Vector3, side: number) => {
+    out.set(p.x - side * 0.07, p.y - heart.y, p.z - heart.z).normalize();
+    ray.set(from.copy(p).addScaledVector(out, -0.07), out); ray.far = 0.13;
+    const hit = ray.intersectObject(cloth).at(-1);
+    return { p: hit ? hit.point.clone() : p.clone(), out: out.clone() };
+  };
+  for (const line of rough) {
+    const curve = new THREE.CatmullRomCurve3(line.map((p) => new THREE.Vector3(...p))), side = Math.sign(line[1][0]);
+    let row = Array.from({ length: n + 1 }, (_, i) => press(curve.getPoint(i / n), side));
+    // Webbing is stiff, so it bridges the small folds under it
+    for (let k = 0; k < 3; k++) row = row.map((r, i) => (i && i < n ? { p: r.p.clone().multiplyScalar(2).add(row[i - 1].p).add(row[i + 1].p).multiplyScalar(0.25), out: r.out } : r));
+    row.forEach(({ p, out: up }, i) => {
+      const t = row[Math.min(n, i + 1)].p.clone().sub(row[Math.max(0, i - 1)].p).normalize(), across = t.cross(up).normalize(), base = pos.length / 3, thin = i > n * 0.62 ? 0.5 : 1;
+      let best = 0, d2 = Infinity;
+      for (let k = 0; k < P.count; k++) { const d = near.fromBufferAttribute(P, k).distanceToSquared(p); if (d < d2) { d2 = d; best = k; } }
+      for (const [u, v] of [[-1, -0.006], [-0.86, 0.012], [0.86, 0.012], [1, -0.006]]) {
+        pos.push(...p.clone().addScaledVector(across, (u * width * thin) / 2).addScaledVector(up, v).toArray());
+        for (let k = 0; k < 4; k++) { bone.push(body.attributes.skinIndex.getComponent(best, k)); weight.push(body.attributes.skinWeight.getComponent(best, k)); }
+      }
+      if (i < n) for (let k = 0; k < 3; k++) { const a = base + k; at.push(a, a + 4, a + 1, a + 1, a + 4, a + 5); }
+    });
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(at); geo.computeVertexNormals();
-  return new THREE.Mesh(geo, paint(colour, { side: THREE.DoubleSide }));
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(bone, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weight, 4));
+  geo.setIndex(at); geo.computeVertexNormals();
+  return geo;
 }

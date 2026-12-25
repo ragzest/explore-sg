@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { backpack, helmet, strap } from './gear';
+import { BONES, loadRider, PART } from '../city/people/rider';
+import { backpack, helmet, straps } from './gear';
 import { fuse } from './parts';
 import { Pose, turn } from './pose';
 
 /** A clothed body with one skin over all joints, standing on y = 0 and facing -z. */
-export interface Body { rest: Record<string, THREE.Vector3Like>; mesh?(bones: Record<string, THREE.Bone>): THREE.Object3D }
+export interface Body { rest: Record<string, THREE.Vector3Like>; mesh(bones: Record<string, THREE.Bone>): { skin: THREE.Object3D; straps: THREE.Object3D } }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), SIDES = ['.L', '.R'] as const;
 type Side = (typeof SIDES)[number];
@@ -16,18 +17,13 @@ export class Rider {
   readonly pose: Pose;
   private load = new THREE.Group();
   private look = 0; private roll = 0; private breath = 0;
-  constructor(private body: Body, pack = true) {
+  constructor(private body: Body) {
     const p = (this.pose = new Pose(body.rest));
     this.root.add(p.hips);
-    if (body.mesh) this.root.add(body.mesh(p.bones));
-    const cap = helmet(); cap.position.set(0, 0.115, -0.022); cap.rotation.x = 0.1; fuse(cap); p.bones.head.add(cap);
-    if (!pack) return;
+    const { skin, straps } = body.mesh(p.bones);
+    this.root.add(skin, straps);
+    const cap = helmet(); cap.position.set(0, 0.1, -0.012); cap.rotation.x = 0.1; fuse(cap); p.bones.head.add(cap);
     const load = this.load, bag = backpack(); bag.position.set(0, 0.09, 0.125); bag.rotation.x = -0.06; load.add(bag); p.bones.chest.add(load);
-    for (const s of [1, -1]) {
-      // Over the shoulder, down the front of the chest and back under the arm
-      const line = strap([[s * 0.075, 0.26, 0.13], [s * 0.095, 0.275, 0.05], [s * 0.105, 0.245, -0.05], [s * 0.115, 0.13, -0.115], [s * 0.14, 0.0, -0.1], [s * 0.172, -0.05, 0.0], [s * 0.15, -0.07, 0.12]], 0.052, (q) => V(q.x * 0.35, q.y - 0.05, q.z - 0.02));
-      load.add(line);
-    }
     fuse(load);
   }
   /** Leans the trunk and turns the head into the bend. `pitch` is shared between hips, spine and chest. */
@@ -55,7 +51,7 @@ export class Rider {
   /** Puts the ball of a foot on a point. `heel` lifts the heel, `out` turns the toes outwards. */
   step(side: Side, ball: THREE.Vector3, heel = 0, out = 0.12, knee = V(sign(side) * 0.12, 0.1, -1), toe = 0) {
     const r = this.body.rest, f = r['foot' + side], t = r['toe' + side], q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-heel, -sign(side) * out, 0, 'YXZ'));
-    const ankle = V(f.x - t.x, f.y, f.z - t.z).applyQuaternion(q).add(ball);
+    const ankle = V(f.x - t.x, f.y, f.z - t.z - 0.045).applyQuaternion(q).add(ball);
     this.pose.reach('Leg', side, ankle, knee); this.pose.turnTo('foot' + side, q);
     if (this.pose.bones['toe' + side]) this.pose.turnTo('toe' + side, new THREE.Quaternion().setFromEuler(new THREE.Euler(-heel * (1 - toe), -sign(side) * out, 0, 'YXZ')));
   }
@@ -70,4 +66,26 @@ export function ride(root: THREE.Object3D) {
   (body ??= loadBody()).then((b) => { seat.now = new Rider(b); root.add(seat.now.root); }).catch(() => (body = undefined));
   return seat;
 }
-const loadBody = async (): Promise<Body> => (window as unknown as { standin: Body }).standin;
+async function loadBody(): Promise<Body> {
+  const { geometry, map, joints } = await loadRider(`${import.meta.env.BASE_URL}${__CITY__}/people/rider.bin`);
+  // A brighter olive for the jacket, so that it stands out from the road
+  const part = geometry.attributes.part, tint = new Float32Array(part.count * 3).fill(1);
+  for (let i = 0; i < part.count; i++) if (part.getX(i) === PART.TOP) tint.set([1.5, 1.42, 1.02], i * 3);
+  geometry.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+  // Over the shoulder, down the chest and back under the arm to the foot of the pack
+  const over = [1, -1].map((s) => ([[0.07, 1.4, 0.1], [0.085, 1.45, 0.03], [0.09, 1.44, -0.05], [0.098, 1.37, -0.12], [0.11, 1.26, -0.15], [0.15, 1.17, -0.1], [0.17, 1.13, -0.02], [0.13, 1.11, 0.08]] as [number, number, number][]).map(([x, y, z]) => [s * x, y, z] as [number, number, number]));
+  const web = straps(geometry, over, new THREE.Vector3(0, 1.27, -0.03));
+  const cloth = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.85, bumpMap: map, bumpScale: 1.2 }), webbing = new THREE.MeshStandardMaterial({ color: '#1f2b41', roughness: 0.9, side: THREE.DoubleSide });
+  return {
+    rest: Object.fromEntries(BONES.map((b, i) => [b, joints[i]])),
+    mesh(bones) {
+      const bend = (g: THREE.BufferGeometry, m: THREE.Material) => {
+        const o = new THREE.SkinnedMesh(g, m);
+        o.bind(new THREE.Skeleton(BONES.map((b) => bones[b]), joints.map((j) => new THREE.Matrix4().makeTranslation(-j.x, -j.y, -j.z))), new THREE.Matrix4());
+        o.frustumCulled = false;
+        return o;
+      };
+      return { skin: bend(geometry, cloth), straps: bend(web, webbing) };
+    },
+  };
+}

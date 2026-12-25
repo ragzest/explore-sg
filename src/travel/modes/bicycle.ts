@@ -111,7 +111,7 @@ function model(): Model {
         const a = pedal + (s > 0 ? 0 : Math.PI), side = s > 0 ? '.R' : '.L';
         // The heel comes up at the back of the turn and drops while pressing down
         const heel = 0.2 + Math.sin(a) * 0.2, down = s > 0 ? wait : 0;
-        ball.copy(at[i]).setX(s * 0.125); ball.y += 0.014;
+        ball.copy(at[i]).setX(s * 0.125); ball.y += 0.004;
         if (down) ball.lerp(grip.set(0.27, 0.004, 0.02), down);
         r.step(side, ball, heel * (1 - down) + 0.25 * down, 0.08 + 0.12 * down, V(s * 0.05 + down * 0.15, 0.3, -1), down);
       });
