@@ -113,7 +113,7 @@ describe('terrain', () => {
     const s = { b_xy: Int16Array.from([0, 0, 100, 0, 100, 100, 0, 100]), b_n: [4], b_rings: [1], b_base: [0], b_top: [300], b_cat: [6], b_year: [0], b_levels: [9], b_src: [2] } as never;
     const y = extrude(s, 0.1, false, [], undefined, 0, 0, slope).position.filter((_, i) => i % 3 === 1);
     expect(Math.min(...y)).toBe(19);
-    expect(Math.max(...y)).toBe(55);
+    expect(Math.max(...y)).toBe(58); // three metres above the middle of the slope, the most that a building is lifted
   });
   it('adds points to long straights only', () => {
     expect(Array.from(dense([0, 0, 100, 0, 110, 0], 45))).toEqual([0, 0, 100 / 3, 0, 200 / 3, 0, 100, 0, 110, 0]);
@@ -252,6 +252,10 @@ describe('HDB estates', () => {
     expect(level[0]).toBeCloseTo(4 - 0.3, 1); expect(low[0]).toBe(0);
     const y = extrude(slab({ b_year: [70], b_levels: [12], b_src: [1] }) as never, 0.1, true, meta, undefined, 0, 0, hill).position.filter((_, i) => i % 3 === 1);
     expect(y.reduce((a, b) => Math.min(a, b))).toBeLessThan(0);
+  });
+  it('lifts offices off a slope too, up to 3 m, and leaves shophouses at the street', () => {
+    const at = (style: number, steep: number) => footing(slab({ b_style: [style] }) as never, 0.1, (x) => x * steep).level[0];
+    expect(at(12, 1 / 20)).toBeCloseTo(4 - 0.3, 1); expect(at(12, 1 / 4)).toBeCloseTo(10 + 3, 1); expect(at(10, 1 / 20)).toBeCloseTo(2, 1);
   });
   it('gives the same estate each time, and nothing to other buildings', () => {
     expect([...estate(slab(), 0.1, meta, 0, 0).at]).toEqual([...estate(slab(), 0.1, meta, 0, 0).at]);
