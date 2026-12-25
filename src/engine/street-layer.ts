@@ -26,6 +26,7 @@ function surfaceMaterial() {
       else if (k == 2) { near = lawn(p, away); far = uAreaCol[4]; }
       else { near = paving(p, away, k == 3); far = uRoadCol[7]; }
       diffuseColor.rgb = mix(far, near, uStreet);`,
+    fragEnd: `outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet * (int(vKind + .5) == 2 ? .35 : 1.);`,
   });
 }
 
@@ -42,7 +43,8 @@ function paintMaterial(deck: boolean) {
       vec2 dash = vec2(mod(aRoad.z, 256.), floor(aRoad.z / 256.)) / 20.;
       vM = vec4(aRoad.x, dash, gone); vFade = min(1., half_ / wide * 1.15) * (1. - smoothstep(900., 1500., gone)); vTint = aRoad.w;`,
     vertEnd: (deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER) + 'if (vFade <= 0.) gl_Position = vec4(0., 0., 2., 1.);',
-    fragPars: `varying vec4 vM; varying float vFade; flat varying float vTint; uniform sampler2D uGrain, uWear; uniform float uStreet;`,
+    fragPars: `varying vec4 vM; varying float vFade; flat varying float vTint; uniform float uNight; ${SURFACE}`,
+    fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
     frag: /* glsl */ `
       float on = 1.;
       if (vM.z > 0.) {
@@ -53,8 +55,10 @@ function paintMaterial(deck: boolean) {
       vec2 p = vGround;
       float rub = texture2D(uWear, p / 9.).r * .9 + texture2D(uGrain, p / 2.2).r * .8;
       float worn = mix(1., smoothstep(.55, .84, rub), .62 * (1. - smoothstep(60., 200., vM.w)));
-      vec3 col = vTint < .5 ? vec3(.80, .80, .77) : vTint < 1.5 ? vec3(.80, .50, .06) : vec3(.55, .08, .06);
-      diffuseColor = vec4(col, on * vFade * worn * mix(.8, .95, uStreet));`,
+      vec3 col = vTint < .5 ? vec3(.80, .80, .77) : vTint < 1.5 ? vec3(.80, .50, .06) : vTint < 2.5 ? vec3(.55, .08, .06) : vTint < 3.5 ? vec3(.012) : vTint < 4.5 ? vec3(.235, .23, .22) * (.55 + .9 * texture2D(uGrain, p / 2.).r) : vec3(.12, .118, .115);
+      // The channel, 4, and its gratings, 3 and 5, only show from close by and do not wear off
+      float solid = vTint > 2.5 ? uStreet * (1. - smoothstep(60., 125., vM.w)) * (vTint > 3.5 && vTint < 4.5 ? .75 : 1.) : worn * mix(.8, .95, uStreet);
+      diffuseColor = vec4(col, on * vFade * solid);`,
   });
 }
 
@@ -62,10 +66,11 @@ const kerbMaterial = () => patch(new THREE.MeshLambertMaterial({ side: THREE.Dou
   vertPars: 'varying vec3 vAt;',
   vert: 'transformed.y *= uLift; vAt = (modelMatrix * vec4(transformed, 1.)).xyz;',
   vertEnd: 'if (distance(vAt, cameraPosition) > 420.) gl_Position = vec4(0., 0., 2., 1.);',
-  fragPars: `varying vec3 vAt; uniform vec3 uRoadCol[8]; ${SURFACE}`,
+  fragPars: `varying vec3 vAt; uniform vec3 uRoadCol[8]; uniform float uNight; ${SURFACE}`,
   frag: /* glsl */ `
     float n = texture2D(uPaving, vAt.xz / 1.9 + vAt.y).r;
     diffuseColor.rgb = mix(uRoadCol[4] * .8, vec3(.56, .55, .52) * (.5 + 1. * n), uStreet);`,
+  fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * .6 * uNight * uStreet;',
 });
 
 interface Tile { group: THREE.Group; used: number }
@@ -135,7 +140,7 @@ export class StreetLayer {
           group.add(o);
         }
       };
-      lay(d.ground, this.mat.ground, -12.5, Infinity); lay(d.marks, this.mat.paint, -12, 900);
+      lay(d.ground, this.mat.ground, -12.5, Infinity); lay(d.detail, this.mat.paint, -12.2, 130); lay(d.marks, this.mat.paint, -12, 900);
       lay(d.kerbs, this.mat.kerb, -9.5, 300); lay(d.deckMarks, this.mat.deckPaint, -7.5, 900);
       this.kit.build(d.roadside, group, lay, s);
       group.position.set(x, 0, -y);

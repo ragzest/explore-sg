@@ -24,6 +24,8 @@ import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, OverviewData, StreetTile, TileData } from './worker';
 
+/** Colour of a street lit by lamps, on what they do not shine at directly. */
+const LAMPS = new THREE.Color('#a8957c');
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
@@ -51,6 +53,7 @@ export class Engine {
   private scene = new THREE.Scene();
   private sun = new THREE.DirectionalLight();
   private hemi = new THREE.HemisphereLight();
+  private shade = new THREE.Color();
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private jobs = new Map<number, { ok(v: never): void; fail(e: Error): void }>();
   private jobId = 0;
@@ -622,7 +625,7 @@ export class Engine {
       s.sun.lerp(to.sun, k); s.top.lerp(to.top, k); s.horizon.lerp(to.horizon, k); s.ground.lerp(to.ground, k); s.dir.lerp(to.dir, k).normalize();
       s.sunPower += (to.sunPower - s.sunPower) * k; s.ambient += (to.ambient - s.ambient) * k; s.night += (to.night - s.night) * k; s.exposure += (to.exposure - s.exposure) * k;
       this.sun.color.copy(s.sun); this.sun.intensity = s.sunPower;
-      this.hemi.color.copy(s.top).lerp(new THREE.Color('#ffffff'), 0.45 * (1 - s.night)); this.hemi.groundColor.copy(s.ground); this.hemi.intensity = s.ambient;
+      this.hemi.color.copy(s.top).lerp(new THREE.Color('#ffffff'), 0.45 * (1 - s.night)); this.shade.copy(this.hemi.color); this.hemi.groundColor.copy(s.ground); this.hemi.intensity = s.ambient;
       this.renderer.toneMappingExposure = s.exposure;
       this.scene.background = s.horizon; (this.scene.fog as THREE.Fog).color.copy(s.horizon);
       U.uNight.value = s.night; U.uSky.value.copy(s.horizon); U.uSunDir.value.copy(s.dir);
@@ -735,7 +738,10 @@ export class Engine {
     this.look(dt);
     // Hard tropical light on the street, softer light on the map
     const street = U.uStreet.value * (1 - this.sky.night);
-    this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street);
+    // After dark, streets are lit from all sides by lamps and windows, so the shade there is grey rather than navy
+    const lit = U.uStreet.value * this.sky.night;
+    this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street + 0.5 * lit);
+    this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(this.travel.halted ? 0 : dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
