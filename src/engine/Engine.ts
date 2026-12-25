@@ -225,7 +225,7 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, night: () => this.sky.night, speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -738,7 +738,7 @@ export class Engine {
     let pending = -1;
     if (this.born >= 0 && now > this.nextStream) { this.nextStream = now + 220; pending = this.stream(); }
     if (this.city) {
-      this.city.update(this.camera, dt, now);
+      this.city.update(this.camera, this.travel.halted ? 0 : dt, now);
       const own = this.city.takes('viaducts');
       for (const o of this.viaducts) o.visible = !own;
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
