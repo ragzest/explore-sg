@@ -11,8 +11,11 @@ PLAIN, HDB_SLAB, HDB_BLOCK, HDB_PREMIUM, HDB_TOWER, CARPARK, CONDO_TOWER, CONDO_
 # What the ground floor of an HDB block is, from HDB Property Information
 VOID_DECK, SHOPS, MARKET = range(3)
 
-ROOFS = {"flat": 1, "gabled": 2, "gambrel": 2, "saltbox": 2, "hipped": 3, "mansard": 3, "half_hipped": 3, "pyramidal": 4,
-         "skillion": 5, "round": 6, "dome": 7, "onion": 7}
+ROOFS = {"flat": 1, "gabled": 2, "gambrel": 2, "saltbox": 2, "hipped": 3, "mansard": 3, "half_hipped": 3,
+         "skillion": 5, "round": 6}
+# Solids that are all roof, with no walls of their own
+DOME, ONION, SPIRE = 7, 8, 9
+SHAPED = {"dome": DOME, "onion": ONION, "pyramidal": SPIRE}
 
 # HDB flat models that pin down a generation of blocks, whatever the completion year says
 MODEL_STYLE = {"Standard": HDB_SLAB, "Improved": None, "New Generation": HDB_SLAB, "Simplified": HDB_BLOCK, "Model A": None,

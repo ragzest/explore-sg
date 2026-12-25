@@ -51,7 +51,7 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
     const { l } = sel;
     title = l.name; sub = 'Landmark';
     body = <><p className="note">{l.note}</p><Facts rows={[['Height', `about ${l.height} m`]]} /></>;
-    foot = <p className="source">Stylised model on its real footprint and position.</p>;
+    foot = <p className="source">Real footprint and position. Details are stylised by hand.</p>;
   }
   return (
     <section className="panel card" aria-live="polite">

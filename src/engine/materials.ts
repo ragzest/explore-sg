@@ -27,6 +27,14 @@ export const U = {
   uTerrain: { value: null as THREE.Texture | null },
   uTerrainBox: { value: new THREE.Vector4(0, 0, 1, 0) },
   uLift: { value: 1 },
+  /** How much street surfaces look like real materials: 1 at street level, 0 on the map. */
+  uStreet: { value: 0 },
+  /** One texel per tile that has its own street surfaces, see street-layer.ts */
+  uPaved: { value: null as THREE.Texture | null },
+  uGrain: { value: null as THREE.Texture | null },
+  uWear: { value: null as THREE.Texture | null },
+  uPaving: { value: null as THREE.Texture | null },
+  uGrass: { value: null as THREE.Texture | null },
   /** Where the camera is, also in shadow passes. Base trees nearer to it than uBare are left to a city part. */
   uEye: { value: new THREE.Vector3() },
   uBare: { value: 0 },
@@ -38,12 +46,12 @@ uniform highp sampler2D uTerrain; uniform vec4 uTerrainBox; uniform float uLift;
 vec3 terra(vec2 xz){ return texture2D(uTerrain, (vec2(xz.x - uTerrainBox.x, xz.y + uTerrainBox.y) / uTerrainBox.z + .5) / vec2(textureSize(uTerrain, 0))).xyz; }
 `;
 /** Ground layers share one surface and are painted in order, so each is tested a few metres nearer than it is. */
-const NEARER = /* glsl */ `{
+export const NEARER = /* glsl */ `{
   float L = length(mvPosition.xyz); vec4 q = projectionMatrix * vec4(mvPosition.xyz * (1. - min(.5, (3. + .004 * L) / L)), 1.);
   gl_Position.z = q.z / q.w * gl_Position.w; }`;
 
 /** The same for flyovers, whose surface sits exactly on its own deck: just enough to win against that. */
-const CLOSER = NEARER.replace('(3. + .004 * L)', '(.15 + .0012 * L)');
+export const CLOSER = NEARER.replace('(3. + .004 * L)', '(.15 + .0012 * L)');
 
 const HASH = /* glsl */ `
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -52,6 +60,28 @@ float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
 // Anti-aliased 0/1 band between a and b
 float band(float x, float a, float b, float w){ return smoothstep(a-w, a+w, x) * (1. - smoothstep(b-w, b+w, x)); }
 `;
+
+/** Road, paving and lawn at true scale. `p` is scene metres, `away` metres from the camera. Needs HASH. */
+export const SURFACE = /* glsl */ `
+uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
+vec3 asphalt(vec2 p, float away){
+  float n = texture2D(uGrain, p / 3.).r, w = texture2D(uWear, p / 24.).r - .5, w2 = texture2D(uWear, vec2(p.y, -p.x) / 71.).r - .5;
+  float big = vnoise(p * .021) - .5;
+  n = mix(n, .5, smoothstep(30., 140., away) * .7);
+  return vec3(.196, .197, .199) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big);
+}
+vec3 paving(vec2 p, float away, bool plain){
+  float n = plain ? .5 + (texture2D(uGrain, p / 4.).r - .5) * .6 : texture2D(uPaving, p / 4.8).r, w = texture2D(uWear, p / 31.).r - .5;
+  vec3 tone = mix(vec3(.36, .335, .30), vec3(.40, .385, .36), smoothstep(.35, .65, vnoise(p * .012)));
+  return tone * (.42 + 1.16 * n) * (1. + .4 * w);
+}
+vec3 lawn(vec2 p, float away){
+  float n = texture2D(uGrass, p / 3.7).r, m = texture2D(uGrass, vec2(p.y, p.x) / 23.).r;
+  float dry = smoothstep(.45, .8, vnoise(p * .06) * .6 + vnoise(p * .31) * .4);
+  return mix(vec3(.105, .175, .045), vec3(.215, .215, .085), dry * .7) * (.35 + 1.3 * n) * (.6 + .8 * m);
+}`;
+/** True where a point lies on a tile that has its own street surfaces. */
+export const PAVED = /* glsl */ `uniform sampler2D uPaved; bool paved(vec2 xz){ return texture2D(uPaved, (floor(vec2(xz.x, -xz.y) / 1500.) + 32.5) / 64.).r > .5; }`;
 
 export type Patch = { flat?: boolean; vertPars?: string; vert?: string; vertEnd?: string; fragPars?: string; frag?: string; fragEnd?: string };
 export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
@@ -80,7 +110,7 @@ export function groundMaterial() {
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
     vertEnd: NEARER,
     vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass;`,
+    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; ${SURFACE}`,
     frag: /* glsl */ `
       int k = int(vKind + .5);
       if (uAreaShow[k] < .5) discard;
@@ -106,6 +136,18 @@ export function groundMaterial() {
         if (k == 3) col *= .94 + .12 * vnoise(vWp.xz * .012);
         // Greenery brightens towards the hilltops, so high ground reads even with the sun behind it
         if (g > .1) col *= mix(vec3(1.), vec3(1.16, 1.10, .88), smoothstep(25., 150., terra(vGround).x) * (1. - uData));
+        float close = uStreet * (1. - smoothstep(350., 1600., dist));
+        if (close > 0.) {
+          vec2 p = vec2(vGround.x, -vGround.y);
+          vec3 real;
+          if (k == 2 || k == 4 || k == 12 || k == 17) real = lawn(p, dist);
+          else if (k == 3 || k == 11) real = lawn(p, dist) * vec3(.62, .60, .55); // leaf litter in shade
+          else if (k == 7) real = mix(col, lawn(p, dist), .55);
+          else if (k == 9) real = paving(p, dist, false);
+          else if (k == 6) real = col * (.8 + .4 * texture2D(uGrain, p / 3.).r);
+          else real = paving(p, dist, true) * .92;
+          col = mix(col, real, close * (k == 6 ? 1. : .92));
+        }
       }
       diffuseColor.rgb = col;`,
   });
@@ -130,14 +172,16 @@ export function roadMaterial(kind: 'case' | 'fill' | 'deck') {
     vertPars: deck ? 'attribute vec4 aRoad; varying vec3 vR; flat varying float vCls; varying float vD;' : RIBBON_PARS + (kind === 'case' ? '' : 'varying float vD;'),
     vert: deck ? 'transformed.y *= uLift; vR = vec3(aRoad.z, aRoad.w, aRoad.y); vCls = aRoad.x; vD = 0.;' : RIBBON_VERT + (kind === 'case' ? '' : 'vD = dcam;'),
     vertEnd: deck ? CLOSER : NEARER,
-    fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uRoadCol[8]; uniform float uTime, uNight, uTraffic, uData; ${kind === 'case' ? '' : 'varying float vD;'} vec3 gGlow;`,
+    fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uRoadCol[8]; uniform float uTime, uNight, uTraffic, uData; ${kind === 'case' ? '' : 'varying float vD;'} vec3 gGlow; ${PAVED} ${deck ? SURFACE : ''}`,
     frag: kind === 'case'
-      ? `gGlow = vec3(0.); diffuseColor.rgb = uRoadCol[int(vCls + .5)] * .80; if (vCls > 6.5) discard;`
+      ? `gGlow = vec3(0.); if (paved(vGround)) discard; diffuseColor.rgb = uRoadCol[int(vCls + .5)] * .80; if (vCls > 6.5) discard;`
       : /* glsl */ `
       gGlow = vec3(0.);
       vec3 col = uRoadCol[int(vCls + .5)];
+      bool own = paved(vGround);
+      ${deck ? 'col = mix(col, asphalt(vec2(vGround.x, -vGround.y), distance(cameraPosition.xz, vGround)), uStreet);' : 'if (own) discard;'}
       float w = fwidth(vR.y);
-      if (vCls < 4.5) {
+      if (vCls < 4.5 && !own) {
         float near = 1. - smoothstep(.35, 1.3, w);
         float dash = step(.5, fract(vR.x / 9.));
         float line = (1. - smoothstep(.12, .12 + w, abs(abs(vR.y) - vR.z * .5))) * dash;
@@ -155,7 +199,7 @@ export function roadMaterial(kind: 'case' | 'fill' | 'deck') {
         float beam = (1. - smoothstep(1., 9., abs(along - 3.))) * (1. - smoothstep(.4, 2.2, across)) * on * (1. - smoothstep(1.5, 7., w));
         gGlow += (dir > 0. ? vec3(1., .88, .62) : vec3(1., .16, .10)) * beam * uNight * 1.1;
       }
-      gGlow += vec3(1., .62, .28) * uNight * (vCls < 1.5 ? .34 : vCls < 3.5 ? .20 : vCls < 5.5 ? .09 : .02);
+      gGlow += vec3(1., .62, .28) * uNight * ${deck ? '(1. - .85 * uStreet) *' : ''} (vCls < 1.5 ? .34 : vCls < 3.5 ? .20 : vCls < 5.5 ? .09 : .02);
       diffuseColor.rgb = col;`,
     fragEnd: `outgoingLight += gGlow;`,
   });

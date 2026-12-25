@@ -104,3 +104,19 @@ BOAT_ROUTES = [
     dict(id="raffles", name="Marina South to Raffles Lighthouse", note="To the southern edge of Singapore", area="sea", boat="launch", room=20, step=30,
          legs=[("marinasouth", "raffles", _SOUTH + "Raffles Lighthouse")]),
 ]
+# Anchorages of the port of Singapore as (code, name, lon, lat, radius in metres, ships to draw, kinds). The positions were
+# read from published extracts of the Port Regulations and MPA's port information, as corner points or centres, so each
+# circle is a rough stand-in for the real outline. The ships in them are invented.
+BOAT_ANCHORAGES = [
+    ("AEPBB", "Eastern Petroleum B", 103.94092, 1.29922, 1900, 14, ("tanker", "bunker")),
+    ("AEPBC", "Eastern Petroleum C", 103.98300, 1.29922, 1900, 13, ("tanker", "bunker")),
+    ("AEPA", "Eastern Petroleum A", 103.90138, 1.25928, 1900, 14, ("tanker", "bulk", "container")),
+    ("AEBA", "Eastern Bunkering A", 104.07083, 1.29750, 1900, 11, ("container", "bulk", "tanker", "bunker")),
+    ("ACGP", "Changi General Purposes", 104.06583, 1.32417, 1200, 7, ("bulk", "container")),
+    ("AWH", "Western Holding", 103.78530, 1.23908, 900, 5, ("tanker", "bunker")),
+    ("AWQI", "Western Quarantine and Immigration", 103.82283, 1.22150, 700, 4, ("bulk", "container")),
+    ("ASPLU", "Selat Pauh", 103.72017, 1.22733, 700, 4, ("tanker", "bunker")),
+    ("ARAFR", "Raffles Reserved", 103.75133, 1.19183, 900, 4, ("bulk", "tanker")),
+]
+# Half length and half beam in metres, as drawn. Keep in step with SHIPS in src/travel/ships.ts
+BOAT_SHIPS = {"tanker": (120, 21), "container": (140, 21), "bulk": (100, 16), "bunker": (42, 7.5)}

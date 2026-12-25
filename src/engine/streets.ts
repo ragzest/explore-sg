@@ -1,0 +1,184 @@
+import earcut from 'earcut';
+import type { Sections } from '../data/schema';
+import type { Decks } from './decks';
+import { Buf, dense, type Lay, type Mesh } from './geometry';
+import type { Terrain } from './terrain';
+
+/** Units per metre in public/data/streets. Keep in step with pipeline/streets.py */
+const SCALE = 1 / 40;
+/** Kinds of street ground. Order follows pipeline/streets.py, with the road itself last. */
+export const STREET = { PATH: 0, PAVEMENT: 1, VERGE: 2, ISLAND: 3, ROAD: 4 } as const;
+
+interface Paint { /** Metres painted, then metres from one dash to the next. */ dash?: [number, number]; wide: number; tint?: number; twin?: boolean; zig?: boolean }
+const WHITE = 0, YELLOW = 1, RED = 2;
+/** LTA's marking types, in the numbering of pipeline/streets.py. Widths and dashes are the ones LTA lists. */
+const PAINT: Record<number, Paint> = {
+  1: { wide: 0.15 }, 2: { wide: 0.3 }, 3: { wide: 0.2 }, 4: { wide: 0.1, dash: [2, 6] }, 5: { wide: 0.1, dash: [4, 6] }, 6: { wide: 0.1, dash: [2, 12] },
+  7: { wide: 0.1, dash: [1, 2] }, 8: { wide: 0.2, dash: [1, 2] }, 9: { wide: 0.1, dash: [1, 4] }, 10: { wide: 0.15, dash: [2.75, 5.5] }, 11: { wide: 0.2, dash: [0.2, 0.5] },
+  12: { wide: 0.1, dash: [1, 2], twin: true }, 13: { wide: 0.1, twin: true }, 14: { wide: 0.1, zig: true },
+  15: { wide: 0.1, tint: YELLOW, twin: true }, 16: { wide: 0.15, tint: YELLOW }, 17: { wide: 0.15, tint: YELLOW }, 18: { wide: 0.3, tint: YELLOW },
+  19: { wide: 0.1, tint: YELLOW, dash: [1, 2] }, 20: { wide: 0.3, tint: YELLOW, dash: [1, 2] }, 21: { wide: 0.15, tint: YELLOW }, 22: { wide: 0.1, tint: YELLOW, zig: true },
+  23: { wide: 0.1, tint: YELLOW, zig: true }, 24: { wide: 0.25, dash: [2, 6] }, 25: { wide: 0.2, dash: [4, 6] }, 26: { wide: 0.15, tint: RED }, 27: { wide: 0.4, dash: [0.4, 0.8] }, 28: { wide: 0.6, tint: YELLOW, dash: [0.4, 0.8] },
+};
+
+const flip = (shape: number[][]) => shape.map((t) => t.map((v, i) => (i % 2 ? v : -v)));
+const box = (x0: number, y0: number, x1: number, y1: number) => [[x0, y0, x1, y0, x1, y1], [x0, y0, x1, y1, x0, y1]];
+// Arrows as triangles in metres, x to the right and y ahead
+const AHEAD = [...box(-0.08, -2, 0.08, 0.8), [-0.32, 0.8, 0.32, 0.8, 0, 2]];
+const RIGHT = [...box(-0.08, -2, 0.08, 0.5), ...box(-0.08, 0.5, 0.42, 0.8), [0.42, 0.05, 0.95, 0.65, 0.42, 1.25]];
+const BEND = [...box(0.08, -0.7, 0.42, -0.4), [0.42, -1.15, 0.95, -0.55, 0.42, 0.05]];
+const MERGE = [[-0.5, -2, -0.3, -2, 0.35, 0.9], [-0.5, -2, 0.35, 0.9, 0.15, 0.9], [-0.1, 0.75, 0.7, 0.75, 0.55, 2]];
+/** Order follows ARROWS in pipeline/streets.py: A to L. */
+const ARROWS = [
+  RIGHT, [...AHEAD, ...flip(BEND)], [...AHEAD, ...BEND], AHEAD, flip(RIGHT), [...RIGHT, ...flip(RIGHT)], flip(MERGE), MERGE,
+  [...AHEAD, ...BEND, ...flip(BEND)], [...AHEAD, ...BEND], [...AHEAD, ...BEND], RIGHT,
+];
+
+/** Street surfaces of one tile. Everything is relative to the tile centre (ox, oy); heights are metres above the sea. */
+export function buildStreets(s: Sections, land: Terrain, decks: Decks, ox: number, oy: number) {
+  const lay: Lay = (x, y) => land.at(x + ox, y + oy);
+  return { ground: surfaces(s, land, ox, oy), kerbs: kerbs(s, lay), ...markings(s, lay, land, decks, ox, oy) };
+}
+
+function surfaces(s: Sections, land: Terrain, ox: number, oy: number): Mesh {
+  const P = new Buf(new Float32Array(3 << 14)), K = new Buf(new Uint8Array(1 << 14));
+  const X = [2, 3, 1, 0, 4].map((kind) => ({ kind, x: new Buf(new Uint32Array(3 << 12)) })); // painted in this order
+  let v = 0;
+  for (const name of ['p', 'a']) {
+    const xy = s[`${name}_xy`], counts = s[`${name}_n`], rings = s[`${name}_rings`];
+    let c = 0, r = 0;
+    for (let i = 0; i < rings.length; i++) {
+      const flat: number[] = [], holes: number[] = [], kind = name === 'a' ? STREET.ROAD : s.p_kind[i], out = X.find((q) => q.kind === kind)!.x;
+      for (let k = 0; k < rings[i]; k++) {
+        if (k) holes.push(flat.length / 2);
+        for (let n = counts[r++] * 2; n > 0; n--) flat.push(xy[c++] * SCALE);
+      }
+      const tri = earcut(flat, holes), parts: number[][] = [];
+      for (let t = 0; t < tri.length; t += 3) {
+        const p = tri[t] * 2, q = tri[t + 1] * 2, w = tri[t + 2] * 2;
+        const area = (flat[q] - flat[p]) * (flat[w + 1] - flat[p + 1]) - (flat[w] - flat[p]) * (flat[q + 1] - flat[p + 1]);
+        if (!area) continue;
+        const [a, b] = area < 0 ? [w, q] : [q, w];
+        parts.push([flat[p] + ox, flat[p + 1] + oy, flat[a] + ox, flat[a + 1] + oy, flat[b] + ox, flat[b + 1] + oy]);
+      }
+      land.drape(parts, (g) => {
+        for (let j = 0; j < g.length; j += 3) { P.push(g[j] - ox, g[j + 2], oy - g[j + 1]); K.push(kind); if (j > 3) out.push(v, v + j / 3 - 1, v + j / 3); }
+        v += g.length / 3;
+      });
+    }
+  }
+  const index = new Uint32Array(X.reduce((n, q) => n + q.x.n, 0));
+  let at = 0;
+  for (const { x } of X) { index.set(x.done(), at); at += x.n; }
+  return { position: P.done(), aKind: K.done(), index };
+}
+
+/** Unit normals to the left of a line at each point, stretched to keep corners square. */
+function sides(xy: ArrayLike<number>, closed = false) {
+  const n = xy.length / 2, out = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const p = i ? i - 1 : closed ? n - 2 : 0, q = i < n - 1 ? i + 1 : closed ? 1 : n - 1;
+    let ax = xy[i * 2] - xy[p * 2], ay = xy[i * 2 + 1] - xy[p * 2 + 1], bx = xy[q * 2] - xy[i * 2], by = xy[q * 2 + 1] - xy[i * 2 + 1];
+    const a = Math.hypot(ax, ay), b = Math.hypot(bx, by);
+    if (a) { ax /= a; ay /= a; }
+    if (b) { bx /= b; by /= b; }
+    if (!a) { ax = bx; ay = by; }
+    if (!b) { bx = ax; by = ay; }
+    const mx = -(ay + by), my = ax + bx, l = Math.hypot(mx, my) || 1, k = 1 / Math.max(0.6, (mx * -ay + my * ax) / l);
+    out[i * 2] = (mx / l) * k; out[i * 2 + 1] = (my / l) * k;
+  }
+  return out;
+}
+
+/** A raised kerbstone along the edge of the road: the face towards the traffic, the top, and the back. */
+function kerbs(s: Sections, lay: Lay): Mesh {
+  const P = new Buf(new Float32Array(3 << 15)), N = new Buf(new Int8Array(4 << 15)), X = new Buf(new Uint32Array(6 << 15));
+  const HIGH = 0.13, WIDE = 0.2;
+  let c = 0, v = 0;
+  for (let i = 0; i < s.k_n.length; i++) {
+    const raw: number[] = [];
+    for (let k = s.k_n[i] * 2; k > 0; k--) raw.push(s.k_xy[c++] * SCALE);
+    const m = raw.length, xy = dense(raw, 30), n = sides(xy, raw[0] === raw[m - 2] && raw[1] === raw[m - 1]);
+    for (let k = 0; k < xy.length / 2; k++) {
+      const x = xy[k * 2], y = xy[k * 2 + 1], nx = n[k * 2], ny = n[k * 2 + 1], bx = x - nx * WIDE, by = y - ny * WIDE, z = lay(x, y), l = Math.hypot(nx, ny) || 1;
+      P.push(x, z - 0.05, -y, x, z + HIGH, -y, x, z + HIGH, -y, bx, z + HIGH, -by, bx, z + HIGH, -by, bx, z - 0.05, -by);
+      const u = (nx / l) * 120, w = (-ny / l) * 120;
+      N.push(u, 20, w, 0, u, 40, w, 0, 0, 127, 0, 0, 0, 127, 0, 0, -u, 20, -w, 0, -u, 20, -w, 0);
+      if (k) for (const e of [0, 2, 4]) X.push(v + e - 6, v + e, v + e - 5, v + e - 5, v + e, v + e + 1);
+      v += 6;
+    }
+  }
+  return { position: P.done(), normal: N.done(), index: X.done() };
+}
+
+class Marks {
+  P = new Buf(new Float32Array(3 << 14)); O = new Buf(new Float32Array(2 << 14)); M = new Buf(new Float32Array(4 << 14)); X = new Buf(new Uint32Array(6 << 13));
+  v = 0;
+  /** aRoad = metres along, half width with its side as the sign, packed dash, tint. The width is finished in the shader. */
+  line(xy: ArrayLike<number>, z: ArrayLike<number>, half: number, dash: [number, number] | undefined, tint: number) {
+    const n = sides(xy, xy.length > 6 && xy[0] === xy[xy.length - 2] && xy[1] === xy[xy.length - 1]), code = dash ? Math.round(dash[0] * 20) + Math.round(dash[1] * 20) * 256 : 0;
+    let u = 0;
+    for (let i = 0; i < xy.length / 2; i++) {
+      if (i) u += Math.hypot(xy[i * 2] - xy[i * 2 - 2], xy[i * 2 + 1] - xy[i * 2 - 1]);
+      for (const side of [1, -1]) {
+        this.P.push(xy[i * 2], z[i], -xy[i * 2 + 1]);
+        this.O.push(n[i * 2] * side, -n[i * 2 + 1] * side);
+        this.M.push(u, half * side, code, tint);
+      }
+      if (i) this.X.push(this.v - 2, this.v - 1, this.v, this.v, this.v - 1, this.v + 1);
+      this.v += 2;
+    }
+  }
+  /** A shape with fixed corners, such as an arrow. */
+  shape(p: number[], z: number[], tint: number) {
+    for (let i = 0; i < z.length; i++) { this.P.push(p[i * 2], z[i], -p[i * 2 + 1]); this.O.push(0, 0); this.M.push(0, 1, 0, tint); }
+    for (let i = 2; i < z.length; i++) this.X.push(this.v, this.v + i - 1, this.v + i);
+    this.v += z.length;
+  }
+  done(): Mesh { return { position: this.P.done(), aOff: this.O.done(), aRoad: this.M.done(), index: this.X.done() }; }
+}
+
+function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number, oy: number) {
+  const low = new Marks(), high = new Marks(), at: Lay = (x, y) => land.at(x, y);
+  const top = (x: number, y: number, dx: number, dy: number) => decks.top(x + ox, y + oy, dx, dy, 1, at) ?? decks.top(x + ox, y + oy, 0, 0, undefined, at);
+  let c = 0;
+  for (let i = 0; i < s.m_n.length; i++) {
+    const raw: number[] = [], p = PAINT[s.m_style[i]], up = s.m_up[i] === 1;
+    for (let k = s.m_n[i] * 2; k > 0; k--) raw.push(s.m_xy[c++] * SCALE);
+    if (!p) continue;
+    let xy = dense(raw, up ? 10 : 30);
+    if (p.zig) {
+      const fine = dense(raw, 1), n = sides(fine);
+      xy = Float32Array.from(fine, (q, k) => q + n[k] * ((k >> 1) % 2 ? 0.16 : -0.16));
+    }
+    const z: number[] = [], m = xy.length / 2;
+    let lost = false;
+    for (let k = 0; k < m; k++) {
+      const x = xy[k * 2], y = xy[k * 2 + 1], a = Math.max(0, k - 1) * 2, b = Math.min(m - 1, k + 1) * 2;
+      const h: number | null = up ? top(x, y, xy[b] - xy[a], xy[b + 1] - xy[a + 1]) : lay(x, y);
+      if (h === null) lost = true;
+      z.push(h ?? 0);
+    }
+    if (lost) continue;
+    const out = up ? high : low;
+    if (!p.twin) { out.line(xy, z, p.wide / 2, p.dash, p.tint ?? WHITE); continue; }
+    const n = sides(xy);
+    for (const side of [0.1, -0.1]) out.line(Float32Array.from(xy, (q, k) => q + n[k] * side), z, p.wide / 2, p.dash, p.tint ?? WHITE);
+  }
+  for (let i = 0; i < s.g_turn.length; i++) {
+    const x = s.g_xy[i * 2] * SCALE, y = s.g_xy[i * 2 + 1] * SCALE, a = s.g_turn[i] / 1000, sin = Math.sin(a), cos = Math.cos(a), up = s.g_up[i] === 1;
+    const base = up ? top(x, y, sin, cos) : 0;
+    if (base === null) continue;
+    for (const t of ARROWS[s.g_type[i]] ?? AHEAD) {
+      const p: number[] = [], z: number[] = [];
+      for (let k = 0; k < 6; k += 2) { const px = x + t[k] * cos + t[k + 1] * sin, py = y - t[k] * sin + t[k + 1] * cos; p.push(px, py); z.push(up ? base : lay(px, py)); }
+      (up ? high : low).shape(p, z, WHITE);
+    }
+  }
+  for (let i = 0; i < s.z_xy.length; i += 8) {
+    const p = Array.from(s.z_xy.slice(i, i + 8) as ArrayLike<number>, (q) => q * SCALE);
+    low.shape(p, [0, 2, 4, 6].map((k) => lay(p[k], p[k + 1])), WHITE);
+  }
+  return { marks: low.done(), deckMarks: high.done() };
+}
+export type StreetData = ReturnType<typeof buildStreets>;

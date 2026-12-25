@@ -1,0 +1,42 @@
+# Streets
+
+`pipeline/streets.py` cuts one file per 1.5 km tile into `public/data/streets`. `src/engine/streets.ts` turns a file into meshes in the worker, and `src/engine/street-layer.ts` streams and draws them around the camera. Where a tile has streets on screen, the older ribbon roads step aside (`uPaved` in `materials.ts`).
+
+| What you see | Where it comes from | Measured? |
+| --- | --- | --- |
+| Edge of the road, traffic islands | LTA Road Kerb Line | Measured. Where no kerb was surveyed, a usual width for that class of road |
+| Lane lines, yellow boxes, stop lines, bus lanes, crossing lines | LTA Lane Marking | Measured, drawn in the widths and dashes LTA lists for each type |
+| Lane arrows | LTA Arrow Marking | Position, direction and type are measured. The outline is ours |
+| Zebra crossings | OpenStreetMap crossings that have LTA zigzag lines and no traffic light | Position is mapped. The bars are ours |
+| Footpaths | OpenStreetMap, LTA Cycling Path | Mapped. Widths are estimates: 1.7 m, or 2.4 m for cycling paths |
+| Pavements and grass beside roads without a mapped path | Nothing: a usual verge and pavement for that class of road | **Estimate** (`p_kind` 1 and 2 in the files) |
+| Height of a kerbstone | 13 cm everywhere | **Estimate** |
+| Wear, cracks and patches | Painted from noise by `pipeline/textures.py` | Decoration |
+
+Markings on flyovers are told from those on the road below by their direction, because LTA does not publish the level of a marking.
+
+Everything keeps to the shared scene metres (x east, y north, from SVY21 28000 E, 38000 N). File coordinates are 1/40 m from the tile centre.
+
+`uStreet` runs from 0 on the map to 1 at street level, and blends the map colours into real materials.
+Paint is widened to about a pixel and faded by the same factor, so far lines do not flicker.
+
+Contains information from LTA datasets accessed on 25 December 2026 from data.gov.sg, made available under the terms of the [Singapore Open Data Licence version 1.0](https://data.gov.sg/open-data-licence). © OpenStreetMap contributors.
+
+## Beside the road
+
+`pipeline/roadside.py` writes `public/data/roadside`, `src/engine/roadside.ts` stands everything on the ground or on its flyover in the worker, and `roadside-layer.ts` draws it as instances.
+
+| What you see | Where it comes from | Measured? |
+| --- | --- | --- |
+| Lamp posts | LTA Lamp Post | Position is measured. Heights (10 m on main roads, 6.5 m elsewhere) and the arm towards the nearest road are estimates |
+| Traffic lights | LTA Traffic Signal Aspect | Position, type and direction are measured. The post that carries an overhead light, and the timing, are made up: `signals.ts` |
+| Road signs | LTA Traffic Sign | Position, type and direction are measured. The artwork is drawn from the sign's description in `sign-atlas.ts` |
+| Street name signs | LTA Traffic Sign | Position is measured. The name is that of the nearest mapped road |
+| Words on the road | LTA Word Marking | Position and text are measured |
+| Guard rails | LTA Guardrail | Line is measured, height is a usual 0.75 m |
+
+LTA records overhead lights and arrow boards a quarter turn from the way they face. That was found by comparing them with the lane arrows nearby.
+
+## Sky and light
+
+`sky.ts` draws a dome with drifting clouds that fades in at street level. The clouds are invented; the sun follows the time of day. In a travel mode the shadow map covers about 200 m around a point ahead of the rider, so shadows there are sharp. `groundMaterial` adds lawn, paving and soil textures within about 1 km of the camera.
