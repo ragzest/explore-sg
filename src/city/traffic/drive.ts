@@ -240,13 +240,16 @@ export class Traffic {
     for (let i = v.at + 1; i * W < P.length; i++) { const d = P[i * W + 3] - v.s; if (d > 60) break; want = Math.min(want, Math.sqrt((P[i * W + 4] * v.pace) ** 2 + 3.2 * Math.max(0, d))); }
     want = Math.min(want, v.cap);
     let gap = v.gap, lead = v.lead;
+    // Whoever is stopping for a red light goes on stopping, also when the last metres get tight
+    const stopping = v.red;
     v.held = Infinity; v.red = false;
     while (v.stops.length && v.stops[0].at < v.s + v.length * 0.1) v.stops.shift();
     for (const q of v.stops) {
       const d = q.at - v.s - v.length * 0.2; // the nose is ahead of the front wheels
       if (d > 80) break;
-      if (signal(time, q.group, q.phase) > 0 && d > (v.speed * v.speed) / 9 - 1 && d < gap) { gap = Math.max(0.1, d); lead = 0; }
-      if (signal(time, q.group, q.phase) > 0 && d > (v.speed * v.speed) / 9 - 1) { v.held = Math.min(v.held, d); v.red = true; }
+      const stop = signal(time, q.group, q.phase) > 0 && (stopping || d > (v.speed * v.speed) / 9 - 1);
+      if (stop && d < gap) { gap = Math.max(0.1, d); lead = 0; }
+      if (stop) { v.held = Math.min(v.held, d); v.red = true; }
     }
     // Small roads end somewhere. A main road without an end goes on in a tunnel that is not drawn, so drive on
     while (v.boxes.length && v.boxes[0].from < v.s + v.length * 0.2 - 0.5) v.boxes.shift();
