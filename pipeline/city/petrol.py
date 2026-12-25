@@ -79,6 +79,11 @@ def find():
     for c in out:
         near = [p["shape"] for p in points if brand_of(title(p)) == c[1] and p["shape"].distance(c[0]) < 60]
         c[3] = min(near, key=c[0].distance, default=None)
+        # Shell publishes its own stations, so its word on a site counts for more than a name on the map
+        own = [p for p in points if brand_of(title(p)) == 0 and p["sources"][0]["dataset"] in ("Uberall", "AllThePlaces") and p["shape"].distance(c[0]) < 40]
+        if own and c[1] != 0 and not has(own[0]["shape"], 0, 80):
+            print("brand changed to Shell at", own[0]["shape"].coords[0])
+            c[1:] = [0, "places", own[0]["shape"]]
     lost = [title(p) for p in points if not has(p["shape"], brand_of(title(p)), 130)]
     print(f"{len(out)} canopies, {sum(c[2] == 'places' for c in out)} named by the places layer; {len(lost)} points without a mapped canopy: {lost}")
     return out

@@ -8,10 +8,13 @@ export const mat = (color: string, extra: THREE.MeshLambertMaterialParameters = 
 export const M = {
   white: mat('#f7f4ec'), stone: mat('#e2dbcd'), glass: mat('#a9d3dc', { emissive: '#ffcf87', emissiveIntensity: 0 }),
   dark: mat('#5b6670'), green: mat('#8fc276'), wood: mat('#c99f6b'), pool: mat('#56cfe0', { emissive: '#3fb8d0', emissiveIntensity: 0.25 }),
-  steel: mat('#cfd6da'), trunk: mat('#8c5a86', { emissive: '#c04fd8', emissiveIntensity: 0 }), canopy: mat('#a5679d', { emissive: '#e070ff', emissiveIntensity: 0 }),
+  steel: mat('#cfd6da'), trunk: mat('#8c5a86', { emissive: '#c04fd8', emissiveIntensity: 0 }), canopy: mat('#94587f', { emissive: '#e070ff', emissiveIntensity: 0 }),
   paint: new THREE.MeshLambertMaterial({ vertexColors: true }),
   rooms: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc983', emissiveIntensity: 0 }), palm: mat('#5f8f45', { side: THREE.DoubleSide }), spray: mat('#eaf6fa', { transparent: true, opacity: 0.72, emissive: '#9fc3d0', emissiveIntensity: 0.3 }),
   flood: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#fff0d2', emissiveIntensity: 0 }),
+  path: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffd070', emissiveIntensity: 0 }), veil: mat('#a9d3dc', { transparent: true, opacity: 0.42, depthWrite: false, emissive: '#ffcf87', emissiveIntensity: 0 }),
+  petal: mat('#fbf9f4', { side: THREE.DoubleSide, emissive: '#fff0d2', emissiveIntensity: 0 }), skylight: mat('#7fa6b4', { side: THREE.DoubleSide, emissive: '#ffd9a0', emissiveIntensity: 0 }),
+  twig: new THREE.LineBasicMaterial({ color: '#8d5a80' }), cable: new THREE.LineBasicMaterial({ color: '#eef3f4', transparent: true, opacity: 0.6 }),
   gold: mat('#d8b365', { emissive: '#ffb84a', emissiveIntensity: 0 }), rib: new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }),
 };
 
