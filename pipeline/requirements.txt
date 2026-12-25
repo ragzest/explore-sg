@@ -1,0 +1,5 @@
+pyarrow
+shapely>=2
+pyproj
+numpy
+pytest
