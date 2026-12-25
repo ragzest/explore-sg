@@ -18,3 +18,5 @@
 - **Gaps:** most benches and litter bins in Singapore are not mapped. LTA's rack file was last updated in June 2024.
 
 **Clear of roads.** What the records put on the drawn asphalt moves to the nearest free spot within 5 m (`settle()` in `pipeline/city/mapped.py`). A bollard moves at most 1.5 m, because it closes a path at one point. A recycling bin may move 14 m, because its spot is a guess. What finds no spot is left out: 229 bollards and 58 other things. Racks that reached into a road are smaller than recorded (128). The counts in the table are from before this. The totals are now 16,221 items.
+
+**Close up:** Notices, the park map, labels and the goods in vending machines are made up. The pictures come from one sheet drawn in `src/city/sheet.ts`, shared by petrol stations, chargers, walkways and furniture.
