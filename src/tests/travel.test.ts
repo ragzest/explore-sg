@@ -9,6 +9,7 @@ import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, nearest } from '../travel/network';
 import { Path } from '../travel/path';
+import { route as toRoute } from '../travel/tours';
 import type { Route } from '../travel/types';
 
 const DATA = 'public/data/';
@@ -16,8 +17,8 @@ const json = (p: string) => JSON.parse(readFileSync(DATA + p, 'utf8'));
 const read = (p: string) => { const b = gunzipSync(readFileSync(DATA + p)); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
 const index: Index = json('index.json'), nav = json('nav/index.json');
 
-function around(x: number, y: number) {
-  const net = new Network((p) => p, index.tileSize), cx = Math.floor(x / 1500), cy = Math.floor(y / 1500), walls: number[][] = [];
+function around(x: number, y: number, surface?: Network['surface']) {
+  const net = new Network((p) => p, index.tileSize, surface), cx = Math.floor(x / 1500), cy = Math.floor(y / 1500), walls: number[][] = [];
   net.load = () => Promise.resolve();
   for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
     if (nav.tiles.includes(`${cx + i}_${cy + j}`)) net.add(`${cx + i}_${cy + j}`, cx + i, cy + j, read(`nav/${cx + i}_${cy + j}.bin`), nav.names);
@@ -92,5 +93,48 @@ describe('guided routes', () => {
     expect(p.at(p.length / 2).max).toBeLessThan(5);
     expect(p.stops[0].s).toBeCloseTo(100, 0);
     expect(p.pose(50, 1).heading).toBeCloseTo(0, 2);
+  });
+
+  const all = json('nav/tours.json');
+  for (const mode of MODES.filter((m) => all[m.id])) for (const tour of all[mode.id]) {
+    it(`${mode.name}: ${tour.name} stays outside buildings`, () => {
+      const p = new Path(toRoute(tour, 6), mode.body), cells = new Map<string, number[][]>(), at: number[][] = [];
+      for (let s = 0; s <= p.length; s += 4) { const q = p.pose(s, mode.body.wheelbase); at.push([q.x, q.y]); }
+      // Small low roofs over a public road are footbridges and covered walkways, see solids() in pipeline/nav.py
+      const area = (r: number[]) => { let a = 0; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; a += r[i] * r[j + 1] - r[j] * r[i + 1]; } return Math.abs(a / 2); };
+      const near = (x: number, y: number) => {
+        const cx = Math.floor(x / 1500), cy = Math.floor(y / 1500), key = `${cx}_${cy}`;
+        if (cells.has(key)) return cells.get(key)!;
+        const out: number[][] = [];
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+          const t = index.tiles.findIndex((q) => q[0] === cx + i && q[1] === cy + j);
+          if (t < 0) continue;
+          const s = read(`tiles/${t}.bin`);
+          for (const { i: k, flat, ends } of polygons(s, 'b', 0.1)) {
+            const ring = flat.slice(0, ends[0] * 2).map((v, n) => v + (n % 2 ? cy + j + 0.5 : cx + i + 0.5) * 1500);
+            if (s.b_base[k] < 35 && !(area(ring) < 151 && s.b_top[k] <= 80)) out.push([...ring]);
+          }
+        }
+        cells.set(key, out);
+        return out;
+      };
+      const inside = at.filter(([x, y]) => near(x, y).some((w) => pointInRing(w, w.length / 2, x, y)));
+      expect(inside).toEqual([]);
+      const jump = Math.max(...Array.from({ length: tour.points.length / 2 - 1 }, (_, i) => Math.hypot(tour.points[i * 2 + 2] - tour.points[i * 2], tour.points[i * 2 + 3] - tour.points[i * 2 + 1])));
+      expect(jump).toBeLessThan(720);
+    }, 60000);
+  }
+
+  it('knows which road it is on where one runs above another', () => {
+    const tour = all.car.find((t: { id: string }) => t.id === 'airport'), car = MODES.find((m) => m.id === 'car')!;
+    const p = new Path(toRoute(tour, 13), car.body), start = p.nearest(3217, -7435).s, { net } = around(3217, -7435, { ground: () => 0, deck: (_x, _y, _dx, _dy, level) => level * 6 }), course = new NetworkCourse(net, F.CAR, { oneWay: true });
+    let high = 0;
+    for (let s = start - 300; s < start + 300; s += 5) {
+      const q = p.pose(s, car.body.wheelbase);
+      expect(course.track(q, q.level), `lost at ${q.x}, ${q.y}`).toBe(true);
+      expect(course.height(q.x, q.y)).toBe((q.level ?? 0) * 6);
+      high += q.level! > 0 ? 1 : 0;
+    }
+    expect(high).toBeGreaterThan(60);
   });
 });

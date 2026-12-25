@@ -65,12 +65,12 @@ export class Path {
   at(s: number) {
     s = Math.max(0, Math.min(this.length, s));
     const i = this.find(s), f = (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1);
-    return { x: this.x[i - 1] + (this.x[i] - this.x[i - 1]) * f, y: this.y[i - 1] + (this.y[i] - this.y[i - 1]) * f, max: this.v[i - 1] + (this.v[i] - this.v[i - 1]) * f, limit: this.limit[i], name: this.route.names?.[this.name[i]]?.[1] };
+    return { x: this.x[i - 1] + (this.x[i] - this.x[i - 1]) * f, y: this.y[i - 1] + (this.y[i] - this.y[i - 1]) * f, max: this.v[i - 1] + (this.v[i] - this.v[i - 1]) * f, limit: this.limit[i], name: this.route.names?.[this.name[i]]?.[1], level: this.route.levels ? this.level[i] : undefined };
   }
   /** Position and direction of a craft whose axles both sit on the line. */
   pose(s: number, wheelbase: number) {
     const a = this.at(s - wheelbase / 2), b = this.at(s + wheelbase / 2), c = this.at(s);
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, heading: Math.atan2(b.x - a.x, b.y - a.y), max: c.max, limit: c.limit, name: c.name };
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, heading: Math.atan2(b.x - a.x, b.y - a.y), max: c.max, limit: c.limit, name: c.name, level: c.level };
   }
   /** Drawn height of the road at s, up on the flyover where the route takes it. */
   surface(s: number, ctx: Pick<Context, 'ground' | 'deck'>) {

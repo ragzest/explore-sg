@@ -4,13 +4,14 @@ Rules for everyone who adds to the city. The system behind the map is in [ARCHIT
 
 ## Add a city part
 
-A part is one kind of thing: petrol stations, bus stops, trees. It has three folders or files of its own, and **adding one edits no shared file**. Copy `exits`, the smallest example.
+A part is one kind of thing: petrol stations, bus stops, trees. It has a few folders and files of its own, and **adding one edits no shared file**. Copy `exits`, the smallest example.
 
 | What | Where |
 | --- | --- |
 | Pipeline step | `pipeline/city/<id>.py`, ends by calling `publish()` from `common.py` |
 | Data | `public/city/<id>/`, written by `publish()`, never by hand |
 | Drawing | `src/city/<id>/index.ts`, default export of type `Open` |
+| Note | `docs/city/<id>.md`: sources, method, gaps |
 
 The engine finds the folder by itself. It then loads the code after the first view is up, streams the data, builds and frees blocks around the camera, adds a switch under Layers, and lists the sources under About the data. The tests cover it too. If a part breaks, only that part disappears.
 
@@ -66,7 +67,7 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. On 25 December 20
 
 - Every item stands at a **recorded position**. Never scatter things at random and present them as real. If a dataset gives only an area, such as a forest, items inside it are filled in and `estimated` says so.
 - `measured` and `estimated` are shown to users in plain words. Say what is recorded and what is made up.
-- `sources` needs name, publisher, link, licence and date. Add the source to `docs/DATA.md` as well.
+- `sources` needs name, publisher, link, licence and date. How you matched, cleaned and estimated goes in your own note, `docs/city/<id>.md`. Leave `docs/DATA.md` alone, or every branch conflicts there.
 - Accepted: Singapore Open Data Licence, ODbL, CC BY, CC0, MIT, public domain. Not accepted: Google Maps or Street View, OneMap content that needs a token, anything marked proprietary, non-commercial or no-derivatives.
 - Prefer the official register over OpenStreetMap, and OpenStreetMap over a guess. Do not mix duplicates: match the two within a stated distance.
 
