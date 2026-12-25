@@ -29,8 +29,8 @@ function plant(spots: Spot[], h: ArrayLike<number>, r: ArrayLike<number>) {
   return Float32Array.from(out);
 }
 
-const open: Open = (city) => {
-  const root = new THREE.Group(), sheet = leafSheet(), models = SIZES.map((k, i) => [model(k, 1, 40 + i), model(k, 0, 40 + i)]);
+const open: Open = async (city) => {
+  const root = new THREE.Group(), sheet = await leafSheet(city.lite), models = SIZES.map((k, i) => [model(k, 1, 40 + i), model(k, 0, 40 + i)]);
   const leaf = [nearMaterial(sheet, 0), nearMaterial(sheet, 1)], bake = baker(SIZES, models.map((m) => m[0]), sheet), flat = card(bake), shade = cardDepth(bake);
   const quad = new THREE.PlaneGeometry(2, 2), most = FULL.map((f) => (city.lite ? Math.round(f.most * 0.5) : f.most));
   // The first frame paints the pictures for the cards, because only a drawing call hands out the renderer
