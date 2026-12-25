@@ -14,7 +14,7 @@ export interface Solids extends Mesh {
 /** Wall colours seen on real blocks of each style. A mapped colour always wins over these. */
 const HDB = ['#f7f5f0', '#f3eee3', '#f1f1ee', '#f8f6f1', '#f2e8d6', '#eceeec', '#f5ebde', '#e9eef0'];
 const CONDO = ['#f5f3ee', '#ebe6dc', '#dfdcd6', '#f7f6f3', '#e3ddd0', '#d3d3d0', '#f0e8da', '#c9ccce'];
-const HOUSES = ['#f4f0e6', '#ede3d0', '#e9e6df', '#f0e0c4', '#dcd6cb', '#f3ece0', '#e5d3bd', '#cfd3d2'];
+const HOUSES = ['#f8f5ec', '#f3e8d2', '#f7f6f2', '#f5e2b8', '#e4ddd0', '#f8efe0', '#eed3b4', '#d3dbdc', '#f1f0ec', '#dbe3d0', '#f3cfb6', '#fbf7ea'];
 const SHOPS = ['#f2d8a0', '#a9d0c4', '#f0b9a0', '#9ec4de', '#f6efdf', '#d5e0b0', '#e7a7a3', '#cdb9dc', '#f4c37d', '#8fbcb0', '#f7e6b5', '#e58f7b'];
 const GLASS = ['#6b93ab', '#54748f', '#8aa5b0', '#48627c', '#a3b4bd', '#5f8a94', '#97958c', '#3f5a78', '#7d9db8', '#b4a58e', '#5b5f63', '#7a6a58'];
 const OFFICES = ['#e4e0d8', '#c9b7a4', '#c6c4bf', '#eceae4', '#d9c4a8', '#a3a6a8', '#e0d3c1', '#b99a86', '#8f8a84'];
