@@ -106,9 +106,9 @@ const FRAG_PARS = /* glsl */ `
     vec2 g = min(wide * size, 12.) / vec2(2048., 1800.);
     return textureGrad(uSigns, vec2(px_.x / 2048., 1. - px_.y / 1800.), vec2(g.x, 0.), vec2(0., g.y));
   }
-  /** What the shop in bay x of a wall sells, and a number from 0 to 1 of its own. In whole numbers, so that other code can work out the same. */
+  /** What the shop in bay x of a wall sells, and a number from 0 to 1 of its own. Depends on the building, the way the wall faces and its length. In whole numbers, so that pipeline/city/shopfronts.py works out the same. */
   float tradeOf(int st, float x, float seed, float bays, out float own){
-    int s = int(seed * 255. + .5), b = int(bays), many = st == 13 ? 16 : 32, slot = (s * 13 + b * 5 + int(x) * (5 + s * 7 % 5 * 2) + many * 64) % many;
+    int s = int(seed * 255. + .5), b = int(bays) + (vWorldN.x * .8 + vWorldN.z * .6 > 0. ? 7 : 0) + (vWorldN.z * .8 - vWorldN.x * .6 > 0. ? 16 : 0) + int(vSpan * 2. + .01) * 3, many = st == 13 ? 16 : 32, slot = (s * 13 + b * 5 + int(x) * (5 + s * 7 % 5 * 2) + many * 64) % many;
     own = (float((s * 37 + b * 11 + int(x) * 61 + 6464) % 101) + .5) / 101.;
     return float(slot + (st == 13 ? 32 : 0));
   }

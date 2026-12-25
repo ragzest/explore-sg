@@ -1,0 +1,18 @@
+# Shopfronts
+
+`pipeline/city/shopfronts.py`, drawn by `src/city/shopfronts`. It uses the picture and the material of the [hawker centres](hawkers.md).
+
+- **Sources:** HDB Property Information (which blocks have shops), HDB Existing Building (used as a check) and the building outlines of the base map.
+- **Recorded:** which blocks have shops on the ground floor, and their outlines.
+- **Checked:** every block with shops whose number exists only once in HDB's register has a shop bay within 60 m of its place on HDB's own map.
+- **Made up:** everything else. Which shop sells what comes from the wall shader (`tradeOf()` in `src/engine/facades.ts`, repeated in `shopfronts.py`), so crates of fruit stand under the sign of a fruit shop. A shop that is shut by day or at night has nothing outside.
+- **Room:** goods, tables and steps are only placed where the strip in front of the shop is clear of roads, car parks, parked cars, water, footpaths, trees, posts and other buildings. Awnings only have to miss buildings, trunks and roads.
+- **On a slope** a block stands level, so some shops are above the pavement. Up to 1 m they get a raised step with stairs at the door. Higher ones get nothing.
+- **Paving** runs 3 m around the shops, and 5 m where two rows of tables stand.
+
+## How it runs
+
+- One mesh for each block of 500 m, shown within 200 m, with small things within 60 m. At most 70,000 triangles in the fullest block.
+- Run `shopfronts.py` again after the building tiles, the streets, the car parks or the footpaths change. It takes about 80 seconds.
+- `src/tests/shopfronts.test.ts` holds the limits and checks that the way in stays free.
+- Shophouses are not in here yet.

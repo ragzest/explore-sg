@@ -1,20 +1,18 @@
 import * as THREE from 'three';
 import { U } from '../../engine/materials';
-import { picture } from '../../engine/picture';
 import type { Sections } from '../../data/schema';
-import { Builder, built } from '../build';
+import { Builder } from '../build';
 import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
 import { COOKED, FLOOR, TABLE, core, furnish, halls, items, name, overhead, place, shell, surfaces, type Hall, type Item } from './hall';
+import { skin } from './skin';
 
 /** Hawker centres and wet markets: open halls in place of the mapped buildings. */
 const STEP = 5;                    // milliseconds of work before the next frame may come in between
 const SERVED = 90, COOKS = 24, QUEUES = 14;
 
 const open: Open = async (city) => {
-  const [s, atlas] = await Promise.all([city.load('halls.bin'), picture(new URL('./atlas.webp', import.meta.url).href)]);
-  atlas.colorSpace = THREE.SRGBColorSpace; atlas.anisotropy = 8;
-  const material = built(atlas), all = halls(s);
+  const [s, material] = await Promise.all([city.load('halls.bin'), skin()]), all = halls(s);
   // The hills are stretched evenly, so the highest point stays the highest
   for (const h of all) {
     let low = Infinity, up = -Infinity;
