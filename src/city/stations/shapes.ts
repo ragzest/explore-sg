@@ -3,8 +3,10 @@ import { U, lifted, patch } from '../../engine/materials';
 
 /** Heights are measured from the sea and stretch with the land. `aGlow` is how much of its own colour a face gives off at night. */
 export const solid = patch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'station', {
-  vertPars: 'attribute float aGlow; varying float vGlow;', vert: 'transformed.y *= uLift; vGlow = aGlow;',
-  fragPars: 'varying float vGlow; uniform float uNight;', fragEnd: 'outgoingLight += diffuseColor.rgb * vGlow * uNight;',
+  vertPars: 'attribute float aGlow; varying float vGlow; varying vec3 vAt;', vert: 'vAt = transformed; transformed.y *= uLift; vGlow = aGlow;',
+  fragPars: 'varying float vGlow; varying vec3 vAt; uniform float uNight;',
+  // Weather: soft patches and streaks that run down
+  frag: 'diffuseColor.rgb *= 1. + ((vnoise(vec2((vAt.x + vAt.z) * 1.7, vAt.y * .16)) - .5) * .13 + (vnoise(vAt.xz * .4 + vAt.y * .3) - .5) * .09) * (1. - smoothstep(60., 300., distance(cameraPosition.xz, vAt.xz)));', fragEnd: 'outgoingLight += diffuseColor.rgb * vGlow * uNight;',
 });
 export const glass = lifted(new THREE.MeshLambertMaterial({ color: '#a9c4c6', transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, flatShading: true }));
 /** The same shader as the shadows of flyovers: each new kind costs time to compile. Exits use all four materials of this file as well. */

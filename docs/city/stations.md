@@ -28,11 +28,12 @@ All other roofs are estimates: a low pitched roof, or a rounded one for Tuas, Se
 - **Size:** an MRT platform is 138 m long, for six cars. An LRT platform is 36 m, for two. Widths come from the mapped tracks.
 - **Heights:** those of the part `rail`. Nobody publishes them.
 - **Ticket halls:** on the ground under the platforms, or hung above the road where one runs below. In that case bridges reach the exits across the road, unless a building is in the way.
+- **Inside a ticket hall:** gates, ticket machines, escalators, shops, doors and louvres show from up to 450 m. Their layout is the same everywhere and is an estimate: nobody publishes floor plans. Where the ground slopes, steps lead up to the floor. The shops carry no names, because they are not real ones.
 - **Signs:** the station's name and codes in a plain typeface. They carry no logos.
 
 ## Gaps
 
-- Colours, lifts, escalators, shops and people inside are missing.
+- Real colours, floor plans, lifts and people inside are missing.
 - Stairs from a bridge run along the road, and may lead the other way in reality.
 - At Tanah Merah the platform for the Changi branch is drawn at its own height, about 2 m above the others.
 - Imbiah and Resorts World on Sentosa lie too low to count as elevated, and are not drawn.
