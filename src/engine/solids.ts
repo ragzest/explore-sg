@@ -46,7 +46,7 @@ const DECK = 3.25;        // underside of the first floor over a void deck
 const TURN = 0.3;         // walls bending less than this read as one curved wall
 
 /** Where each solid stands: ground level for its walls, and the lowest ground its foundation must reach. */
-function footing(s: Sections, scale: number, lay: Lay | undefined, pick?: (i: number) => boolean, dx = 0, dy = 0) {
+export function footing(s: Sections, scale: number, lay: Lay | undefined, pick?: (i: number) => boolean, dx = 0, dy = 0) {
   const n = s.b_rings.length, level = new Float32Array(n), low = new Float32Array(n);
   if (!lay) return { level, low };
   // Parts of one building share a level, so towers stay on their podium
@@ -133,6 +133,13 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
   return out;
 }
 
+/** Colour of a private building's walls: mapped if there is one, or picked for its whole estate. */
+export const wallTone = (s: Sections, i: number, shared: number) => {
+  if (s.b_wall?.[i]) return from565(s.b_wall[i]);
+  const l = TONE_RGB[s.b_style?.[i] ?? 0];
+  return l[Math.floor(((shared * 0.618) % 1) * l.length * 0.9999)];
+};
+
 const H = STYLE, isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
@@ -156,7 +163,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     // Neighbouring blocks on one street share a colour scheme, as real precincts do
     const tint = m?.s ? (hash(m.s) % 997) / 997 : spot, seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
-    const tone = b_wall?.[i] ? from565(b_wall[i]) : pickTone(TONE_RGB[style], isHDB(style) ? (tint * 7.3) % 1 : ((like[i] * 0.618) % 1));
+    const tone = !b_wall?.[i] && isHDB(style) ? pickTone(TONE_RGB[style], (tint * 7.3) % 1) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? from565(b_roofc[i]) : pickTone(TILE_RGB, spot);
     let face: number = FACE.SIDE, ink = tone, span = 1;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
