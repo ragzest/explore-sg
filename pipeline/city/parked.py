@@ -28,12 +28,18 @@ def driven():
         pts = s["e_xy"].reshape(-1, 2) / 10 + (np.array([int(v) for v in key.split("_")]) + .5) * TILE_M
         off, at, c = lane["off"].astype(float) / 10 - 12.8, 0, 0
         for i, n in enumerate(s["e_n"]):
-            k = int(lane["n"][i * 2]) + int(lane["n"][i * 2 + 1])
+            many, k = int(lane["n"][i * 2]) + int(lane["n"][i * 2 + 1]), int(lane["k"][i])
             line = shapely.LineString(pts[at:at + n])
             at += int(n)
-            if k and s["e_cls"][i] <= 6 and line.length > 1:
-                out += [shapely.offset_curve(line, float(o)) if abs(o) > .05 else line for o in off[c:c + k]]
-            c += k
+            if many and s["e_cls"][i] <= 6 and line.length > 1:
+                steps = np.linspace(0, line.length, max(k, int(line.length / 6) + 2))
+                xy = shapely.get_coordinates(shapely.line_interpolate_point(line, steps))
+                t = np.gradient(xy, axis=0)
+                t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+                for row in off[c:c + many * k].reshape(many, k):
+                    o = np.interp(steps, np.linspace(0, line.length, k), row) if k > 1 else np.full(len(steps), row[0])
+                    out.append(shapely.LineString(xy + np.column_stack([-t[:, 1], t[:, 0]]) * o[:, None]))
+            c += many * k
     return np.array(out, object)
 
 
@@ -54,7 +60,7 @@ def main():
     # Where the mapped road runs through a lot, moving traffic would hit what is parked there
     lanes = STRtree(driven())
     shut = np.zeros(len(xy), np.uint8)
-    shut[lanes.query(shapely.points(xy), predicate="dwithin", distance=1.75)[0]] = 1
+    shut[lanes.query(shapely.points(xy), predicate="dwithin", distance=1.95)[0]] = 1
     print(f"{shut.mean():.1%} of lots stay empty because traffic passes through them")
     angle = np.arctan2(*way.T) % (2 * np.pi)
     _, date = data_gov(LOTS, "ura_lots.geojson")

@@ -6,10 +6,11 @@ import { MODELS, model } from '../city/traffic/models';
 import { parseContainer } from '../data/container';
 import { signal } from '../engine/signals';
 import { Network } from '../travel/network';
+import { ROAD, corners, overlap, streetWorld } from './helpers/streetworld';
 
 const read = (p: string) => { const b = gunzipSync(readFileSync(new URL(`../../public/${p}`, import.meta.url))); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
 const names = JSON.parse(readFileSync(new URL('../../public/data/nav/index.json', import.meta.url), 'utf8')).names;
-const KINDS: Kind[] = [{ name: 'car', length: 4.5, share: 1, top: 25, least: 6 }];
+const KINDS: Kind[] = [{ name: 'car', length: 4.5, width: 1.8, share: 1, top: 25, least: 6 }];
 
 /** Dhoby Ghaut and Bras Basah, the busiest streets with lights. */
 function city() {
@@ -50,6 +51,27 @@ describe('traffic', () => {
     for (let i = 200; i < 320; i++) { flow.update(0.08, i * 0.08, x, y, 350, 60, [person]); near = Math.min(near, Math.hypot(car.x - person.x, car.y - person.y)); }
     expect(car.speed).toBeLessThan(0.5); expect(near).toBeGreaterThan(2.2);
   });
+  // Busy places, one with narrow streets, one with a wide junction and one where cars used to pile up
+  for (const [name, x, y] of [['Desker Road', 2494, -5667], ['Punggol Central', 7677, 4994], ['Marine Parade', 7969, -5970]] as const) it(`keeps apart and on the road at ${name}`, () => {
+    const kinds: Kind[] = [{ name: 'car', length: 4.6, width: 1.8, share: 70, top: 25, least: 6 }, { name: 'bike', length: 1.95, width: 0.7, share: 14, top: 24, least: 6 }, { name: 'bus', length: 12, width: 2.5, share: 8, top: 16, least: 4 }, { name: 'trailer', length: 13.7, width: 2.45, share: 4, top: 16, least: 4 }];
+    const { flow, what, land } = streetWorld(x, y, kinds);
+    let seen = 0, touching = 0, aside = 0, stuck = 0, adrift = 0, ground = 0;
+    for (let i = 0; i < 1800; i++) {
+      flow.update(0.05, i * 0.05, x, y, 350, 90);
+      if (i % 8) continue;
+      const box = flow.all.map((v) => ({ ...v, length: v.length - 0.1, width: v.width! - 0.1 }));
+      box.forEach((a, k) => {
+        seen++; if (a.still > 80) stuck++;
+        for (const b of box.slice(k + 1)) if (Math.abs(a.z - b.z) < 3 && overlap(a, b) > 0.1) touching++;
+        if (a.z - land.at(a.x, a.y) > 0.25) return; // on a flyover or the slope up to it
+        ground++; if (corners(a, 0.2).some(([p, q]) => !(what(p, q) & ROAD))) aside++;
+        for (const e of [1, -1]) { const f = a.length * 0.3 * e; if (Math.abs(a.z + Math.sin(a.pitch) * f - land.at(a.x + Math.sin(a.heading) * f, a.y + Math.cos(a.heading) * f)) > 0.15) { adrift++; break; } }
+      });
+    }
+    expect(seen).toBeGreaterThan(10000);
+    expect(touching / seen).toBeLessThan(0.0015); expect(stuck / seen).toBeLessThan(0.005);
+    expect(aside / ground).toBeLessThan(0.03); expect(adrift / ground).toBeLessThan(0.01);
+  }, 30000);
   it('has light models that stand on the road', () => {
     for (const k of Object.keys(MODELS) as (keyof typeof MODELS)[]) {
       const g = model(k), b = g.boundingBox!;

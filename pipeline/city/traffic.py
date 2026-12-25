@@ -2,13 +2,17 @@
 Usage, after pipeline/nav.py: python pipeline/city/traffic.py
 
 Lanes are measured between LTA's lane markings and kerbs. Roads without markings get lanes of a usual width.
+Every lane is then followed along the road, so that it stays on the drawn road surface, clear of kerbs, islands,
+buildings and parking lots. Run it again after pipeline/streets.py and pipeline/build.py.
 The items are the stop lines. Beside them, lanes_x_y.bin has one row per edge of the nav tile of the same name.
 """
+import functools
 import json
 import multiprocessing
 
 import numpy as np
 import shapely
+from PIL import Image, ImageDraw
 from shapely.strtree import STRtree
 
 from common import data_gov, open_data, publish
@@ -20,7 +24,7 @@ from lots import LOTS, outlines
 from roads import geojson
 from roadside import signals
 
-CAR, FWD, BACK = 1, 4, 8
+CAR, FWD, BACK, BRIDGE = 1, 4, 8, 16
 DIVIDERS = set("BCFMHDEIGKLO") | {"B1", "B2", "A1", "D1", "C1", "P"}     # lines that run along a lane
 MIDDLE = {"F", "D", "E", "H", "D1", "K"}                                # lines that part the two directions
 REACH = 16
@@ -93,6 +97,176 @@ def lanes(xy, half, oneway):
     return sorted(mid[:n].tolist(), reverse=True), sorted(mid[n:].tolist()), True
 
 
+CELL, RIM, SPAN = .25, 40, 18            # metres: one square of the map of the road, its margin, how far to look sideways
+
+
+@functools.lru_cache(12)
+def shapes(tx, ty):
+    """Rings in scene metres of the road surface and the buildings on the ground in a tile."""
+    out, c = {"road": [], "built": []}, (np.array([tx, ty]) + .5) * TILE_M
+
+    def rings(s, p, scale, keep, into):
+        xy = np.split(s[p + "_xy"].reshape(-1, 2) * scale + c, np.cumsum(s[p + "_n"])[:-1])
+        for i, (to, n) in enumerate(zip(np.cumsum(s[p + "_rings"]), s[p + "_rings"])):
+            if keep[i]:
+                into.append(xy[to - n:to])
+    f = OUT / "streets" / f"{tx}_{ty}.bin"
+    if f.exists():
+        _, s = unpack(f.read_bytes())
+        if len(s["a_rings"]):
+            rings(s, "a", 1 / 40, np.ones(len(s["a_rings"]), bool), out["road"])
+    if (tx, ty) in tile_ids():
+        _, s = unpack((OUT / "tiles" / f"{tile_ids()[tx, ty]}.bin").read_bytes())
+        if len(s["b_rings"]):
+            rings(s, "b", .1, s["b_base"] == 0, out["built"])
+    return out
+
+
+@functools.lru_cache(1)
+def tile_ids():
+    return {(t[0], t[1]): i for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"])}
+
+
+def free(tx, ty):
+    """A map of the tile: 1 where a wheel may go, 2 where a building stands on the road, 3 for a parking lot."""
+    side, origin = round((TILE_M + 2 * RIM) / CELL), np.array([tx, ty]) * TILE_M - RIM
+    img = Image.new("L", (side, side))
+    pen = ImageDraw.Draw(img)
+    near = [shapes(tx + i, ty + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+
+    def fill(kind, value):
+        found = []
+        for t in near:
+            for ring in t[kind]:
+                q = (ring[0] - origin) / CELL
+                if (q.max(0) > 0).all() and (q.min(0) < side).all():
+                    found.append((np.ptp(q, axis=0).prod(), ring))
+        for _, ring in sorted(found, key=lambda f: -f[0]):
+            for k, part in enumerate(ring):
+                pen.polygon([tuple(v) for v in (part - origin) / CELL], fill=0 if k else value)
+    fill("road", 1)
+    road = np.asarray(img).copy()
+    img.paste(0, (0, 0, side, side))
+    fill("built", 1)
+    road[(np.asarray(img) > 0) & (road > 0)] = 2
+    img.paste(0, (0, 0, side, side))
+    for k in free.lots.query(shapely.box(*origin, *(origin + side * CELL))):
+        pen.polygon([tuple(v) for v in (shapely.get_coordinates(free.lots.geometries[k]) - origin) / CELL], fill=1)
+    road[(np.asarray(img) > 0) & (road == 1)] = 3
+    return road, origin
+
+
+def every_road(keys):
+    """Short pieces of all car roads, to tell which side of the road belongs to which mapped line."""
+    seg, road, half, level = [], [], [], []
+    for key in keys:
+        _, s = unpack((OUT / "nav" / f"{key}.bin").read_bytes())
+        pts = s["e_xy"].reshape(-1, 2) / 10 + (np.array([int(v) for v in key.split("_")]) + .5) * TILE_M
+        first = np.r_[0, np.cumsum(s["e_n"])]
+        for i in np.flatnonzero((s["e_flags"] & CAR) > 0):
+            p = pts[first[i]:first[i + 1]]
+            seg.append(np.stack([p[:-1], p[1:]], 1))
+            road += [f"{key}:{i}"] * (len(p) - 1)
+            half += [s["e_half"][i] / 10] * (len(p) - 1)
+            level += [s["e_level"][i]] * (len(p) - 1)
+    seg = np.concatenate(seg)
+    share.tree, share.road, share.half, share.level = STRtree(shapely.linestrings(seg)), np.array(road), np.array(half), np.array(level)
+    share.way = seg[:, 1] - seg[:, 0]
+    share.way /= np.maximum(np.hypot(*share.way.T), 1e-6)[:, None]
+
+
+def share(xy, road, half, level):
+    """How far a road reaches to its right and left before the ground belongs to another road beside it."""
+    t = np.gradient(xy, axis=0)
+    t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+    n = np.column_stack([-t[:, 1], t[:, 0]])
+    out = np.tile([-99., 99.], (len(xy), 1))
+    q, hit = share.tree.query(shapely.linestrings(np.stack([xy - n * 25, xy + n * 25], axis=1)), predicate="intersects")
+    ok = (share.road[hit] != road) & (share.level[hit] == level) & (np.abs((share.way[hit] * t[q]).sum(1)) > .85)
+    q, hit = q[ok], hit[ok]
+    a = shapely.get_coordinates(share.tree.geometries[hit])[::2]
+    w = share.way[hit]
+    # Where the line across meets the other road
+    d = ((a - xy[q])[:, 0] * w[:, 1] - (a - xy[q])[:, 1] * w[:, 0]) / (n[q][:, 0] * w[:, 1] - n[q][:, 1] * w[:, 0])
+    for i, o, h in zip(q, d, share.half[hit]):
+        if abs(o) > 3:
+            m = o * half / max(half + h, .1)
+            out[i, int(o > 0)] = max(out[i, 0], m) if o < 0 else min(out[i, 1], m)
+    return out
+
+
+def follow(line, usual, field, origin, oneway, mine):
+    """Offsets of the lanes at even steps along a road, one row per lane, and the metres of it that run through a building."""
+    k = max(2, int(np.ceil(line.length / 6)) + 1)
+    at = np.linspace(0, line.length, k)
+    xy = shapely.get_coordinates(shapely.line_interpolate_point(line, at))
+    t = shapely.get_coordinates(shapely.line_interpolate_point(line, np.minimum(at + 1.5, line.length))) - shapely.get_coordinates(shapely.line_interpolate_point(line, np.maximum(at - 1.5, 0)))
+    t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+    n = np.column_stack([-t[:, 1], t[:, 0]])
+    o = np.arange(-SPAN, SPAN + .01, CELL)
+    cell = np.floor((xy[:, None] + n[:, None] * o[None, :, None] - origin) / CELL).astype(int)
+    seen = field[np.clip(cell[..., 1], 0, len(field) - 1), np.clip(cell[..., 0], 0, len(field) - 1)]
+    own = share(xy, *mine)
+    seen = np.where((o[None] > own[:, :1]) & (o[None] < own[:, 1:]), seen, 0)
+    marks = across(xy, lanes.tree, lanes.kinds)
+    order = np.argsort(usual)
+    want = np.asarray(usual, float)[order]
+    out, room = np.tile(want, (k, 1)), np.full((k, len(want), 2), np.nan)
+    inside = 0
+    for i in range(k):
+        edges = sorted(m for m, _ in marks[i])
+        mid = np.array([(a + b) / 2 for a, b in zip(edges, edges[1:]) if 2.5 <= b - a <= 4.6])
+        if len(mid):
+            for j, w in enumerate(want):
+                c = mid[np.abs(mid - w).argmin()]
+                if abs(c - w) < 1.3:
+                    out[i, j] = c
+        for allowed in ((1,), (1, 3)):
+            ok = np.isin(seen[i], allowed)
+            step = np.flatnonzero(np.diff(np.r_[0, ok, 0]))
+            runs = [(o[a] - CELL / 2, o[b - 1] + CELL / 2) for a, b in zip(step[::2], step[1::2]) if (b - a) * CELL >= 2.4]
+            if runs:
+                break
+        inside += any(seen[i, np.abs(o - w).argmin()] == 2 for w in want)
+        if not runs:
+            continue
+        if oneway:                                                      # the mapped line is on the right side of every island
+            aside = [max(a, -b, 0) for a, b in runs]
+            if min(aside) < 2:
+                runs = [runs[int(np.argmin(aside))]]
+        for j in range(len(want)):
+            gap = [max(a - out[i, j], out[i, j] - b, 0) for a, b in runs]
+            if min(gap) < (12 if oneway else 5):
+                room[i, j] = runs[int(np.argmin(gap))]
+        keep(out[i], room[i], 1.25)
+    for _ in range(2):
+        p = np.pad(out, ((2, 2), (0, 0)), mode="edge")
+        out = (p[:-4] + 2 * p[1:-3] + 3 * p[2:-2] + 2 * p[3:-1] + p[4:]) / 9
+    for i in range(k):
+        keep(out[i], room[i], 1.1)
+    return out[:, np.argsort(order)].T, inside * line.length / k
+
+
+def keep(p, room, rim):
+    """Moves the lanes at one place, from right to left, into the room there is, and apart from each other."""
+    for a in {tuple(r) for r in room if not np.isnan(r[0])}:
+        j = np.flatnonzero((room == a).all(1))
+        lo, hi, n = a[0] + rim, a[1] - rim, len(j)
+        if hi < lo:
+            lo = hi = (lo + hi) / 2
+        apart = 2.6
+        if (n - 1) * apart > hi - lo:
+            p[j] = np.linspace(lo, hi, n) if n > 1 else (lo + hi) / 2
+            continue
+        q = np.clip(p[j], lo, hi)
+        for i in range(1, n):
+            q[i] = max(q[i], q[i - 1] + apart)
+        q[-1] = min(q[-1], hi)
+        for i in range(n - 2, -1, -1):
+            q[i] = min(q[i], q[i + 1] - apart)
+        p[j] = q
+
+
 def stops(path, line, w):
     """Where traffic halts on a path: (metres along the line, point, direction, light). The best line at each light wins."""
     found = {}
@@ -128,7 +302,8 @@ def cut(key):
     centre = np.array([tx + 0.5, ty + 0.5]) * TILE_M
     pts = s["e_xy"].reshape(-1, 2) / 10 + centre
     spots, halts = [], []
-    out = {k: [] for k in ("n", "off", "stop_e", "stop_at", "stop_way", "stop_group", "stop_phase")}
+    field, origin = free(tx, ty)
+    out = {k: [] for k in ("n", "k", "off", "stop_e", "stop_at", "stop_way", "stop_group", "stop_phase")}
     at, known, km = 0, 0.0, 0.0
     for i, n in enumerate(s["e_n"]):
         raw = pts[at:at + n]
@@ -137,15 +312,39 @@ def cut(key):
         line = shapely.LineString(raw)
         if not flags & CAR or line.length < 1:
             out["n"] += [0, 0]
+            out["k"].append(0)
             continue
         oneway = not flags & BACK
         xy = stations(line, 8)
         ahead, back, real = lanes(xy, s["e_half"][i] / 10, oneway)
+        name = f"{key}:{i}"
+        if len(xy) > 1:
+            # Lanes past the middle between this road and the one beside it belong to that one
+            lo, hi = np.median(share(xy, name, s["e_half"][i] / 10, s["e_level"][i]), axis=0)
+            many, ahead, back = len(ahead), [o for o in ahead if lo < o < hi], [o for o in back if lo < o < hi]
+            if many and not ahead:
+                ahead = [(max(lo, -s["e_half"][i] / 10) + min(hi, s["e_half"][i] / 10)) / 2 if oneway else min(1.5, hi / 2)]
+            if not oneway and not back:
+                back = [max(-1.5, lo / 2)]
         if cls <= 5:
             km += line.length
             known += line.length * real
+        if flags & BRIDGE:
+            paths = np.array(ahead + back)[:, None]                     # decks are drawn from other lines
+        else:
+            paths, inside = follow(line, ahead + back, field, origin, oneway, (name, s["e_half"][i] / 10, s["e_level"][i]))
+            if inside > 4 and cls >= 5:
+                out["n"] += [0, 0]                                      # a driveway into a building
+                out["k"].append(0)
+                continue
+            if np.ptp(paths, axis=1).max() < .3:
+                paths = paths.mean(1, keepdims=True)
+        paths = np.clip(np.rint(paths * 10), -127, 127).astype(int)
         out["n"] += [len(ahead), len(back)]
-        out["off"] += [int(np.clip(round(o * 10), -127, 127)) for o in ahead + back]
+        out["k"].append(paths.shape[1])
+        out["off"] += paths.ravel().tolist()
+        mid = np.median(paths, axis=1) / 10
+        ahead, back = mid[:len(ahead)].tolist(), mid[len(ahead):].tolist()
         # Lines across the lanes of either direction, where a light faces that traffic
         t = np.gradient(xy, axis=0)
         t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
@@ -162,7 +361,7 @@ def cut(key):
         for name, v in (("e", i), ("at", round(d * 10)), ("way", int(w > 0)), ("group", cut.group[k]), ("phase", cut.phase[k])):
             out["stop_" + name].append(int(v))
         spots.append((*p, np.arctan2(*way)))
-    kinds = dict(n="u1", off="i1", stop_e="u2", stop_at="u2", stop_way="u1", stop_group="u2", stop_phase="u1")
+    kinds = dict(n="u1", k="u2", off="i1", stop_e="u2", stop_at="u2", stop_way="u1", stop_group="u2", stop_phase="u1")
     out["off"] = [o + 128 for o in out["off"]]
     kinds["off"] = "u1"
     return known, km, spots, {k: (kinds[k], v) for k, v in out.items()}
@@ -178,6 +377,7 @@ def main():
     # Traffic keeps out of the parking lots along the road, as if they were kerbs
     lots = shapely.get_exterior_ring(outlines()[0])
     lanes.tree = STRtree(np.concatenate([g[along], edge, lots]))
+    free.lots = STRtree(outlines()[0])
     lanes.kinds = np.r_[np.isin(code[along], list(MIDDLE)).astype(int), np.full(len(edge), 2), np.full(len(lots), 3)]
     # LTA draws stop lines as J, but at many junctions as another solid line, or only the dots of the crossing
     cross = np.isin(code, list(RANK)) & (shapely.length(g) < 30) & (shapely.length(g) > 2)
@@ -187,8 +387,9 @@ def main():
     cut.xy, cut.face, cut.group, cut.phase = xy[ground], face[ground], group[ground], phase[ground]
     cut.lights = STRtree(shapely.points(cut.xy))
     keys = json.loads((OUT / "nav" / "index.json").read_text())["tiles"]
+    every_road(keys)
     with multiprocessing.get_context("fork").Pool(4) as pool:
-        known, km, spots, files = zip(*pool.map(cut, keys, chunksize=4))
+        known, km, spots, files = zip(*pool.map(cut, keys, chunksize=2))
     print(f"lanes measured on {sum(known) / sum(km):.0%} of {sum(km) / 1000:.0f} km")
     at = np.array([s for part in spots for s in part])
     sources = [open_data(name, "Land Transport Authority", GOV[f], data_gov(GOV[f], f)[1]) for f, name in USED.items()]

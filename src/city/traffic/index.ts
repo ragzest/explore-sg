@@ -159,7 +159,7 @@ const open: Open = (city) => {
     if (!near) return;
     if ((load -= dt) <= 0) { load = 2; void net.load(x, y).catch(() => {}); }
     const rider = city.rider, reach = city.riding ? 350 : THREE.MathUtils.clamp(distance * 0.9, 350, 800), most = (city.riding ? 90 : MOST) * (city.lite ? 0.45 : 1);
-    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), [...(rider ? [{ ...rider, length: 4 }] : []), ...[...afoot.values()].flat().map((p) => ({ ...p, heading: 0, speed: 0, length: 0.6, afoot: true }))]);
+    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), [...(rider ? [{ ...rider, length: 4, width: 1.8 }] : []), ...[...afoot.values()].flat().map((p) => ({ ...p, heading: 0, speed: 0, length: 0.6, afoot: true }))]);
     for (const b of all) b.m.count = 0;
     n = t = lit = fine = 0;
     for (const v of flow.all) {
