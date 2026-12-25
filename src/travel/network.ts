@@ -267,7 +267,7 @@ export class NetworkCourse implements Course {
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
     const wrong = this.opts.oneWay && !(e.flags & (forward ? F.FWD : F.BACK));
     const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
-    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends, warning: ends ? 'The road ends here' : wrong ? 'Wrong way' : undefined };
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? 'The road ends here' : wrong ? 'Wrong way' : undefined };
   }
 
   /** Follows the road ahead, through junctions, taking the branch the user leans towards. */
@@ -307,6 +307,8 @@ export class NetworkCourse implements Course {
     let best = 0, room = free(0);
     // Behind something that drives the same way, or waits at a light: keep a distance. Bicycles may pass a queue
     const lead = hit as Partial<Mover> & Solid | null, same = lead?.kind ? Math.cos(lead.heading - at.heading) : 0, pace = same * (lead?.speed ?? 0);
+    // Unless it stands in the next lane and only sticks out a little
+    if (lead?.kind && !lead.parked && pace <= 1) for (const o of [0.5, -0.5, 0.9, -0.9]) if (free(o) === Infinity) return { ...g, x: g.x + nx * o, y: g.y + ny * o };
     if (pace > 1 || (same > 0.7 && !lead!.parked && body.width > 1.2 && lead!.w > 1.2)) {
       const gap = room - 2.5 - Math.max(0, pace) * 0.7;
       return { ...g, red: false, maxSpeed: Math.max(0, Math.min(g.maxSpeed, pace + (gap > 0 ? Math.sqrt(2 * body.brake * 0.3 * gap) : gap))), hold: true };
@@ -378,6 +380,7 @@ export class NetworkCourse implements Course {
           // Dead end: stop in time
           max = Math.min(max, Math.sqrt(2 * body.brake * 0.5 * Math.max(0, gone - 1.5)));
           aim ??= { x: q.x + Math.sin(h) * look, y: q.y + Math.cos(h) * look, maxSpeed: 0 };
+          if (gone < 4) { aim = { x: q.x + Math.sin(h) * look, y: q.y + Math.cos(h) * look, maxSpeed: 0, hold: true }; }
           break;
         }
         const limit = cap(on.e);

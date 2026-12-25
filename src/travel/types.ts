@@ -43,7 +43,7 @@ export interface Move {
   /** Short advice, such as 'Wrong way'. */
   warning?: string;
   /** Ran into something solid. */ struck?: boolean;
-  /** The road goes no further. */ end?: boolean;
+  /** The road goes no further, and one may turn round here. */ end?: boolean;
 }
 
 /** Help with steering while the user is not steering. */
