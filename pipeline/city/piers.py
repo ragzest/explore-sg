@@ -10,6 +10,7 @@ import shapely
 
 from common import publish
 from shore import drawn
+from space import Space
 
 from build import load, name_of
 from config import OVERTURE_RELEASE
@@ -140,6 +141,10 @@ def main():
                 if size > 1.2 and wet(x, y) and everything.contains(shapely.Point(x, y)):
                     items.append((x, y, face, RAIL, size))
     a = np.array(items, float)
+    # Nothing stands in a building or on a road. Only the outer edge of a deck keeps its piles and railing beside the road it carries
+    space, boat, at = Space(), np.isin(a[:, 3], (MOTOR, SAIL)), shapely.points(a[:, :2])
+    edge = np.isin(a[:, 3], (PILE, RAIL)) & (shapely.distance(shapely.boundary(shapely.union_all([p for q, p in decks if q != SOLAR], grid_size=.1)), at) < .7)
+    a = a[~(space.built(a[:, :2]) | space.road(a[:, :2]) & ~edge | boat & space.built(a[:, :2], 2))]
     print({n: int((a[:, 3] == k).sum()) for n, k in dict(piles=PILE, rails=RAIL, motor=MOTOR, sail=SAIL, guides=GUIDE).items()}, "decks", np.bincount([k for k, _ in decks]))
 
     xy, n, rings, kinds, turn = [], [], [], [], []
