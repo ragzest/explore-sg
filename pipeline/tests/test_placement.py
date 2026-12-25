@@ -14,7 +14,7 @@ MOST = {
     "roads-blocked": 0,
     "paths-walls": 0,
     "paths-water": 7,
-    "riders-water": 23,
+    "riders-water": 27,
     "traffic-stale": 0,
     "traffic-walls": 1178,
     "traffic-road": 7745,

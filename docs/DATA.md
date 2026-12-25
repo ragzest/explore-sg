@@ -159,7 +159,7 @@ python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/buslanes.py           # 90 s, after bus.py, nav.py, city/traffic.py and city/tunnels.py
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
-python pipeline/footing.py            # about 4 min, must follow nav.py, decks.py, streets.py and city/walkways.py: keeps riders off the water
+python pipeline/footing.py            # about 8 min, must follow nav.py, decks.py, streets.py and city/walkways.py: keeps riders off the water and out of footbridge stairs
 python pipeline/tours.py              # about 10 s, must follow footing.py: guided routes
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
 python -m pytest pipeline
