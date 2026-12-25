@@ -482,6 +482,10 @@ export class Engine {
     const gap = Math.hypot(v.x - c.x, v.y - c.y), hop = Math.max(0, gap * 0.9 - Math.max(c.dist, dist));
     this.flight = { t: 0, dur: THREE.MathUtils.clamp(1.1 + gap / 14000 + Math.abs(Math.log(dist / c.dist)) * 0.28, 1.1, 3.4), from: [c.x, c.y, Math.log(c.dist), c.polar, c.azimuth], to: [v.x, v.y, Math.log(dist), polar, az], hop };
   }
+  /** Stops drawing while something else covers the whole map. */
+  rest(on: boolean) { if (this.opts.still || this.disposed) return; this.last = performance.now(); this.renderer.setAnimationLoop(on ? null : () => this.tick()); }
+  /** Plays the opening again: the city grows out of the ground. */
+  rise() { if (this.born >= 0) { this.born = U.uTime.value; this.snap = true; } }
   reset() { this.clearSelection(); this.focusArea(null); this.flyTo({ ...HOME, dist: this.fit(HOME.dist) }); }
   north() { this.flyTo({ ...this.view, azimuth: 0 }); }
   zoom(f: number) { this.flyTo({ ...this.view, dist: this.view.dist * f }); }

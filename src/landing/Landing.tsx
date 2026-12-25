@@ -1,0 +1,98 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Time } from '../engine/palette';
+import { Icon } from '../ui/icons';
+import { Logo } from './Logo';
+import { TALL, WIDE } from './logo';
+import { Scene } from './scene';
+import './landing.css';
+
+export type Way = 'ride' | 'map';
+const clock = () => new Date().toLocaleTimeString('en-SG', { timeZone: 'Asia/Singapore', hour: 'numeric', minute: '2-digit' });
+/** What the sky is doing in Singapore right now. The sun sets close to seven all year. */
+export const skyNow = (): Time => {
+  const [h, m] = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Singapore' }).split(':').map(Number), t = h + m / 60;
+  return t >= 7 && t < 18.5 ? 'day' : (t >= 18.5 && t < 19.6) || (t >= 6.4 && t < 7) ? 'dusk' : 'night';
+};
+const SKIES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
+
+export function Landing({ ready, failed, time, setTime, onEnter, onGone }: { ready: boolean; failed: boolean; time: Time; setTime(t: Time): void; onEnter(w: Way): void; onGone(): void }) {
+  const root = useRef<HTMLDivElement>(null), back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), art = useRef<HTMLHeadingElement>(null), scene = useRef<Scene | null>(null);
+  const [tall, setTall] = useState(innerWidth / innerHeight < 0.95), [want, setWant] = useState<Way | null>(null), [phase, setPhase] = useState<'' | 'dive' | 'open'>(''), [now, setNow] = useState(clock);
+  const held = useRef(new Set<string>());
+  const cb = useRef({ onEnter, onGone }); cb.current = { onEnter, onGone };
+
+  const lay = useCallback(() => {
+    const s = scene.current, el = art.current, w = innerWidth, h = innerHeight, t = w / h < 0.95, l = t ? TALL : WIDE;
+    if (!s || !el) return;
+    setTall(t);
+    // The logo stands just above the rooftops, as large as the sky allows
+    const { roof } = s.resize(w, h), top = t ? h * 0.1 : Math.max(62, h * 0.09), k = Math.min((w * (t ? 0.88 : 0.84)) / l.w, (roof - top) / (l.h - 10));
+    const x = (w - l.w * k) / 2, y = t ? Math.min(roof - l.h * k, h * 0.13) : roof - (l.base + 15) * k;
+    Object.assign(el.style, { width: `${l.w * k}px`, height: `${l.h * k}px`, transform: `translate(${x}px, ${y}px)` });
+    const [dx, dy, dr] = l.dot;
+    s.setSun(x + dx * k, y + dy * k, dr * k);
+    root.current?.style.setProperty('--x', `${x + dx * k}px`); root.current?.style.setProperty('--y', `${y + dy * k}px`); root.current?.style.setProperty('--r', `${dr * k}px`);
+  }, []);
+
+  useLayoutEffect(() => {
+    const s = (scene.current = new Scene(back.current!, front.current!, time));
+    lay(); s.step(0); s.start();
+    addEventListener('resize', lay);
+    document.documentElement.dataset.landing = '';
+    return () => { s.stop(); removeEventListener('resize', lay); delete document.documentElement.dataset.landing; };
+    // The scene follows `time` in its own effect below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lay]);
+  useEffect(() => { scene.current?.setSky(time); }, [time]);
+  useEffect(() => { const i = setInterval(() => setNow(clock()), 5000); return () => clearInterval(i); }, []);
+
+  // A and D, or the arrows, ride along the bay
+  useEffect(() => {
+    const side = (k: string) => (/^(a|ArrowLeft)$/i.test(k) ? 'l' : /^(d|ArrowRight)$/i.test(k) ? 'r' : '');
+    const steer = () => { const h = held.current; scene.current?.steer((h.has('r') ? 1 : 0) - (h.has('l') ? 1 : 0)); };
+    const down = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) { e.preventDefault(); setWant((w) => w ?? 'ride'); }
+      if (side(e.key)) { e.preventDefault(); held.current.add(side(e.key)); steer(); }
+    };
+    const up = (e: KeyboardEvent) => { held.current.delete(side(e.key)); steer(); }, clear = () => { held.current.clear(); steer(); };
+    addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', clear); addEventListener('pointerup', clear); addEventListener('pointercancel', clear);
+    return () => { removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', clear); removeEventListener('pointerup', clear); removeEventListener('pointercancel', clear); };
+  }, []);
+  const press = (e: React.PointerEvent) => { const d = e.clientX > innerWidth / 2 ? 'r' : 'l'; held.current.add(d); scene.current?.steer(d === 'r' ? 1 : -1); };
+
+  // The red dot swallows the screen, then opens onto the real city
+  useEffect(() => {
+    if (!want || !ready || phase) return;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setPhase('dive');
+    setTimeout(() => {
+      cb.current.onEnter(want);
+      // Give the city a frame to draw before it is uncovered
+      requestAnimationFrame(() => setTimeout(() => { setPhase('open'); setTimeout(() => cb.current.onGone(), calm ? 60 : 950); }, 60));
+    }, calm ? 0 : 560);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [want, ready]);
+  useEffect(() => { if (failed) onGone(); }, [failed, onGone]);
+
+  const waiting = !!want && !ready;
+  return (
+    <div ref={root} className={`landing ${phase}`} data-sky={time} role="dialog" aria-label="Explore SG">
+      <canvas ref={back} aria-hidden />
+      <h1 ref={art} className="mark"><Logo tall={tall} /></h1>
+      <canvas ref={front} aria-hidden onPointerDown={press} />
+      <div className="sky">
+        <span>{now} in Singapore</span>
+        <div className="seg icons" role="radiogroup" aria-label="Time of day">
+          {SKIES.map(([t, icon, n]) => <button key={t} role="radio" aria-checked={time === t} aria-label={n} title={n} onClick={() => setTime(t)}><Icon name={icon} /></button>)}
+        </div>
+      </div>
+      <div className="go">
+        <button className="start" autoFocus disabled={waiting} onClick={() => setWant('ride')}>{waiting && want === 'ride' ? 'Raising the city…' : 'Start exploring'}</button>
+        <button className="over" disabled={waiting} onClick={() => setWant('map')}>{waiting && want === 'map' ? 'Raising the city…' : 'Open the map'}</button>
+      </div>
+      <p className="ways">{matchMedia('(pointer: coarse)').matches ? 'Press and hold either side to ride' : <><kbd>A</kbd><kbd>D</kbd> ride along the bay</>}</p>
+      <i className="iris" aria-hidden />
+    </div>
+  );
+}

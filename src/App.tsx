@@ -3,6 +3,8 @@ import type { Index, SearchEntry } from './data/schema';
 import { SearchIndex, type Hit } from './data/search';
 import { Engine, HOME, type Layer, type Status } from './engine/Engine';
 import type { DataKind, Mode, Time } from './engine/palette';
+import { Landing, skyNow, type Way } from './landing/Landing';
+import { Logo } from './landing/Logo';
 import { Card, type Selection } from './ui/Card';
 import { Icon } from './ui/icons';
 import { About, DataLegend, LayersPanel, PlacesPanel } from './ui/Panels';
@@ -13,13 +15,17 @@ const TIMES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk',
 const START: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
 const DATA = `${import.meta.env.BASE_URL}data/`;
 
+/** A shared view goes straight to the map; everyone else gets the title screen. */
+const OPENING = !location.hash && !new URLSearchParams(location.search).has('still');
+
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), labels = useRef<HTMLDivElement>(null), engine = useRef<Engine | null>(null);
   const [index, setIndex] = useState<Index | null>(null), [ready, setReady] = useState(false), [error, setError] = useState('');
   const [search, setSearch] = useState<SearchIndex | null>(null), searching = useRef(false);
-  const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>('day'), [kind, setKind] = useState<DataKind>('year');
+  const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>(OPENING ? skyNow : 'day'), [kind, setKind] = useState<DataKind>('year');
   const [layers, setLayers] = useState(START), [pop, setPop] = useState<'' | 'layers' | 'places'>(''), [about, setAbout] = useState(false);
   const [sel, setSel] = useState<Selection | null>(null), [status, setStatus] = useState<Status | null>(null), [hint, setHint] = useState(true);
+  const [landing, setLanding] = useState(OPENING);
   const selRef = useRef<Selection | null>(null);
   selRef.current = sel;
 
@@ -66,6 +72,26 @@ export default function App() {
     return () => { dead = true; engine.current?.dispose(); engine.current = null; };
   }, [goLabel]);
 
+  const enter = (way: Way) => {
+    const e = engine.current;
+    if (!e) return;
+    e.setTime(time); e.rest(false); e.rise();
+    if (way === 'ride') { e.flyTo({ x: 2600, y: -7600, dist: 5200, polar: 0.5, azimuth: 0.5 }, true); e.flyTo({ x: 2480, y: -8090, dist: 620, polar: 1.24, azimuth: -0.6 }); }
+    else e.reset();
+  };
+  // Nothing is drawn behind the title screen once the city is in memory
+  useEffect(() => {
+    if (!landing || !ready) return;
+    const t = setTimeout(() => engine.current?.rest(true), 1200);
+    return () => clearTimeout(t);
+  }, [landing, ready]);
+  useEffect(() => {
+    const open = () => setLanding(true);
+    addEventListener('explore-sg:title', open);
+    return () => removeEventListener('explore-sg:title', open);
+  }, []);
+  const gone = useCallback(() => setLanding(false), []);
+
   // Keep a shareable address of the current view
   useEffect(() => {
     if (!status || !engine.current) return;
@@ -77,7 +103,7 @@ export default function App() {
     if (location.hash !== next) history.replaceState(null, '', next);
   }, [status]);
   useEffect(() => { document.documentElement.dataset.time = time; }, [time]);
-  useEffect(() => { const t = setTimeout(() => setHint(false), 14000); return () => clearTimeout(t); }, []);
+  useEffect(() => { if (landing) return; const t = setTimeout(() => setHint(false), 14000); return () => clearTimeout(t); }, [landing]);
 
   const openSearch = () => {
     if (searching.current || !index) return;
@@ -95,18 +121,14 @@ export default function App() {
     else { e.clearSelection(); e.focusArea(null); setSel(null); e.flyTo({ x: h.x, y: h.y, dist: { h: 2600, w: 4200, g: 1500, r: 1300 }[h.kind] ?? 900, polar: 0.95 }); }
   };
   const close = () => { engine.current?.clearSelection(); engine.current?.focusArea(null); setSel(null); };
-  const far = !status || status.distance > 26000;
 
-  return (
-    <main className={`${mode} ${ready ? 'ready' : ''}`}>
+  return (<>
+    <main className={`${mode} ${ready ? 'ready' : ''}`} inert={landing}>
       <canvas ref={canvas} aria-label="3D map of Singapore" />
       {mode === 'mini' && <div className="tiltshift" aria-hidden />}
       <div ref={labels} className="labels" />
 
-      <header className={`brand ${far && ready ? '' : 'small'}`}>
-        <h1>Explore SG</h1>
-        <p>Singapore in miniature. Every block, where it really stands.</p>
-      </header>
+      <header className="brand"><button aria-label="Explore SG title screen" title="Title screen" onClick={() => setLanding(true)}><Logo /></button></header>
       <SearchBar index={search} onOpen={openSearch} onPick={onHit} />
 
       <nav className="panel dock" aria-label="View">
@@ -136,7 +158,7 @@ export default function App() {
       </div>
 
       {sel && index && <Card sel={sel} index={index} onClose={close} />}
-      {ready && hint && !sel && <p className="panel hint">{matchMedia('(pointer: coarse)').matches ? 'Drag to move, pinch to zoom, twist to turn. Tap any building.' : 'Drag to move, scroll to zoom, right-drag to turn. Click any building.'}</p>}
+      {ready && hint && !sel && !landing && <p className="panel hint">{matchMedia('(pointer: coarse)').matches ? 'Drag to move, pinch to zoom, twist to turn. Tap any building.' : 'Drag to move, scroll to zoom, right-drag to turn. Click any building.'}</p>}
 
       <footer className="credits">
         <span className="state">{error ? '' : !ready ? 'Raising the city…' : status?.pending ? 'Loading detail…' : `${index?.buildings.toLocaleString('en-SG')} buildings`}</span>
@@ -146,5 +168,6 @@ export default function App() {
       {about && index && <About index={index} close={() => setAbout(false)} />}
       {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
     </main>
-  );
+    {landing && <Landing ready={ready} failed={!!error} time={time} setTime={setTime} onEnter={enter} onGone={gone} />}
+  </>);
 }
