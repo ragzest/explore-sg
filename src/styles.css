@@ -143,6 +143,8 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 .tools { left: 50%; bottom: 22px; display: flex; align-items: center; gap: 2px; padding: 5px 5px 5px 7px; border-radius: 0 14px 14px 0; z-index: 3; }
 .tools .tool { height: 38px; } .tools::before { content: ''; width: 1px; height: 22px; background: var(--line); margin-right: 3px; }
 .tools .text { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px 0 9px; border-radius: 9px; font-weight: 600; white-space: nowrap; }
+/* Set while riding with the mouse at rest, see TravelBar.tsx */
+.trip .ways, .tools { transition: opacity 0.5s; } [data-quiet] .trip .ways:not(:focus-within), [data-quiet] .tools:not(:focus-within) { opacity: 0; pointer-events: none; }
 .tools .text:hover { background: var(--tint); }
 .tool[aria-pressed='true'] { background: var(--ink) !important; color: var(--paper) !important; }
 /* The readout sits straight on the city, so it stays out of the way */
