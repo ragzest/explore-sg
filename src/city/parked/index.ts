@@ -29,7 +29,7 @@ const colour = new THREE.Color();
 export function guest(x: number, y: number, heading: number, kind: number, wide: number, long: number, taken = false): Standing | null {
   if (!taken && chance(x, y, 1) > TAKEN[kind]) return null;
   const pick = chance(x, y, 2);
-  const name = kind === 1 ? 'bike' : kind === 2 ? HEAVY[Math.floor(pick * (long < 8.8 ? 3 : 5))] : kind === 3 ? 'trailer' : kind === 4 ? 'single' : wide < 2 || long < 4.6 ? 'hatch' : pick < 0.4 ? 'saloon' : pick < 0.72 ? 'suv' : pick < 0.88 ? 'hatch' : 'van';
+  const name = kind === 1 ? 'bike' : kind === 2 ? HEAVY[Math.floor(pick * (long < 8.8 ? 3 : 5))] : kind === 3 ? 'trailer' : kind === 4 ? 'single' : wide < 2 || long < 4.6 ? 'hatch' : pick < 0.3 ? 'saloon' : pick < 0.55 ? 'suv' : pick < 0.73 ? 'hatch' : pick < 0.9 ? 'mpv' : 'van';
   const paints = kind === 4 ? ['#eeeeec', '#c9ccd0', '#2d5fa3', '#7d1a1c'] : PAINTS[name], c = colour.set(paints[Math.floor(chance(x, y, 3) * paints.length)]);
   const aside = (chance(x, y, 4) - 0.5) * Math.max(0, wide - 1.9) * 0.6, along = (chance(x, y, 5) - 0.5) * 0.3, askew = (chance(x, y, 6) - 0.5) * (kind === 1 ? 0.12 : 0.045);
   return { name: name === 'bike' ? 'parked' : name, x: x + Math.cos(heading) * aside + Math.sin(heading) * along, y: y - Math.sin(heading) * aside + Math.cos(heading) * along, heading: heading + askew, colour: [c.r, c.g, c.b], tone: chance(x, y, 7) };
