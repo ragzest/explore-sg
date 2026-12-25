@@ -52,7 +52,7 @@ All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 
 ## Terrain
 
-`pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level. The Singapore River, Kallang, Geylang and Rochor waterways are one sheet of water behind the Marina Barrage, so the ground under and beside them is set to 0.5 m.
+`pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and lakes are laid flat: every pond, quarry lake and reservoir over 2,000 m² gets one level, which is an estimate from the low part of its surface. The banks beside it follow on the 60 m grid, so quarry cliffs come out as steep slopes. About one lake in five still tilts by up to 7 m at an edge, where it shares a grid cell with the sea or with another lake across a dam. The Singapore River, Kallang, Geylang and Rochor waterways are one sheet of water behind the Marina Barrage, so the ground under and beside them is set to 0.5 m.
 
 Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Rail lies on the ground or at a fixed height above it.
 

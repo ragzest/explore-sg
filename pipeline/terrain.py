@@ -10,6 +10,7 @@ import rasterio
 import scipy.ndimage as ndi
 import scipy.sparse as sp
 import scipy.sparse.linalg as spl
+import shapely
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, reproject
@@ -192,6 +193,48 @@ def settle(h, exact, tol=1.0, step=4):
     return out, flat
 
 
+def still(ov):
+    """Outlines of water that lies still: ponds, quarry lakes and reservoirs, but not canals and rivers, which may slope."""
+    for i, rings in packed_polygons(ov, "a"):
+        if ov["a_kind"][i] == WATER:
+            p = shapely.make_valid(shapely.Polygon(rings[0], rings[1:]))
+            if p.area > 2000 and (p.area / p.length > 22 or p.area * 4 * np.pi / p.length ** 2 > .1):
+                yield p
+
+
+def level_lakes(h, flat, lakes, step=4):
+    """Lays every lake flat: all four corners of each cell it touches get one height, a low one, because the surface model
+    and the contours see the banks and the cliffs above the water. Changes h and flat."""
+    before, x, y = h.copy(), X0 + np.arange(W) * TERRAIN_M, Y1 - np.arange(H) * TERRAIN_M
+    done = np.zeros(h.shape, bool)
+    lakes = sorted(lakes, key=lambda p: -p.area)     # where two meet, the larger one wins
+    for p in lakes:
+        a, b, c, d = p.bounds
+        j0, j1, i0, i1 = int((a - X0) // TERRAIN_M), int((c - X0) // TERRAIN_M), int((Y1 - d) // TERRAIN_M), int((Y1 - b) // TERRAIN_M)
+        j, i = (v.ravel() for v in np.meshgrid(np.arange(j0, j1 + 1), np.arange(i0, i1 + 1)))
+        ok = (i >= 0) & (j >= 0) & (i < H - 1) & (j < W - 1)
+        i, j = i[ok], j[ok]
+        shapely.prepare(p)
+        wet = shapely.intersects(p, shapely.box(x[j], y[i + 1], x[j + 1], y[i]))
+        i, j = i[wet], j[wet]
+        if not len(i):
+            continue
+        gx, gy = np.meshgrid(np.arange(a, c, 15), np.arange(b, d, 15))
+        inside = shapely.contains_xy(p, gx.ravel(), gy.ravel())
+        rows, cols = np.r_[i, i + 1, i, i + 1], np.r_[j, j, j + 1, j + 1]
+        seen = ndi.map_coordinates(before, [(Y1 - gy.ravel()[inside]) / TERRAIN_M, (gx.ravel()[inside] - X0) / TERRAIN_M], order=1) if inside.any() else before[rows, cols]
+        level, met = round(max(.5, float(np.percentile(seen, 10))), 1), h[rows, cols][done[rows, cols]]
+        if len(met) and abs(met - level).min() < 4:  # one sheet of water, mapped in pieces
+            level = met[abs(met - level).argmin()]
+        free = (before[rows, cols] > 0) & ~done[rows, cols]          # the sea stays at 0
+        h[rows[free], cols[free]] = level
+        done[rows[free], cols[free]] = True
+    for r, c in {(r, c) for i, j in zip(*np.nonzero(np.abs(h - before) > .01)) for r in {i // step, (i - 1) // step} for c in {j // step, (j - 1) // step}}:
+        if 0 <= r < flat.shape[0] and 0 <= c < flat.shape[1]:
+            b = h[r * step:r * step + step + 1, c * step:c * step + step + 1]
+            flat[r, c] = np.ptp(b) < .01
+
+
 def main():
     _, ov = unpack((OUT / "overview.bin").read_bytes())
     index = json.loads((OUT / "index.json").read_text())
@@ -228,6 +271,7 @@ def main():
     h = np.where(land, np.maximum(h, .5), 0)
     h[level] = RIVER_M
     h, flat = settle(h, level)
+    level_lakes(h, flat, still(ov))
     dm = np.rint(h * 10).astype(int)
     (OUT / "terrain.bin").write_bytes(pack({
         "grid": ("i4", [X0, Y1, TERRAIN_M, W, H]),
