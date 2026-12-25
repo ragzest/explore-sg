@@ -116,13 +116,13 @@ export function buildTrack(s: Sections, material: THREE.Material) {
 function pier(b: Build, x: number, y: number, heading: number, lift: number, wide: number, light: boolean) {
   const sx = Math.cos(heading), sy = -Math.sin(heading), fx = Math.sin(heading), fy = Math.cos(heading);
   const cap = lift - (light ? 1.75 : 2.5), w = light ? 0.65 : 0.95, d = light ? 0.6 : 0.85, top = Math.max(w, wide / 2 - (light ? 1.2 : 1.6));
-  const rings: [number, number, number][] = [[w, d, -1], [w, d, Math.max(0.5, cap - 1.7)], [top, d * 1.05, cap - 0.3], [top, d * 1.05, cap + 0.05]];
+  const rings: [number, number, number][] = [[w, d, -0.05], [w, d, Math.max(0.5, cap - 1.7)], [top, d * 1.05, cap - 0.3], [top, d * 1.05, cap + 0.05]];
   // Eight sides: a rectangle with its corners cut
   const shape = (hw: number, hd: number) => { const c = Math.min(hw, hd) * 0.4; return [[-hw + c, -hd], [hw - c, -hd], [hw, -hd + c], [hw, hd - c], [hw - c, hd], [-hw + c, hd], [-hw, hd - c], [-hw, -hd + c]]; };
   const ids = rings.map(([hw, hd, h]) => shape(hw, hd).map(([u, v]) => b.add(x + sx * u + fx * v, h, y + sy * u + fy * v, [u, 4, 0, 0], [1, 1, 1, 0])));
   for (let k = 0; k < 3; k++) for (let i = 0; i < 8; i++) b.quad(ids[k][i], ids[k][(i + 1) % 8], ids[k + 1][i], ids[k + 1][(i + 1) % 8], 'near');
   // The drain pipe down one side
-  const pipe = [[-0.1, 0], [0, 0.16], [0.1, 0]].map(([u, v]) => [-1, cap - 1.7].map((h) => b.add(x + sx * u + fx * (d + v), h, y + sy * u + fy * (d + v), [u, 4, FACE.PIPE, 0], [1, 1, 1, 0])));
+  const pipe = [[-0.1, 0], [0, 0.16], [0.1, 0]].map(([u, v]) => [-0.05, cap - 1.7].map((h) => b.add(x + sx * u + fx * (d + v), h, y + sy * u + fy * (d + v), [u, 4, FACE.PIPE, 0], [1, 1, 1, 0])));
   for (const i of [0, 1]) b.quad(pipe[i][0], pipe[i + 1][0], pipe[i][1], pipe[i + 1][1], 'near');
   for (let k = 0; k < 2; k++) for (let i = 0; i < 8; i += 2) b.quad(ids[k][i], ids[k][(i + 2) % 8], ids[k + 1][i], ids[k + 1][(i + 2) % 8], 'far');
 }
