@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { patch } from '../engine/materials';
+import { matters, type Solid } from '../travel/solids';
 
 type V2 = readonly [number, number];
 type V3 = readonly [number, number, number];
@@ -20,6 +21,8 @@ export class Builder {
   private shine = 0;
   /** Corners at height 0 stand on their own ground instead of the anchor's. */
   private feet = false;
+  /** Boxes that a rider would run into. See src/travel/solids.ts. */
+  private solids: Solid[] = [];
   constructor(private cx: number, private cy: number) {}
 
   /** Following shapes stand on the ground at this point. */
@@ -52,6 +55,7 @@ export class Builder {
   }
   /** An upright box around a point: `w` along the heading's right hand, `d` along the heading, from z0 to z1. No underside. */
   box(x: number, y: number, heading: number, w: number, d: number, z0: number, z1: number, under = false) {
+    if (matters(z0, z1)) this.solids.push({ x, y, heading, w, l: d, z0, z1 });
     const f = [Math.sin(heading), Math.cos(heading)], r = [f[1], -f[0]];
     const q = (i: number, j: number, z: number): V3 => [x + r[0] * i * w / 2 + f[0] * j * d / 2, y + r[1] * i * w / 2 + f[1] * j * d / 2, z];
     for (const [i, j, k, l, n] of [[1, 1, -1, 1, f], [-1, -1, 1, -1, [-f[0], -f[1]]], [1, -1, 1, 1, r], [-1, 1, -1, -1, [-r[0], -r[1]]]] as [number, number, number, number, number[]][])
@@ -74,7 +78,7 @@ export class Builder {
     g.computeBoundingSphere(); g.boundingSphere!.radius += 800; // the ground is added in the shader
     const m = new THREE.Mesh(g, material);
     m.position.set(this.cx, 0, -this.cy);
-    m.userData.own = true; m.customDepthMaterial = depth; m.castShadow = shadow; m.receiveShadow = true;
+    m.userData.own = true; m.userData.solids = this.solids; m.customDepthMaterial = depth; m.castShadow = shadow; m.receiveShadow = true;
     return m;
   }
 }
