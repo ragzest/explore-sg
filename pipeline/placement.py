@@ -27,7 +27,7 @@ CITY = PUBLIC / "city"
 SLACK = .3                     # metres that an outline may be out
 LOW = 3.5                      # a building part that starts above this leaves room below
 CANOPY, SHELTER = 20, 12       # b_style and b_cat of roofs on posts
-CAR, BRIDGE = 1, 16            # e_flags
+CAR, BIKE, FWD, BACK, BRIDGE = 1, 2, 4, 8, 16            # e_flags
 WATER = 5
 CAR_HALF, BUS_HALF = .9, 1.25
 
@@ -317,6 +317,37 @@ def streets():
     return line[((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0)]
 
 
+@cache
+def riding():
+    """The line that a bicycle keeps to on public roads at street level, 1 m inside the edge: a point about every 5 m. As `NetworkCourse` in src/travel/network.ts does."""
+    out = []
+    for at, s in files(OUT / "nav"):
+        n = s["e_n"].astype(int)
+        xy, room = s["e_xy"].reshape(-1, 2) / 10 + at, s["e_room"] / 10
+        edge = np.repeat(np.arange(len(n)), n)
+        i = np.flatnonzero(edge[1:] == edge[:-1])
+        flags, way = s["e_flags"].astype(int)[edge[i]], xy[i + 1] - xy[i]
+        long = np.hypot(*way.T)
+        use = ((flags & BIKE) > 0) & ((flags & BRIDGE) == 0) & (s["e_level"][edge[i]] == 5) & (s["e_cls"][edge[i]] <= 5) & (long > .5)
+        i, flags, way, long = i[use], flags[use], way[use], long[use]
+        left = np.column_stack([-way[:, 1], way[:, 0]]) / long[:, None]
+        many = np.ceil(long / 5).astype(int)
+        own = np.repeat(np.arange(len(i)), many)
+        step = np.arange(len(own)) - np.repeat(np.cumsum(many) - many, many)
+        for bit, side in ((FWD, 1), (BACK, -1)):
+            on = (flags[own] & bit) > 0
+            k, t = own[on], (step[on] + .5) / many[own[on]]
+            half = room[i[k]] + (room[i[k] + 1] - room[i[k]]) * t
+            out.append(xy[i[k]] + way[k] * t[:, None] + left[k] * (side * np.maximum(half - 1, 0))[:, None])
+    return shapely.points(np.concatenate(out))
+
+
+def uncovered(point, polys):
+    out = np.ones(len(point), bool)
+    out[STRtree(polys).query(point, predicate="intersects")[0]] = False
+    return point[out], np.ones(out.sum())
+
+
 def ground_paths():
     line, flags, *_ = network()
     return line[(flags & BRIDGE) == 0]
@@ -335,6 +366,7 @@ CHECKS = {
     "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
     "riders-water": ("roads and paths where a rider or driver could get over water, off a deck, or into the stairs or piers of a footbridge, over 3 m", 3, adrift),
+    "riders-road": ("points, one every 5 m, where a bicycle at the edge of the road is off the asphalt", 0, lambda: uncovered(riding(), asphalt())),
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
     "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),
