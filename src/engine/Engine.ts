@@ -67,6 +67,8 @@ export class Engine {
   private failed = new Set<number>();
   private layers: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
   private roadMeshes: THREE.Object3D[] = [];
+  /** Parts of the island-wide layers, with how far off they are still worth drawing on a road trip */
+  private pieces: { o: THREE.Mesh; x: number; z: number; reach: number }[] = [];
   private streets?: StreetLayer;
   private rail = new THREE.Group();
   private borders = new THREE.Group();
@@ -184,7 +186,7 @@ export class Engine {
     sea.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(14), 1));
     flat(sea, this.mat.ground, -20);
     loadWater(this.url('shore.webp'));
-    const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number) => {
+    const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number, reach = Infinity) => {
       const whole = geometry(m), out: THREE.Mesh[] = [];
       for (const c of parts) {
         const g = new THREE.BufferGeometry();
@@ -194,17 +196,18 @@ export class Engine {
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + land.max * 5);
         const o = flat(g, material, order);
         o.frustumCulled = true;
+        if (reach < Infinity) this.pieces.push({ o, x: c.centre[0], z: c.centre[2], reach: reach + c.radius });
         out.push(o);
       }
       return out;
     };
     split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
-    split(o.ground, o.groundChunks, this.mat.ground, -17);
-    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10));
+    split(o.ground, o.groundChunks, this.mat.ground, -17, 8000);
+    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, 5000), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
     // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
-    const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
+    const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9, 2500), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
-    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8));
+    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8, 2500));
     o.solids.forEach((s, i) => {
       if (!s) { this.far.push(null); return; }
       const m = this.solidMesh(geometry(s), i);
@@ -415,13 +418,15 @@ export class Engine {
 
   private get afloat() { return this.travel.active && this.travel.mode?.id === 'boat'; }
 
-  /** Simplified buildings stand in for tiles that are not loaded. On a road, those past the haze are left out. */
+  /** Simplified buildings stand in for tiles that are not loaded. On a road, what is too far off to see between the buildings is left out. */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, limit = this.travel.active && !this.afloat ? 8000 : Infinity;
+    const s = this.index.tileSize, c = this.camera.position, road = this.travel.active && !this.afloat, limit = road ? 8000 : Infinity;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
       if (m) m.visible = !this.tiles.has(i) && Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z) < limit;
     });
+    // By layer, because `visible` belongs to the switches in the panel
+    for (const p of this.pieces) p.o.layers.set(road && Math.hypot(p.x - c.x, p.z - c.z) > p.reach ? 31 : 0);
   }
 
   private stream() {
