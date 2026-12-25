@@ -5,9 +5,10 @@ boxes 7 m high, some of them with a foot in the bus lane. Here
 - an outline where the app draws a bus stop goes, because the stop has its own shelter;
 - other small nameless ones at the kerb become low open roofs, an estimate;
 - what hangs in the air with nothing below comes down first, see grounded();
-- whatever still stands on a lane is cut back to the kerb, and goes if hardly anything is left.
-The lanes are the drawn road surface along the centre line of a public street, and the strip that vehicles use. Driveways and
-roads under a building do not count. Edits public/data/tiles in place and changes nothing when run again.
+- whatever still stands on a lane is cut back to the kerb, and goes if hardly anything is left or if its name says that it is temporary.
+The lanes are the drawn road surface along the centre line of a public street, the strip that vehicles use, and the asphalt under
+the line that a bus or a car drives, see driven(). Driveways and roads under a building do not count. Edits public/data/tiles in
+place and changes nothing when run again.
 """
 import collections
 import json
@@ -25,6 +26,7 @@ from container import unpack
 
 sys.path.insert(0, str(ROOT / "pipeline" / "city"))
 from nearroads import carriageways  # noqa: E402
+from placement import BUS_HALF, CAR_HALF, asphalt, buses, lanes as car_lanes  # noqa: E402
 
 CAR, STREET_LEVEL, BRIDGE, SMALLEST_STREET = 1, 5, 16, 5     # as in nav.py
 CLEAR_M = 4            # what starts higher than this can be driven under
@@ -55,6 +57,13 @@ def lanes():
     wide = shapely.buffer(np.array(line, object), np.array(half) + BAY_M, cap_style="flat")
     c, d = STRtree(drawn).query(wide, predicate="intersects")
     return np.concatenate([shapely.intersection(strips[a], drawn[b]), core]), np.concatenate([shapely.intersection(wide[c], drawn[d]), core])
+
+
+def driven():
+    """The asphalt under the lines that buses and cars drive, which run nearer to the kerb than the centre line tells."""
+    path = np.concatenate([shapely.buffer(buses(), BUS_HALF, cap_style="flat"), shapely.buffer(car_lanes(), CAR_HALF, cap_style="flat")])
+    a, b = STRtree(asphalt()).query(path, predicate="intersects")
+    return shapely.intersection(path[a], asphalt()[b])
 
 
 def shelters():
@@ -108,6 +117,8 @@ def settle(o, meta, road, stop):
         return []
     if road is None or o.g.intersection(road).area < LEAST:
         return [o]
+    if "temporary" in meta.get("n", "").lower():     # site offices of a road that has since been built
+        return []
     left = O.tidy(shapely.difference(o.g, road.buffer(.3), grid_size=.1), .1)
     if nameless(o, meta) or not left:
         left = [p for p in left if p.area > 4]
@@ -117,10 +128,13 @@ def settle(o, meta, road, stop):
     return [open_roof(o.but(p)) if small else o.but(p) for p in left]
 
 
-def once(solids, meta, lanes_near, bays_near, stops_near, count):
+def once(solids, meta, lanes_near, driven_near, bays_near, stops_near, count):
     """One round over the buildings of a tile. Returns what they become."""
     g = np.array([o.g for o in solids], object)
     near, beside = lanes_near(g), stops_near(g)
+    for k, found in driven_near(g).items():
+        if solids[k].look["b_style"] != S.CANOPY and solids[k].look["b_cat"] != H.SHELTER:     # traffic passes under a roof on posts
+            near[k] = near.get(k, []) + found
     for k, found in bays_near(g).items():
         if solids[k].look["b_style"] == S.CANOPY or is_small(solids[k], meta[solids[k].key]):
             near[k] = found             # its posts would stand in the bay
@@ -154,13 +168,14 @@ def finder(things, **how):
 
 def main():
     on_lane, in_bay = (finder(g, predicate="intersects") for g in lanes())
+    on_path = finder(driven(), predicate="intersects")
     at_stop, count = finder(shelters(), predicate="dwithin", distance=STOP_M), collections.Counter()
     for i, (tx, ty, *_) in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
         path, at = OUT / "tiles" / f"{i}.bin", np.array([(tx + .5) * TILE_M, (ty + .5) * TILE_M])
         s, meta = unpack(path.read_bytes())[1], json.loads((OUT / "tiles" / f"{i}.json").read_text())
         first = solids = O.read(s, 10, at, lambda k, s=s: int(s["b_id"][k]), 0, False)
         for _ in range(6 if solids else 0):         # what goes may have been all that held up its neighbour
-            out = once(solids, meta, on_lane, in_bay, at_stop, count)
+            out = once(solids, meta, on_lane, on_path, in_bay, at_stop, count)
             if out == solids:
                 break
             solids = out
