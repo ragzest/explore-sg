@@ -55,7 +55,7 @@ const maps = new WeakMap<object, { ready: Promise<Tunnels>; now?: Tunnels }>();
 function entry(ctx: Pick<Context, 'index' | 'url'>) {
   let e = maps.get(ctx.index);
   if (!e) {
-    const made: { ready: Promise<Tunnels>; now?: Tunnels } = (e = { ready: loadContainer(ctx.url('../city/tunnels/roads.bin')).then((s) => (made.now = new Tunnels(s))) });
+    const made: { ready: Promise<Tunnels>; now?: Tunnels } = (e = { ready: loadContainer(ctx.url(`../${__CITY__}/tunnels/roads.bin`)).then((s) => (made.now = new Tunnels(s))) });
     made.ready.catch(() => maps.delete(ctx.index));
     maps.set(ctx.index, made);
   }
