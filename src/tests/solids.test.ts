@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { hulls } from '../city/airport/aircraft';
+import { Ahead } from '../travel/ahead';
 import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, type Edge } from '../travel/network';
+import { Path } from '../travel/path';
 import { depth, solids, type Mover, type Solid } from '../travel/solids';
 
 const car = MODES.find((m) => m.id === 'car')!.body, bike = MODES.find((m) => m.id === 'bicycle')!.body;
@@ -77,6 +79,17 @@ describe('solid things on the road', () => {
     }
     expect(near).toBeGreaterThan(0.3); expect(pace).toBeGreaterThan(5); expect(pace).toBeLessThan(7);
   });
+  it('waits at the line for a red light, and goes on when it is green', async () => {
+    const net = road(4); net.stops = () => [{ at: 200, way: 1, group: 0, phase: 1 }]; // red for the first 32 s
+    const course = new NetworkCourse(net, F.CAR, { oneWay: true }), c: Craft = { ...(await course.place(0, 60, 0))!, speed: 0, steer: 0, side: 0 };
+    let said = '';
+    for (let t = 0; t < 45; t += 0.02) {
+      net.clock = t;
+      said = step(c, { throttle: 1, brake: 0, steer: 0 }, car, course, 0.02).warning ?? said;
+      if (t < 31.9) expect(c.y + car.length / 2).toBeLessThan(200.1); if (t > 28 && t < 31) expect(c.y).toBeGreaterThan(192);
+    }
+    expect(said).toBe('Red light'); expect(c.y).toBeGreaterThan(230);
+  });
   it('lists the vehicle of the user, but does not hold it against itself', () => {
     const src = (_x: number, _y: number, _r: number, see: (m: Mover) => void) => see({ ...box(0, 0), id: 'me', kind: 'car', speed: 0 });
     solids.moving.add(src); undo.push(() => { solids.moving.delete(src); solids.movers.length = 0; });
@@ -89,4 +102,41 @@ describe('solid things on the road', () => {
     off(); off();
     expect(solids.size).toBe(before); expect(solids.near(0, 0, 5).size).toBe(0);
   });
+});
+
+describe('solid things on a guided trip', () => {
+  const trip = (body: typeof car, things: Solid[], mover?: Mover, seconds = 40, then?: (t: number) => void) => {
+    undo.push(solids.add(things));
+    const src = (_x: number, _y: number, _r: number, see: (m: Mover) => void) => { if (mover) see(mover); };
+    solids.moving.add(src); undo.push(() => { solids.moving.delete(src); solids.movers.length = 0; });
+    const path = new Path({ id: 'a', name: 'a', points: [0, 0, 0, 300], speed: 10 } as never, body), ahead = new Ahead(), all = mover ? [...things, mover] : things;
+    let s = 5, v = 0, deep = 0;
+    for (let t = 0; t < seconds; t += 0.02) {
+      then?.(t); if (mover) { mover.y += mover.speed * 0.02; solids.refresh(0, s); }
+      v += Math.max(-body.brake * 0.02, Math.min(body.accel * 0.014, Math.min(10, ahead.look(path, s, v, body, 0, 0.02)) - v)); v = Math.max(0, v); s += v * 0.02;
+      deep = Math.max(deep, depth(all, ahead.pose(path, s, ahead.aside, body), body));
+    }
+    return { s, v, deep, aside: ahead.aside };
+  };
+  it('goes round a parked car and comes back to its line', () => {
+    for (const body of [car, bike]) {
+      const r = trip(body, [box(-1.2, 100)]);
+      expect(r.deep).toBeLessThan(0.05); expect(r.s).toBeGreaterThan(200); expect(Math.abs(r.aside)).toBeLessThan(0.1);
+    }
+  });
+  it('waits behind a queue and goes on with it', () => {
+    const queue: Mover = { ...box(0, 80), id: 1, kind: 'car', speed: 0 };
+    let held = 0;
+    const r = trip(car, [], queue, 30, (t) => { if (t > 11) queue.speed = 8; else held = t; });
+    expect(held).toBeGreaterThan(10); expect(r.deep).toBe(0); expect(r.s).toBeGreaterThan(150);
+  });
+  it('is never stuck for good', () => {
+    expect(trip(car, [box(0, 80, 30, 3)], undefined, 120).s).toBeGreaterThan(200);
+  });
+});
+
+it('a search that reaches kilometres away stays small', () => {
+  const t = performance.now();
+  for (let i = 0; i < 50; i++) solids.near(0, 0, 30000);
+  expect(performance.now() - t).toBeLessThan(500);
 });

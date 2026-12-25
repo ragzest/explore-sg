@@ -803,7 +803,7 @@ export class Engine {
   }
 
   tick(fixed?: number) {
-    const at0 = performance.now(), real = (at0 - this.last) / 1000, dt = fixed ?? Math.min(real, 0.05);
+    const at0 = performance.now(), real = (at0 - this.last) / 1000, dt = fixed ?? THREE.MathUtils.clamp(real, 0, 0.05);
     this.last = at0;
     this.frame++;
     if (!fixed) this.adapt(real);

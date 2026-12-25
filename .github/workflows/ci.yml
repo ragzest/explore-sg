@@ -14,6 +14,8 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+      # Fails when traffic or people leave their place or pass through each other more often than before
+      - run: node tools/ride-audit.mjs
       - run: npm run build
       # Fails when a ride would hang: shaders waited for, long scripts, too much to draw
       - run: npm install --no-save playwright@1 && npx playwright install --with-deps --only-shell chromium

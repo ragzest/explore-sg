@@ -16,7 +16,7 @@ from shapely.geometry import Polygon
 from common import OUT_LAND, data_gov, open_data, publish, scene
 from config import RAW, ROOT, TILE_M
 from container import unpack
-from nearroads import Roads
+from nearroads import Roads, carriageways
 from tanks import DATA, rings
 
 FRAME, HOARDING, CRANE = range(3)
@@ -142,6 +142,12 @@ def main():
     lines = shapely.linestrings([(c, d) for c, d, _ in pieces])
     bad = np.zeros(len(lines), bool)
     bad[roads.tree.query(lines, predicate="dwithin", distance=4.5)[0]] = True
+    # Some roads are not in the network but are drawn, so test the carriageway itself as well
+    where = shapely.get_coordinates(shapely.centroid(lines))
+    for mid, road in carriageways():
+        near = np.flatnonzero((np.abs(where - mid) < TILE_M / 2 + 20).all(1))
+        if len(road) and len(near):
+            bad[near[STRtree(road).query(lines[near], predicate="dwithin", distance=.4)[0]]] = True
     bad[stands.query(lines, predicate="intersects")[0]] = True
     bad |= ~shapely.contains(land, lines)
     # Neighbouring sites share an edge: one fence is enough
