@@ -29,8 +29,10 @@ export interface Vehicle extends Thing {
 }
 const W = 9;
 export const STRIDE = W;
-/** Metres sideways for every metre forward when moving over, and how far a vehicle may leave the middle of its lane without using another. */
-const SLANT = 0.4, SPARE = 0.4;
+/** How far a vehicle may leave the middle of its lane without using another. */
+const SPARE = 0.4;
+/** Metres to the side for each metre ahead. At walking pace drivers turn the wheel further, to get out from close behind something. */
+const slant = (v: Vehicle) => 0.4 + 0.35 * Math.max(0, 1 - v.speed / 3);
 /** How far ahead vehicles look: so many points, farther apart at speed. */
 const AHEAD = 15, Q = 5;
 /** Roads shorter than this are pieces of a junction, in metres. */
@@ -266,7 +268,7 @@ export class Traffic {
     while ((v.at + 2) * W < P.length && P[(v.at + 1) * W + 3] < v.s) v.at++;
     const i = v.at * W, l = P[i + W + 3] - P[i + 3] || 1, t = (v.s - P[i + 3]) / l;
     if (t > 1.0001 && (v.at + 2) * W >= P.length) return false;
-    const shift = SLANT * v.speed * dt, ux = (P[i + W + 1] - P[i + 1]) / l, uy = (P[i] - P[i + W]) / l;
+    const shift = slant(v) * v.speed * dt, ux = (P[i + W + 1] - P[i + 1]) / l, uy = (P[i] - P[i + W]) / l;
     v.aside += Math.max(-shift, Math.min(shift, v.want - v.aside)); v.below = P[i + 8] > 0;
     const fx = P[i] + (P[i + W] - P[i]) * t + ux * v.aside, fy = P[i + 1] + (P[i + W + 1] - P[i + 1]) * t + uy * v.aside, fz = P[i + 2] + (P[i + W + 2] - P[i + 2]) * t;
     // The back wheels are towed by the front ones, which gives a natural line through bends
@@ -386,6 +388,8 @@ export class Traffic {
       const free = (b: Thing) => {
         if (b === v || b === o || Math.hypot(b.x - x, b.y - y) > 200) return true;
         const q = seen(b), room = (v.width! + (b.width ?? 0.6)) / 2 + 0.3, half = (b.length + v.length) / 2;
+        // Whoever stands behind lets this one go first. A queue would hold itself up for good otherwise
+        if (q.same > 0.7 && q.f < -half && b.speed < 0.5) return true;
         // Nobody stands just beyond it, where this one wants to come back
         if (Math.abs(q.r) < room && q.f > f && q.f < past + half + 1 && b.speed < 3) return false;
         if (Math.abs(q.r - to) > room + (b.afoot ? 1 : 0)) return Math.abs(q.same) > 0.7 || b.speed < 0.5 || Math.abs(q.f) > far || Math.abs(q.r) > 10 + b.speed * 2;
@@ -397,14 +401,14 @@ export class Traffic {
   }
   /** Notes the way ahead of a vehicle's nose. */
   private ahead(v: Vehicle) {
-    const P = v.path, out = v.way, nose = v.length * 0.2;
+    const P = v.path, out = v.way, nose = v.length * 0.2, turn = slant(v);
     v.step = Math.max(2, Math.min(6, v.speed * 0.3));
     for (let k = 0, i = v.at; k < AHEAD; k++) {
       const s = v.s + nose + k * v.step;
       while ((i + 2) * W < P.length && P[(i + 1) * W + 3] < s) i++;
       const a = i * W, l = P[a + W + 3] - P[a + 3] || 1, t = (s - P[a + 3]) / l, q = k * Q;
       out[q] = P[a] + (P[a + W] - P[a]) * t; out[q + 1] = P[a + 1] + (P[a + W + 1] - P[a + 1]) * t; out[q + 4] = P[a + W + 5];
-      out[q + 2] = v.aside + Math.max(-SLANT * k * v.step, Math.min(SLANT * k * v.step, v.want - v.aside));
+      out[q + 2] = v.aside + Math.max(-turn * k * v.step, Math.min(turn * k * v.step, v.want - v.aside));
       if (out[q + 2]) { const f = out[q + 2] / Math.hypot(P[a + W] - P[a], P[a + W + 1] - P[a + 1]); out[q] += (P[a + W + 1] - P[a + 1]) * f; out[q + 1] -= (P[a + W] - P[a]) * f; }
       if (k) { const dx = out[q] - out[q - Q], dy = out[q + 1] - out[q - Q + 1], n = Math.hypot(dx, dy) || 1; out[q - Q + 2] = dx / n; out[q - Q + 3] = dy / n; out[q + 2] = dx / n; out[q + 3] = dy / n; }
     }
