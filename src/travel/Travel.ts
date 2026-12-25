@@ -53,6 +53,8 @@ export class Travel {
   get active() { return !!this.mode; }
   /** Where the craft is now. */
   get pose(): Pose { return this.craft; }
+  /** Code of the stop where the craft is waiting. */
+  get calling() { const g = this.guided; return g && g.wait > 0 ? g.path.stops[g.stop]?.code : undefined; }
 
   /** Starts a mode near a point, or swaps the craft when already travelling. */
   async enter(mode: TravelMode, near: Pose | null): Promise<boolean> {
@@ -65,6 +67,7 @@ export class Travel {
     const fail = () => { lost = true; return null; };
     let at = await course.place(want.x, want.y, near || this.mode ? want.heading : mode.home.heading).catch(fail);
     if (!at) { at = await course.place(mode.home.x, mode.home.y, mode.home.heading).catch(fail); away = true; }
+    const join = at && mode.begin ? await mode.begin(h, at).catch(() => null) : null;
     if (token !== this.token) return false;
     this.loading = false;
     if (!at) { this.say(lost ? 'The map for this did not load. Check your connection and try again' : mode.nowhere); this.push(true); return false; }
@@ -83,6 +86,7 @@ export class Travel {
     this.input ??= new Input(h.canvas, (a) => this.action(a));
     if (this.menu) this.setMenu(false);
     this.rig.visible = true;
+    if (join) this.follow(join.route, 0, join.stop);
     this.play();
     this.push();
     return true;
@@ -149,8 +153,8 @@ export class Travel {
     if (!p) { p = mode.routes(this.host); p.catch(() => this.routeLists.delete(mode.id)); this.routeLists.set(mode.id, p); }
     return p;
   }
-  /** Follows a route from its start, or from the nearest point when the craft is already on it. */
-  follow(route: Route | null, from = 0) {
+  /** Follows a route from one of its stops, from its start, or from the nearest point when the craft is already on it. */
+  follow(route: Route | null, from = 0, board = -1) {
     if (!this.mode) return;
     if (!route) {
       this.guided = null;
@@ -161,8 +165,8 @@ export class Travel {
       return;
     }
     const path = new Path(route, this.mode.body), near = path.nearest(this.craft.x, this.craft.y), here = near.distance < 25;
-    const s = from || (here ? near.s : 0), p = path.pose(s, this.mode.body.wheelbase);
-    if (!here || from) { this.blendFrom(2.4); this.jump(p); }
+    const s = board >= 0 ? path.stops[board].s : from || (here ? near.s : 0), p = path.pose(s, this.mode.body.wheelbase);
+    if (!here || from || board >= 0) { this.blendFrom(2.4); this.jump(p); }
     this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0 };
     if (this.guided.stop < 0) this.guided.stop = path.stops.length;
     this.push();
@@ -200,11 +204,11 @@ export class Travel {
     c.side += (c.speed * turn - c.side) * k;
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
     c.x = q.x; c.y = q.y; c.heading = q.heading;
-    this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined };
+    this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined, limitGuess: g.path.route.limitGuess };
   }
 
   // ------------------------------------------------------------ each frame
-  private surface(x: number, y: number) { return this.course?.height?.(x, y) ?? this.host.ground(x, y); }
+  private surface(x: number, y: number) { return this.guided?.path.route.levels ? this.host.ground(x, y) : this.course?.height?.(x, y) ?? this.host.ground(x, y); }
 
   update(dt: number) {
     const mode = this.mode, input = this.input, c = this.craft;
@@ -224,8 +228,9 @@ export class Travel {
 
     // Sit on the surface: height, slope and lean
     const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
-    const front = this.surface(c.x + s * half, c.y + o * half), back = this.surface(c.x - s * half, c.y - o * half);
-    const right = this.surface(c.x + o * b.width, c.y - s * b.width), left = this.surface(c.x - o * b.width, c.y + s * b.width);
+    const g = this.guided?.path.route.levels ? this.guided : null;
+    const front = g ? g.path.surface(g.s + half, this.host) : this.surface(c.x + s * half, c.y + o * half), back = g ? g.path.surface(g.s - half, this.host) : this.surface(c.x - s * half, c.y - o * half);
+    const right = g ? 0 : this.surface(c.x + o * b.width, c.y - s * b.width), left = g ? 0 : this.surface(c.x - o * b.width, c.y + s * b.width);
     const k = 1 - Math.exp(-dt * 9), y = (front + back) / 2;
     this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (1 - Math.exp(-dt * 16));
     this.pitch += (Math.atan2(front - back, b.wheelbase) - this.pitch) * k;
@@ -316,7 +321,7 @@ export class Travel {
     this.where.line = g?.path.route.points ?? null;
     this.emit({
       mode: this.mode?.id ?? '', view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note,
-      route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0 } : undefined,
+      route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0, stop: g.stop } : undefined,
       loading: this.loading, sound: !this.muted, paused: this.menu, cross: this.where.cross, area: this.where.area,
     });
   }
