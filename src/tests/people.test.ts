@@ -15,7 +15,7 @@ const root = new URL('../../public/city/people/', import.meta.url);
 const bin = (f: string) => parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL(f, root)))).buffer as ArrayBuffer);
 const casts = [0, 1, 2, 3].map((i) => bin(`cast_${i}.bin`));
 const dice = (seed = 7) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-const straight = (a: number, b: number, x0: number, x1: number, kind: number, busy = 5): Path => ({ a, b, kind, p: new Float32Array([x0, 0, (x0 + x1) / 2, 0, x1, 0]), d: new Float32Array([0, (x1 - x0) / 2, x1 - x0]), long: x1 - x0, room: 0.6, busy, group: 3, phase: 0 });
+const straight = (a: number, b: number, x0: number, x1: number, kind: number, busy = 5): Path => ({ a, b, kind, p: new Float32Array([x0, 0, (x0 + x1) / 2, 0, x1, 0]), d: new Float32Array([0, (x1 - x0) / 2, x1 - x0]), long: x1 - x0, room: 0.6, left: 0.9, right: 0.9, stand: new Float32Array(), busy, group: 3, phase: 0 });
 
 describe('people', () => {
   it('have four levels of detail each, light enough for a crowd', () => {
@@ -54,7 +54,7 @@ describe('people', () => {
     let waited = 0, crossed = 0, bad = 0;
     const was = new Map<object, Path>();
     for (let t = 0; t < 200; t += 0.1) {
-      crowd.update(0.1, t, 48, 0, 170, 8, 1, null);
+      crowd.update(0.1, t, 48, 0, 170, 8, 1);
       for (const w of crowd.all) {
         if (w.waiting && w.speed === 0) waited++;
         if (!w.lead && was.has(w) && was.get(w) !== over && w.e === over) { crossed++; if (!mayCross(over, t, w.pace) && signal(t, 3, 0) !== 0) bad++; }
@@ -68,7 +68,7 @@ describe('people', () => {
     const paths = new Paths(async () => [], (k) => k === '1_-6'), crowd = new Crowd(paths, dice());
     paths.add('1_-6', readPaths(bin('walk_1_-6.bin'), 1, -6));
     const all = paths.tiles.get('1_-6')!, seen: number[] = [];
-    for (let t = 0; t < 40; t += 0.05) crowd.update(0.05, t, 2290, -8135, 170, 100, 1, null);
+    for (let t = 0; t < 40; t += 0.05) crowd.update(0.05, t, 2290, -8135, 170, 100, 1);
     expect(crowd.all.length).toBeGreaterThan(60);
     for (const w of crowd.all) {
       let best = Infinity;
@@ -81,7 +81,7 @@ describe('people', () => {
   it('are not driven over at a busy junction, and traffic still flows', () => {
     // Victoria Street and Rochor Road in Bugis
     const x = 2536, y = -6543, net = new Network((p) => p, 1500), paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), names = JSON.parse(readFileSync(new URL('../../data/nav/index.json', root), 'utf8')).names;
-    const flow = new Traffic(net, { ground: () => 0, deck: () => 0 }, [{ name: 'car', length: 4.5, share: 1, top: 25, least: 6 }], () => Promise.reject(new Error('given below')), dice());
+    const flow = new Traffic(net, { ground: () => 0, deck: () => 0 }, [{ name: 'car', length: 4.5, width: 1.8, share: 1, top: 25, least: 6 }], () => Promise.reject(new Error('given below')), dice());
     for (const i of [0, 1, 2]) for (const j of [-6, -5, -4]) {
       const k = `${i}_${j}`;
       net.add(k, i, j, bin(`../../data/nav/${k}.bin`), names); flow.give(k, readLanes(bin(`../traffic/lanes_${k}.bin`))); paths.add(k, readPaths(bin(`walk_${k}.bin`), i, j));
@@ -89,7 +89,7 @@ describe('people', () => {
     const hit = new Set<object>();
     let speed = 0, seen = 0, over = 0;
     for (let t = 0; t < 90; t += 0.05) {
-      crowd.update(0.05, t, x, y, 170, 160, 1, null);
+      crowd.update(0.05, t, x, y, 170, 160, 1, flow.all.map((v) => ({ x: v.x, y: v.y, heading: v.heading, speed: v.speed, w: 1.8, l: v.length })));
       const out = crowd.crossing();
       flow.update(0.05, t, x, y, 350, 90, out.map((p) => ({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true })));
       if (t < 20) continue;
