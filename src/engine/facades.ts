@@ -379,12 +379,12 @@ const FRAG = /* glsl */ `
         gGlow += col * uNight * .25;
         // Under the first floor: bare painted slab, beams, pipes and strip lights
         vec2 g = xz, b = abs(fract(g / 6.) - .5) * 6.; float beam = 1. - smoothstep(.16, .16 + w2, min(b.x, b.y));
-        col *= mix(1., .55 + .9 * texture2D(uPlaster, g / 3.4).r, close) * mix(1., .74, beam * mid);
+        col *= mix(1., .55 + .9 * texture2D(uPlaster, g / 3.4).b, close) * mix(1., .74, beam * mid);
         vec2 l = abs(fract(g / 3. + .5) - .5) * 3.; float strip = band(l.x, -1., .62, w2) * band(l.y, -1., .05, w2) * step(.25, h21(floor(g / 3. + .5)));
         col = mix(col, vec3(.92), strip); gGlow += vec3(1., .96, .86) * strip * mix(.25, 1.6, uNight);
         col *= 1. - .3 * close * band(abs(fract(g.x / 6. + .17) - .5) * 6., -1., .035, w2);
       } }
-    else if (role == 15) { vec2 t = abs(fract(xz / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y))); if (hdb) col *= mix(1., (.5 + texture2D(uPlaster, xz / 2.6).r) * (.93 + .14 * h21(floor(xz / .6))) * (1. - .22 * smoothstep(.55, .8, vnoise(xz * .7))), close); gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4; }
+    else if (role == 15) { vec2 t = abs(fract(xz / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y))); if (hdb) col *= mix(1., (.5 + texture2D(uPlaster, xz / 2.6).b) * (.93 + .14 * h21(floor(xz / .6))) * (1. - .22 * smoothstep(.55, .8, vnoise(xz * .7))), close); gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4; }
     else if (role == 16) { // lift lobby: tiles, doors, letterboxes
       vec2 t = abs(fract(vec2(u, y) / .3) - .5); col = mix(col, accent, y < 1.2 ? .55 : .1) * (1. - .12 * close * step(.46, max(t.x, t.y)));
       if (hdb) col *= skin(uPlaster, vec2(u, y), 2., .8, T, close) * (1. - .3 * smoothstep(.5, .0, y - .14 - .25 * vnoise(vec2(u, y) * 6.)));

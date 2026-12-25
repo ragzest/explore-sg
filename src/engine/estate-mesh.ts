@@ -24,7 +24,7 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
       vec2 flat_ = face ? at.xy : side ? at.zy : at.xz;
       float px = max(fwidth(flat_.x), fwidth(flat_.y));
       if (vPart == 0 || vPart == 6) {
-        col *= .55 + .9 * texture2D(uPlaster, flat_ / 1.7 + vSeed).r;
+        col *= .55 + .9 * texture2D(uPlaster, flat_ / 1.7 + vSeed).b;
         // Rain stains the tops, and drips off the edge
         col *= 1. - (vN.y > .5 ? .38 : .22 * smoothstep(.4, .8, vnoise(vec2(flat_.x * 9. + vSeed * 50., 1.)))) ;
       } else if (vPart == 1) {
