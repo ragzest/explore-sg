@@ -62,6 +62,14 @@ There is no open depth chart, fairway or anchorage data in these sources, so dep
 
 The browser gets a grid of distances to the nearest obstacle, always rounded down. `src/data/waters.ts` reads it so that a boat can never be shown closer to land than it is.
 
+## Roads and paths to travel on
+
+`pipeline/nav.py` turns the OSM roads and paths in Overture into a network: 8,100 km open to cars and 14,700 km open to bicycles. It keeps one-way streets, access rules and names.
+
+- About a quarter of the pieces have a mapped speed limit. The app calls the rest a typical limit, which is a guess from the road class.
+- Tunnels are left out. Bicycles are kept off expressways.
+- The network is cut within 0.65 m of a building outline, so a road that really passes under a building ends there for now.
+
 ## Coordinates
 
 Downloads are WGS84 degrees. Everything is projected to SVY21 (EPSG:3414, metres) before any distance or area is measured. The scene origin is E 28000, N 38000.
@@ -75,6 +83,7 @@ python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
 python pipeline/terrain.py            # about 25 s, must follow build.py
 python pipeline/waters.py             # about 50 s, must follow build.py
+python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars
 python -m pytest pipeline
 ```
 

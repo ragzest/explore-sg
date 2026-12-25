@@ -311,5 +311,5 @@ const RAISE = /* glsl */ `
     transformed.y += terra(position.xz).x * uLift;
   #endif`;
 export const raised = <T extends THREE.Material>(m: T) => patch(m, `raised-${m.type}`, { vert: RAISE });
-/** Writes depth only. */
-export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y *= uLift;' });
+/** Writes depth only. Half a metre low, so wheels never sink into it. */
+export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y = transformed.y * uLift - .5;' });
