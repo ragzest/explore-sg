@@ -28,7 +28,7 @@ const open: Open = async (city) => {
         detail(m as THREE.Mesh, Math.hypot(Math.max(cx * CELL - x, 0, x - (cx + 1) * CELL), Math.max(cy * CELL - y, 0, y - (cy + 1) * CELL), up) < 700);
         m.visible = Math.hypot(s.center.x - city.eye.x, s.center.z - city.eye.z) < reach + 2100 && up < 14000;
       }
-      trains.update(time, city.night, city.eye, up > 14000 ? 0 : reach, U.uLift.value, city.ground);
+      trains.update(time, city.night, city.eye, up > 14000 ? 0 : riding ? Math.min(reach, 2200) : reach, U.uLift.value, city.ground);
     },
   };
 };

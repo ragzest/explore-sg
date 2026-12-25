@@ -14,7 +14,7 @@ Overture joins OpenStreetMap ways and records which part of the joined line is a
 
 - **Heights.** No open dataset has them. A plain viaduct carries its rails 9.5 m above the ground (LRT 8.5 m), a platform 11.5 m (9 m), and track over a flyover clears the flyover's own height by 7.2 m. Between those points it climbs at no more than 3.2% (LRT 5.5%). Platforms are level.
 - **Piers.** About 32 m apart, moved so that none stands on a road or another track. Their real positions are not recorded.
-- **Trains.** They follow the mapped track on the left, stop at every station, and brake and pull away at normal rates. How often they come is typical, not a timetable. MRT trains have 6 cars of 22.8 m, LRT trains 2 cars. Liveries are simplified and carry no logos.
+- **Trains.** They follow the mapped track on the left, stop at every station, and brake and pull away at normal rates. How often they come is typical, not a timetable. MRT trains have 6 cars of 22.8 m, LRT trains 2 cars. Fronts, doors, windows, wheels and roof units are simplified, as are the liveries, which carry no logos. On a trip, trains further than 2.2 km away are left out.
 
 ## How it is drawn
 
