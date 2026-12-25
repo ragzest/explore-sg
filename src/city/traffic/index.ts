@@ -3,7 +3,8 @@ import { patch, U } from '../../engine/materials';
 import { shiny } from '../kit';
 import { network } from '../../travel/network';
 import type { Open } from '../types';
-import { Traffic, type Kind, type Thing } from './drive';
+import { Traffic, type Kind, type Land, type Thing } from './drive';
+import { RAMP, tunnels, type Tunnels } from '../../travel/tunnels';
 import { MODELS, block, model } from './models';
 import { skins } from './car';
 import { solids, type Mover } from '../../travel/solids';
@@ -123,7 +124,14 @@ SIZE.parked = { length: 1.95, width: 0.8 };
 
 const open: Open = (city) => {
   const root = new THREE.Group(), net = network(city.roads);
-  const flow = new Traffic(net, city.roads, KINDS, (key) => city.load(`lanes_${key}.bin`));
+  // Ramps, tunnels and halls below the street, once their map has arrived
+  let holes: Tunnels | null = null;
+  void tunnels(city.roads).then((t) => { holes = t; flow.clear(); }).catch(() => {});
+  const land: Land = {
+    ground: (x, y) => city.roads.ground(x, y), deck: (x, y, dx, dy, level) => city.roads.deck(x, y, dx, dy, level),
+    below: (x, y, dx, dy) => { const b = holes?.find(x, y, dx, dy, 1.2); return b ? { down: b.down, covered: b.cover !== RAMP } : null; },
+  };
+  const flow = new Traffic(net, land, KINDS, (key) => city.load(`lanes_${key}.bin`));
   net.stops = (e) => flow.lanesOf(e)?.stops;
   const batch = (g: THREE.BufferGeometry, material: THREE.Material, most: number, casts = true) => {
     const looks = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage), run = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage), m = new THREE.InstancedMesh(g, material, most);
@@ -142,7 +150,7 @@ const open: Open = (city) => {
   const tags = new THREE.InstancedMesh(sheet, lettering(), cards), spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
   tags.instanceMatrix.setUsage(THREE.DynamicDrawUsage); tags.frustumCulled = false; root.add(tags);
   const at = new THREE.Vector3(), turn = new THREE.Euler(0, 0, 0, 'YXZ'), q = new THREE.Quaternion(), size = new THREE.Vector3(1, 1, 1), m4 = new THREE.Matrix4(), both = new THREE.Quaternion(), step = new THREE.Vector3();
-  let lift = U.uLift.value, load = 0, scan = 0, seen = -1, n = 0, t = 0, lit = 0, fine = 0;
+  let inside = false, lift = U.uLift.value, load = 0, scan = 0, seen = -1, n = 0, t = 0, lit = 0, fine = 0;
   /** The parked vehicles around a point, nearest first, with the height and slope of the ground they stand on. */
   let still: { s: Standing; d: number; z: number; pitch: number }[] = [];
   // Riders cannot pass through vehicles, and whoever else moves can see them. The records are kept and filled in again
@@ -152,7 +160,7 @@ const open: Open = (city) => {
     for (const v of parked) if (Math.abs(v.x - x) < reach && Math.abs(v.y - y) < reach) see(v);
     let n = 0;
     for (const v of flow.all) {
-      if (Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach) continue;
+      if (v.below || Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach || v.z < city.ground(v.x, v.y) - 3) continue; // nobody meets what drives in a tunnel
       const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = records[n] ?? (records[n] = {} as Mover); own.add(r); n++;
       r.id = v; r.kind = wheels(k.name); r.x = v.x; r.y = v.y; r.heading = v.heading; r.speed = v.speed; r.w = k.width; r.l = v.length; r.z0 = up; r.z1 = up + 1.4;
       see(r);
@@ -189,7 +197,7 @@ const open: Open = (city) => {
   /** The user, buses and people on the road. Parked vehicles need no braking for: the lanes keep clear of them. */
   const others = () => {
     const out: Thing[] = [];
-    for (const m of solids.movers) if (!m.parked && (m.id === 'me' || m.kind === 'bus' || m.kind === 'cycle' || m.kind === 'car') && !own.has(m)) out.push({ x: m.x, y: m.y, heading: m.heading, speed: m.speed, length: m.l, width: m.w, z: city.ground(m.x, m.y) + m.z0 });
+    for (const m of solids.movers) if (!m.parked && (m.id === 'me' || m.kind === 'bus' || m.kind === 'cycle' || m.kind === 'car') && !own.has(m)) out.push({ x: m.x, y: m.y, heading: m.heading, speed: m.speed, length: m.l, width: m.w, z: city.ground(m.x, m.y) + m.z0, mine: m.id === 'me' });
     for (const list of afoot.values()) for (const p of list) out.push({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true });
     return out;
   };
@@ -205,7 +213,11 @@ const open: Open = (city) => {
     if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), others());
     for (const b of all) b.m.count = 0;
     n = t = lit = fine = 0;
+    // The street hides what drives under it, and a tunnel is drawn after the street
+    const eye = city.eye, deep = eye.y < city.ground(eye.x, -eye.z) - 1;
+    if (deep !== inside) { inside = deep; for (const o of root.children) o.renderOrder += deep ? 20 : -20; }
     for (const v of flow.all) {
+      if (v.below && !deep) continue;
       const { name, width, length } = KINDS[v.kind], own = sets[name].colours, c = own[Math.floor(v.tone * own.length)];
       q.setFromEuler(turn.set(v.pitch, -v.heading, 0));
       draw(name, at.set(v.x, v.z, -v.y), c.r, c.g, c.b, v.braking ? 1 : 0, v.run % 1000, v.tone);
