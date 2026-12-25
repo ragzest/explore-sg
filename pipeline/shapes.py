@@ -1,7 +1,7 @@
 """Outlines the hand-made landmark models need beyond their footprints. Usage: python pipeline/shapes.py, whenever data/raw changes.
 
 Writes src/engine/shapes.json, in scene metres: the trees of the Supertree Grove, the OCBC Skyway, the Singapore Flyer's terminal,
-the halls, arcade and pavilions of Marina Bay Sands, and
+the halls, arcade and pavilions of Marina Bay Sands, two shops beside the Merlion, and
 `gone`: points inside mapped buildings that are not drawn because a model stands there.
 Source: Overture Maps, from OpenStreetMap (ODbL 1.0).
 """
@@ -17,6 +17,7 @@ from config import RAW, ROOT
 GREEN = "#76C82E"                                   # the colour every mapped piece of a Supertree has
 GROVE = (3410, -8624, 90)                           # x, y, reach
 TERMINAL = "0d5501ed-70e8-4833-9978-00eb8de2fb1e"   # the Flyer's three-storey terminal, a ring round a garden
+KIOSKS = ("069660fb-34ad-4cbb-898c-44cde294378a", "67436c5b-c6c0-4d9e-ab2d-a846343f74b8")
 
 
 def load(name, columns):
@@ -66,13 +67,18 @@ def main():
     stood = [arcade.difference(shapely.union_all([g for _, g in halls])), *[g for _, g in steps], by["w172013197"][1], by["w821764692"][1]]
     stood += [g.difference(shapely.union_all([q for _, q in steps] + [arcade])) for _, g in halls]
 
+    # Two small shops beside the Merlion, mapped without a height
+    kiosks = [g for r, g in zip(blocks, areas) if r["id"] in KIOSKS]
+    assert len(kiosks) == 2
+    stood += kiosks
+
     # Mapped buildings the models stand in for: Jewel's basement, which is under the ground, and a shop inside its dome
     owners, outlines = load("building", ["names", "level"])
     named = {(r["names"] or {}).get("primary"): g for r, g in zip(owners, outlines) if g.distance(shapely.Point(17408, 32)) < 200}
     assert "Jewel Changi Basement" in named and "FairPrice" in named
     inside = [named["Jewel Changi Basement"].difference(shapely.union_all([named["Jewel Changi Airport"], named["Changi Airport Terminal 1"]])).representative_point(), named["FairPrice"].representative_point()]
     gone = np.round([[t[0], t[1]] for t in sorted(trees)] + [[p.x, p.y] for p in inside + [g.representative_point() for g in stood]], 1).ravel().tolist()
-    out = dict(gone=gone, sands=sands, trees=[np.round(t, 1).tolist() for t in sorted(trees)], skyway=sky, terminal=sorted(tiers, key=lambda t: t["base"]))
+    out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], skyway=sky, terminal=sorted(tiers, key=lambda t: t["base"]))
     path = ROOT / "src" / "engine" / "shapes.json"
     path.write_text(json.dumps(out, separators=(",", ":")) + "\n")
     print(f"{path.name}: {len(trees)} trees, {len(sky)} skyway pieces, {len(tiers)} terminal floors, {path.stat().st_size / 1024:.0f} KB")

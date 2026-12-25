@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Landmark } from '../data/schema';
-import { M, mesh, Pile, type Ring } from './landmark-kit';
+import { bush, M, mesh, panes, Pile, type Ring } from './landmark-kit';
 import { Faces, hash, type P } from './sands';
 import shapes from './shapes.json';
 
@@ -16,7 +16,7 @@ const FALL = [Math.sin((110 * Math.PI) / 180), -Math.cos((110 * Math.PI) / 180)]
 
 /** `rise` is how much higher the ground is somewhere than under the middle of the hotel. */
 export function shoppes(l: Landmark, g: THREE.Group, rise: (x: number, y: number) => number = () => 0) {
-  const solid = new Pile(), body = new Faces(), lit = new Faces(), veil: number[] = [], bars: number[] = [];
+  const solid = new Pile(), body = new Faces(), lit = new Faces(), veil: number[] = [], facets: number[] = [], bars: number[] = [];
   const local = (f: number[]): Ring => Array.from({ length: f.length / 2 }, (_, i) => [f[i * 2] - l.x, -(f[i * 2 + 1] - l.y)]);
   const slab = (ring: Ring, from: number, to: number, color: string, hole?: Ring) => {
     const s = new THREE.Shape(ring.map(([x, z]) => new THREE.Vector2(x, -z)));
@@ -70,17 +70,26 @@ export function shoppes(l: Landmark, g: THREE.Group, rise: (x: number, y: number
   const gem = local(crystal), gx = gem.reduce((s, q) => s + q[0] / gem.length, 0), gz = gem.reduce((s, q) => s + q[1] / gem.length, 0), G = gem.length;
   const tier = (s: number, y: (i: number) => number, dx: number) => gem.map(([x, z], i): P => [gx + (x - gx) * s + dx, y(i), gz + (z - gz) * s]);
   const tiers = [tier(1, () => -1, 0), tier(1.05, (i) => 5 + hash(i, 1, 1) * 3, 0.6), tier(0.62, (i) => 10 + hash(i, 2, 1) * 4, -1.5)], peak: P = [gx - 2, 13.4, gz];
+  /** One flat facet, cut into small panes. */
+  const facet = (a: P, b: P, c: P, cut = 5) => {
+    const at = (i: number, j: number) => a.map((v, q) => v + ((b[q] - v) * i + (c[q] - v) * j) / cut) as P;
+    for (let i = 0; i < cut; i++) for (let j = 0; i + j < cut; j++) {
+      const [p, q, r] = [at(i, j), at(i + 1, j), at(i, j + 1)];
+      facets.push(...p, ...q, ...r); bars.push(...p, ...q, ...p, ...r, ...q, ...r);
+      if (i + j < cut - 1) facets.push(...q, ...at(i + 1, j + 1), ...r);
+    }
+  };
   for (let i = 0; i < G; i++) {
     const j = (i + 1) % G;
-    for (let k = 0; k < 2; k++) { const [a, b, c, d] = [tiers[k][i], tiers[k][j], tiers[k + 1][j], tiers[k + 1][i]]; veil.push(...a, ...b, ...c, ...a, ...c, ...d); bars.push(...a, ...b, ...a, ...c, ...a, ...d); }
-    veil.push(...tiers[2][i], ...tiers[2][j], ...peak); bars.push(...tiers[2][i], ...tiers[2][j], ...tiers[2][i], ...peak);
+    for (let k = 0; k < 2; k++) { const [a, b, c, d] = [tiers[k][i], tiers[k][j], tiers[k + 1][j], tiers[k + 1][i]]; facet(a, b, c); facet(a, c, d); }
+    facet(tiers[2][i], tiers[2][j], peak);
   }
-  slab(gem, -1.5, 0.3, '#3c464b'); slab(tier(0.72, () => 0, 0).map((q): [number, number] => [q[0], q[2]]), 0.3, 6.5, '#cdb994');
+  slab(gem, -1.5, 0.3, '#3c464b'); slab(tier(0.9, () => 0, 0).map((q): [number, number] => [q[0], q[2]]), 4.2, 4.6, '#7c7468'); // the ground, and one floor above it
 
   // ---- Apple's dome, sitting in the water
   const [ax, az] = [apple[0] - l.x, l.y - apple[1]], R = 15, MID = 2;
   solid.add(new THREE.CylinderGeometry(15.4, 15.4, 1.8, 48).translate(ax, 0.1, az), '#22282b').add(new THREE.CylinderGeometry(13.4, 13.4, 0.3, 40).translate(ax, 1.2, az), '#e9e4d8');
-  for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 2; solid.add(new THREE.IcosahedronGeometry(1.7, 0).translate(ax + Math.cos(t) * 10, 4.6, az + Math.sin(t) * 10), '#5f9147').add(new THREE.CylinderGeometry(0.16, 0.2, 3.4, 5).translate(ax + Math.cos(t) * 10, 2.8, az + Math.sin(t) * 10), '#7a6a55'); }
+  for (let i = 0; i < 10; i++) { const t = (i / 10) * Math.PI * 2; solid.add(bush(1.6, i).translate(ax + Math.cos(t) * 10, 4.6, az + Math.sin(t) * 10), '#5f9147').add(new THREE.CylinderGeometry(0.16, 0.2, 3.4, 5).translate(ax + Math.cos(t) * 10, 2.8, az + Math.sin(t) * 10), '#7a6a55'); }
   const on = (t: number, e: number): P => [ax + Math.cos(t) * Math.cos(e) * R, MID + Math.sin(e) * R, az + Math.sin(t) * Math.cos(e) * R], E = 11, T = 40;
   for (let i = 0; i < T; i++) for (let k = 0; k < E; k++) {
     const [t0, t1] = [i, i + 1].map((q) => (q / T) * Math.PI * 2), [e0, e1] = [k, k + 1].map((q) => (q / E) * (Math.PI / 2 - 0.06)), a = on(t0, e0), b = on(t1, e0), c = on(t1, e1), d = on(t0, e1);
@@ -93,9 +102,9 @@ export function shoppes(l: Landmark, g: THREE.Group, rise: (x: number, y: number
   const [mx, my] = [front[Math.floor(front.length / 4) * 2], front[Math.floor(front.length / 4) * 2 + 1]], shore = rise(mx, my), pier = [[ax, az, 1.2 + rise(apple[0], apple[1])], [gx, gz, 1.7 + rise(gx + l.x, l.y - gz)]];
   const settle = (a: number[] | THREE.TypedArray) => { for (let i = 0; i < a.length; i += 3) a[i + 1] += pier.find(([x, z]) => Math.hypot(a[i] - x, a[i + 2] - z) < 40)?.[2] ?? shore; };
   const base = solid.geometry();
-  for (const a of [base.attributes.position.array, bowl.attributes.position.array, body.p, lit.p, veil, bars]) settle(a);
+  for (const a of [base.attributes.position.array, bowl.attributes.position.array, body.p, lit.p, veil, facets, bars]) settle(a);
   const glass = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(veil, 3));
   glass.computeVertexNormals();
   const skin = mesh(glass, M.vault); skin.castShadow = false; skin.renderOrder = 2;
-  g.add(mesh(base, M.paint), body.mesh(M.paint), lit.mesh(M.rooms), mesh(bowl, M.pool), skin, new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(bars, 3)), M.rib));
+  g.add(mesh(base, M.paint), body.mesh(M.paint), lit.mesh(M.rooms), mesh(bowl, M.pool), skin, panes(facets), new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(bars, 3)), M.rib));
 }
