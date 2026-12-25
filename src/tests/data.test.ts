@@ -115,7 +115,7 @@ describe('terrain', () => {
       const at = [0, 1, 2].map((k) => X[t + k] * 3), mid = (o: number) => (P[at[0] + o] + P[at[1] + o] + P[at[2] + o]) / 3;
       above = Math.max(above, mid(1) - land.at(mid(0), -mid(2)));
     }
-    expect(above).toBeLessThan(0.05);
+    expect(above).toBeLessThan(0.1); // heights are stored in steps of 10 cm
   });
   it('stands buildings on the slope with their foundations in the ground', () => {
     const slope = (x: number) => 20 + x;
