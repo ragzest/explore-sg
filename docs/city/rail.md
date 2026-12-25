@@ -1,0 +1,29 @@
+# Viaducts and trains
+
+Rebuild with `python pipeline/city/rail.py`, after `decks.py`.
+
+- **Track:** OpenStreetMap, by way of Overture Maps (ODbL). Every open MRT, LRT and Sentosa Express track, with its bridges and tunnels.
+- **Check on what is above ground:** URA's Master Plan 2019 rail lines, amended 2025 (Singapore Open Data Licence). It agrees at 99.2% of 50,000 points. The rest are mostly around Sengkang, where URA's file has no line above ground near the mapped LRT, and at Tanah Merah.
+- **Position check:** LTA's station exits at seven stations across the island.
+
+## A trap in the data
+
+Overture joins OpenStreetMap ways and records which part of the joined line is a bridge (`between`). One North South Line piece is 13 km long, and only its first 56 m are a bridge. Read as a whole, it put a viaduct over Fort Canning Road. `tracks()` cuts every line at those marks first, and so does `rail_pieces()` in `build.py`, for the coloured line of the map.
+
+## What is worked out
+
+- **Heights.** No open dataset has them. A plain viaduct carries its rails 9.5 m above the ground (LRT 8.5 m), a platform 11.5 m (9 m), and track over a flyover clears the flyover's own height by 7.2 m. Between those points it climbs at no more than 3.2% (LRT 5.5%). Platforms are level.
+- **Piers.** About 32 m apart, moved so that none stands on a road or another track. Their real positions are not recorded.
+- **Trains.** They follow the mapped track on the left, stop at every station, and brake and pull away at normal rates. How often they come is typical, not a timetable. MRT trains have 6 cars of 22.8 m, LRT trains 2 cars. Liveries are simplified and carry no logos.
+
+## How it is drawn
+
+- `track.ts` makes one mesh for each 3 km square: deck, parapets, piers, embankments. `material.ts` paints rails, sleepers and the third rail on it.
+- **Tunnel ramps:** the ground has no thickness and cannot be cut open. The shader follows the view through a flat strip down to the walls and floor of the ramp. Trains sink through the strip.
+- **Heights stretch with the land** (`tall()`), like flyovers, so what clears a road in one map style clears it in all.
+
+## Gaps
+
+- North East, Circle, Downtown and Thomson-East Coast trains never appear, because those lines run in tunnels.
+- The Changi Airport Skytrain has its track but no trains.
+- The KTM railway at Woodlands is left out. Lines under construction are only on the map.
