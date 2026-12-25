@@ -1,0 +1,154 @@
+"""Names on the walls of malls, hotels, offices, factories, schools and condominiums. Usage: python pipeline/city/names.py
+
+Follows the buildings in public/data/tiles, so run it again whenever build.py or terrain.py has run.
+"""
+import collections
+import json
+import re
+import unicodedata
+
+import numpy as np
+import shapely
+import shapely.ops
+from shapely import STRtree
+from shapely.geometry import Polygon
+
+from common import publish, scene
+from config import ROOT, TILE_M
+from container import unpack
+
+DATA = ROOT / "public" / "data"
+CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL = 4, 6, 7, 8, 9, 10, 13
+HIGH, DOOR = 0, 1        # where the letters go: under the roof, or over the entrance
+LETTERS = 36             # longest sign
+WIDTH = .88              # average width of a capital letter, as a share of its height
+BIG = {RETAIL: .15, HOTEL: .08}     # letter height as a share of the building's, where names are meant to be seen from afar
+# A block number, a unit or something that is not the name of a building
+SKIP = re.compile(r"^(blk|block|tower|wing|lot|unit|level|carpark|car park)\b.{0,4}$|^\W*\d+\w?$|#|№|temporary|site office|worksite|\btank\b"
+                  r"|substation|guard ?house|toilet|bin cent|canopy|shelter|\bmscp\b|\bcamp\b|command|air base|military|prison", re.I)
+# Malls whose name must come out beside this station. LTA surveyed the exits, OpenStreetMap named the malls
+BESIDE = [("NORTHPOINT CITY", 1.4295, 103.8350, "Yishun"), ("TAMPINES MALL", 1.3536, 103.9452, "Tampines"),
+          ("CAUSEWAY POINT", 1.4370, 103.7865, "Woodlands"), ("WESTGATE", 1.3333, 103.7422, "Jurong East"),
+          ("PLAZA SINGAPURA", 1.2990, 103.8456, "Dhoby Ghaut")]
+
+
+def rings(s, p, scale, origin=(0, 0)):
+    """Outer ring of every packed polygon."""
+    xy, counts, at, r = s[f"{p}_xy"].reshape(-1, 2) * scale + origin, s[f"{p}_n"].astype(int), 0, 0
+    for n in s[f"{p}_rings"].astype(int):
+        yield xy[at:at + counts[r]]
+        at += counts[r:r + n].sum()
+        r += n
+
+
+def ground():
+    """Height above the sea at points, the way src/engine/terrain.ts reads it."""
+    _, s = unpack((DATA / "terrain.bin").read_bytes())
+    x0, y1, step, w, h = s["grid"].tolist()
+    z = np.cumsum(s["h_delta"].reshape(h, w).astype(int), 1) / 10
+
+    def at(p):
+        u, v = np.clip((p[:, 0] - x0) / step, 0, w - 1.001), np.clip((y1 - p[:, 1]) / step, 0, h - 1.001)
+        c, r = u.astype(int), v.astype(int)
+        f, g = u - c, v - r
+        return (z[r, c] * (1 - f) + z[r, c + 1] * f) * (1 - g) + (z[r + 1, c] * (1 - f) + z[r + 1, c + 1] * f) * g
+    return at
+
+
+def clean(name):
+    """Capitals the font has, or None if this is no name to put on a wall."""
+    if not name or SKIP.search(name):
+        return None
+    t = unicodedata.normalize("NFKD", name.replace("’", "'").replace("–", "-")).encode("ascii", "ignore").decode()
+    t = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", "", t)).strip(" ,-").upper()
+    if len(t) > LETTERS:
+        t = re.sub(r"(,| -| @).*$", "", t).strip()
+    letters = sum(c.isalpha() for c in t)
+    return t if 3 <= len(t) <= LETTERS and letters >= 3 and letters > .6 * len(name.replace(" ", "")) - 3 else None
+
+
+def main():
+    at, solids, found = ground(), [], []
+    for i, (tx, ty, *_) in enumerate(json.loads((DATA / "index.json").read_text())["tiles"]):
+        _, s = unpack((DATA / "tiles" / f"{i}.bin").read_bytes())
+        meta = json.loads((DATA / "tiles" / f"{i}.json").read_text())
+        groups = collections.defaultdict(list)
+        for k, ring in enumerate(rings(s, "b", .1, ((tx + .5) * TILE_M, (ty + .5) * TILE_M))):
+            groups[int(s["b_id"][k])].append((ring, s["b_base"][k] / 10, s["b_top"][k] / 10, int(s["b_cat"][k])))
+        for b, parts in groups.items():
+            heights = [at(r) for r, *_ in parts]
+            # The same rule as footing() in src/engine/solids.ts
+            land = max(np.concatenate(heights).mean(), max(h.max() for h in heights) + 1.5 - max(p[2] for p in parts))
+            solids += [(Polygon(r), base, top + land) for r, base, top, _ in parts]
+            name = clean(meta[b].get("n"))
+            if name and parts[0][3] in (CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL):
+                found.append((name, parts, land))
+    tree = STRtree([s[0] for s in solids])
+    _, net = unpack((DATA / "roads.bin").read_bytes())
+    at_, roads = 0, []
+    for n in net["l_n"].astype(int):
+        roads.append(shapely.linestrings(net["l_xy"].reshape(-1, 2)[at_:at_ + n].astype(float)))
+        at_ += n
+    streets = STRtree(roads)
+
+    signs, seen = [], collections.defaultdict(list)
+    # Biggest building first: an estate with one name on forty sheds gets it once per 150 m
+    for name, parts, land in sorted(found, key=lambda f: -max(Polygon(p[0]).area * p[2] for p in f[1])):
+        cat, best = parts[0][3], None
+        for ring, base, top, _ in parts:
+            if top < 5 or (cat == CONDO and base > 1):
+                continue
+            ccw = np.roll(ring, -1, 0)
+            for a, b in zip(ring, ccw):
+                d = b - a
+                length = float(np.hypot(*d))
+                if length < 5:
+                    continue
+                out = np.array([d[1], -d[0]]) / length
+                mid = (a + b) / 2
+                room = length * .82 / (len(name) * WIDTH)
+                size = min(room, 1.1 if cat == CONDO else np.clip(top * BIG.get(cat, .055), 1.1, 4.5))
+                if size < .55:
+                    continue
+                up = min(4.6, top - 1) if cat == CONDO else top - 1.2 - size / 2
+                # In view of a street, with nothing in front
+                probe = shapely.linestrings([mid + out * .8, mid + out * 14])
+                if any(solids[j][2] > land + up and solids[j][1] < up for j in tree.query(probe, predicate="intersects")):
+                    continue
+                j = streets.query_nearest(shapely.points(mid + out * 12), max_distance=260)
+                gap = shapely.distance(shapely.points(mid + out * 12), roads[j[0]]) if len(j) else 260
+                near = np.asarray(shapely.get_coordinates(shapely.ops.nearest_points(roads[j[0]], shapely.points(mid))[0])[0]) if len(j) else mid
+                facing = float(np.dot(near - mid, out) / (np.hypot(*(near - mid)) + 1e-6))
+                score = size * (1 + .5 * facing) * (.35 + .65 * np.exp(-gap / 60)) * (1 + (0 if cat == RETAIL else top / 200))
+                if best is None or score > best[0]:
+                    best = (score, mid + out * .22, float(np.arctan2(out[0], out[1])) % (2 * np.pi), size, up)
+        if best is None:
+            continue
+        _, p, heading, size, up = best
+        if any(np.hypot(*(p - q)) < 150 for q in seen[name]):
+            continue
+        seen[name].append(p)
+        signs.append((name, p, heading, size, up, land, DOOR if cat == CONDO else HIGH, cat))
+
+    xy = np.array([s[1] for s in signs])
+    for name, lat, lon, station in BESIDE:
+        d = np.hypot(*(np.array(seen[name]) - scene(lon, lat)[0]).T).min() if seen[name] else np.inf
+        assert d < 350, f"{name} should be beside {station}, but is {d:.0f} m away"
+    text = np.zeros((len(signs), LETTERS), int)
+    for i, s in enumerate(signs):
+        text[i, :len(s[0])] = np.frombuffer(s[0].encode("ascii"), "u1")
+    publish(
+        "names", "Building names", xy, kind=[s[7] for s in signs],
+        items={"heading": ("u2", np.rint([s[2] / (2 * np.pi) * 65536 for s in signs]).astype(int) % 65536),
+               "size": ("u1", np.rint([s[3] * 20 for s in signs])), "up": ("u2", np.rint([s[4] * 10 for s in signs])),
+               "land": ("i2", np.rint([s[5] * 10 for s in signs])), "text": ("u1", text)},
+        sources=[dict(name="OpenStreetMap building names, through Overture Maps", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright",
+                      licence="ODbL 1.0", date=re.search(r"\d{4}-\d\d-\d\d", (ROOT / "pipeline" / "config.py").read_text().split("OVERTURE_RELEASE")[1])[0])],
+        measured="the name of each building and where it stands",
+        estimated="the wall the name is on, and the size, colour and style of the letters",
+        checks=[dict(name=f"{n.title()}, by {s} station", lat=lat, lon=lon, within=300, url="https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view") for n, lat, lon, s in BESIDE])
+    print(collections.Counter(s[7] for s in signs), max(len(s[0]) for s in signs))
+
+
+if __name__ == "__main__":
+    main()

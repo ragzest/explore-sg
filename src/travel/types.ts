@@ -132,6 +132,8 @@ export interface TravelMode {
   icon: string;
   /** What B sounds, for the key hints. 'horn' when left out. */
   horn?: string;
+  /** Always on a route, such as a cable car, so there is no exploring freely. */
+  fixed?: boolean;
   body: Body; eyes: Eyes;
   /** Where to begin when the camera is too far out to mean one place. */
   home: Pose;
