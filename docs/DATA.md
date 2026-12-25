@@ -6,18 +6,22 @@
 | --- | --- | --- | --- |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) through [Overture Maps](https://docs.overturemaps.org/) `2026-12-16.0` | Buildings, 3D building parts, roads, rail, stations, land, water, land use, planning areas | ODbL 1.0 | Public S3, no key |
 | Microsoft ML Buildings, Google Open Buildings, Esri Community Maps, all inside Overture | Outlines where OSM has none | ODbL or CC BY 4.0, see [Overture attribution](https://docs.overturemaps.org/attribution/) | Same |
-| [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Block number, street, storeys, completion year, homes | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
-| [HDB Property Information](https://data.gov.sg/) (optional) | Newer values for the same fields | Singapore Open Data Licence | Manual CSV download |
+| [HDB Existing Building](https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view), November 2026 | Official block outlines, block numbers, postal codes | [Singapore Open Data Licence](https://data.gov.sg/open-data-licence) | Public API, no key |
+| [HDB Property Information](https://data.gov.sg/datasets/d_17f5382f26140b1fdae0ba2ef6239d2f/view), October 2026 | Street, storeys, completion year, homes, type | Same | Same |
+| [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
 
 ## How HDB records meet footprints
 
-The NUS dataset joined HDB records to OSM building ids in 2019. The ids still work, so there is no geocoding here:
+The official outlines carry a block number and a street **code**. The property table has a street **name**. Nothing published links the two, so `street_codes` does:
 
-1. Match by OSM id against today's map.
-2. Blocks that were redrawn since then match by footprint overlap (intersection over union above 0.45).
-3. If OSM and HDB storeys differ by more than 4, the 2019 geocoding probably hit the wrong block. The HDB record is dropped rather than shown on the wrong building.
+1. Blocks that also appear in the 2019 NUS model vote on the name for each code.
+2. Newer streets match by comparing the set of block numbers on each side. A name is used only if it clearly beats every other candidate.
+
+This names 653 of 660 codes and attaches a record to 13,386 of 13,509 outlines. As an independent check, 99.6% of blocks on roads that OSM maps lie within 300 m of the OSM road with that name.
+
+An official outline replaces any mapped building that it covers by more than half.
 
 ## Heights
 
@@ -40,18 +44,18 @@ Downloads are WGS84 degrees. Everything is projected to SVY21 (EPSG:3414, metres
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r pipeline/requirements.txt
-python pipeline/download.py --force   # about 370 MB into data/raw
+python pipeline/download.py --force   # about 430 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
 python -m pytest pipeline
 ```
 
-To move to a newer Overture release, change `OVERTURE_RELEASE` in `pipeline/config.py`. To refresh HDB values, save the HDB Property Information CSV as `data/raw/hdb_property.csv` before building.
+To move to a newer Overture release, change `OVERTURE_RELEASE` in `pipeline/config.py`. When HDB data changes, update `HDB_DATE` there too.
 
 `public/data/report.json` records every count from the last build: matches, rejects, height sources, failed rail links.
 
 ## Known gaps
 
-- HDB records date from July 2019 unless the CSV is supplied. Blocks finished since then appear as apartments, without a block number.
+- 123 HDB outlines, mostly small service buildings, have no property record.
 - Most low-rise and industrial heights are estimates.
 - The terrain is flat.
 - Six rail links do not route, because part of the track is still mapped as under construction.

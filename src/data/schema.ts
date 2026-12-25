@@ -31,6 +31,6 @@ export interface Index {
   tileSize: number; origin: [number, number]; tiles: [number, number, number, number][]; areas: Area[]; stations: Station[];
   landmarks: Landmark[]; buildings: number; built: string; overture: string; hdb: string;
 }
-/** kind, label, x, y, tile, building */
-export type SearchEntry = [string, string, number, number, number?, number?];
+/** kind, label, x, y, tile, building, postal code */
+export type SearchEntry = [string, string, number, number, number?, number?, string?];
 export type Sections = Record<string, Uint8Array | Uint16Array | Int16Array | Uint32Array | Int32Array | Float32Array>;

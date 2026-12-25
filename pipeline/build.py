@@ -16,7 +16,7 @@ import shapely
 from shapely.strtree import STRtree
 
 import heights as H
-from config import (CRS_SG, CRS_WGS84, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M)
+from config import (CRS_SG, CRS_WGS84, HDB_DATE, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M)
 from container import pack
 
 TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
@@ -172,8 +172,8 @@ def nus_records():
 SHORT = {"Ave": "Avenue", "Rd": "Road", "St": "Street", "Dr": "Drive", "Cres": "Crescent",
          "Cl": "Close", "Nth": "North", "Sth": "South", "Ctrl": "Central", "Pl": "Place",
          "Ter": "Terrace", "Bt": "Bukit", "Jln": "Jalan", "Lor": "Lorong", "Upp": "Upper",
-         "Tg": "Tanjong", "Kg": "Kampong", "Pk": "Park", "Gdns": "Gardens", "Hts": "Heights",
-         "Ctr": "Centre", "C'Wealth": "Commonwealth", "St.": "Saint", "Mkt": "Market"}
+         "Tg": "Tanjong", "Kg": "Kampong", "Pk": "Park", "Gdns": "Gardens", "Gdn": "Garden", "Sq": "Square", "Ind": "Industrial", "Hts": "Heights",
+         "Ctr": "Centre", "C'wealth": "Commonwealth", "Macpherson": "MacPherson", "St.": "Saint", "Mkt": "Market"}
 
 
 def title(s):
@@ -184,22 +184,66 @@ def title(s):
     return " ".join(out)
 
 
-def refresh_from_datagov(nus):
-    """Optional newer HDB table. Matching blocks get current values."""
-    f = RAW / "hdb_property.csv"
-    if not f.exists():
-        report["hdb_property_csv"] = "not present, using 2019 values"
-        return
-    rows = {(r["blk_no"], title(r["street"])): r for r in csv.DictReader(f.open())}
-    n = 0
-    for r in nus.values():
-        cur = rows.get((r["block"], r["street"]))
-        if cur:
-            r["levels"] = int(cur["max_floor_lvl"])
-            r["year"] = int(cur["year_completed"])
-            r["units"] = int(cur["total_dwelling_units"])
-            n += 1
-    report["hdb_rows_refreshed"] = n
+def street_codes(footprints, table, votes):
+    """Work out which street each HDB street code stands for.
+
+    The footprints carry a code, the property table a name. Blocks known from the 2019 model vote
+    first; the rest are matched by comparing the sets of block numbers on each side.
+    """
+    on_code, on_street = collections.defaultdict(set), collections.defaultdict(set)
+    for block, code in footprints:
+        on_code[code].add(block)
+    for block, street in table:
+        on_street[street].add(block)
+    out = {}
+    for code, c in votes.items():
+        street, n = c.most_common(1)[0]
+        if n / sum(c.values()) >= 0.6 and len(on_code[code] & on_street[street]) >= 0.5 * len(on_code[code]):
+            out[code] = street
+    taken = set(out.values())
+    ranked = []
+    for code in on_code.keys() - out.keys():
+        for street in on_street.keys() - taken:
+            both = len(on_code[code] & on_street[street])
+            if both:
+                ranked.append((both / len(on_code[code] | on_street[street]), both, code, street))
+    ranked.sort(reverse=True)
+    for i, (score, both, code, street) in enumerate(ranked):
+        rival = max([r[0] for r in ranked if r[2] == code and r[3] != street and r[3] not in taken], default=0)
+        if code not in out and street not in taken and score >= 0.5 and score - rival >= 0.2:
+            out[code] = street
+            taken.add(street)
+    return out
+
+
+def official_blocks():
+    """HDB footprints joined to HDB Property Information, both from data.gov.sg."""
+    features = json.loads((RAW / "hdb_existing.geojson").read_text())["features"]
+    geoms = project(shapely.force_2d(np.array([shapely.geometry.shape(f["geometry"]) for f in features], object)))
+    keys = [(f["properties"]["BLK_NO"].strip(), f["properties"]["ST_COD"]) for f in features]
+    table = {(r["blk_no"].strip(), title(r["street"])): r for r in csv.DictReader((RAW / "hdb_property.csv").open())}
+    old = list(nus_records().values())
+    votes = collections.defaultdict(collections.Counter)
+    q, hit = STRtree(geoms).query(np.array([r["geom"].representative_point() for r in old], object), predicate="within")
+    for a, b in zip(q, hit):
+        if old[a]["block"] == keys[b][0]:
+            votes[keys[b][1]][old[a]["street"]] += 1
+    streets = street_codes(keys, table.keys(), votes)
+    out = []
+    for (block, code), g, f in zip(keys, geoms, features):
+        street = streets.get(code)
+        r = table.get((block, street)) or {}
+        num = lambda k: int(r[k]) if (r.get(k) or "").isdigit() else 0
+        code_ = str(f["properties"]["POSTAL_COD"] or "")
+        out.append({"block": block, "street": street or "", "levels": num("max_floor_lvl"), "year": num("year_completed"),
+                    "units": num("total_dwelling_units"), "home": r.get("residential") == "Y",
+                    "carpark": r.get("multistorey_carpark") == "Y", "postcode": code_ if re.fullmatch(r"\d{6}", code_) else "",
+                    "known": bool(r), "geom": g if g.is_valid else shapely.buffer(g, 0)})
+    report["hdb_footprints"] = len(out)
+    report["hdb_with_record"] = sum(r["known"] for r in out)
+    report["hdb_table_rows"] = len(table)
+    report["hdb_street_codes"] = f"{len(streets)}/{len({k[1] for k in keys})}"
+    return out
 
 
 def neighbour_levels(xy, cats, known, need):
@@ -222,6 +266,17 @@ def neighbour_levels(xy, cats, known, need):
             near = s[np.argsort(((xy[s] - xy[i]) ** 2).sum(1))[:8]]
             out[i] = float(np.median(known[near]))
     return out
+
+
+def hdb_category(h, area, levels):
+    """Blocks with no table row are recent flats when tall, and service buildings otherwise."""
+    if h["home"]:
+        return H.HDB_HOME
+    if h["carpark"]:
+        return H.HDB_CARPARK
+    if not h["known"] and area > 250 and (levels or 0) > 6:
+        return H.HDB_HOME
+    return H.HDB_OTHER
 
 
 def build_buildings(land, landuse):
@@ -255,39 +310,37 @@ def build_buildings(land, landuse):
     report["buildings_duplicate_of_osm"] = int((dup & keep).sum())
     keep &= ~dup
 
-    # ---- HDB match: by OSM id, then by footprint overlap
-    nus = nus_records()
-    refresh_from_datagov(nus)
-    where = {r: i for i, r in enumerate(ref) if r and keep[i]}
-    hdb, left = {}, []
-    for k, r in nus.items():
-        if k in where:
-            hdb[where[k]] = r
-        else:
-            left.append(r)
-    by_id = len(hdb)
-    tree = STRtree(g)
-    q, hit = tree.query(np.array([r["geom"] for r in left]), predicate="intersects")
-    best = {}
-    for a_, b_ in zip(q, hit):
-        if not keep[b_] or b_ in hdb:
-            continue
-        inter = left[a_]["geom"].intersection(g[b_]).area
-        iou = inter / max(left[a_]["geom"].area + area[b_] - inter, 1)
-        if iou > 0.45 and iou > best.get(a_, (0,))[0]:
-            best[a_] = (iou, b_)
-    for a_, (_, b_) in best.items():
-        hdb.setdefault(b_, left[a_])
-    # OSM storeys far from the HDB record mean the 2019 geocoding hit the wrong block
-    wrong = [i for i, r in hdb.items() if rows[i]["num_floors"] and r["levels"]
-             and abs(rows[i]["num_floors"] - r["levels"]) > 4]
-    for i in wrong:
-        del hdb[i]
-    report["hdb_records"] = len(nus)
-    report["hdb_matched_by_osm_id"] = by_id
-    report["hdb_matched_by_overlap"] = len(best)
-    report["hdb_rejected_storey_conflict"] = len(wrong)
-    report["hdb_unmatched"] = len(nus) - by_id - len(best)
+    # ---- HDB: official footprints replace whatever was mapped underneath
+    blocks = official_blocks()
+    bg = np.array([r["geom"] for r in blocks], object)
+    q, hit = STRtree(g).query(bg, predicate="intersects")
+    ok = keep[hit]
+    q, hit = q[ok], hit[ok]
+    inter = shapely.area(shapely.intersection(bg[q], g[hit]))
+    under = np.zeros(len(g))
+    np.add.at(under, hit, inter)
+    replaced = keep & (under > 0.5 * area)
+    twin, gaps = {}, collections.Counter()
+    for a_, b_, share in zip(q, hit, inter):
+        if replaced[b_] and osm[b_] and share > twin.get(a_, (0,))[0]:
+            twin[a_] = (share, b_)
+    for a_, (share, b_) in twin.items():
+        n = rows[b_]["num_floors"]
+        if n and blocks[a_]["levels"] and share > 0.6 * max(area[b_], bg[a_].area):
+            gaps["same" if n == blocks[a_]["levels"] else "within_2" if abs(n - blocks[a_]["levels"]) <= 2 else "further"] += 1
+    keep &= ~replaced
+    report["mapped_outlines_replaced_by_hdb"] = int(replaced.sum())
+    report["hdb_storeys_versus_osm"] = dict(gaps)
+    first = len(rows)
+    for a_, r in enumerate(blocks):
+        o = rows[twin[a_][1]] if a_ in twin else {}
+        rows.append({"id": f"hdb{a_}", "names": o.get("names"), "height": None, "num_floors": o.get("num_floors"),
+                     "class": None, "subtype": None})
+        ref.append(ref[twin[a_][1]] if a_ in twin else None)
+    g = np.concatenate([g, bg])
+    cen, area = shapely.centroid(g), shapely.area(g)
+    keep = np.concatenate([keep, area[first:] > 12])
+    hdb = {first + a_: r for a_, r in enumerate(blocks)}
 
     # ---- category
     lu_geom, lu_class = landuse
@@ -301,13 +354,13 @@ def build_buildings(land, landuse):
     for i, r in enumerate(rows):
         h = hdb.get(i)
         if h:
-            cats[i] = H.HDB_CARPARK if h["carpark"] and not h["home"] else H.HDB_HOME if h["home"] else H.HDB_OTHER
+            cats[i] = hdb_category(h, area[i], r["num_floors"])
         else:
             cats[i] = H.categorise(r["class"], r["subtype"], lu_class[in_use[i]] if i in in_use else None,
                                    r["num_floors"], area[i])
     # ---- height
-    known = np.array([r["num_floors"] or (r["height"] or 0) / 3.3 for r in rows])
-    need = keep & (known <= 0) & np.array([i not in hdb for i in range(len(g))])
+    known = np.array([(hdb[i]["levels"] if i in hdb else 0) or r["num_floors"] or (r["height"] or 0) / 3.3 for i, r in enumerate(rows)])
+    need = keep & (known <= 0) & np.array([i not in hdb or not hdb[i]["levels"] for i in range(len(g))])
     xy = shapely.get_coordinates(cen)
     near = neighbour_levels(xy, cats, np.where(keep, known, 0), need)
     parts, pg = load("building_part", ["building_id", "height", "min_height", "num_floors",
@@ -345,7 +398,7 @@ def build_buildings(land, landuse):
             solids = [(g[i], 0, height)]
         out.append(dict(ref=ref[i], name=name, xy=xy[i], area=area[i], cat=int(cats[i]), solids=solids,
                         height=height, levels=int(levels), src=src, hdb=h))
-    marks, hide = build_landmarks(rows, g)
+    marks, hide = build_landmarks(rows[:first], g[:first])
     out = [b for b in out if b["ref"] not in hide]
     report["buildings_kept"] = len(out)
     report["height_sources"] = dict(src_count)
@@ -654,7 +707,7 @@ def info(b, i):
         d["o"] = b["ref"]
     h = b["hdb"]
     if h:
-        d.update(b=h["block"], s=h["street"], y=h["year"], u=h["units"])
+        d.update({k: v for k, v in dict(b=h["block"], s=h["street"], y=h["year"], u=h["units"]).items() if v})
         if h["postcode"]:
             d["p"] = h["postcode"]
     return d
@@ -734,7 +787,7 @@ def main():
             x, y = np.rint(b["xy"]).astype(int).tolist()
             if b["hdb"]:
                 h = b["hdb"]
-                search.append(["b", f'Blk {h["block"]} {h["street"]}', x, y, tid, kept])
+                search.append(["b", f'Blk {h["block"]} {h["street"]}'.strip(), x, y, tid, kept, *([h["postcode"]] if h["postcode"] else [])])
             elif b["name"] and b["ref"] and b["cat"] != H.LANDED and len(b["name"]) > 3:
                 kind = "l" if b["cat"] == H.RETAIL and b["area"] > 2500 else "p"
                 search.append([kind, b["name"], x, y, tid, kept])
@@ -801,7 +854,7 @@ def main():
         landmarks=landmarks, tileSize=TILE_M, origin=[ORIGIN_E, ORIGIN_N], tiles=tiles, areas=places,
         stations=[dict(s, x=round(s["x"]), y=round(s["y"])) for s in stations],
         lines=LINE_IDS, buildings=report["buildings_kept"], built=str(datetime.date.today()),
-        overture=OVERTURE_RELEASE, hdb="2026" if (RAW / "hdb_property.csv").exists() else "2019-07"))
+        overture=OVERTURE_RELEASE, hdb=HDB_DATE))
     report["tiles"] = len(tiles)
     report["search_entries"] = len(search)
     report["asset_mb"] = round(sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file()) / 1e6, 1)

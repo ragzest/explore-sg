@@ -48,3 +48,11 @@ def test_shapes_quantise_and_drop_slivers():
 def test_street_names_expand():
     assert build.title("ANG MO KIO AVE 10") == "Ang Mo Kio Avenue 10"
     assert build.title("ST. GEORGE'S RD") == "St. George's Road"
+
+
+def test_street_codes_use_votes_then_block_sets():
+    footprints = [("1", "AA"), ("2", "AA"), ("101A", "BB"), ("101B", "BB"), ("7", "CC")]
+    table = [("1", "Old Road"), ("2", "Old Road"), ("101A", "New Walk"), ("101B", "New Walk"), ("7", "X Road"), ("7", "Y Road")]
+    votes = {"AA": build.collections.Counter({"Old Road": 5, "Stray Road": 1})}
+    out = build.street_codes(footprints, table, votes)
+    assert out == {"AA": "Old Road", "BB": "New Walk"}   # CC could be either street, so it stays unnamed

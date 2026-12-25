@@ -1,5 +1,7 @@
 """Download source data into data/raw. Usage: python pipeline/download.py [--force]"""
+import json
 import sys
+import time
 import urllib.request
 
 import pyarrow.compute as pc
@@ -10,6 +12,9 @@ import pyarrow.parquet as pq
 from config import BBOX, OVERTURE_RELEASE, RAW
 
 NUS_URL = "https://raw.githubusercontent.com/ualsg/hdb3d-data/master/hdb.json"
+
+# data.gov.sg dataset ids
+GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_property.csv": "d_17f5382f26140b1fdae0ba2ef6239d2f"}
 
 LAYERS = {
     "building": "buildings/building",
@@ -22,6 +27,20 @@ LAYERS = {
     "place": "places/place",
     "division_area": "divisions/division_area",
 }
+
+
+def data_gov(name, dataset):
+    api = f"https://api-open.data.gov.sg/v1/public/api/datasets/{dataset}/poll-download"
+    for _ in range(10):
+        request = urllib.request.Request(api, headers={"User-Agent": "Mozilla/5.0 (map data pipeline)"})
+        with urllib.request.urlopen(request) as r:
+            url = (json.load(r).get("data") or {}).get("url")
+        if url:
+            urllib.request.urlretrieve(url, RAW / name)
+            print(name, "downloaded", flush=True)
+            return
+        time.sleep(3)
+    raise RuntimeError(f"data.gov.sg did not prepare {name}")
 
 
 def s3():
@@ -50,6 +69,9 @@ def main():
     nus = RAW / "nus_hdb.json"
     if force or not nus.exists():
         urllib.request.urlretrieve(NUS_URL, nus)
+    for name, dataset in GOV.items():
+        if force or not (RAW / name).exists():
+            data_gov(name, dataset)
     filesystem = s3()
     for name, path in LAYERS.items():
         if force or not (RAW / f"{name}.parquet").exists():
