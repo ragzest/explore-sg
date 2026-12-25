@@ -100,6 +100,14 @@ export class Crowd {
   private near: { e: Path; weight: number }[] = []; private weight = 0; private want = 0; private look = 0; private fresh = true; private cx = 0; private cy = 0;
   constructor(private paths: Paths, private random: () => number = Math.random) {}
 
+  private out: Walker[] = [];
+  /** Those who are on a road now. Somebody who waits at the kerb is not. The same array each time. */
+  crossing(): readonly Walker[] {
+    this.out.length = 0;
+    for (const w of this.all) if (!w.still && w.e.kind !== K.PATH) this.out.push(w);
+    return this.out;
+  }
+
   clear() { this.all.length = 0; this.look = 0; this.fresh = true; }
 
   /** Finds the paths around a point, nearest first, until `most` people would be on them. */

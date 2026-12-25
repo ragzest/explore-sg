@@ -56,6 +56,7 @@ describe('people', () => {
       for (const w of crowd.all) {
         if (w.waiting && w.speed === 0) waited++;
         if (!w.lead && was.has(w) && was.get(w) !== over && w.e === over) { crossed++; if (!mayCross(over, t, w.pace) && signal(t, 3, 0) !== 0) bad++; }
+        if (w.e === over) expect(crowd.crossing()).toContain(w); else expect(crowd.crossing()).not.toContain(w);
         was.set(w, w.e);
       }
     }
