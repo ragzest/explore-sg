@@ -13,6 +13,9 @@
 | [NParks Coastal and Marine Habitat Map 2018](https://data.gov.sg/datasets/d_18bcfe0a1b8c77f9b4493cef72ffd717/view) | Reefs, seagrass, mudflats and shores that boats keep off | Same | Same |
 | [URA SDCP Activity Waterbody](https://data.gov.sg/datasets/d_d9d92f27221a3572202e0c167488e1f8/view) | Extent of the Marina Reservoir waterways that boats use | Same | Same |
 | [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) | Ground between contours, low ground, reservoir levels | [Free with notice](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf), shown in the app under About the data | Public S3, no key |
+| [URA Master Plan 2025](https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view): land use, conserved buildings, landed housing areas, monuments | What an untagged building is, and which are shophouses | Singapore Open Data Licence | Same |
+| [HDB resale flat prices](https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view), 1990 to date | Flat model of each block (New Generation, Model A, Maisonette and so on) | Same | Same |
+| [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
 | [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
@@ -35,8 +38,11 @@ Best source first. The app shows which one applies to each building.
 1. HDB storeys: 3.6 m ground floor, 2.8 m per floor above, 2 m of roof.
 2. OSM height.
 3. OSM storeys at 3.3 m each.
-4. Estimate: median storeys of up to 8 buildings of the same type within 250 m.
-5. Estimate: a default for the building type.
+4. Estimate: median satellite height inside the outline, where the satellite sees a building there.
+5. Estimate: median storeys of up to 8 buildings of the same type within 250 m.
+6. Estimate: a default for the building type.
+
+The satellite heights were checked against HDB storey counts. Up to 40 m the typical block reads about 2 m high, and a single block can easily be 10 m out. Between 40 and 60 m HDB blocks read more than 10 m high. The data tops out near 95 m, so towers still depend on records.
 
 All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 
@@ -45,6 +51,14 @@ All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 `pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level.
 
 Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Roads and rail lie on the ground, so flyovers and tunnels are not modelled.
+
+## Building types and styles
+
+A building's type comes from its OSM tag first. Without one, the zone it stands on in the Master Plan decides, which settled 33,419 buildings that were unknown before. A zone is what the land is planned for, so a few will be wrong.
+
+`pipeline/styles.py` then picks one of 21 facade styles from the records: HDB generation from flat model and completion year, shophouse from URA's conserved buildings, and so on. A style changes how a building is drawn, never its outline or height. OSM wall and roof colours are used where mapped (about 2,700 walls and 17,400 roofs); other colours are invented.
+
+Public roads that run through a building are left open: the building starts 5.5 m above them.
 
 ## Navigable water
 

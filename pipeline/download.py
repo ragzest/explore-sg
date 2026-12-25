@@ -1,21 +1,32 @@
 """Download source data into data/raw. Usage: python pipeline/download.py [--force]"""
+import concurrent.futures
 import json
 import sys
 import time
+import urllib.parse
 import urllib.request
 
+import numpy as np
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
 import pyarrow.fs as fs
 import pyarrow.parquet as pq
+import rasterio
+from rasterio.transform import from_origin
+from rasterio.warp import Resampling, reproject
 
-from config import BBOX, OVERTURE_RELEASE, RAW
+from config import BBOX, CRS_SG, GOOGLE_CELL, ORIGIN_E, ORIGIN_N, OVERTURE_RELEASE, RAW, SATELLITE_BOX, SATELLITE_M
 
 NUS_URL = "https://raw.githubusercontent.com/ualsg/hdb3d-data/master/hdb.json"
 
 # data.gov.sg dataset ids
 GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_property.csv": "d_17f5382f26140b1fdae0ba2ef6239d2f",
        "national_map_line.geojson": "d_10480c0b59e65663dfae1028ff4aa8bb",
+       "ura_landuse.geojson": "d_a8c3546b26712e35021f3a681d0353ae", "ura_conserved.geojson": "d_a328030a7344573a34fd92808cb5713c",
+       "ura_landed.geojson": "d_70a5a4b67d9171dc0db6f6fd259a3215", "ura_monuments.geojson": "d_fd3080b6a60664d0712f394eae077d79",
+       "resale_1990.csv": "d_ebc5ab87086db484f88045b47411ebc5", "resale_2000.csv": "d_43f493c6c50d54243cc1eab0df142d6a",
+       "resale_2012.csv": "d_2d5ff9ea31397b66239f245f57751537", "resale_2015.csv": "d_ea9ed51da2787afaf8e51f827c304208",
+       "resale_2017.csv": "d_8b84c4ee58e3cfc0ece0d773c8ca6abc",
        "national_map_polygon.geojson": "d_29f066d67df3eae91df8a42f443863c8",
        "coastal_habitat.geojson": "d_18bcfe0a1b8c77f9b4493cef72ffd717",      # NParks, 2018 survey
        "activity_waterbody.geojson": "d_d9d92f27221a3572202e0c167488e1f8"}   # URA
@@ -70,6 +81,38 @@ def overture(name, path, filesystem):
     print(f"{name}: {table.num_rows} features", flush=True)
 
 
+def satellite_heights():
+    """Google Open Buildings 2.5D Temporal, June 2023, resampled to the scene grid at 4 m.
+
+    Band 1 is height in half metres, band 2 the chance (in 1/200) that a cell is a building.
+    """
+    api = "https://storage.googleapis.com/storage/v1/b/open-buildings-temporal-data/o?prefix=" + GOOGLE_CELL
+    with urllib.request.urlopen(api) as r:
+        names = [i["name"] for i in json.load(r)["items"] if i["name"].endswith(".tif")]
+    x0, y0, x1, y1 = SATELLITE_BOX
+    w, h = (x1 - x0) // SATELLITE_M, (y1 - y0) // SATELLITE_M
+    to = from_origin(x0 + ORIGIN_E, y1 + ORIGIN_N, SATELLITE_M, SATELLITE_M)
+
+    def read(name):
+        url = "/vsicurl/https://storage.googleapis.com/open-buildings-temporal-data/" + urllib.parse.quote(name)
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY=4, GDAL_HTTP_RETRY_DELAY=2), rasterio.open(url) as s:
+            k = 8   # the 4 m overview, which is the true resolution of the data
+            return s.read([2, 3], out_shape=(2, s.height // k, s.width // k)), s.transform * s.transform.scale(k, k), s.crs
+
+    out = np.zeros((2, h, w), "f4")
+    with concurrent.futures.ThreadPoolExecutor(5) as pool:
+        for a, transform, crs in pool.map(read, names):
+            part = np.full_like(out, np.nan)
+            reproject(a, part, src_transform=transform, src_crs=crs, src_nodata=-99, dst_nodata=np.nan,
+                      dst_transform=to, dst_crs=CRS_SG, resampling=Resampling.bilinear)
+            out = np.where(np.isnan(part), out, part)
+    with rasterio.open(RAW / "satellite_heights.tif", "w", driver="GTiff", height=h, width=w, count=2, dtype="uint8",
+                       crs=CRS_SG, transform=to, compress="deflate") as f:
+        f.write(np.clip(np.rint(out[0] * 2), 0, 255).astype("u1"), 1)
+        f.write(np.clip(np.rint(out[1] * 200), 0, 200).astype("u1"), 2)
+    print("satellite heights:", len(names), "files", flush=True)
+
+
 def main():
     force = "--force" in sys.argv
     RAW.mkdir(parents=True, exist_ok=True)
@@ -82,6 +125,8 @@ def main():
     for lon in (103, 104):
         if force or not (RAW / f"dsm_e{lon}.tif").exists():
             urllib.request.urlretrieve(DEM_URL.format(f"Copernicus_DSM_COG_10_N01_00_E{lon}_00_DEM"), RAW / f"dsm_e{lon}.tif")
+    if force or not (RAW / "satellite_heights.tif").exists():
+        satellite_heights()
     filesystem = s3()
     for name, path in LAYERS.items():
         if force or not (RAW / f"{name}.parquet").exists():
