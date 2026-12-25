@@ -42,7 +42,7 @@ def frame(shape):
 
 def find():
     """[(canopy, brand, where the brand comes from, position in the places layer or None)]"""
-    buildings = layer("building", ["names", "class"])
+    buildings = layer("building", ["names", "class", "height", "num_floors"])
     shapes = [b["shape"] for b in buildings]
     tree = shapely.STRtree(shapes)
     size = lambda g: CANOPY[0] <= g.area <= CANOPY[1]
@@ -55,7 +55,7 @@ def find():
             out.append([shapely.make_valid(shapes[i]).simplify(.15), brand, source, None])
 
     for i, brand in named:
-        if size(shapes[i]) and not SHOP.search(title(buildings[i])):
+        if (size(shapes[i]) or buildings[i]["class"] == "roof" and shapes[i].area > 70) and not SHOP.search(title(buildings[i])):
             add(i, brand, "osm")
 
     def nearest_roof(at, reach):
@@ -76,6 +76,16 @@ def find():
         brand = brand_of(title(p))
         if not has(p["shape"], brand, 130) and (j := nearest_roof(p["shape"], 45)) is not None:
             add(j, brand, "places")
+    # Some canopies are mapped as a plain building. One is taken only if the listed point lies on it, and it is as large and as square as a canopy
+    for p in points:
+        brand, at = brand_of(title(p)), p["shape"]
+        if title(p) == BRANDS[brand] and not has(at, brand, 130):
+            for i in tree.query(at.buffer(1.5), predicate="intersects"):
+                g, b = shapes[i], buildings[i]
+                if 400 < g.area < 1000 and g.area > .8 * g.minimum_rotated_rectangle.area and b["class"] is None and not title(b) and (b["num_floors"] or 1) == 1 and (b["height"] or 0) < 9:
+                    print("canopy from a plain building:", BRANDS[brand], at.coords[0], round(g.area))
+                    add(i, brand, "places")
+                    break
     for c in out:
         near = [p["shape"] for p in points if brand_of(title(p)) == c[1] and p["shape"].distance(c[0]) < 60]
         c[3] = min(near, key=c[0].distance, default=None)
