@@ -42,6 +42,9 @@ export class Ahead {
     const most = this.held < PATIENCE ? (body.width < 1 ? 1.2 : 2.2) : 3.4, fixed = (o: Solid) => !waits(o);
     let best = 0, room = free(poses(0), fixed)?.room ?? Infinity;
     for (let k = 0.4; k <= most && room < Infinity; k += 0.4) for (const o of [k, -k]) { const r = free(poses(o), fixed)?.room ?? Infinity; if (r > room + 1.4) { room = r; best = o; } }
+    // One that waits in the next lane and sticks out a little: a small step aside, rather than waiting for each other
+    const waiting = (o: Solid) => waits(o) && (o as Mover).speed < 0.3;
+    if (!best && room === Infinity && free(poses(0), waiting)) for (const o of [0.4, -0.4, 0.8, -0.8]) if (!free(poses(o), (x) => fixed(x) || waiting(x))) { best = o; break; }
     if (best) { this.want = best; this.back = 0.6; } else if ((this.back -= 0.12) <= 0) this.want = 0;
     if (room < Infinity) this.speed = Math.sqrt(2 * body.brake * 0.3 * Math.max(0, room - 1.5));
     // Slower while still on the way across

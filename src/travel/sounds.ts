@@ -43,6 +43,15 @@ const tone = (a: AudioContext, out: AudioNode, type: OscillatorType, freq: numbe
   o.start(at); o.stop(at + len + 0.02);
 };
 
+/** A knock against something solid. `power` is 0 to 1. */
+export function thud(a: AudioContext, out: AudioNode, power: number) {
+  const t = a.currentTime, n = noise(a, 0.4), f = a.createBiquadFilter(), g = a.createGain();
+  f.type = 'lowpass'; f.frequency.setValueAtTime(900 * power + 250, t); f.frequency.exponentialRampToValueAtTime(90, t + 0.25);
+  g.gain.setValueAtTime(0.5 * power, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+  n.connect(f).connect(g).connect(out); n.start(t); n.stop(t + 0.32);
+  tone(a, out, 'sine', 70, t, 0.22, 0.35 * power, true);
+}
+
 /** Combustion engine with gears. `pitch` below 1 suits a bus. */
 export function engineSound(a: AudioContext, out: AudioNode, o = { pitch: 1, horn: [420, 530] }): Sound {
   const f = a.createBiquadFilter(), g = a.createGain(), low = a.createOscillator(), high = a.createOscillator(), hg = a.createGain();

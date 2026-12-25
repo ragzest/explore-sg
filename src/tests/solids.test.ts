@@ -90,6 +90,16 @@ describe('solid things on the road', () => {
     }
     expect(said).toBe('Red light'); expect(c.y).toBeGreaterThan(230);
   });
+  it('says where one may turn round at the end of a road, and creeps against the traffic', async () => {
+    const net = road(4), e = net.edges.get('a')!, course = new NetworkCourse(net, F.CAR, { oneWay: true }), c: Craft = { ...(await course.place(0, 590, 0))!, speed: 0, steer: 0, side: 0 };
+    let last = step(c, { throttle: 1, brake: 0, steer: 0 }, car, course, 0.02);
+    for (let t = 0; t < 10; t += 0.02) last = step(c, { throttle: 1, brake: 0, steer: 0 }, car, course, 0.02);
+    expect(last.end).toBe(true); expect(c.speed).toBeLessThan(0.6);
+    e.flags = F.CAR | F.FWD;
+    Object.assign(c, course.turn(c), { speed: 0 });
+    for (let t = 0; t < 10; t += 0.02) last = step(c, { throttle: 1, brake: 0, steer: 0 }, car, course, 0.02);
+    expect(last.warning).toBe('Wrong way'); expect(c.speed).toBeLessThan(4.2);
+  });
   it('lists the vehicle of the user, but does not hold it against itself', () => {
     const src = (_x: number, _y: number, _r: number, see: (m: Mover) => void) => see({ ...box(0, 0), id: 'me', kind: 'car', speed: 0 });
     solids.moving.add(src); undo.push(() => { solids.moving.delete(src); solids.movers.length = 0; });
@@ -129,6 +139,11 @@ describe('solid things on a guided trip', () => {
     let held = 0;
     const r = trip(car, [], queue, 30, (t) => { if (t > 11) queue.speed = 8; else held = t; });
     expect(held).toBeGreaterThan(10); expect(r.deep).toBe(0); expect(r.s).toBeGreaterThan(150);
+  });
+  it('edges past a car in the next lane that sticks out a little', () => {
+    expect(trip(car, [], { ...box(1.7, 80), id: 1, kind: 'car', speed: 0 }, 20)).toMatchObject({ deep: 0 });
+    undo.pop()!();
+    expect(trip(car, [], { ...box(1.7, 80), id: 1, kind: 'car', speed: 0 }, 20).s).toBeGreaterThan(120);
   });
   it('is never stuck for good', () => {
     expect(trip(car, [box(0, 80, 30, 3)], undefined, 120).s).toBeGreaterThan(200);
