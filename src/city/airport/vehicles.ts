@@ -10,7 +10,7 @@ const part = (g: THREE.BufferGeometry, colour: string) => {
 };
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, colour: string, tilt = 0) => part(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), colour);
 const DARK = '#1e2022', GLASS = '#26343d', WHITE = '#eceded', YELLOW = '#e3b21f', STEEL = '#9aa1a5';
-const wheels = (track: number, r: number, ...at: number[]) => at.flatMap((z) => [-1, 1].map((s) => part(new THREE.CylinderGeometry(r, r, 0.35, 8).rotateZ(Math.PI / 2).translate(s * track, r, z), DARK)));
+const wheels = (track: number, r: number, ...at: number[]) => at.flatMap((z) => [-1, 1].map((s) => part(new THREE.CylinderGeometry(r, r, 0.35, r < 0.3 ? 5 : 8).rotateZ(Math.PI / 2).translate(s * track, r, z), DARK)));
 /** A truck cab at the front of a chassis of the given length. */
 const cab = (length: number, colour: string) => [box(2.4, 1.5, 1.9, 0, 1.65, -length / 2 + 0.95, colour), box(2.42, 0.62, 1.3, 0, 2.05, -length / 2 + 0.85, GLASS), box(2.3, 0.3, length, 0, 0.8, 0, '#3a3e41'), ...wheels(1, 0.48, -length / 2 + 1.2, length / 2 - 1.6)];
 /** Scissor legs, as two crossed bars on each side. */

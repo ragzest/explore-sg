@@ -10,7 +10,7 @@ import { VEHICLES, type Vehicle } from './vehicles';
 // Keep in step with pipeline/city/airport.py
 const PLANES: Plane[] = ['narrow', 'wide', 'super', 'freighter', 'prop', 'jet', 'light'], SERVICE: Vehicle[] = ['tug', 'belt', 'dollies', 'catering', 'fuel', 'power', 'stairs', 'loader'], FIRST = 10;
 /** Full models up to here, simple ones beyond. Vehicles stop at their own distance. */
-const NEAR = 550, FAR = 6000, CREW = 900;
+const NEAR = 320, FAR = 6000, CREW = 900;
 /** Tail colours of the kind seen at Changi. Which one stands where is made up. */
 const TAILS = ['#12284c', '#12284c', '#12284c', '#e8b800', '#e8b800', '#c4122f', '#00645a', '#1f5fa8', '#5b2a7b', '#d9542b', '#0b7a4b', '#7c1f35', '#e9e9e6', '#1c8fc0'].map((c) => new THREE.Color(c));
 const SMALL = ['#1d3557', '#8a1c2b', '#4b5a63', '#b98a2f', '#2e6f8e', '#e6e6e2'].map((c) => new THREE.Color(c));
