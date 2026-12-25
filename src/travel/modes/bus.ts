@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BusTrip } from '../../data/bus';
-import { boardNear, busNetwork, tripRoute } from '../busroute';
+import { boardNear, busNetwork, busTunnels, tripRoute } from '../busroute';
 import { F, NetworkCourse, network } from '../network';
 import { bar, beam, box, glow, mesh, paint, plate } from '../parts';
 import { engineSound, hiss } from '../sounds';
@@ -171,8 +171,8 @@ export const bus: TravelMode = {
   course: (ctx) => new NetworkCourse(network(ctx), F.CAR, { oneWay: true, prefer: (e) => (e.cls > 5 ? 90 : e.cls > 4 ? 25 : 0) }),
   model, sound,
   async begin(ctx, at) {
-    const net = await busNetwork(ctx), first = boardNear(net, at);
+    const [net, map] = await Promise.all([busNetwork(ctx), busTunnels(ctx)]), first = boardNear(net, at);
     showTrip(first?.trip ?? null);
-    return first && { route: tripRoute(net, first.trip), stop: first.stop };
+    return first && { route: tripRoute(net, first.trip, map), stop: first.stop };
   },
 };

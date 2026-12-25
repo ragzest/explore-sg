@@ -4,6 +4,7 @@ import { step, type Craft } from './drive';
 import { Input, type Action } from './input';
 import { network } from './network';
 import { Path, wrap } from './path';
+import { HIGH, RAMP } from './tunnels';
 import { HEAD, solids, type Mover } from './solids';
 import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, Speaker, TravelMode, TravelState, View } from './types';
 import { Where } from './where';
@@ -56,7 +57,8 @@ export class Travel {
     const me: Mover = { id: 'me', kind: 'car', x: 0, y: 0, heading: 0, speed: 0, w: 0, l: 0, z0: 0, z1: 0 };
     solids.moving.add((_x, _y, _reach, see) => {
       const m = this.mode, c = this.craft;
-      if (!m || m.fixed) return;
+      // In a tunnel nobody on the street above meets us
+      if (!m || m.fixed || this.height < host.ground(c.x, c.y) - 3) return;
       me.kind = m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
       me.x = c.x; me.y = c.y; me.heading = c.heading; me.speed = c.speed; me.w = m.body.width; me.l = m.body.length;
       me.z0 = Math.max(0, this.height - host.ground(c.x, c.y)); me.z1 = me.z0 + (m.body.tall ?? HEAD);
@@ -64,20 +66,19 @@ export class Travel {
     });
   }
   get active() { return !!this.mode; }
-  /** True while the pause menu is open. */
-  get halted() { return this.menu; }
   /** Where the craft is now. */
   get pose(): Pose & { speed: number } { return this.craft; }
   /** Code of the stop where the craft is waiting. */
   get calling() { const g = this.guided; return g && g.wait > 0 ? g.path.stops[g.stop]?.code : undefined; }
 
   /** Starts a mode near a point, or swaps the craft when already travelling. */
-  async enter(mode: TravelMode, near: Pose | null): Promise<boolean> {
+  async enter(mode: TravelMode, near: Pose | null, far = false): Promise<boolean> {
     const token = ++this.token, h = this.host;
     let course = this.courses.get(mode.id);
     if (!course) this.courses.set(mode.id, (course = mode.course(h)));
     this.loading = true; this.push();
-    const want = this.mode ? this.craft : near ?? mode.home;
+    // The craft stays where it is until the roads over there are loaded
+    const want = this.mode && !(far && near) ? this.craft : near ?? mode.home;
     let lost = false, away = false;
     const fail = () => { lost = true; return null; };
     let at = await course.place(want.x, want.y, near || this.mode ? want.heading : mode.home.heading).catch(fail);
@@ -90,7 +91,11 @@ export class Travel {
     this.silence();
     if (this.model) { this.rig.remove(this.model.root); if (this.model.cockpit) this.rig.remove(this.model.cockpit); }
     let model = this.models.get(mode.id);
-    if (!model) this.models.set(mode.id, (model = mode.model(h)));
+    if (!model) {
+      this.models.set(mode.id, (model = mode.model(h)));
+      // Drawn after tunnels and halls, which push everything drawn before them out of sight
+      for (const part of [model.root, model.cockpit]) part?.traverse((o) => { o.renderOrder += 20; });
+    }
     this.model = model;
     this.rig.add(model.root);
     if (model.cockpit) this.rig.add(model.cockpit);
@@ -108,7 +113,7 @@ export class Travel {
   }
 
   /** Moves to another part of the city in the same craft. */
-  jumpTo(mode: TravelMode, near: Pose) { Object.assign(this.craft, near); return this.enter(mode, near); }
+  jumpTo(mode: TravelMode, near: Pose) { return this.enter(mode, near, true); }
 
   private jump(at: Pose) {
     Object.assign(this.craft, at, { speed: 0, steer: 0, side: 0 });
@@ -140,7 +145,7 @@ export class Travel {
   }
   /** Keys the interface handles itself: map, photo, routes and changing mode. */
   onAction?: (a: Action) => void;
-  /** Stops the world for the pause menu. */
+  /** Opens the pause menu. The user's vehicle brakes to a stop, and the city goes on around it. */
   setMenu(on: boolean) {
     this.menu = on;
     if (this.input) { this.input.asleep = on; this.input.release(); }
@@ -206,7 +211,7 @@ export class Travel {
     const g = this.guided!, c = this.craft, body = this.mode!.body, i = this.input!;
     if (i.steer && this.course && !g.path.stops.length) { this.follow(null); this.say('You have the wheel'); return; }
     const p = g.path.pose(g.s, body.wheelbase), stop = g.path.stops[g.stop];
-    let want = g.paused ? 0 : p.max * (i.brake ? 0 : i.throttle ? 1.35 : 1);
+    let want = g.paused || this.menu ? 0 : p.max * (i.brake ? 0 : i.throttle ? 1.35 : 1);
     if (stop) want = Math.min(want, Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (stop.s - g.s - 0.3))));
     const end = g.path.route.loop ? Infinity : Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (g.path.length - g.s)));
     want = Math.min(want, end, body.maxSpeed);
@@ -236,9 +241,9 @@ export class Travel {
   update(dt: number) {
     const mode = this.mode, input = this.input, c = this.craft;
     if (!mode || !input || !this.course || !this.model) return;
-    if (this.menu) return;
     this.time += dt;
     input.update(dt, Math.abs(c.speed));
+    if (this.menu) { input.throttle = input.steer = 0; input.brake = c.speed > 0.25 ? 1 : 0; }
     if (this.guided) this.ride(dt);
     else {
       // Short steps, so a slow frame can never carry the craft through a wall
@@ -246,8 +251,9 @@ export class Travel {
       for (let k = 0; k < n; k++) this.last = step(c, input, mode.body, this.course, dt / n);
     }
     this.distance += Math.abs(c.speed) * dt;
-    if (this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
-    if (this.time > this.nextWhere) { this.nextWhere = this.time + 0.6; this.where.update(c, this.last.name); }
+    // Both fetch the roads around the craft and forget those far off, which on a jump are the ones being waited for
+    if (!this.loading && this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
+    if (!this.loading && this.time > this.nextWhere) { this.nextWhere = this.time + 0.6; this.where.update(c, this.last.name); }
 
     // Sit on the surface: height, slope and lean
     const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
@@ -292,9 +298,9 @@ export class Travel {
       const ahead = e.ahead * Math.max(0, Math.cos(i.yaw)) / Math.max(1, zoom * 0.7);
       target.set(c.x + Math.sin(this.camYaw) * ahead, this.height + e.up * 0.42, -c.y - Math.cos(this.camYaw) * ahead);
       const from = new THREE.Vector3(c.x, this.height + e.up * 0.55, -c.y), dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
-      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; }
+      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.covered ? Infinity : this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; }
       pos.copy(from).addScaledVector(dir, Math.min(dist, this.room));
-      pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
+      if (!this.tuck(pos, Math.min(dist, this.room))) pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
       if (this.blend) camera.position.copy(pos); else { const k = 1 - Math.exp(-dt * 14); camera.position.lerp(pos, camera.position.distanceTo(pos) > 60 ? 1 : k); }
     }
     camera.lookAt(target);
@@ -312,6 +318,34 @@ export class Travel {
     }
     camera.fov = fov;
   }
+  /** Something is overhead on the guided route. */
+  private get covered() { const g = this.guided, c = g?.path.below(g.s).cover ?? 255; return c !== 255 && c !== RAMP; }
+  /** Brings the camera along behind the craft, between the walls and under the roof of a tunnel. False out on the street. */
+  private tuck(pos: THREE.Vector3, back: number) {
+    const g = this.guided;
+    if (!g?.path.route.down) return false;
+    let most = Infinity, near = false;
+    // Closer in bends, or a corner of the wall hides the craft
+    const line = (s: number) => { const p = g.path.at(s); if (s >= 0) return p; const a = g.path.at(3); return { x: p.x + (a.x - p.x) * s / 3, y: p.y + (a.y - p.y) * s / 3 }; };
+    const bus = line(g.s), off = (d: number, k: number) => { const e = line(g.s - d), m = line(g.s - k), x = e.x - bus.x, y = e.y - bus.y; return Math.abs((m.x - bus.x) * y - (m.y - bus.y) * x) / (Math.hypot(x, y) || 1); };
+    if (this.covered) while (back > 10 && Math.max(off(back, back * 0.3), off(back, back * 0.5), off(back, back * 0.7)) > 1.6) back -= 1;
+    // Against the end wall of a hall there is no room behind, so look out from the front of the roof
+    if (this.covered && g.s + (g.path.route.behind ?? 99) < back) { back = g.s + (g.path.route.behind ?? 99) - 1; if (back < 9) { back = -7; const p = g.path.at(g.s + 40); this.host.target.set(p.x, this.height + 3, -p.y); } }
+    for (let k = -8; k <= back; k += 2) {
+      const b = g.path.below(g.s - k);
+      if (b.cover === 255) continue;
+      near = true;
+      if (b.cover === RAMP) continue;
+      const p = line(g.s - k);
+      // The line of sight has to pass under the edge of the roof too
+      most = Math.min(most, this.host.ground(p.x, p.y) - b.down + HIGH - 0.8 + Math.max(0, k - 2) * 0.3);
+    }
+    if (!near) return false;
+    const p = line(g.s - back), b = g.path.below(g.s - back), w = b.cover === 255 ? 0 : b.cover === RAMP ? Math.min(1, b.down / 3) : 1;
+    pos.x += (p.x - pos.x) * w; pos.z += (-p.y - pos.z) * w;
+    pos.y = Math.max(Math.min(pos.y, most), this.host.ground(pos.x, -pos.z) - b.down + 0.7);
+    return true;
+  }
   private blendFrom(dur: number) {
     const { camera } = this.host, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.blend = still ? null : { t: 0, dur, pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov };
@@ -321,8 +355,8 @@ export class Travel {
 
   // ------------------------------------------------------------ sound
   setSound(on: boolean) { this.muted = !on; if (on) this.play(); else this.silence(); this.push(); }
-  /** For the sounds of the surroundings. Null while the sound is off, in the pause menu, and on the map. */
-  get speaker() { return this.sound && !this.menu ? this.air ?? null : null; }
+  /** For the sounds of the surroundings. Null while the sound is off and on the map. */
+  get speaker() { return this.sound ? this.air ?? null : null; }
   private play() {
     if (this.muted || !this.mode?.sound || this.sound) return;
     try {

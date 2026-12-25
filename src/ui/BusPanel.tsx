@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BusNetwork, BusTrip } from '../data/bus';
 import type { Index } from '../data/schema';
 import type { Engine } from '../engine/Engine';
-import { busNetwork, tripRoute, tripRouteId } from '../travel/busroute';
+import { busNetwork, busTunnels, tripRoute, tripRouteId } from '../travel/busroute';
 import { showTrip } from '../travel/modes/bus';
 import type { TravelState } from '../travel/types';
 import { Icon } from './icons';
@@ -12,9 +12,9 @@ const clock = (t: string) => (/^\d{4}$/.test(t) ? `${t.slice(0, 2)}:${t.slice(2)
 
 /** Pick a service, see where it is going, and skip along its stops. */
 export function BusPanel({ state, engine, index, base }: { state: TravelState; engine: Engine; index: Index; base: string }) {
-  const [net, setNet] = useState<BusNetwork | null>(null), [failed, setFailed] = useState(false), [text, setText] = useState(''), [picking, setPicking] = useState(false), [small, setSmall] = useState(() => innerWidth < 720);
+  const [net, setNet] = useState<BusNetwork | null>(null), [map, setMap] = useState<Awaited<ReturnType<typeof busTunnels>>>(undefined), [failed, setFailed] = useState(false), [text, setText] = useState(''), [picking, setPicking] = useState(false), [small, setSmall] = useState(() => innerWidth < 720);
   const list = useRef<HTMLOListElement>(null), t = engine.travel, r = state.route;
-  useEffect(() => { busNetwork({ index, url: (p) => new URL(`${base}${p}`, location.href).href }).then(setNet).catch(() => setFailed(true)); }, [index, base]);
+  useEffect(() => { const ctx = { index, url: (p: string) => new URL(`${base}${p}`, location.href).href }; busNetwork(ctx).then(setNet).catch(() => setFailed(true)); void busTunnels(ctx).then(setMap); }, [index, base]);
   const trip = useMemo(() => net?.trips.find((x) => tripRouteId(x) === r?.id) ?? null, [net, r?.id]);
   const back = useMemo(() => (trip && net?.trips.find((x) => x.no === trip.no && x.way !== trip.way)) || null, [net, trip]);
   const choose = picking || !trip;
@@ -29,7 +29,7 @@ export function BusPanel({ state, engine, index, base }: { state: TravelState; e
     if (ol && li) ol.scrollTo({ top: li.offsetTop - ol.offsetTop - 6, behavior: 'smooth' });
   }, [next, trip, choose, small]);
 
-  const board = (x: BusTrip, stop = 0) => { if (!net) return; showTrip(x); t.follow(tripRoute(net, x), 0, stop); setPicking(false); setText(''); };
+  const board = (x: BusTrip, stop = 0) => { if (!net) return; showTrip(x); t.follow(tripRoute(net, x, map), 0, stop); setPicking(false); setText(''); };
   const row = (x: BusTrip, stop: number, note: string) => (
     <li key={x.id}><button onClick={() => board(x, stop)}><b className="no">{x.no}</b><span>{x.to}<small>{note}</small></span></button></li>
   );

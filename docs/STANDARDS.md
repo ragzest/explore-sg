@@ -63,13 +63,13 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 | --- | --- | --- |
 | Triangles in any street view | see below; otherwise 150,000 | 4.5 million |
 | Draw calls in any street view | 30 | 550 |
-| Shader programs in a ride, shadow variants included | 4 | 120 |
+| Shader programs in a ride, shadow variants included | 4 | 130 |
 | Meshes per block | 3 | |
 | Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
-On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **There is no room for more today:** new detail has to replace something, or save as much as it costs. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
+On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **New detail** reuses a material that is there and adds at most 5 draw calls and 100,000 triangles to any street view. More than that has to replace something. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
 
 How a street view is shared out, at the most:
 
@@ -154,7 +154,7 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 | `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18) | HDB |
 | The same files: every other style | Condominiums and commercial |
 
-- The stencil buffer is shared bit by bit. Bit 1 belongs to `canals`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
+- The stencil buffer is shared bit by bit. Bit 1 belongs to `canals` and bit 2 to `tunnels`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.
 - After a tile rebuild, rerun what reads the buildings: `lines.py`; in `city/`: `rail`, `stations`, `exits`, `petrol`, `utilities`, `tanks`, `sites`, `names`; then `nav.py` and `tours.py`. In this order. If the tests still name a missing building, rerun the part they name.

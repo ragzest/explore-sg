@@ -15,16 +15,21 @@ from shapely.geometry import LineString, Point
 from shapely.ops import substring
 
 from common import publish
-from config import BOAT_AREAS, ROOT
+from config import BOAT_AREAS, OUT, ROOT, TILE_M
+from container import unpack
 from mapped import HALF_WIDTH, OSM, drawn, layer, roads
+from space import STREET, polygons
 from spans import items, spans
+from waters import published
 
 OVER_ROAD, OVER_BOATS, LOW = 6.1, 4.8, .45      # metres from the ground, or the water, to the deck
 STOREY = 6.0                                    # one more level: over a flyover
 TOUCH = .6
 WIDE = {"cycleway": 3.4, "pedestrian": 4.0, "steps": 2.2, "footway": 2.6, "path": 2.0}
 SKIP = {"helix": 170}                           # landmarks that are drawn by hand, with metres around them
-ROOF, STAIRS, GREEN = 1, 2, 4                   # bits of p_kind
+ROOF, STAIRS, GREEN, OPEN = 1, 2, 4, 8          # bits of p_kind. OPEN has no railing
+FLUSH, WET = .1, 4                              # a path that the map runs over water without a bridge: its deck, and the shortest one drawn
+JOINS = 2.6                                     # no railing this near to another such path
 MARINA = next(a["box"] for a in BOAT_AREAS if a["id"] == "marina")
 # Positions from Wikipedia and Wikidata, not from the map data
 PLACES = [("Alexandra Arch", 1.27614, 103.80294), ("Cavenagh Bridge", 1.28657, 103.85237), ("Jubilee Bridge", 1.28822, 103.85389),
@@ -41,6 +46,58 @@ def level(r, a, b):
         if s <= (a + b) / 2 <= e:
             return v["value"]
     return 0
+
+
+def ponds():
+    """Open water. Drains and streams known only as a line are left out: the verge or the pavement of a road usually covers those."""
+    return np.array([shapely.make_valid(r["shape"]) for r in layer("water", ["class", "subtype"]) if "Polygon" in r["shape"].geom_type
+                     and r["subtype"] not in ("ocean", "physical") and r["class"] not in ("swimming_pool", "reflecting_pool", "wastewater", "fountain")], object)
+
+
+def roadside():
+    """Everything that the street files draw over the water: asphalt, pavements, verges and islands, but not the mapped footpaths."""
+    out = []
+    for f in (OUT / "streets").glob("*_*.bin"):
+        _, s = unpack(f.read_bytes())
+        mid = (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M
+        for k in "ap":
+            g = polygons(s[f"{k}_xy"].reshape(-1, 2) / STREET, s[f"{k}_n"], s[f"{k}_rings"], mid)
+            out += list(shapely.make_valid(g if k == "a" else g[s["p_kind"] > 0]))
+    return np.array(out, object)
+
+
+def boardwalks(rows, bridges):
+    """[(line, width)] where a path crosses open water and no bridge is recorded. Meeting paths are cut at the junction."""
+    water, land = ponds(), roadside()
+    land_tree, tree, have = shapely.STRtree(land), shapely.STRtree(water), shapely.STRtree(bridges)
+    found, wide = [], []
+    for r in rows:
+        g = r["shape"]
+        near = tree.query(g, predicate="intersects")
+        if r["class"] == "steps" or not len(near) or any(flags(r, k) for k in ("is_tunnel", "is_indoor", "is_abandoned", "is_under_construction")) or level(r, 0, 1) < 0:
+            continue
+        g = g.intersection(shapely.union_all(water[near]).buffer(1))
+        dry = land_tree.query(g, predicate="intersects")
+        if len(dry):
+            g = g.difference(shapely.union_all(land[dry]))
+        over = have.query(g, predicate="dwithin", distance=1.5)
+        if len(over):
+            g = g.difference(shapely.union_all([bridges[i].buffer(1.5) for i in over]))
+        for p in shapely.get_parts(g):
+            if p.geom_type == "LineString" and p.length > .3:
+                found.append(p); wide.append(WIDE[r["class"]])
+    source, boats = shapely.STRtree(found), list(published().values())
+    out, closed = [], []
+    for g in shapely.get_parts(shapely.line_merge(shapely.union_all(found))):
+        if g.length >= WET + 2:
+            # Boats sail here, so the path in the map is wrong or gone, and a deck would be in their way
+            if any(b.at(shapely.get_coordinates(g.segmentize(4))).max() > .5 for b in boats):
+                closed.append(g)
+                continue
+            i = source.query(g.interpolate(.5, normalized=True), predicate="dwithin", distance=.05)
+            out.append((g, max((wide[k] for k in i), default=2.6)))
+    print("left out on water that boats use:", [(round(g.length), *map(round, g.centroid.coords[0])) for g in closed])
+    return out
 
 
 def main():
@@ -167,6 +224,18 @@ def main():
                 q = o.representative_point()
                 replaces[(round(q.x, 1), round(q.y, 1))] = 1
 
+    # ---- low decks where a path runs over water. They lie almost on it, because riders and walkers keep to the ground there
+    decks = boardwalks(rows, [p["shape"] for p in pieces])
+    deck_tree = shapely.STRtree([g for g, _ in decks])
+    before = len(span_rows)
+    for k, (g, wide) in enumerate(decks):
+        others = [decks[i][0] for i in deck_tree.query(g, predicate="dwithin", distance=JOINS) if i != k]
+        joins = g.intersection(shapely.union_all([o.buffer(JOINS) for o in others])) if others else LineString()
+        for kind, part in ((OPEN, joins), (0, g.difference(joins))):
+            for q in shapely.get_parts(shapely.line_merge(part) if part.geom_type == "MultiLineString" else part):
+                if q.geom_type == "LineString" and q.length > .3:
+                    put(q.simplify(.1), lambda t: FLUSH, [], 12, wide, kind)
+    print(len(decks), "low decks over water,", round(sum(g.length for g, _ in decks) / 1000, 1), "km,", len(span_rows) - before, "items; longest", [(round(g.length), *map(round, g.centroid.coords[0])) for g, _ in sorted(decks, key=lambda d: -d[0].length)[:8]])
     # ---- stairs: from the bridge they touch down to the ground, through every flight and landing that follows
     high = [p for p in pieces if p["top"] > 2]
     high_tree = shapely.STRtree([p["shape"] for p in high])

@@ -71,7 +71,7 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 - The median route length differs from LTA's by 1.7%. LTA rounds to 100 m.
 - Two trips are cut short where the road is missing from the map: 186 and 254.
 
-Bus speeds are typical values for the width of the road, and the app says so. Tunnels are not modelled, so a bus in one is drawn on the ground above.
+Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
 The mirror also holds lines patched from OneMap and Citymapper. Those are not used.
 
@@ -91,7 +91,7 @@ HDB Property Information also gives each block its homes by type (one-room to ex
 
 Estimated on every HDB block, because nobody publishes it: the order of rooms along a wall, which side the corridor is on, the paint scheme, window grilles, air conditioners, laundry, plants, pipes and void deck furniture. The wall lines, storeys, flat types, block numbers and street names are real.
 
-Multi-storey car parks have an open deck for each storey on record. Columns, stair towers and the cars on the decks are estimates, and ramps are not drawn.
+Multi-storey car parks have an open deck for each storey on record. Columns, stair towers, ramps and the cars on the decks are estimates. A ramp runs straight up the middle where cars can turn at both ends: 970 of 1,352 car parks have the room, and the others show none.
 
 Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate.
 
