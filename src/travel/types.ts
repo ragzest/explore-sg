@@ -7,6 +7,8 @@ export interface Pose { x: number; y: number; heading: number }
 /** How a craft moves. Metres, seconds. */
 export interface Body {
   length: number; width: number;
+  /** Metres up to which things block it. 1.75 when left out, which is a person's height. */
+  tall?: number;
   /** Distance between axles. Longer means wider turns. */
   wheelbase: number;
   maxSpeed: number; maxReverse: number;
@@ -47,8 +49,7 @@ export interface Guide {
   /** A point ahead to aim for. */
   x: number; y: number;
   /** Speed that is comfortable for what lies ahead, m/s. */
-  maxSpeed: number;
-}
+  maxSpeed: number; /** Something is in the way: come to a full stop rather than creep on. */ hold?: boolean }
 
 /**
  * Decides where a craft may go. This is the only thing that keeps cars on roads and boats on water,

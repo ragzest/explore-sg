@@ -4,6 +4,7 @@ import { Input, type Action } from './input';
 import { network } from './network';
 import { Path, wrap } from './path';
 import { HIGH, RAMP } from './tunnels';
+import { HEAD, solids, type Mover } from './solids';
 import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, Speaker, TravelMode, TravelState, View } from './types';
 import { Where } from './where';
 
@@ -52,6 +53,15 @@ export class Travel {
     this.rig.add(this.shade);
     this.rig.visible = false;
     host.scene.add(this.rig);
+    const me: Mover = { id: 'me', kind: 'car', x: 0, y: 0, heading: 0, speed: 0, w: 0, l: 0, z0: 0, z1: 0 };
+    solids.moving.add((_x, _y, _reach, see) => {
+      const m = this.mode, c = this.craft;
+      if (!m || m.fixed) return;
+      me.kind = m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
+      me.x = c.x; me.y = c.y; me.heading = c.heading; me.speed = c.speed; me.w = m.body.width; me.l = m.body.length;
+      me.z0 = Math.max(0, this.height - host.ground(c.x, c.y)); me.z1 = me.z0 + (m.body.tall ?? HEAD);
+      see(me);
+    });
   }
   get active() { return !!this.mode; }
   /** True while the pause menu is open. */

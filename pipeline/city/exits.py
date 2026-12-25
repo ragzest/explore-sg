@@ -15,6 +15,7 @@ from common import DEST, data_gov, open_data, publish, scene
 from config import OUT, OVERTURE_RELEASE, RAW
 from container import unpack
 from mapped import drawn
+from space import Space
 from roads import pieces, project
 
 DATASET = "d_b39d3a0871985372d7e1637193335da5"
@@ -149,6 +150,29 @@ def main():
             signs.append((p, near, -1, 0))
             tally["sign at a station on a viaduct" if elevated else "sign, no room for a shelter"] += 1
 
+    replaced = [q.coords[0] for q in (shapes[k].representative_point() for k in dict.fromkeys(replaces)) if drawn(q)]     # a few outlines were left out of the base map
+    # Signs on their own that still stand inside a building, as the app draws it, or where vehicles drive go to the nearest free place
+    space = Space()
+    others = [json.loads(p.read_text()).get("replaces", []) for p in DEST.glob("*/manifest.json") if p.parent.name != "exits"]
+    space.gone = shapely.points(np.vstack([np.reshape(replaced, (-1, 2)), *(np.reshape(v, (-1, 2)) for v in others)]))
+    moved = []
+    turn = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    ways = np.column_stack([np.sin(turn), np.cos(turn)])
+    lanes = STRtree(np.array([p["geom"].buffer(p["width"] / 2) for p in drive if not p["bridge"]], object))
+    driven = lambda q: np.isin(np.arange(len(q)), lanes.query(shapely.points(q), predicate="intersects")[0])
+    start = np.array([s[0] for s in signs])
+    indoors, on_road = space.built(start, .2), driven(start)
+    for i in np.flatnonzero(indoors | on_road):
+        if signs[i][2] >= 0:
+            continue
+        for far in np.arange(.5, 60, .5):
+            q = signs[i][0] + ways * far
+            ok = np.flatnonzero(~space.built(q, .6) & ~space.road(q, .3) & ~driven(q))
+            if len(ok):
+                signs[i] = (q[ok[0]], ways[ok[0]], -1, 0)
+                tally["of these, moved out of a building" if indoors[i] else "of these, moved off a road"] += 1
+                moved.append(far)
+                break
     at, out = np.array([s[0] for s in signs]), np.array([s[1] for s in signs])
     ref = np.array([s[2] for s in signs])
     first = {}
@@ -165,15 +189,14 @@ def main():
             "e_n": ("u1", [len(g) for g in rings]), "e_xy": ("i4", np.rint(np.concatenate(rings) * 100).ravel()),
             "o_ring": ("u2", ref[ref >= 0]), "o_xy": ("i4", np.rint(at[ref >= 0] * 100).ravel()), "o_out": ("i2", np.rint(out[ref >= 0] * 1e4).ravel()),
             "o_half": ("u1", np.rint(np.array([s[3] for s in signs])[ref >= 0] * 10)), "text": ("u1", np.frombuffer(text.encode(), "u1"))}},
-        # A few outlines were left out of the base map
-        replaces=[q.coords[0] for q in (shapes[k].representative_point() for k in dict.fromkeys(replaces)) if drawn(q)],
+        replaces=replaced,
         sources=[open_data("LTA MRT Station Exit", "Land Transport Authority", DATASET, date),
                  dict(name=f"Overture Maps {OVERTURE_RELEASE}: outlines of station entrances from OpenStreetMap", publisher="Overture Maps Foundation and OpenStreetMap contributors",
                       url="https://docs.overturemaps.org/guides/", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10], credit="© OpenStreetMap contributors")],
         measured="where each exit is, its letter or number, its station, and the outline of most entrance buildings",
         estimated="the look of entrances and signs, the side they open to, and the size of shelters without a mapped outline",
         checks=[dict(name=n, lat=lat, lon=lon, within=200, url="https://www.openstreetmap.org/#map=17/%s/%s" % (lat, lon)) for n, lat, lon in STATIONS])
-    print(dict(tally), len(rings), "entrances,", max(len(g) for g in rings), "corners at most")
+    print(dict(tally), "moved", max(moved), "m at most,", len(rings), "entrances,", max(len(g) for g in rings), "corners at most")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { picture } from './picture';
 
 /** West edge, north edge, width and height in metres of public/data/shore.webp. Keep in step with pipeline/shoremap.py */
 const SHORE = [-33000, 24000, 66000, 48000] as const;
@@ -38,7 +39,7 @@ export function loadWater(url: string) {
   const n = 256, r = new THREE.DataTexture(ripples(n), n, n);
   r.wrapS = r.wrapT = THREE.RepeatWrapping; r.generateMipmaps = true; r.minFilter = THREE.LinearMipmapLinearFilter; r.magFilter = THREE.LinearFilter; r.anisotropy = 8; r.needsUpdate = true;
   WATER_U.uRipple.value = r;
-  new THREE.TextureLoader().load(url, (t) => { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; WATER_U.uShore.value = t; }, undefined, () => console.warn('The map of shallow water did not load'));
+  void picture(url).then((t) => { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; WATER_U.uShore.value = t; }, () => console.warn('The map of shallow water did not load'));
 }
 
 /**
