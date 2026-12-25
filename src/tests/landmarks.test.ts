@@ -7,6 +7,7 @@ import { supertrees } from '../engine/gardens';
 import { artscience, jewel } from '../engine/icons';
 import { merlion } from '../engine/merlion';
 import { sands } from '../engine/sands';
+import { shoppes } from '../engine/shoppes';
 
 const list: Landmark[] = JSON.parse(readFileSync('public/data/index.json', 'utf8')).landmarks;
 function measure(build: (g: THREE.Group) => unknown) {
@@ -29,7 +30,7 @@ describe('close-up landmarks', () => {
     expect(triangles).toBeLessThan(20000);
     expect(box.max.y).toBeGreaterThan(8.4); expect(box.max.y).toBeLessThan(8.8);
   });
-  it.each([['flyer', flyer], ['supertrees', supertrees], ['artscience', artscience], ['jewel', jewel]] as const)('%s fits the budget', (id, build) => {
+  it.each([['flyer', flyer], ['supertrees', supertrees], ['artscience', artscience], ['jewel', jewel], ['mbs', shoppes]] as const)('%s fits the budget', (id, build) => {
     const l = list.find((q) => q.id === id)!, { triangles } = measure((g) => build(l, g));
     expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
   });

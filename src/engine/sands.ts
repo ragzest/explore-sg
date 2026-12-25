@@ -7,12 +7,12 @@ import { localRing, M, mesh, oriented, type Ring } from './landmark-kit';
  * Marina Bay Sands. Outlines of the three towers and the deck are mapped (OpenStreetMap); 55 hotel floors, 193 m to the
  * hull and the 66 m overhang are published. How each pair of slabs leans, the room grid and the roof garden are drawn by eye.
  */
-type P = [number, number, number];
+export type P = [number, number, number];
 const TOP = 193, FLOORS = 55, STEP = TOP / FLOORS, SLAB = 9.5, HALF = 11.5, BAYS = 12, DECK = 204;
-const hash = (a: number, b: number, c: number) => { const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5; return s - Math.floor(s); };
+export const hash = (a: number, b: number, c: number) => { const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5; return s - Math.floor(s); };
 
 /** Flat, coloured four-sided faces that always look the way they are told to. */
-class Faces {
+export class Faces {
   p: number[] = []; c: number[] = [];
   private tint = new THREE.Color();
   quad(a: P, b: P, c: P, d: P, color: string, out: P) {
