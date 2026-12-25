@@ -63,3 +63,37 @@ export function beam(width: number, length: number, colour = '#ffe6b0') {
   o.renderOrder = 1; o.position.set(0, 0.07, -length / 2);
   return o;
 }
+
+/** Smooth skin over a row of rings that all have the same number of points. `closed` joins each ring end to end, `caps` fills the two ends. */
+export function loft(rings: [number, number, number][][], m: THREE.Material, { closed = false, caps = true } = {}) {
+  const n = rings[0].length, pos = rings.flat(2), at: number[] = [], span = closed ? n : n - 1;
+  for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < span; i++) {
+    const a = r * n + i, b = r * n + ((i + 1) % n);
+    at.push(a, b, a + n, b, b + n, a + n);
+  }
+  if (caps) for (const [r, flip] of [[0, true], [rings.length - 1, false]] as const) {
+    // The caps have points of their own, so the edge around them stays crisp
+    const from = pos.length / 3, mid = rings[r].reduce((s, p) => [s[0] + p[0] / n, s[1] + p[1] / n, s[2] + p[2] / n], [0, 0, 0]);
+    pos.push(...rings[r].flat(), ...mid);
+    for (let i = 0; i < n; i++) { const a = from + i, b = from + ((i + 1) % n), c = from + n; if (flip) at.push(b, a, c); else at.push(a, b, c); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(at); g.computeVertexNormals();
+  return new THREE.Mesh(g, m);
+}
+
+let sky: THREE.Texture | undefined;
+/** A painted sky and skyline for paint and glass to reflect. */
+export function reflection() {
+  if (sky) return sky;
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const x = c.getContext('2d')!, g = x.createLinearGradient(0, 0, 0, 256);
+  for (const [t, colour] of [[0, '#5f9fd4'], [0.36, '#b9dcee'], [0.49, '#f3f8f8'], [0.5, '#7d8a84'], [0.6, '#565c5c'], [1, '#33383a']] as const) g.addColorStop(t, colour);
+  x.fillStyle = g; x.fillRect(0, 0, 512, 256);
+  // Buildings and trees along the horizon
+  for (let i = 0, u = 0; u < 512; i++) { const w = 9 + ((i * 37) % 23), h = 6 + ((i * 53) % 29); x.fillStyle = ['#8d9aa3', '#5e7a56', '#a7aeb0', '#6c7c88'][i % 4]; x.fillRect(u, 128 - h, w, h + 2); u += w + ((i * 17) % 9); }
+  sky = new THREE.CanvasTexture(c);
+  sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace;
+  return sky;
+}
