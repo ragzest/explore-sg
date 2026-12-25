@@ -3,7 +3,7 @@ import { hulls } from '../city/airport/aircraft';
 import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, type Edge } from '../travel/network';
-import { depth, solids, type Solid } from '../travel/solids';
+import { depth, solids, type Mover, type Solid } from '../travel/solids';
 
 const car = MODES.find((m) => m.id === 'car')!.body, bike = MODES.find((m) => m.id === 'bicycle')!.body;
 /** One straight road to the north, 600 m long. */
@@ -62,6 +62,26 @@ describe('solid things on the road', () => {
   });
   it('does not hold anyone who is already inside something', async () => {
     expect((await drive(4, [box(-1.9, 60, 6, 6)])).c.y).toBeGreaterThan(100);
+  });
+  it('follows a slower vehicle at a distance, and stops when it stops', async () => {
+    const lead: Mover = { ...box(-2, 90), id: 1, kind: 'car', speed: 6 }, src = (_x: number, _y: number, _r: number, see: (m: Mover) => void) => see(lead);
+    solids.moving.add(src); undo.push(() => { solids.moving.delete(src); solids.movers.length = 0; });
+    const course = new NetworkCourse(road(4), F.CAR, { oneWay: true }), c: Craft = { ...(await course.place(0, 60, 0))!, speed: 0, steer: 0, side: 0 };
+    let near = Infinity, pace = 0;
+    for (let t = 0; t < 40; t += 0.02) {
+      if (t > 30) lead.speed = 0;
+      lead.y += lead.speed * 0.02; solids.refresh(c.x, c.y);
+      step(c, { throttle: 1, brake: 0, steer: 0 }, car, course, 0.02);
+      near = Math.min(near, lead.y - c.y - 4.5); if (t < 30) pace = c.speed;
+      if (t > 32) break;
+    }
+    expect(near).toBeGreaterThan(0.3); expect(pace).toBeGreaterThan(5); expect(pace).toBeLessThan(7);
+  });
+  it('lists the vehicle of the user, but does not hold it against itself', () => {
+    const src = (_x: number, _y: number, _r: number, see: (m: Mover) => void) => see({ ...box(0, 0), id: 'me', kind: 'car', speed: 0 });
+    solids.moving.add(src); undo.push(() => { solids.moving.delete(src); solids.movers.length = 0; });
+    solids.refresh(0, 0);
+    expect(solids.movers).toHaveLength(1); expect(solids.near(0, 0, 5).size).toBe(0);
   });
   it('forgets things that are taken away', () => {
     const before = solids.size, off = solids.add([box(0, 0)]);

@@ -5,14 +5,14 @@ import { network } from '../../travel/network';
 import type { Open } from '../types';
 import { Traffic, type Kind } from './drive';
 import { MODELS, block, model } from './models';
-import { solids, type Solid } from '../../travel/solids';
-import { changes, standing, type Standing } from './standing';
+import { solids, type Mover } from '../../travel/solids';
+import { afoot, changes, standing, type Standing } from './standing';
 
 type Name = keyof typeof MODELS;
 const kind = (name: Name, share: number, length: number, width: number, top: number, least = 6) => ({ name, share, length, width, top, least });
 /** Out of about a hundred vehicles. Starts from the registered numbers, see docs/city/traffic.md. */
 const KINDS: (Kind & { name: Name; width: number })[] = [
-  kind('saloon', 24, 4.6, 1.9, 25), kind('suv', 21, 4.5, 1.95, 25), kind('hatch', 12, 3.95, 1.8, 25), kind('taxi', 7, 4.6, 1.9, 25), kind('van', 8, 4.75, 1.9, 19), kind('lorry', 3.5, 6.25, 2.1, 16, 5), kind('crew', 2.5, 6.25, 2.1, 16, 5),
+  kind('saloon', 20, 4.6, 1.9, 25), kind('suv', 18, 4.5, 1.95, 25), kind('hatch', 10, 3.95, 1.8, 25), kind('mpv', 9, 4.65, 1.9, 25), kind('taxi', 7, 4.6, 1.9, 25), kind('van', 8, 4.75, 1.9, 19), kind('lorry', 3.5, 6.25, 2.1, 16, 5), kind('crew', 2.5, 6.25, 2.1, 16, 5),
   kind('tipper', 1.4, 7.8, 2.4, 16, 4), kind('mixer', 1.1, 8.3, 2.4, 16, 4), kind('trailer', 1.5, 13.7, 2.45, 16, 4), kind('bus', 2, 12, 2.55, 16, 4), kind('single', 2, 12, 2.55, 16, 4), kind('bike', 9, 1.95, 0.8, 24), kind('courier', 4, 1.95, 0.8, 19), kind('police', 0.6, 4.6, 1.9, 25), kind('ambulance', 0.5, 4.75, 1.9, 22),
 ];
 const times = (n: number, c: string) => Array<string>(n).fill(c);
@@ -21,7 +21,7 @@ const CARS = ['#e9eaea', '#e9eaea', '#e9eaea', '#17181a', '#17181a', '#6d7276', 
 const TAXIS = [...times(22, '#1766b5'), ...times(9, '#e9bd1f'), ...times(8, '#c9202b'), ...times(7, '#6d1f2c'), ...times(2, '#a9683c'), '#0f5a3c'];
 const WHITE = '#eeeeec', BUSES = [...times(6, '#4f9b3a'), '#d8d8d4'];
 export const PAINTS: Record<Name, string[]> = {
-  hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, suv: CARS, taxi: TAXIS, van: [WHITE, WHITE, WHITE, '#b9bcbd'], lorry: [WHITE, '#3e6fa8', WHITE, '#c5a23c'], crew: [WHITE, '#3e6fa8', WHITE, '#4f8a63'],
+  hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, suv: CARS, mpv: [...CARS, '#e9eaea', '#5d4a5c'], taxi: TAXIS, van: [WHITE, WHITE, WHITE, '#b9bcbd'], lorry: [WHITE, '#3e6fa8', WHITE, '#c5a23c'], crew: [WHITE, '#3e6fa8', WHITE, '#4f8a63'],
   tipper: ['#d8792a', '#3b6ea5', '#c9a227', '#7c8488'], mixer: ['#3b7d4f', '#2f62a3', '#c23b30'], trailer: ['#a8402f', '#2c5f8a', '#d17a2c', '#3f7a58', '#8d9296'], bus: BUSES, single: BUSES,
   parked: ['#8d9296'],
   bike: ['#31343a', '#5d7f9f', '#8a2f2c', '#dedcd4', '#4d5a45'], courier: ['#12a150', '#12a150', '#e0568f', '#e8692c'], police: [WHITE], ambulance: [WHITE],
@@ -55,8 +55,8 @@ function lacquer() {
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nbool lacquered = vDo > .5 && vDo < 1.5, smoothed = vDo > 1.5 && vDo < 4.5, rim = vDo < .5 && diffuseColor.r > .3; if (smoothed) roughnessFactor = .06; else if (rim) roughnessFactor = .28; else if (!lacquered) roughnessFactor = .8;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (rim) metalnessFactor = .75;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nbool lacquered = vDo > .5 && vDo < 1.5, smoothed = vDo > 1.5 && vDo < 4.5, rim = vDo < .5 && diffuseColor.r > .3; if (smoothed) roughnessFactor = .03; else if (rim) roughnessFactor = .28; else if (!lacquered) roughnessFactor = .8;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (rim) metalnessFactor = .75;\nif (vDo > 3.5 && vDo < 4.5) { metalnessFactor = 1.; diffuseColor.rgb = vec3(.15, .17, .18); }') // tinted glass, as a dark mirror
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (!lacquered) material.clearcoat = 0.;');
   };
   return shiny(m);
@@ -72,28 +72,28 @@ const under = (light: boolean) => {
   });
 };
 /** Number plates, white on black. The last letter is a checksum in real numbers, and here it is always the wrong one. */
-const PLATES = 32;
+const PLATES = 128;
 function plates() {
   const c = document.createElement('canvas'), W = 256, H = 56, letters = 'ZYXUTSRPMLKJHGEDCBA';
-  c.width = W * 4; c.height = H * 8;
+  c.width = W * 8; c.height = H * 16;
   const x = c.getContext('2d')!;
   x.fillStyle = '#0c0d0e'; x.fillRect(0, 0, c.width, c.height);
   x.fillStyle = '#f1f1ec'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '700 44px "Helvetica Neue", Arial, sans-serif';
   for (let i = 0; i < PLATES; i++) {
     const a = 'BCDEGHJKLMNPQRST'[(i * 7) % 16], b = 'ABCDEGHJKLMPRSTUXYZ'[(i * 11 + 3) % 19], n = 1000 + ((i * 2749 + 1311) % 8999), d = [...String(n)].map(Number);
     const sum = (a.charCodeAt(0) - 64) * 9 + (b.charCodeAt(0) - 64) * 4 + d[0] * 5 + d[1] * 4 + d[2] * 3 + d[3] * 2;
-    x.fillText(`S${a}${b} ${n} ${letters[(sum + 7) % 19]}`, (i % 4) * W + W / 2, Math.floor(i / 4) * H + H / 2 + 2, W - 14);
+    x.fillText(`S${a}${b} ${n} ${letters[(sum + 7) % 19]}`, (i % 8) * W + W / 2, Math.floor(i / 8) * H + H / 2 + 2, W - 14);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
 const lettering = () => patch(new THREE.MeshLambertMaterial({ map: plates() }), 'traffic-plates', {
-  vertPars: 'attribute float aNumber;', vert: 'vMapUv = (vec2(mod(aNumber, 4.), 7. - floor(aNumber / 4.)) + uv) / vec2(4., 8.);',
+  vertPars: 'attribute float aNumber;', vert: 'vMapUv = (vec2(mod(aNumber, 8.), 15. - floor(aNumber / 8.)) + uv) / vec2(8., 16.);',
   fragPars: 'uniform float uNight;', fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .5;',
 });
 /** Metres ahead and up of the front and back plates, and how far each leans. */
-const PLATE: Partial<Record<Name, [number, number, number, number]>> = { saloon: [2.325, 0.5, -2.315, 0.6], taxi: [2.325, 0.5, -2.315, 0.6], police: [2.325, 0.5, -2.315, 0.6], suv: [2.295, 0.5, -2.255, 0.72], hatch: [2.005, 0.5, -1.975, 0.62], van: [2.385, 0.5, -2.41, 0.62], ambulance: [2.385, 0.5, -2.41, 0.62], lorry: [3.12, 0.6, -3.155, 0.62], crew: [3.12, 0.6, -3.155, 0.62] };
+const PLATE: Partial<Record<Name, [number, number, number, number]>> = { saloon: [2.325, 0.5, -2.315, 0.6], taxi: [2.325, 0.5, -2.315, 0.6], police: [2.325, 0.5, -2.315, 0.6], suv: [2.295, 0.5, -2.255, 0.72], mpv: [2.355, 0.48, -2.375, 0.76], hatch: [2.005, 0.5, -1.975, 0.62], van: [2.385, 0.5, -2.41, 0.62], ambulance: [2.385, 0.5, -2.41, 0.62], lorry: [3.12, 0.6, -3.155, 0.62], crew: [3.12, 0.6, -3.155, 0.62] };
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 /** How many moving and parked vehicles are drawn at most. Of those, CLOSE of a kind and FINE together are in full detail. */
 const MOST = 180, PARKED = 420, CLOSE = 8, FINE = 15;
@@ -125,10 +125,18 @@ const open: Open = (city) => {
   let lift = U.uLift.value, load = 0, scan = 0, seen = -1, n = 0, t = 0, lit = 0, fine = 0;
   /** The parked vehicles around a point, nearest first, with the height and slope of the ground they stand on. */
   let still: { s: Standing; d: number; z: number; pitch: number }[] = [];
-  // Riders cannot pass through vehicles. The ones that move count from the height of their own road
-  solids.moving.add(function* (x, y): Generator<Solid> {
-    for (const { s } of still) if (Math.abs(s.x - x) < 60 && Math.abs(s.y - y) < 60) yield { ...s, w: SIZE[s.name].width, l: SIZE[s.name].length, z0: 0, z1: 1.4 };
-    for (const v of flow.all) if (Math.abs(v.x - x) < 60 && Math.abs(v.y - y) < 60) { const up = Math.max(0, v.z - city.ground(v.x, v.y)); yield { x: v.x, y: v.y, heading: v.heading, w: KINDS[v.kind].width, l: v.length, z0: up, z1: up + 1.4 }; }
+  // Riders cannot pass through vehicles, and whoever else moves can see them. The records are kept and filled in again
+  let parked: Mover[] = [];
+  const records: Mover[] = [], wheels = (name: Name) => (SIZE[name].width < 1 ? 'cycle' : name === 'bus' || name === 'single' ? 'bus' : 'car');
+  solids.moving.add((x, y, reach, see) => {
+    for (const v of parked) if (Math.abs(v.x - x) < reach && Math.abs(v.y - y) < reach) see(v);
+    let n = 0;
+    for (const v of flow.all) {
+      if (Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach) continue;
+      const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = (records[n++] ??= {} as Mover);
+      r.id = v; r.kind = wheels(k.name); r.x = v.x; r.y = v.y; r.heading = v.heading; r.speed = v.speed; r.w = k.width; r.l = v.length; r.z0 = up; r.z1 = up + 1.4;
+      see(r);
+    }
   });
   const gather = (x: number, y: number) => {
     const reach = city.lite ? 160 : 330, found: typeof still = [];
@@ -138,6 +146,7 @@ const open: Open = (city) => {
       const { s } = v, half = SIZE[s.name].length * 0.35, dx = Math.sin(s.heading) * half, dy = Math.cos(s.heading) * half, a = city.ground(s.x + dx, s.y + dy), b = city.ground(s.x - dx, s.y - dy);
       v.z = (a + b) / 2; v.pitch = Math.atan2(a - b, half * 2);
     }
+    parked = still.map(({ s }) => ({ id: s, kind: wheels(s.name), speed: 0, parked: true, x: s.x, y: s.y, heading: s.heading, w: SIZE[s.name].width, l: SIZE[s.name].length, z0: 0, z1: 1.4 }));
   };
   /** Puts a vehicle standing at `p`, turned by `q`, in the right batch, with its shade and number plates. */
   const draw = (name: Name, p: THREE.Vector3, r: number, g: number, b: number, state: number, run: number, tone: number) => {
@@ -165,7 +174,7 @@ const open: Open = (city) => {
     if (!near) return;
     if ((load -= dt) <= 0) { load = 2; void net.load(x, y).catch(() => {}); }
     const rider = city.rider, reach = city.riding ? 350 : THREE.MathUtils.clamp(distance * 0.9, 350, 800), most = (city.riding ? 90 : MOST) * (city.lite ? 0.45 : 1);
-    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), rider ? [{ ...rider, length: 4 }] : []);
+    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), [...(rider ? [{ ...rider, length: 4 }] : []), ...[...afoot.values()].flat().map((p) => ({ ...p, heading: 0, speed: 0, length: 0.6, afoot: true }))]);
     for (const b of all) b.m.count = 0;
     n = t = lit = fine = 0;
     for (const v of flow.all) {

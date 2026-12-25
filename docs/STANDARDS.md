@@ -36,7 +36,7 @@ const open: Open = (city) => ({
 - Models are in metres, stand on y = 0 and face -z.
 - **Ground height is never stored.** It comes from `Terrain`, and the map stretches it (`uLift`). Use `grounded(material)`, `city.stand()` or `city.ground()`. On a flyover, ask `Decks.at()`.
 - The ground is a painted surface with no thickness. Anything flat on it needs a real height of at least 3 cm, or has to join the painted roads (streets thread).
-- **Solid things.** Whatever a rider would run into is solid, see `src/travel/solids.ts`. Boxes made with `Builder.box()` or `post()` count by themselves if they start below head height and rise above 35 cm. For any other model, put a list of `{ x, y, heading, w, l, z0, z1 }` (metres, heights from the ground) in `userData.solids` of the object that `block()` returns, or of the part's `root`. Things that move give a function to `solids.moving`. Keep them off the middle of roads and paths, or nobody gets past.
+- **Solid things.** Whatever a rider would run into is solid, see `src/travel/solids.ts`. Boxes made with `Builder.box()` or `post()` count by themselves if they start below head height and rise above 35 cm. For any other model, put a list of `{ x, y, heading, w, l, z0, z1 }` (metres, heights from the ground) in `userData.solids` of the object that `block()` returns, or of the part's `root`. Things that move give a function to `solids.moving`, which is asked once a frame and hands over records with an `id`, a `kind` and a `speed` too. Fill in the same records each time. Everybody reads them back from `solids.movers`, where the user's own vehicle has the id `'me'`. Keep them off the middle of roads and paths, or nobody gets past.
 
 ## Street level
 
@@ -89,6 +89,27 @@ How a street view is shared out:
 - Shadows only for things over about 1 m. No extra lights: use emissive colour with `city.night`.
 - Phones get 60% of your distances automatically. Use `city.lite` to drop more.
 
+## Space
+
+Nothing passes through anything, and nothing stands where it cannot. One list serves everyone:
+
+- **Placing.** In the pipeline, `Space` in `pipeline/city/space.py` knows the buildings and the asphalt as the app draws them. Use it before `publish()`: `xy[~space.built(xy, .5) & ~space.road(xy)]`. A thing that is recorded on a road, because the map is not exact, moves to the nearest free spot within 5 m. If there is none, leave it out. `python pipeline/city/space.py <id>` counts what is wrong, and `test_space.py` fails when a part gets worse. When you fix some, lower your limit there.
+- **Solid things** are in `src/travel/solids.ts`: fixed ones from `Builder.box()` or `userData.solids`, moving ones in `solids.movers`. Whoever moves reads this list and stops, waits or steers round. Do not keep a second one.
+- **Where to go.** Each kind of traffic has one network, and its movers never leave it:
+
+| Who | Where |
+| --- | --- |
+| Cars, lorries, motorcycles | `data/nav` edges with the CAR flag, in the direction of FWD and BACK, on the left, in the lanes of `city/traffic` |
+| Buses | their recorded route, in the same lanes, and stops from LTA |
+| Bicycles, scooters | `data/nav` edges with the BIKE flag |
+| People | the footpaths of `city/people`. They cross at crossings only |
+| Boats | the water map, `data/waters.bin` |
+| Trains, aircraft | their tracks, taxiways and flight paths |
+
+- **Who gives way.** Red lights and zebra crossings first, then whoever is behind. Two movers must never touch: slow down early instead of stopping dead. When a mover is stuck for 10 seconds, it may fade out where the camera does not look. It never jumps.
+- **Ground.** Everything rests on the ground or on a deck at its own level. Something wide on a slope sinks its lowest corner in, it does not float.
+- Checks between movers look only at neighbours within about 60 m of each other and only near the camera, and cost less than 1 ms a frame in total.
+
 ## Assets
 
 - Prefer models made in code. They are small and match the look.
@@ -120,7 +141,7 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 | Files | Owner |
 | --- | --- |
-| `src/city/*.ts`, `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
+| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
 | `materials.ts` road and ground, `decks`, `palette.ts`, `hours.ts` | Streets |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |

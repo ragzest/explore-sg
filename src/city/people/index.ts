@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { afoot } from '../traffic/standing';
 import type { Open } from '../types';
 import { Crowd, Paths, readPaths, type Walker } from './crowd';
 import { Bodies, type Pose } from './draw';
 import { CLIPS, type Clip } from './gait';
+import { guests, host, MOST_GUESTS, type Guest } from './guests';
 import { LOOKS } from './looks';
 
 /** Distances at which people get simpler, metres, and how many may be drawn in full. */
@@ -11,6 +13,13 @@ const NEAR = [11, 30, 75], FULL = 16;
 const SHADED = 60;
 const COLOURS = LOOKS.map((l) => ({ tops: l.tops.map((c) => new THREE.Color(c)), bottoms: l.bottoms.map((c) => new THREE.Color(c)) }));
 
+type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still'>;
+const GROWN = LOOKS.flatMap((l, i) => (l.child ? [] : [i])), part = (v: number, k: number) => (v * k) % 1;
+/** The looks of somebody whom another part moves. */
+const seen = ({ id }: Guest): Seen => {
+  const look = GROWN[Math.floor(part(id, 7919) * GROWN.length)];
+  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: 0.95 + 0.1 * part(id, 31), top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false };
+};
 const poseOf = (clip: Clip, share: number, out: Pose) => {
   const c = CLIPS[clip], v = (share - Math.floor(share)) * c.frames, i = Math.floor(v) % c.frames;
   out.a = c.from + i; out.b = c.from + ((i + 1) % c.frames); out.f = v - Math.floor(v);
@@ -22,32 +31,43 @@ const open: Open = (city) => {
   // Which tiles have paths. Small, and only asked for once somebody is near the ground
   const list = () => city.load('walks.bin').then((s) => { for (let i = 0; i < s.tile.length; i += 2) has.add(`${s.tile[i]}_${s.tile[i + 1]}`); });
   const paths = new Paths((k) => { const [x, y] = k.split('_').map(Number); return city.load(`walk_${k}.bin`).then((s) => readPaths(s, x, y)); }, (k) => has.has(k));
-  const crowd = new Crowd(paths), walk: Pose = { a: 0, b: 0, f: 0 }, stand: Pose = { a: 0, b: 0, f: 0 }, order: { w: Walker; d: number }[] = [];
+  const crowd = new Crowd(paths), walk: Pose = { a: 0, b: 0, f: 0 }, stand: Pose = { a: 0, b: 0, f: 0 }, order: { w: Seen; d: number; up?: number }[] = [], known = new WeakMap<Guest, Seen>();
   let bodies: Bodies | null = null, asked = false, load = 0;
 
   const tick = (dt: number, time: number) => {
     const { x, y, distance } = city.focus, near = city.riding || distance < 420;
     root.visible = near;
-    if (!near) { if (crowd.all.length) crowd.clear(); return; }
+    if (!near) { if (crowd.all.length) { crowd.clear(); afoot.delete('people'); } return; }
     // Nothing is fetched before somebody comes down to the street
     // (a pair may bring one more than `most`)
-    if (!asked) { asked = true; void list().then(() => { load = 0; }).catch((e) => console.warn('No footpaths', e)); void Bodies.load([0, 1, 2, 3].map((i) => city.load(`cast_${i}.bin`)), city.load('picture.bin'), most + 1).then((b) => { bodies = b; root.add(b.root); }).catch((e) => console.warn('People left out', e)); }
+    if (!asked) { asked = true; void list().then(() => { load = 0; }).catch((e) => console.warn('No footpaths', e)); void Bodies.load([0, 1, 2, 3].map((i) => city.load(`cast_${i}.bin`)), city.load('picture.bin'), most + 1 + MOST_GUESTS).then((b) => { bodies = b; host.ready = true; root.add(b.root); }).catch((e) => console.warn('People left out', e)); }
     if ((load -= dt) <= 0) { load = 1; paths.prepare(x, y, 260); }
     if (!bodies) return;
     // Fewer people are out late
     if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, most, 1 - 0.45 * city.night, city.rider);
+    // Traffic brakes for whoever is on the road
+    afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);
     order.length = 0;
     for (const w of crowd.all) order.push({ w, d: Math.hypot(w.x - camera.x, w.y - camera.y, high) });
+    const own = order.length;
+    // Whoever keeps such a list keeps it only while somebody travels
+    if (city.riding) for (const list of guests.values()) for (const g of list) {
+      let w = known.get(g);
+      if (!w) known.set(g, (w = seen(g)));
+      w.x = g.x; w.y = g.y; w.heading = g.heading; w.speed = g.speed;
+      order.push({ w, d: Math.hypot(g.x - camera.x, g.y - camera.y, high), up: g.up });
+    }
+    if (order.length > own + MOST_GUESTS) order.push(...order.splice(own).sort((a, b) => a.d - b.d).slice(0, MOST_GUESTS));
     order.sort((a, b) => a.d - b.d);
     let full = 0, shadows = 0;
-    order.forEach(({ w, d }, n) => {
+    order.forEach(({ w, d, up }, n) => {
       const look = COLOURS[w.look], moves = Math.min(1, w.speed / 0.55), step = bodies!.stride[w.look] * w.tall;
       if (!w.still) w.phase += (w.speed * Math.min(dt, 0.1)) / step;
       const level = d < NEAR[0] && full < (city.lite ? FULL / 2 : FULL) ? (full++, 0) : d < NEAR[1] ? 1 : d < NEAR[2] ? 2 : 3;
       if (d < SHADED && n < 40) shadows = n + 1;
       const seconds = CLIPS[w.phone ? 'phone' : 'stand'].seconds;
-      bodies!.set(n, w.look, level, w.x, city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(w.phone ? 'phone' : 'stand', time / seconds + w.skin, stand), 1 - moves,
+      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(w.phone ? 'phone' : 'stand', time / seconds + w.skin, stand), 1 - moves,
         w.phone, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
     });
     bodies.finish(order.length, shadows);

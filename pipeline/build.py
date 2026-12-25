@@ -18,6 +18,7 @@ from shapely.ops import substring
 from shapely.strtree import STRtree
 
 import heights as H
+import overlaps
 import styles as S
 from config import (CRS_SG, CRS_WGS84, HDB_DATE, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT,
                     SATELLITE_BOX, SATELLITE_M, SATELLITE_TRUST, TILE_M)
@@ -1050,6 +1051,7 @@ def main():
     report["asset_mb"] = round(sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file()) / 1e6, 1)
     dump("report.json", report)
     print(json.dumps(report, indent=1))
+    overlaps.main()
 
 
 if __name__ == "__main__":

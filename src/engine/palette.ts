@@ -33,7 +33,7 @@ const sky = (sun: string, sunPower: number, az: number, el: number, top: string,
 };
 export const SKIES: Record<Time, Sky> = {
   day: sky('#fff0d6', 2.7, 226, 44, '#a9d3e6', '#dfeeea', 2.25, '#e6dcc8', 0),
-  dusk: sky('#ffb27a', 3.6, 256, 20, '#a9a6d6', '#f9cdb0', 1.9, '#c59a94', 0.3),
+  dusk: sky('#ffc48c', 3.1, 256, 20, '#86a4d6', '#f3dcc8', 1.95, '#a6a3a8', 0.3),
   night: sky('#9db8ff', 0.8, 226, 50, '#3d568f', '#1a2745', 0.82, '#2a3a6c', 1, 1.1),
 };
 

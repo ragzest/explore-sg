@@ -4,7 +4,7 @@ import { patch, U } from '../../engine/materials';
 import { Builder, built } from '../build';
 import { shiny } from '../kit';
 import type { Open, Spot } from '../types';
-import { solids, type Solid } from '../../travel/solids';
+import { solids, type Mover, type Solid } from '../../travel/solids';
 import { PAINT, SHAPES, aircraft, hulls, type Plane } from './aircraft';
 import { field, lamps } from './field';
 import { place, type Timetable, timetables } from './flights';
@@ -108,8 +108,8 @@ const open: Open = async (city) => {
     return [{ x: s.x + Math.cos(s.heading) * a + Math.sin(s.heading) * f, y: s.y - Math.sin(s.heading) * a + Math.cos(s.heading) * f, heading: s.heading, w: max.x - min.x, l: max.z - min.z, z0: 0, z1: max.y }];
   };
   /** Aircraft that taxi, take off or land, as they were drawn last. */
-  let rolling: Solid[] = [];
-  solids.moving.add(() => rolling);
+  let rolling: Mover[] = [];
+  solids.moving.add((_x, _y, _reach, see) => rolling.forEach(see));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), turn = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), size = new THREE.Vector3(1, 1, 1), last = new THREE.Vector3(1e9, 0, 0);
   let lift = 0, blocks = -1, still: number[] = [], flying = false, away = false;
 
@@ -139,7 +139,7 @@ const open: Open = async (city) => {
         const low = city.ground(at.x, at.y), up = low + (city.ground(l.x, l.y) - low) * Math.min(1, at.up / 60) + at.up, near = Math.hypot(at.x - city.eye.x, at.y + city.eye.z) < (away ? OVERHEAD : 11000);
         seen ||= near;
         if (near) draw(kind, at.x, at.y, up, at.heading, at.pitch, TAILS[(i * 5 + j * 3) % TAILS.length], at.fade);
-        if (near && at.up < 20 && Math.hypot(at.x - city.eye.x, at.y + city.eye.z) < 200) rolling.push(...hulls(PLANES[kind], at.x, at.y, at.heading, at.up));
+        if (near && at.up < 20 && Math.hypot(at.x - city.eye.x, at.y + city.eye.z) < 200) { const on = place(l, time + 0.2, i), rate = Math.hypot(on.x - at.x, on.y - at.y) / 0.2; for (const h of hulls(PLANES[kind], at.x, at.y, at.heading, at.up)) rolling.push({ ...h, id: `plane-${j}-${i}`, kind: 'plane', speed: rate }); }
         const half = LENGTH[kind] / 2, tall = TALL[kind];
         for (const [k, forward, height] of [[10, half * 0.8, tall * 0.18], [11, 0, tall * 0.55], [12, -half, tall * 0.4]]) {
           where.setXYZ(n, at.x + Math.sin(at.heading) * forward, near ? up + height + Math.sin(at.pitch) * forward : -1e5, -(at.y + Math.cos(at.heading) * forward));

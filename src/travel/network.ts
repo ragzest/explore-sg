@@ -1,6 +1,6 @@
 import { loadContainer } from '../data/container';
 import { wrap } from './path';
-import { HEAD, STEP, depth, slide, solids } from './solids';
+import { HEAD, STEP, depth, slide, solids, type Mover, type Solid } from './solids';
 import type { Body, Context, Course, Guide, Move, Pose } from './types';
 
 /** Flag bits, as in pipeline/nav.py. */
@@ -93,6 +93,7 @@ export class Network {
 /** Level a road is drawn at. */
 const levelOf = (e: Edge) => (e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level));
 
+const one: Solid[] = [];
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
   private near: Edge[] = [];
@@ -268,22 +269,29 @@ export class NetworkCourse implements Course {
   }
   /** Steers round what stands in the lane if there is room beside it, and stops in time if there is not. */
   private dodge(at: Pose, speed: number, g: Guide, body: Body): Guide {
-    const dx = g.x - at.x, dy = g.y - at.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, far = Math.max(l, body.length + 3 + Math.abs(speed) * 1.1), list = this.things(at.x + (dx / l) * far * 0.5, at.y + (dy / l) * far * 0.5, far * 0.5 + 3, body);
+    const dx = g.x - at.x, dy = g.y - at.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, far = Math.max(l, body.length + 3 + Math.abs(speed) * 1.1), list = this.things(at.x + (dx / l) * far * 0.5, at.y + (dy / l) * far * 0.5, far * 0.5 + 3, body).filter((s) => { one[0] = s; return depth(one, at, body) < 0.25; });
     if (!list.length) return g;
+    let hit: Solid | null = null;
     /** Metres that can be driven towards the aim, moved aside by `o`, before something is in the way. */
     const free = (o: number) => {
       const ex = dx + nx * o, ey = dy + ny * o, heading = Math.atan2(ex, ey);
       for (let s = Math.min(1.2, far); s <= far; s += 1.2) {
         const t = Math.min(1, s / l), p = { x: at.x + (dx / l) * s + nx * o * t, y: at.y + (dy / l) * s + ny * o * t, heading: s < l ? heading : Math.atan2(dx, dy) };
-        if (depth(list, p, body, 0.15) > 0) return s;
+        for (const o of list) { one[0] = o; if (depth(one, p, body, 0.15) > 0) { hit = o; return s; } }
         if (o && !this.near.some((e) => nearest(e, p.x, p.y).dist <= this.room(e, body))) return 0;
       }
       return Infinity;
     };
     let best = 0, room = free(0);
+    // Behind something that drives the same way, or waits at a light: keep a distance. Bicycles may pass a queue
+    const lead = hit as Partial<Mover> & Solid | null, same = lead?.kind ? Math.cos(lead.heading - at.heading) : 0, pace = same * (lead?.speed ?? 0);
+    if (pace > 1 || (same > 0.7 && !lead!.parked && body.width > 1.2 && lead!.w > 1.2)) {
+      const gap = room - 2.5 - Math.max(0, pace) * 0.7;
+      return { ...g, maxSpeed: Math.max(0, Math.min(g.maxSpeed, pace + (gap > 0 ? Math.sqrt(2 * body.brake * 0.3 * gap) : gap))), hold: true };
+    }
     for (let k = 1; k <= 7 && room < Infinity; k++) for (const o of [-k * 0.6, k * 0.6]) { const f = free(o); if (f > room + 1) { room = f; best = o; } }
     if (room === Infinity) return { ...g, x: g.x + nx * best, y: g.y + ny * best, maxSpeed: best ? Math.min(g.maxSpeed, Math.max(5, speed * 0.9)) : g.maxSpeed };
-    return { x: g.x + nx * best, y: g.y + ny * best, maxSpeed: Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.4 * Math.max(0, room - 1.5))) };
+    return { x: g.x + nx * best, y: g.y + ny * best, maxSpeed: Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.4 * Math.max(0, room - 1.5))), hold: true };
   }
   private follow(at: Pose, speed: number, steer: number, body: Body, close?: number): Guide | null {
     if (!this.now) return null;

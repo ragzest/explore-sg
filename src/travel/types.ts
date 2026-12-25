@@ -49,8 +49,7 @@ export interface Guide {
   /** A point ahead to aim for. */
   x: number; y: number;
   /** Speed that is comfortable for what lies ahead, m/s. */
-  maxSpeed: number;
-}
+  maxSpeed: number; /** Something is in the way: come to a full stop rather than creep on. */ hold?: boolean }
 
 /**
  * Decides where a craft may go. This is the only thing that keeps cars on roads and boats on water,

@@ -111,6 +111,8 @@ export class Parts {
     this.facing = Math.atan2(this.look.x, -this.look.z);
     if (lift !== this.lift) { this.lift = lift; for (const [o, [x, y]] of this.standing) o.position.y = this.h.ground(x, y); }
     U.uEye.value.copy(eye);
+    const me = this.h.rider();
+    if (me) solids.refresh(me.x, me.y); else { const f = this.h.focus(); if (f.distance < 900) solids.refresh(f.x, f.y, 330); else solids.movers.length = 0; }
     for (const l of this.list) if (l.on && !l.failed && l.part?.tick) try { l.part.tick(dt, U.uTime.value); } catch (e) { this.fail(l, e); }
     if (now < this.next) return;
     this.next = now + 200;
