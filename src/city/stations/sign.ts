@@ -1,32 +1,41 @@
 import * as THREE from 'three';
 import { LINE_COLOURS, lineOfCode } from '../../data/schema';
 
-const W = 512, H = 64, COLS = 2, ROWS = 16;
+const W = 512, H = 64, COLS = 2, CELL = 64;
+type Part = [left: number, bottom: number, right: number, top: number];
 
-/** Station name boards, drawn when a station comes near. The board used longest ago makes room for a new one. */
+/** Station name boards, drawn when a station comes near. The board used longest ago makes room for a new one. Exit codes, black on yellow, sit below them. */
 export class Boards {
   readonly texture: THREE.CanvasTexture;
   private g: CanvasRenderingContext2D;
   private slots: number[] = [];
-  constructor(private names: [string, string[]][]) {
-    const c = document.createElement('canvas');
-    c.width = W * COLS; c.height = H * ROWS;
+  private oldest = -1;
+  private high: number;
+  constructor(private names: [string, string[]][], private rows = 16, codes: string[] = []) {
+    const c = document.createElement('canvas'), across = (W * COLS) / CELL;
+    c.width = W * COLS; c.height = this.high = H * rows + CELL * Math.ceil(codes.length / across);
     this.g = c.getContext('2d')!;
+    codes.forEach((t, i) => {
+      const { g } = this, x = (i % across) * CELL, y = H * rows + Math.floor(i / across) * CELL;
+      g.fillStyle = '#f7c600'; g.fillRect(x, y, CELL, CELL);
+      g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${t.length > 1 ? 36 : 50}px "Helvetica Neue", Arial, sans-serif`; g.fillText(t, x + CELL / 2, y + CELL / 2 + 3, CELL - 8);
+    });
     this.texture = new THREE.CanvasTexture(c);
     this.texture.colorSpace = THREE.SRGBColorSpace; this.texture.anisotropy = 8;
   }
   /** Where in the texture the board of station `i` is: left, bottom, right, top. */
-  of(i: number): [number, number, number, number] {
-    const has = this.slots.indexOf(i);
-    let k = has;
-    if (has < 0) {
-      k = this.slots.length < COLS * ROWS ? this.slots.length : (this.oldest = (this.oldest + 1) % (COLS * ROWS));
+  of(i: number): Part {
+    let k = this.slots.indexOf(i);
+    if (k < 0) {
+      const n = COLS * this.rows;
+      k = this.slots.length < n ? this.slots.length : (this.oldest = (this.oldest + 1) % n);
       this.slots[k] = i; this.draw(k, i);
     }
-    const x = k % COLS, y = Math.floor(k / COLS), e = 1 / (W * COLS);
-    return [x / COLS + e, 1 - (y + 1) / ROWS + e, (x + 1) / COLS - e, 1 - y / ROWS - e];
+    return this.part((k % COLS) * W, Math.floor(k / COLS) * H, W, H);
   }
-  private oldest = -1;
+  /** Where exit code `i` is. */
+  code(i: number): Part { const across = (W * COLS) / CELL; return this.part((i % across) * CELL, H * this.rows + Math.floor(i / across) * CELL, CELL, CELL); }
+  private part(x: number, y: number, w: number, h: number): Part { return [(x + 1) / (W * COLS), 1 - (y + h - 1) / this.high, (x + w - 1) / (W * COLS), 1 - (y + 1) / this.high]; }
   private draw(k: number, i: number) {
     const { g } = this, x = (k % COLS) * W, y = Math.floor(k / COLS) * H, [name, codes] = this.names[i];
     g.save(); g.beginPath(); g.rect(x, y, W, H); g.clip();

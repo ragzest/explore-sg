@@ -119,7 +119,7 @@ export class Engine {
     this.lite = coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
     this.maxTiles = this.lite ? 7 : 16;
     this.ratio = Math.min(devicePixelRatio, this.lite ? 1.5 : 2);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.shadowMap.enabled = true;

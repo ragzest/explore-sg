@@ -76,12 +76,21 @@ def under_road(at, water):
     return crosses
 
 
+def concrete(water):
+    """Every canal and drain that is mapped with its width."""
+    t, g = load("water", ["class", "names", "geometry"])
+    # Mapped as canals, but a tidal strait, a reservoir, and Punggol Waterway with its planted banks
+    soft = shapely.box(6860, 4100, 9930, 5760)
+    own = shapely.union_all([q for r, q in zip(t.to_pylist(), g) if r["class"] in ("canal", "drain") and q.geom_type.endswith("Polygon")
+                             and not (name_of(r["names"]) or "").startswith("Selat") and "Reservoir" not in (name_of(r["names"]) or "")
+                             and not (q.area > 5e4 and soft.contains(q))])
+    return shapely.intersection(own.buffer(.5), water)
+
+
 def canals(water, lakes, mangrove):
     """Steps along both sides of the mapped concrete canals and wide drains, without the places where a road or path crosses."""
-    t, g = load("water", ["class", "names", "geometry"])
-    own = shapely.union_all([q for r, q in zip(t.to_pylist(), g) if r["class"] in ("canal", "drain") and q.geom_type.endswith("Polygon")
-                              and not (name_of(r["names"]) or "").startswith("Selat")])         # a tidal strait, mapped as a canal
-    rows = walk(shapely.intersection(own.buffer(.5), water), -1)
+    own = concrete(water)
+    rows = walk(own, -1)
     at = shapely.points(rows[:, :2])
     out = shapely.points(rows[:, 0] - 3 * np.sin(rows[:, 2]), rows[:, 1] - 3 * np.cos(rows[:, 2]))
     shapely.prepare(water)
