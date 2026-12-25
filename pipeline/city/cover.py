@@ -56,9 +56,21 @@ def ground():
     return land & ~over & ~lawn, land & ~over
 
 
+def under(share, show):
+    """Satellites see crowns, not what is below them. In a wood that is forest floor. Under street trees it is taken to be
+    whatever lies around them, grass or paving in the same proportion as nearby open ground."""
+    grass, trees, soil = np.moveaxis(share, 2, 0)
+    near = [ndi.gaussian_filter(v, 3) for v in (grass, trees, 1 - trees)]
+    wood = np.clip((near[1] - .6) / .2, 0, 1)
+    lawn = near[0] / np.maximum(near[2], .02)
+    street = trees * (1 - wood) * show
+    return np.dstack([np.minimum(grass + street * lawn, 1), trees - street, soil])
+
+
 def main():
     a, (show, wide) = classes(), ground()
     share = np.dstack([np.isin(a, k).reshape(H, 2, W, 2).mean((1, 3)) for k in (GRASS, TREE, SOIL)])
+    share = under(share, show)
     # Two cells more than needed, so blending at the edges does not pull in black
     share *= ndi.binary_dilation(wide, iterations=2)[..., None]
     out = publish(
@@ -66,7 +78,7 @@ def main():
         sources=[dict(name="WorldCover 10 m 2021 v200", publisher="European Space Agency", url="https://esa-worldcover.org/en", licence="CC BY 4.0", date="2021-12-31",
                       credit="© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium")],
         measured="Where grass, trees, bare soil and built-up ground lie, from Sentinel satellite pictures of 2021, in 10 m cells averaged to 20 m.",
-        estimated="The look of the grass and soil. Edges are soft, because the cells are 20 m wide. Land changed since 2021 is not shown.",
+        estimated="What lies under street trees, taken from the open ground around them. The look of the grass and soil. Edges are soft, because the cells are 20 m wide. Land changed since 2021 is not shown.",
         checks=[])
     picture = DEST / "cover" / "cover.webp"
     Image.fromarray(np.rint(share * 255).astype("u1")).save(picture, quality=50, method=6)

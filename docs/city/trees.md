@@ -33,5 +33,5 @@ About two million trees, each at a real spot. `pipeline/city/trees.py` finds the
 
 - Trees felled or planted after the pictures were taken, outside new estates.
 - Very tall objects without a mapped outline can pass for a tree.
-- Past 1.5 km the base map's trees still show, and some of those stand where there are none, such as on the Changi airfield.
+- Past 1.5 km the base map's scattered trees still show. The `cover` part hides those on open ground, such as the Changi airfield.
 - A few species share one shape: eleven shapes stand for all of Singapore's trees.
