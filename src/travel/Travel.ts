@@ -56,7 +56,7 @@ export class Travel {
   /** True while the pause menu is open. */
   get halted() { return this.menu; }
   /** Where the craft is now. */
-  get pose(): Pose { return this.craft; }
+  get pose(): Pose & { speed: number } { return this.craft; }
   /** Code of the stop where the craft is waiting. */
   get calling() { const g = this.guided; return g && g.wait > 0 ? g.path.stops[g.stop]?.code : undefined; }
 
