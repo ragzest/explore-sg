@@ -72,7 +72,7 @@ vec3 forestFloor(vec2 p, float away){
 const COVER = /* glsl */ `uniform sampler2D uCover;
 vec3 coverAt(vec2 p){ vec2 uv = vec2((p.x + 26400.) / 55680., 1. - (p.y + 13200.) / 36000.); return texture2D(uCover, uv).rgb * step(abs(uv.x - .5), .5) * step(abs(uv.y - .5), .5); }`;
 
-const TERRA = /* glsl */ `
+export const TERRA = /* glsl */ `
 uniform highp sampler2D uTerrain; uniform vec4 uTerrainBox; uniform float uLift;
 #define RELIEF 1.9 // slopes are lit as if steeper, as on a printed relief map
 vec3 terra(vec2 xz){ return texture2D(uTerrain, (vec2(xz.x - uTerrainBox.x, xz.y + uTerrainBox.y) / uTerrainBox.z + .5) / vec2(textureSize(uTerrain, 0))).xyz; }
