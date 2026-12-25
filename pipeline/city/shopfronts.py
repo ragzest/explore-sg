@@ -34,21 +34,21 @@ LOT = .05                                   # metres per step in the outlines of
 BODY = .45                                  # room that somebody passing needs beside the middle of a path
 
 
-def trade(seed, bays, k, east, north, span):
-    """tradeOf() in src/engine/facades.ts. East and north are where the wall faces."""
-    bays += 7 * (east * .8 - north * .6 > 0) + 16 * (-north * .8 - east * .6 > 0) + int(span * 2 + .01) * 3
+def trade(seed, bays, k, east, north, span, head):
+    """tradeOf() in src/engine/facades.ts. East and north are where the wall faces, head is the edge it starts with."""
+    bays += 7 * (east * .8 - north * .6 > 0) + 16 * (-north * .8 - east * .6 > 0) + int(span * 2 + .01) * 3 + int(head) % 256 * 37 % 61
     return (seed * 13 + bays * 5 + k * (5 + seed * 7 % 5 * 2) + 32 * 64) % 32, ((seed * 37 + bays * 11 + k * 61 + 6464) % 101 + .5) / 101
 
 
 def runs(ring):
-    """runs() in src/engine/solids.ts: length, distance along the wall and length of the whole wall, for each edge."""
+    """runs() in src/engine/solids.ts: length, distance along the wall, length of the whole wall and the edge it starts with, for each edge."""
     v = np.roll(ring, -1, 0) - ring
     size = np.maximum(np.hypot(*v.T), 1e-3)
     way = np.arctan2(v[:, 1], v[:, 0])
     bend = way - np.roll(way, 1)
     corner = np.abs(np.arctan2(np.sin(bend), np.cos(bend))) > TURN
     n, first = len(ring), int(np.argmax(corner)) if corner.any() else 0
-    u, span, k = np.zeros(n), np.zeros(n), 0
+    u, span, head, k = np.zeros(n), np.zeros(n), np.zeros(n, int), 0
     while k < n:
         run, at = [], 0.
         while True:
@@ -59,8 +59,8 @@ def runs(ring):
             k += 1
             if k >= n or corner[(first + k) % n]:
                 break
-        span[run] = at
-    return size, u, span
+        span[run], head[run] = at, run[0]
+    return size, u, span, head
 
 
 def bays():
@@ -77,7 +77,7 @@ def bays():
         for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | (style == SHOPS) | (style == SHOPHOUSE))):
             r = ring(k)
             seed = int(np.floor(np.abs(r[0, 0] * 12.9898 + r[0, 1] * 78.233) * 43.7585 % 1 * 255.99))
-            size, u, span = runs(r)
+            size, u, span, head = runs(r)
             way = (np.roll(r, -1, 0) - r) / size[:, None]
             blank = np.zeros(len(r), bool)
             if style[k] == SHOPHOUSE:              # the long sides of a narrow house are blank walls
@@ -98,7 +98,7 @@ def bays():
                         known[s["b_id"][k]] = len(corners)
                         corners.append(np.concatenate([ring(p) for p in parts]) + mid)
                         block.append((2 if style[k] == SHOPHOUSE else int((np.isin(style[parts], HDB) | (style[parts] == 5)).any()), s["b_top"][parts].max() / 10))
-                    slot, own = trade(seed, n, b, way[j, 1], -way[j, 0], span[j])
+                    slot, own = trade(seed, n, b, way[j, 1], -way[j, 0], span[j], head[j])
                     out.append((*(r[j] + way[j] * at + mid), way[j, 1], -way[j, 0], w, slot, own, known[s["b_id"][k]], seed * 1000 + j))
     out = np.array(out)
     # A part of the city may stand here instead of the block, such as a hawker centre

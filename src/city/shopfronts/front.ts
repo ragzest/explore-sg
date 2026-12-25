@@ -1,6 +1,6 @@
 import earcut from 'earcut';
 import type { Builder } from '../build';
-import { TABLETOPS, part, table } from '../hawkers/hall';
+import { TABLETOPS, part, table, type Item } from '../hawkers/hall';
 import type { Solid } from '../../travel/solids';
 
 /** What pipeline/city/shopfronts.py says about a shop, added up in p_kind. */
@@ -30,6 +30,16 @@ const CRATES = [7, 23, 31], CARTONS = [2, 9, 16, 25, 26];
 export const doorOf = (f: Front) => f.wide / 2 - (0.18 + (f.wide - 0.36) * (0.2 + 0.6 * ((f.own * 7) % 1)));
 /** Is there a step to stand things on, are they on the pavement (0), or is the floor out of reach (null)? */
 export const standing = (f: Front) => (Math.abs(f.floor) <= LOW ? 0 : f.kind & STEP && f.floor > 0 && f.floor <= HIGH ? f.floor : null);
+
+/** The tables outside a coffee shop. */
+export function tablesOf(f: Front): Omit<Item, 'kind'>[] {
+  if (!(f.kind & TABLES) || standing(f) !== 0) return [];
+  const s = Math.sin(f.heading), c = Math.cos(f.heading);
+  return (f.kind & MORE ? [0, 1] : [0]).flatMap((row) => [-1, 1].map((side) => {
+    const a = side * f.wide * 0.235, o = 1.4 + row * 2.1, seed = (f.own * (17.3 + row * 5) + side * 0.21 + 1) % 1;
+    return { x: f.x + c * a + s * o, y: f.y - s * a + c * o, face: f.heading + seed, seed };
+  }));
+}
 
 /** Draws everything outside one shop. Returns what riders would run into beyond the boxes that Builder knows. */
 export function front(b: Builder, f: Front, near: boolean): Solid[] {
@@ -106,10 +116,10 @@ export function front(b: Builder, f: Front, near: boolean): Solid[] {
   }
 
   // Tables of a coffee shop, only where the pavement is level with it
-  if (f.kind & TABLES && !base) for (let row = 0; row < (f.kind & MORE ? 2 : 1); row++) for (const s of [-1, 1]) {
-    const [x, y] = at(s * f.wide * 0.235, 1.4 + row * 2.1), seed = (f.own * (17.3 + row * 5) + s * 0.21 + 1) % 1;
+  for (const t of tablesOf(f)) {
+    const { x, y } = t;
     b.at(x, y);
-    table(b, { x, y, face: f.heading + seed, seed }, 0, TABLETOPS[f.wall % TABLETOPS.length], STOOL[f.wall % 4], near);
+    table(b, t, 0, TABLETOPS[f.wall % TABLETOPS.length], STOOL[f.wall % 4], near);
     out.push({ x, y, heading: f.heading, w: 1.1, l: 1.1, z0: 0, z1: 0.75 });
   }
   return out;

@@ -6,6 +6,7 @@
 - **Recorded:** where each centre is, its name, its outline, and how many stalls it has. 97 halls of 88 centres. Centres under construction are left out.
 - **Checked:** against food centres and markets named in OpenStreetMap, each within 60 m.
 - **Laid out by rule:** nobody publishes where the stalls are. The hall is split between market and cooked food by what the registered stalls need, with the cooked food nearer the road. Stalls stand back to back in as few islands as hold them all, tables fill the space between, and nothing overlaps. In 15 halls the outline is too small or crooked for the last few stalls, and `hawkers.py` prints which.
+- **People** at the nearest tables, counters and queues are made up, at most 78 at a time. They are drawn by the part [people](people.md).
 - **Made up:** what each stall sells and its sign (common dishes, no real stall names), which stalls are shut, colours, roof shape, fans, lamps, the people behind the counters and in the queues. The letters on the front are plain, not the centre's real sign.
 - **Upper floor:** where HDB records two storeys, the ground floor is open and the upper one is a closed wall with windows.
 - **On a slope** the floor follows the land and the roof stays level.

@@ -26,7 +26,8 @@ SAME = 1.2                     # metres between two surfaces that count as one
 EDGE = .15                     # metres of the edge of a deck or bank that are forgiven
 REACH, SLOPE = 5, .4           # metres that a path may be moved to get off the water, and how fast it bends away
 DRAIN = 3                      # metres of a drain that a path may cross without a deck. Such drains are lines in the map, and their width is an estimate
-STEP_UP, HEAD = .35, 2.3       # metres. Whatever is between these heights above the wheels stops a rider
+STAIRS = 2                     # bit of p_kind in city/walkways.py
+STEP_UP, HEAD = .5, 2.3        # metres. Whatever is between these heights above the wheels stops a rider, and stairs do from the first step. Low decks lie .4 above the water
 POSTS = {16: .5, 32: 1.4}      # half the size of a pier and a lift tower, by the bit of p_kind in city/walkways.py
 WALL = -9                      # where a path that was moved would run into a building
 
@@ -69,23 +70,23 @@ def hurdles():
     made, stand, top = [], [], []
     for at, s in files(CITY / "walkways"):
         mid, half = s["p_xy"].reshape(-1, 2) / 40 + at, np.column_stack([s["p_dx"], s["p_dy"]]) / 40
-        made.append((mid - half, mid + half, s["p_za"] / 10, s["p_zb"] / 10, s["p_w"] / 20)) if len(mid) else None
+        made.append((mid - half, mid + half, s["p_za"] / 10, s["p_zb"] / 10, s["p_w"] / 20, (s["p_kind"] & STAIRS) > 0)) if len(mid) else None
         for bit, size in POSTS.items():
             use = (s["p_kind"] & bit) > 0
             stand.append(shapely.buffer(shapely.points(mid[use]), size, quad_segs=2))
             top.append(s["p_za"][use] / 10)
-    a, b, za, zb, half = (np.concatenate(v) for v in zip(*made))
-    use = (np.hypot(*(b - a).T) > .01) & (np.minimum(za, zb) < HEAD) & (np.maximum(za, zb) > STEP_UP)
-    a, b, za, zb, half = (v[use] for v in (a, b, za, zb, half))
+    a, b, za, zb, half, stairs = (np.concatenate(v) for v in zip(*made))
+    use = (np.hypot(*(b - a).T) > .01) & (np.minimum(za, zb) < HEAD) & (stairs | (np.maximum(za, zb) > STEP_UP))
+    a, b, za, zb, half, stairs = (v[use] for v in (a, b, za, zb, half, stairs))
     shape = [shapely.buffer(shapely.linestrings([p, q]), h, cap_style="flat") for p, q, h in zip(a, b, half)]
-    return surfaces(np.array(shape, object), a, b, za, zb, None), STRtree(np.concatenate(stand)), np.concatenate(top)
+    return surfaces(np.array(shape, object), a, b, za, zb, stairs), STRtree(np.concatenate(stand)), np.concatenate(top)
 
 
 def barred(xy, up):
     """Would a rider `up` metres above the ground hit stairs, a ramp, a pier or a lift there?"""
     out, (low, stand, top) = np.zeros(len(xy), bool), hurdles()
-    i, _, h = heights(low, xy)
-    out[i[(h - up[i] > STEP_UP) & (h - up[i] < HEAD)]] = True
+    i, j, h = heights(low, xy)
+    out[i[(h - up[i] > np.where(low["bridge"][j], .02, STEP_UP)) & (h - up[i] < HEAD)]] = True
     i, j = stand.query(shapely.points(xy), predicate="intersects")
     out[i[up[i] < top[j] - 1]] = True
     return out
