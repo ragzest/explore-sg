@@ -37,18 +37,51 @@ const open: Open = (city) => ({
 - **Ground height is never stored.** It comes from `Terrain`, and the map stretches it (`uLift`). Use `grounded(material)`, `city.stand()` or `city.ground()`. On a flyover, ask `Decks.at()`.
 - The ground is a painted surface with no thickness. Anything flat on it needs a real height of at least 3 cm, or has to join the painted roads (streets thread).
 
+## Street level
+
+The bar is the riding view of *Ride Around San Francisco*: what stands near the camera looks like the real thing, not like a model of it. The map view keeps its simple look. Detail costs nothing where nobody sees it, so spend it close by:
+
+| Distance | What to draw |
+| --- | --- |
+| 0 to 40 m | Everything a rider would notice: trees with bark, branches and leaf clusters; cars with glass, wheels, lamps and gaps between panels; people with faces, clothes and a natural walk; joints, frames, stains |
+| 40 to 150 m | The same outline and colours, without the small parts |
+| 150 m to your last ring | A few dozen triangles, or a card. The change must not be visible |
+
+- **Materials.** Up to 150 m use `MeshStandardMaterial` or `MeshPhysicalMaterial`. Wrap it in `shiny()` from `src/city/kit.ts`, last, after `grounded()`: it then reflects the sky at the right time of day and is as bright as the plain materials beside it. Without `shiny()` metal and glass come out black. Farther out use `MeshLambertMaterial`.
+- **Paint and glass.** Car paint: `clearcoat: 1, clearcoatRoughness: 0.05, roughness: 0.45`. Window glass: `roughness: 0.05`, dark colour, not see-through. Do not use `transmission`: it draws the whole scene twice.
+- **Texture everything large.** No plain colour on a surface wider than 30 cm within 40 m. Add colour, a normal map, and roughness where it is uneven. Vary the colour a little from item to item, and break up repeats.
+- **Leaves** are cards with `alphaTest` around 0.5 and mipmaps that keep their coverage, never `transparent`. Bend their normals outwards from the crown so that it is lit as one soft shape.
+- **Contact.** The sun's shadow map is about 16 cm per texel at street level. Anything under 1 m, and everyone's feet, also needs a soft dark patch on the ground, or it seems to float.
+- **Movement.** Leaves sway, people walk without sliding feet, wheels turn as fast as the car goes. Do it in the vertex shader for crowds.
+
 ## Budgets
 
-Measured with `node tools/look.mjs`, main pass, at 1280 x 720. On 25 December 2026 the base map drew 110 to 380 calls and 1.6 to 3.5 million triangles in street and neighbourhood views.
+Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, detailed tiles load up to about 1.8 km away and buildings are drawn up to 8 km away (boats see further).
 
 | | One part | Everything |
 | --- | --- | --- |
-| Triangles in any street view | 150,000; trees and building detail 500,000 | 6 million |
+| Triangles in any street view | see below; otherwise 150,000 | 6 million |
 | Draw calls in any street view | 30 | 700 |
 | Meshes per block | 3 | |
-| Files on disk | 5 MB, no file over 1 MB | 40 MB |
+| Files on disk | 5 MB; trees 11 MB; no file over 1 MB | 40 MB |
+| Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
+How a street view is shared out:
+
+| | Triangles | Draw calls | One of them, up close |
+| --- | --- | --- | --- |
+| Buildings, far and near | 1,000,000 | 120 | |
+| Detail on walls: balconies, shopfronts, air conditioners | 500,000 | 60 | |
+| Road surface, kerbs, markings, street furniture | 700,000 | 160 | |
+| Trees and planting | 1,200,000 | 60 | 8,000 |
+| Moving and parked vehicles | 600,000 | 50 | 12,000 |
+| People | 400,000 | 30 | 6,000 |
+| Your own vehicle and rider | 80,000 | 40 | |
+| Railways | 400,000 | 50 | |
+| Everything else together | 700,000 | 130 | |
+
+- At most 20 people, 15 vehicles and 25 trees are at full detail at once. Phones: half.
 - Aim for: small street object 50 to 300 triangles near, 12 to 50 far. Station or petrol station 5,000. Hand-made landmark 20,000.
 - Nothing smaller than 0.5 m past 300 m. Nothing small past 900 m.
 - Create models and materials once, at the top of the module. Never in `block()`, except geometry marked `userData.own = true`, which the engine then frees.
@@ -58,8 +91,9 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. On 25 December 20
 ## Assets
 
 - Prefer models made in code. They are small and match the look.
-- Textures: WebP or drawn on a canvas, at most 1024 px, 200 KB per part. Lettering is drawn, not photographed.
-- Outside models: glTF binary, only with a licence on the list below, credited in the manifest.
+- Textures: WebP, or drawn on a canvas. At most 2048 px on a side, best as one atlas per part, with `anisotropy` 8 for anything lying flat. Load them when the first near block is built, not at the start. Lettering is drawn, not photographed.
+- Photographed textures and scanned materials are welcome when they are CC0 or on the list below. Credit each one in the manifest.
+- Outside models: glTF binary, only with a licence on the list below, credited in the manifest. Check the licence of the single file, not of the website. Cut them down to the triangle counts above. No brand badges.
 - Data: the container format in `pipeline/container.py`. `publish()` handles it.
 - No real brand logos. Use the brand's colours and a plain name, and only where the real place has that brand.
 
@@ -85,7 +119,7 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 | Files | Owner |
 | --- | --- |
-| `src/city/*.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
+| `src/city/*.ts`, `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
 | `materials.ts` road and ground, `decks`, `palette.ts`, `hours.ts` | Streets |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |

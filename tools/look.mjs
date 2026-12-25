@@ -36,7 +36,7 @@ for (const v of views) {
     // Through the buttons, so the panels and the miniature blur change too
     const press = (label) => [...document.querySelectorAll('.dock [role=radio]')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label)?.click();
     press({ day: 'Day', dusk: 'Dusk', night: 'Night' }[time]); if (!location.hash.startsWith('#go=') && location.hash) press('Realistic');
-    r.render = () => {};
+    r.render = (scene, camera) => { if (scene !== sg.scene) draw.call(r, scene, camera); }; // reflections are still made
     let calm = 0;
     for (let i = 0; i < 400 && calm < 4; i++) { sg.tick(0.1); await wait(60); calm = i > 60 && !sg.loading.size && !(sg.city?.pending) ? calm + (i % 4 === 0) : 0; }
     r.render = draw;

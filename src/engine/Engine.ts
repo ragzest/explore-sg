@@ -15,6 +15,7 @@ import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
 import { buildSky } from './sky';
+import { mirrorSky } from './reflect';
 import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
@@ -82,6 +83,7 @@ export class Engine {
   private railLine?: THREE.Mesh;
   private viaducts: THREE.Object3D[] = [];
   private dome!: THREE.Mesh;
+  private mirrored = false; // the reflected sky matches the time of day
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
   private skyTo: Sky = SKIES.day;
   private dataTo = 0;
@@ -197,8 +199,7 @@ export class Engine {
     };
     split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
     split(o.ground, o.groundChunks, this.mat.ground, -17);
-    const roads = geometry(o.roads);
-    this.roadMeshes.push(flat(roads, this.mat.roadCase, -11), flat(roads, this.mat.roadFill, -10));
+    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10));
     // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
     const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
@@ -393,7 +394,7 @@ export class Engine {
     this.scene.add(group);
     const tile = { group, solids, trees, data: d, used: this.frame };
     this.tiles.set(i, tile);
-    if (this.far[i]) this.far[i]!.visible = false;
+    this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
     return tile;
   }
@@ -404,16 +405,29 @@ export class Engine {
     this.scene.remove(t.group);
     t.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     this.tiles.delete(i);
-    if (this.far[i]) this.far[i]!.visible = true;
+    this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  private get afloat() { return this.travel.active && this.travel.mode?.id === 'boat'; }
+
+  /** Simplified buildings stand in for tiles that are not loaded. On a road, those past the haze are left out. */
+  private showFar() {
+    const s = this.index.tileSize, c = this.camera.position, limit = this.travel.active && !this.afloat ? 8000 : Infinity;
+    this.far.forEach((m, i) => {
+      const t = this.index.tiles[i];
+      if (m) m.visible = !this.tiles.has(i) && Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z) < limit;
+    });
+  }
+
   private stream() {
+    this.showFar();
     const s = this.index.tileSize, dist = this.controls.getDistance(), wanted: number[] = [];
     if (dist < 8500) {
       // Aim a little ahead of the target, where a tilted camera is looking
       const f = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).setY(0).normalize().multiplyScalar(dist * 0.18).add(this.controls.target);
-      const reach = THREE.MathUtils.clamp(dist * 0.95, 1500, 4200);
+      // On a road, buildings and trees hide what is further off. From a boat the shore stays in view
+      const reach = this.travel.active && !this.afloat ? 900 : THREE.MathUtils.clamp(dist * 0.95, 1500, 4200);
       const near = this.index.tiles.map((t, i) => ({ i, d: Math.hypot((t[0] + 0.5) * s - f.x, -(t[1] + 0.5) * s - f.z) })).filter((t) => t.d < reach + s * 0.6).sort((a, b) => a.d - b.d).slice(0, this.maxTiles);
       wanted.push(...near.map((t) => t.i));
     }
@@ -734,6 +748,7 @@ export class Engine {
       this.railLine.visible = !this.travel.active && m.opacity > 0;
     }
     this.look(dt);
+    if (this.settle > 0) this.mirrored = false; else if (!this.mirrored && U.uStreet.value > 0.01) this.mirrored = mirrorSky(this.renderer, this.dome, this.sky.ground);
     // Hard tropical light on the street, softer light on the map
     const street = U.uStreet.value * (1 - this.sky.night);
     this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street);
