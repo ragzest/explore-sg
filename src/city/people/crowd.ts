@@ -244,6 +244,9 @@ export class Crowd {
         if (Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
         const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, end = c.l / 2 + 0.3;
         if (Math.abs(f) >= end || Math.abs(side) >= c.w / 2 + 0.3) continue;
+        // One that stands along the path is passed at its side
+        const p = along(w.e, w.s);
+        if (Math.abs(p.dx * s + p.dy * k) > 0.7) { const go = Math.min(c.w / 2 + 0.3 - Math.abs(side), 0.06) * (side < 0 ? -1 : 1); w.x += k * go; w.y -= s * go; continue; }
         const go = Math.min(end - Math.abs(f), 0.06) * (f < 0 ? -1 : 1);
         w.x += s * go; w.y += k * go;
       }

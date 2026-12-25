@@ -22,6 +22,9 @@ CLEAR_ROAD, CLEAR_PATH = 6.2, 3.6   # metres from one road surface to the next, 
 CLEAR_RIVER, CLEAR_SEA = 6.2, 10      # over water that boats use: a bumboat's canopy, a ferry's wheelhouse
 GRADE_DECK, GRADE_RAMP = 0.055, 0.08
 STEP = 10
+# Two decks side by side whose kerbs are this close have a median between them: the parapets alone take up a metre of it.
+# Photos show it on Esplanade Bridge (3.8 m, planted). Elsewhere it is an estimate; wider gaps stay open.
+MEDIAN, PARAPET = 4.6, .35
 # Published heights, where a bridge is far above the usual clearance: metres above the ground or sea
 KNOWN = {"BENJAMIN SHEARES BRIDGE": 25}
 
@@ -252,9 +255,25 @@ def fittings(rows):
     flat = [p for p in pieces() if p["cls"] <= 6 and not p["tunnel"] and not p["bridge"] and p["level"] <= 0]
     roads, half = STRtree(np.array([p["geom"] for p in flat], object)), np.array([p["width"] / 2 for p in flat])
     waters = [g for a, g in unbridged().items() if a != "sea"]
+    # The edges of all decks, to find the one on the other side of a narrow gap
+    own = np.repeat(np.arange(len(rows)), [2 * (len(r[1]) - 1) for r in rows])
+    rims = np.concatenate([shapely.linestrings(np.stack([e[:-1], e[1:]], axis=1)) for s in strips for e in s])
+    way, level = np.concatenate([np.tile(np.diff(r[1], axis=0), (2, 1)) for r in rows]), np.concatenate([np.tile((r[2][:-1] + r[2][1:]) / 2, 2) for r in rows])
+    way /= np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+    beside = STRtree(rims)
     out = []
     for i, ((a, b), (p, xy, lift, _, _)) in enumerate(zip(strips, rows)):
         rail = np.zeros(len(xy), int)
+        gap = np.zeros((2, len(xy)))
+        t = np.gradient(xy, axis=0)
+        t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+        for side, edge in enumerate((a, b)):
+            n = np.column_stack([-t[:, 1], t[:, 0]]) * (1 - 2 * side)
+            q, hit = beside.query(shapely.linestrings(np.stack([edge, edge + n * MEDIAN], axis=1)), predicate="intersects")
+            ok = (own[hit] != i) & (np.abs((way[hit] * t[q]).sum(1)) > .97) & (np.abs(level[hit] - lift[q]) < 1)
+            far = np.full(len(xy), np.inf)
+            np.minimum.at(far, q[ok], shapely.distance(shapely.points(edge[q[ok]]), rims[hit[ok]]))
+            gap[side] = np.where(np.isfinite(far), np.maximum(far / 2 - PARAPET + .1, 0), 0)     # each deck builds its half, and a little over
         for bit, edge in ((1, a), (2, b)):
             # Not where the edge opens onto another deck at the same height: slip roads and side by side spans
             q, hit = tree.query(shapely.points(edge), predicate="dwithin", distance=0.6)
@@ -274,7 +293,7 @@ def fittings(rows):
             near = shapely.distance(pt[q], roads.geometries[hit]) < half[hit] + 1.5
             spot[q[near]] = False
             pier = (spot & (lift > 3.2) & ~leaps(xy, waters)).astype(int)
-        out.append((rail, pier))
+        out.append((rail, pier, *gap))
     return out
 
 
@@ -293,13 +312,15 @@ def main():
         most = p["width"] * 0.75 + 3
         left, right = widths(xy, every, p["width"] * (0.6 if p["link"] else 1), most) if p["cls"] <= 5 else [np.full(len(xy), p["width"] / 2)] * 2
         rows.append((p, xy, lift, steady(xy, np.clip(left, 1.5, 25)), steady(xy, np.clip(right, 1.5, 25))))
-    for (p, xy, lift, left, right), (rail, pier) in zip(rows, fittings(rows)):
+    for (p, xy, lift, left, right), (rail, pier, mid_left, mid_right) in zip(rows, fittings(rows)):
         s["d_xy"].append(np.rint(xy * 10).astype(int))
         s["d_n"].append(len(xy))
         s["d_lift"].append(np.rint(lift * 100).astype(int))
         s["d_left"].append(np.rint(left * 10).astype(int))
         s["d_right"].append(np.rint(right * 10).astype(int))
         s["d_fit"].append(rail + 4 * pier)   # 1 parapet left, 2 parapet right, 4 pier
+        s["d_midl"].append(np.rint(mid_left * 10).astype(int))
+        s["d_midr"].append(np.rint(mid_right * 10).astype(int))
         s["d_cls"].append(p["cls"])
         s["d_open"].append(int(p["bridge"] or p["level"] > 0))
         s["d_level"].append(max(p["level"], 0))
@@ -307,7 +328,7 @@ def main():
     cat = lambda k: np.concatenate(s[k]).ravel()
     (OUT / "decks.bin").write_bytes(pack({
         "d_xy": ("i4", cat("d_xy")), "d_n": ("u2", s["d_n"]), "d_lift": ("u2", cat("d_lift")),
-        "d_left": ("u1", cat("d_left")), "d_right": ("u1", cat("d_right")), "d_fit": ("u1", cat("d_fit")),
+        "d_left": ("u1", cat("d_left")), "d_right": ("u1", cat("d_right")), "d_fit": ("u1", cat("d_fit")), "d_midl": ("u1", cat("d_midl")), "d_midr": ("u1", cat("d_midr")),
         **{k: ("u1", s[k]) for k in ("d_cls", "d_open", "d_level", "d_oneway")}}))
     # The far view draws main roads from these lines
     far = [(p, np.rint(shapely.get_coordinates(shapely.LineString(xy).simplify(1))).astype(int)) for p, xy in on_ground() if p["cls"] <= 4]

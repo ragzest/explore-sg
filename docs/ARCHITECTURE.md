@@ -19,7 +19,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
 | HDB blocks | room layout shared by wall and fittings in `src/engine/facades-hdb.ts`; ledges, air conditioners, laundry, plants and void deck furniture placed in `estate.ts` (worker) and drawn near the camera only by `estate-mesh.ts` |
-| Building facades | `src/engine/facades.ts`, private buildings in `facades-city.ts`, shop signs in `signs.ts`, wall materials and doors in `walls.ts` (textures from `pipeline/walls.py`), balconies and canopies in `fittings.ts` |
+| Building facades | `src/engine/facades.ts`, private buildings in `facades-city.ts`, shops in `shop()` (signs, interiors and goods painted by `pipeline/shopart.py`), wall materials and doors in `walls.ts` (textures from `pipeline/walls.py`), balconies and canopies in `fittings.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `monuments.ts`, `landmark-kit.ts`, `labels.ts` |
 | City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
@@ -40,7 +40,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **One height grid for everything.** `terrain.bin` is a 60 m grid (about 180 KB). The worker cuts ground polygons along the grid, so they bend with it, and stands each building on its own ground level with a foundation down to the lowest corner. Roads, rail, trees and labels read the same grid from a texture or in code. A new layer only has to call `terra()` in a shader or `Terrain.at()`.
 
-**Flyovers are solid.** `decks.bin` holds the centreline of every raised road, with metres above the ground and measured width every 10 m. They draw after the ground and write depth, so what passes beneath is hidden. `new Decks(sections).at(x, north, dirX, dirNorth, level)` gives a vehicle its height above the terrain: scene height is `(Terrain.at(x, north) + lift) * U.uLift.value`. In Python, `decks.raised()` has the same heights by Overture segment.
+**Flyovers are solid.** `decks.bin` holds the centreline of every raised road, with metres above the ground and measured width every 10 m. Two decks side by side with kerbs less than 4.6 m apart have a median between them, half built by each (`d_midl`, `d_midr`): photos show it on Esplanade Bridge, elsewhere it is an estimate. They draw after the ground and write depth, so what passes beneath is hidden. `new Decks(sections).at(x, north, dirX, dirNorth, level)` gives a vehicle its height above the terrain: scene height is `(Terrain.at(x, north) + lift) * U.uLift.value`. In Python, `decks.raised()` has the same heights by Overture segment.
 
 **Hills and buildings stretch together.** Miniature view scales heights. Ground height is part of building geometry, so one factor (`uLift`) moves both and nothing floats. Slopes are also lit as if 1.9 times steeper, as on a relief map.
 

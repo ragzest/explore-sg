@@ -12,3 +12,5 @@
 `src/city/build.ts` collects small shapes into one mesh per block. Each shape stands on the ground of its own anchor, so a canopy stays level on a slope while the pumps under it touch the ground. `pipeline/city/mapped.py` reads OpenStreetMap layers and the outlines on the base map. Other parts can use both.
 
 Pumps, price signs and shops keep off the lanes that run through a station (708 pumps remain). Five canopies have their middle above a lane, which is right: cars drive under them.
+
+**Close up:** The pump faces, hoses, lamps, the shop's shelves and the things outside it (ice chest, gas bottles, tyre air) are made up too, and the same at every station. The pictures come from one sheet drawn in `src/city/sheet.ts`, shared by petrol stations, chargers, walkways and furniture.
