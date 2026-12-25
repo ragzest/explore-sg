@@ -14,7 +14,7 @@ About two million trees, each at a real spot. `pipeline/city/trees.py` finds the
 1. A treetop is the highest point within a window of 5 to 11 m, wider for taller trees. Long ridges, where a row has grown together, get more tops until no crown is too long.
 2. Every leafy square metre goes to its nearest top. That area gives the crown's width.
 3. A heritage or mapped tree replaces the treetop next to it.
-4. Tops over a road, path, building, bus shelter or petrol station are where a crown leans over. The trunk steps back to open ground, or the tree is left out if that is too far. Thick trunks keep more room from a path. A tree that would still stand in the middle of a mapped road or path is left out, unless it is on record. Crowns reach at most a metre into a building. Nothing grows on the aprons, taxiways and runways that the airport part draws, so run `airport.py` first.
+4. Tops over a road, path, building, bus shelter or petrol station are where a crown leans over. The trunk steps back to open ground, or the tree is left out if that is too far. Thick trunks keep more room from a path. A tree that would still stand in the middle of a mapped road or path is left out, unless it is on record. Crowns reach at most a metre into a building. Nothing grows on the aprons, taxiways and runways that the airport part draws, so run `airport.py` first. Driving lanes of HDB car parks count as roads. `planting.py` and then `carparks.py` have to run after this.
 5. Nothing stands on water, runways, pitches or flyovers, or more than 5 m from land, so ships and most cranes drop out.
 
 ## What is estimated

@@ -35,6 +35,7 @@ SIZE = {RAIN: (18, 10), ANGSANA: (17, 7), FLAME: (12, 5), BROAD: (13, 4.5), PINK
         SMALL: (5, 2), CONIFER: (14, 2.5), FIG: (18, 9)}
 IMAGES = 2018                                # the satellite pictures are from 2017 to 2019
 MARGIN = 40
+LOT_W, LOT_L = 2.4, 4.8                      # a car parking lot, as in carparks.py
 CLUMP_M = 22                                 # side of the square that a forest clump covers
 A_WATER, A_PARK, A_FOREST, A_WETLAND, A_GOLF = 5, 2, 3, 11, 12
 GREEN = {A_PARK: 1, A_FOREST: 2, A_WETLAND: 3, A_GOLF: 1}
@@ -54,6 +55,22 @@ def areas(s, name, step, at):
     odd = ~np.isin(shapely.get_type_id(out), (3, 6))
     out[odd] = shapely.buffer(out[odd], 0)                          # leaves out stray lines
     return out, kinds if kinds is not None else np.zeros(len(out), int)
+
+
+def lanes(tile):
+    """The asphalt of the HDB car parks of a tile without the rows of lots."""
+    p = DEST / "carparks" / f"a{tile[0]}_{tile[1]}.bin"
+    if not p.exists():
+        return np.empty(0, object)
+    _, s = unpack(p.read_bytes())
+    at = (np.array(tile) + .5) * TILE_M
+    g, _ = areas(s, "s", .05, at)
+    turn = s["w_dir"] / 65536 * 2 * np.pi
+    along, into = np.column_stack([np.cos(turn), -np.sin(turn)]), np.column_stack([np.sin(turn), np.cos(turn)])
+    start, end = s["w_xy"].reshape(-1, 2) * .05 + at - 1.3 * along, (s["w_n"] * LOT_W + 2.6)[:, None] * along     # a lot left out for a trunk is no lane
+    rows = shapely.polygons(np.stack([start, start + end, start + end + LOT_L * into, start + LOT_L * into], 1))
+    taken = np.array([shapely.union_all(rows[s["w_of"] == i]) for i in range(len(g))], object)
+    return shapely.buffer(shapely.buffer(shapely.difference(g, taken), -1.6), 1.6)     # nor are the gaps between lots
 
 
 class Around:
@@ -87,6 +104,8 @@ class Around:
         for k, (g, kind) in got.items():
             setattr(self, k, np.concatenate(g) if g else np.empty(0, object))
             setattr(self, k + "_kind", np.concatenate(kind).astype(int) if kind else np.empty(0, int))
+        self.lane = np.concatenate([lanes((x, y)) for x in (tx - 1, tx, tx + 1) for y in (ty - 1, ty, ty + 1)])
+        self.lane = self.lane[shapely.intersects(self.lane, box) & ~shapely.is_empty(self.lane)]
         self.tall = np.concatenate(tops) if tops else np.empty((0, 2))      # metres from the ground to the underside and the roof
         self.year = np.concatenate(years).astype(int) if years else np.empty(0, int)
 
@@ -252,9 +271,9 @@ def tile(key):
         A.build = np.concatenate([A.build, shapely.buffer(A.build[court], 5, join_style="mitre")])
     A.build = np.concatenate([A.build, SHELTERS[shapely.intersects(SHELTERS, shapely.box(*corner, *(corner + side)))]])
     A.build, A.road = A.build[~shapely.is_empty(A.build)], A.road[~shapely.is_empty(A.road)]
-    solid = np.concatenate([A.build, A.road, A.beside[np.isin(A.beside_kind, (0, 1)) & ~shapely.is_empty(A.beside)]])
+    solid = np.concatenate([A.build, A.road, A.lane, A.beside[np.isin(A.beside_kind, (0, 1)) & ~shapely.is_empty(A.beside)]])
     if len(solid):
-        wall = np.concatenate([np.full(len(A.build), .9), np.full(len(A.road), .9), np.full(len(solid) - len(A.build) - len(A.road), .35)])
+        wall = np.concatenate([np.full(len(A.build), .9), np.full(len(A.road) + len(A.lane), .9), np.full(len(solid) - len(A.build) - len(A.road) - len(A.lane), .35)])
         # A thick trunk needs more room beside a path, or it would stand in the way of whoever uses it
         room = lambda q, hit: np.maximum(wall[hit], np.clip(.07 * c[q, 3] + .1, 0, .9))
         T = STRtree(solid)
