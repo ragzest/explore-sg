@@ -14,6 +14,12 @@ export function slices(s: Sections): Slice[] {
   let c = 0, t = 0;
   return Array.from(s.c_n, (n, i) => { const out = { corner: c, corners: n, index: t, indices: s.c_tri[i] * 3 }; c += n; t += out.indices; return out; });
 }
+/** The corners of the triangles. Each number is stored as the step from the one before. */
+export function corners(s: Sections, q: Slice) {
+  const out = new Uint16Array(q.indices);
+  for (let i = 0, n = 0; i < q.indices; i++) out[i] = n += s.c_index[q.index + i];
+  return out;
+}
 export const jointsOf = (s: Sections, person: number) => BONES.map((_, b) => new THREE.Vector3().fromArray(s.c_joint, (person * BONES.length + b) * 3));
 
 /** Smooth normals that ignore the seams of the picture. */
@@ -50,7 +56,7 @@ export interface Figure {
 }
 /** The person who rides the bicycle and the scooter. `url` is the address of public/city/people/rider.bin. */
 export async function loadRider(url: string): Promise<Figure> {
-  const s = await loadContainer(url), [q] = slices(s), g = new THREE.BufferGeometry(), n = q.corners, p = metres(s, q), index = s.c_index.slice(0, q.indices);
+  const s = await loadContainer(url), [q] = slices(s), g = new THREE.BufferGeometry(), n = q.corners, p = metres(s, q), index = corners(s, q);
   const four = (v: ArrayLike<number>) => { const o = new Uint8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) o[i * 4 + k] = v[i * 3 + k]; return o; };
   const weight = four(s.c_weight);
   for (let i = 0; i < n; i++) weight[i * 4] = 255 - weight[i * 4 + 1] - weight[i * 4 + 2];
@@ -58,7 +64,7 @@ export async function loadRider(url: string): Promise<Figure> {
   g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(s.c_uv.subarray(0, n * 2) as Uint16Array, (v) => v / 16 / 1024), 2));
   g.setAttribute('skinIndex', new THREE.BufferAttribute(four(s.c_bone), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4, true));
   g.setAttribute('part', new THREE.BufferAttribute(Float32Array.from(s.c_part.subarray(0, n) as Uint8Array), 1));
-  g.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
   g.computeBoundingSphere();
   return { geometry: g, map: await picture(s), joints: jointsOf(s, 0) };
 }
