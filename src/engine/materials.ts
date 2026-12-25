@@ -76,7 +76,7 @@ export function buildingMaterial() {
   return patch(new THREE.MeshLambertMaterial(), 'building', {
     vertPars: /* glsl */ `
       attribute vec4 aInfo, aWall;
-      uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[5];
+      uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[6];
       varying vec3 vBase; varying vec4 vW; varying vec3 vWorldN; varying vec3 vWp; flat varying float vCat;
       vec3 ramp(float t){ t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(uRamp[i], uRamp[i+1], t - float(i)); }`,
     vert: /* glsl */ `
@@ -316,7 +316,7 @@ const RAISE = /* glsl */ `
     transformed.y += terra(position.xz).x * uLift;
   #endif`;
 export const raised = <T extends THREE.Material>(m: T) => patch(m, `raised-${m.type}`, { vert: RAISE });
-/** Writes depth only. */
-export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y *= uLift;' });
+/** Writes depth only. Half a metre low, so wheels never sink into it. */
+export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y = transformed.y * uLift - .5;' });
 /** Solid shapes whose heights are measured from the sea, stretched with the land. */
 export const lifted = <T extends THREE.Material>(m: T) => patch(m, `lifted-${m.type}`, { vert: 'transformed.y *= uLift;' });

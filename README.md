@@ -26,6 +26,8 @@ Import the repository at [vercel.com/new](https://vercel.com/new). `vercel.json`
 
 Drag to move, scroll to zoom, right-drag to turn, double-click to go closer. Press `/` to search. Click any building for its details.
 
+Pick **Bicycle** or **Car** on the left to travel at street level. Arrow keys or WASD move, `C` changes between the seat and the view from behind, `T` turns round, `H` sounds the bell or horn, `Esc` goes back to the map.
+
 ## More
 
 - [Data sources, licences and how to refresh them](docs/DATA.md)
@@ -33,4 +35,4 @@ Drag to move, scroll to zoom, right-drag to turn, double-click to go closer. Pre
 
 ## Credits
 
-Map data © OpenStreetMap contributors (ODbL), through Overture Maps. HDB outlines and records, and SLA contour lines, from data.gov.sg under the Singapore Open Data Licence. Street codes linked with help from the NUS Urban Analytics Lab HDB 3D model. Low ground produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. This is a hobby project, not an official map.
+Map data © OpenStreetMap contributors (ODbL), through Overture Maps. HDB outlines and records, SLA contour lines and URA Master Plan 2025 layers, from data.gov.sg under the Singapore Open Data Licence. Street codes linked with help from the NUS Urban Analytics Lab HDB 3D model. Heights with no record from Google Open Buildings 2.5D Temporal (CC BY 4.0). Low ground produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. This is a hobby project, not an official map.

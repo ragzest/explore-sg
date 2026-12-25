@@ -2,18 +2,21 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
+import { Decks } from './decks';
 import { GLYPHS, dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
 import { U, buildingDepth, buildingMaterial, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { FOLLOW, Terrain } from './terrain';
+import { Travel } from '../travel/Travel';
+import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, OverviewData, TileData } from './worker';
 
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
-interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void }
+interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
 
 const DATA_KINDS: DataKind[] = ['year', 'levels', 'type', 'source'];
@@ -60,6 +63,7 @@ export class Engine {
   private lift = LIFT.mini;
   private drawnLift = 0;
   private terrain?: Terrain;
+  private decks?: Decks;
   private snap = true;
   private railLine?: THREE.Mesh;
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
@@ -80,6 +84,8 @@ export class Engine {
   private disposed = false;
   private shadowKey = '';
   private lite: boolean;
+  /** Riding, driving and sailing. It owns the camera while a mode is active. */
+  readonly travel: Travel;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -106,6 +112,12 @@ export class Engine {
     this.controls.addEventListener('start', () => { this.flight = null; });
     this.place(HOME);
     this.bindPicking();
+    this.travel = new Travel({
+      index, scene: this.scene, camera: this.camera, target: this.controls.target, canvas,
+      url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, night: () => this.sky.night,
+      blocked: (ray, far) => { const c = new THREE.Raycaster(ray.origin, ray.direction, 0, far); return this.firstSolid(c)?.distance ?? Infinity; },
+    }, (s) => this.on.travel?.(s));
+    this.travel.onExit = () => this.stopTravel();
 
     this.worker.onmessage = (e) => {
       const j = this.jobs.get(e.data.id);
@@ -125,12 +137,13 @@ export class Engine {
   private url(p: string) { return new URL(`${this.opts.base ?? '/data/'}${p}`, location.href).href; }
 
   async start() {
-    const [o, land] = await Promise.all([
+    const [o, land, decks] = await Promise.all([
       this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) }),
       loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
+      loadContainer(this.url('decks.bin')).then((s) => new Decks(s)),
     ]);
     if (this.disposed) return;
-    this.terrain = land;
+    this.terrain = land; this.decks = decks;
     const heights = new THREE.DataTexture(land.texels(THREE.DataUtils.toHalfFloat), land.w, land.h, THREE.RGBAFormat, THREE.HalfFloatType);
     heights.minFilter = heights.magFilter = THREE.LinearFilter; heights.needsUpdate = true;
     U.uTerrain.value = heights; U.uTerrainBox.value.set(land.x0, land.y1, land.step, 0);
@@ -268,6 +281,31 @@ export class Engine {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
+  // ------------------------------------------------------------ travel
+  /** Starts a way of travelling near a place, or near the middle of the view. */
+  async startTravel(mode: TravelMode, near?: Pose) {
+    if (!this.terrain) return;
+    const v = this.view, fresh = !this.travel.active;
+    // From high above, the middle of the view does not mean one street
+    const ok = await this.travel.enter(mode, near ?? (fresh && v.dist < 14000 ? { x: v.x, y: v.y, heading: -v.azimuth } : null));
+    if (!ok || !fresh) return;
+    this.flight = null; this.controls.enabled = false; this.clearSelection(); this.focusArea(null);
+    this.settle = 1; U.uTraffic.value = 0;
+    if (this.labels) this.labels.reach = 0.12;
+  }
+  /** Back to the map, looking down at where the trip ended. */
+  stopTravel() {
+    if (!this.travel.active) return;
+    const { x, y, heading } = this.travel.pose;
+    this.travel.exit();
+    this.camera.fov = 32; this.controls.enabled = true;
+    this.controls.target.y = this.landAt(x, -y);
+    this.place({ x, y, dist: 200, polar: 1.25, azimuth: -heading });
+    this.settle = 1; U.uTraffic.value = this.layers.traffic ? 1 : 0;
+    if (this.labels) this.labels.reach = 1;
+    this.flyTo({ x, y, dist: 900, polar: 0.95 });
+  }
+
   // ------------------------------------------------------------ tiles
   loadTile(i: number): Promise<Tile> {
     const have = this.tiles.get(i);
@@ -357,10 +395,11 @@ export class Engine {
     let down: [number, number, number] | null = null;
     this.canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY, performance.now()]; });
     this.canvas.addEventListener('pointerup', (e) => {
-      if (down && e.button === 0 && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && performance.now() - down[2] < 600) void this.pickAt(e.clientX, e.clientY);
+      if (down && !this.travel.active && e.button === 0 && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && performance.now() - down[2] < 600) void this.pickAt(e.clientX, e.clientY);
       down = null;
     });
     this.canvas.addEventListener('dblclick', (e) => {
+      if (this.travel.active) return;
       const p = this.groundAt(e.clientX, e.clientY);
       if (p) this.flyTo({ x: p.x, y: -p.z, dist: Math.max(300, this.controls.getDistance() * 0.45) });
     });
@@ -507,7 +546,7 @@ export class Engine {
     for (let c = 0; c < show.length; c++) show[c] = (HDB_CATS.includes(c) ? L.hdb : c === 9 ? L.buildings && L.schools : c === 7 ? L.buildings && L.malls : L.buildings) ? 1 : 0;
     for (const k of [2, 3, 4, 7, 11, 12]) area[k] = L.green ? 1 : 0;
     for (const k of [5, 8]) area[k] = L.water ? 1 : 0;
-    U.uTraffic.value = L.traffic ? 1 : 0;
+    U.uTraffic.value = L.traffic && !this.travel.active ? 1 : 0;
     for (const m of this.roadMeshes) m.visible = L.roads;
     for (const t of this.tiles.values()) {
       if (t.trees) t.trees.visible = L.green;
@@ -530,7 +569,7 @@ export class Engine {
       U.uRoadCol.value.forEach((c, i) => c.lerp(P.road[i], k));
       U.uData.value += (this.dataTo - U.uData.value) * k;
       U.uGlass.value += ((this.mode === 'real' ? 1 : 0) - U.uGlass.value) * k;
-      this.lift += (LIFT[this.mode] - this.lift) * k;
+      this.lift += ((this.travel.active ? 1 : LIFT[this.mode]) - this.lift) * k; // true proportions at street level
       s.sun.lerp(to.sun, k); s.top.lerp(to.top, k); s.horizon.lerp(to.horizon, k); s.ground.lerp(to.ground, k); s.dir.lerp(to.dir, k).normalize();
       s.sunPower += (to.sunPower - s.sunPower) * k; s.ambient += (to.ambient - s.ambient) * k; s.night += (to.night - s.night) * k; s.exposure += (to.exposure - s.exposure) * k;
       this.sun.color.copy(s.sun); this.sun.intensity = s.sunPower;
@@ -565,7 +604,7 @@ export class Engine {
   }
 
   private shadows() {
-    const dist = this.controls.getDistance(), t = this.controls.target, R = THREE.MathUtils.clamp(dist * 0.62, 420, 26000), cam = this.sun.shadow.camera;
+    const dist = this.controls.getDistance(), t = this.controls.target, R = THREE.MathUtils.clamp(dist * 0.62, this.travel.active ? 170 : 420, 26000), cam = this.sun.shadow.camera;
     const size = this.sun.shadow.mapSize.x, texel = (2 * R) / size, step = Math.max(texel * 24, R * 0.08);
     // Move in coarse steps so the map is only redrawn when the view has really changed
     const q = (v: number) => Math.round(v / step) * step, r = 2 ** (Math.ceil(Math.log2(R) * 4) / 4);
@@ -598,19 +637,7 @@ export class Engine {
     if (Math.abs(next - this.ratio) > 0.02) { this.ratio = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
 
-  tick(fixed?: number) {
-    const at0 = performance.now(), real = (at0 - this.last) / 1000, dt = fixed ?? Math.min(real, 0.05);
-    this.last = at0;
-    this.frame++;
-    if (!fixed) this.adapt(real);
-    U.uTime.value += dt;
-    if (this.flight) {
-      const f = this.flight;
-      f.t = Math.min(1, f.t + dt / f.dur);
-      const e = ease(f.t), at = (i: number) => f.from[i] + (f.to[i] - f.from[i]) * e;
-      this.place({ x: at(0), y: at(1), dist: Math.exp(at(2)) + f.hop * Math.sin(Math.PI * e), polar: at(3), azimuth: at(4) });
-      if (f.t >= 1) this.flight = null;
-    } else this.controls.update();
+  private keepAbove(dt: number) {
     const t = this.controls.target, cx = THREE.MathUtils.clamp(t.x, -27000, 29000), cz = THREE.MathUtils.clamp(t.z, -17000, 17000);
     const dist = this.controls.getDistance(), cam = this.camera.position;
     // Ride over the hills: orbit a point on the ground, and never let the camera sink into a slope
@@ -618,8 +645,26 @@ export class Engine {
     const cy = this.snap ? want : t.y + (want - t.y) * (1 - Math.exp(-dt * 7));
     if (this.born >= 0) this.snap = false;
     cam.x += cx - t.x; cam.y += cy - t.y; cam.z += cz - t.z; t.set(cx, cy, cz);
+  }
 
-    this.camera.near = Math.max(4, dist * 0.04); this.camera.far = dist * 6 + 45000; this.camera.updateProjectionMatrix();
+  tick(fixed?: number) {
+    const at0 = performance.now(), real = (at0 - this.last) / 1000, dt = fixed ?? Math.min(real, 0.05);
+    this.last = at0;
+    this.frame++;
+    if (!fixed) this.adapt(real);
+    U.uTime.value += dt;
+    const trip = this.travel.active;
+    if (trip) this.travel.update(dt);
+    else if (this.flight) {
+      const f = this.flight;
+      f.t = Math.min(1, f.t + dt / f.dur);
+      const e = ease(f.t), at = (i: number) => f.from[i] + (f.to[i] - f.from[i]) * e;
+      this.place({ x: at(0), y: at(1), dist: Math.exp(at(2)) + f.hop * Math.sin(Math.PI * e), polar: at(3), azimuth: at(4) });
+      if (f.t >= 1) this.flight = null;
+    } else this.controls.update();
+    if (!trip) this.keepAbove(dt);
+    const dist = this.controls.getDistance();
+    this.camera.near = trip ? (this.travel.view === 'first' ? 0.12 : 0.4) : Math.max(4, dist * 0.04); this.camera.far = trip ? 30000 : dist * 6 + 45000; this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
     fog.near = dist * 1.5 + 2500; fog.far = dist * 4 + 34000;
     const h = this.renderer.domElement.height / this.renderer.getPixelRatio();
@@ -636,7 +681,7 @@ export class Engine {
     this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
-      this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
+      if (!trip) this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
     }
   }
 
@@ -644,7 +689,7 @@ export class Engine {
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
     removeEventListener('resize', this.resize);
-    this.worker.terminate(); this.controls.dispose(); this.labels?.dispose();
+    this.travel.dispose(); this.worker.terminate(); this.controls.dispose(); this.labels?.dispose();
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     U.uTerrain.value?.dispose();
     this.renderer.dispose();

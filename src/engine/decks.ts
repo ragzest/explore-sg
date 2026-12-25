@@ -13,6 +13,8 @@ export class Decks {
   readonly left: Float32Array; readonly right: Float32Array;
   readonly stretches: Stretch[] = [];
   private fit: ArrayLike<number>;
+  /** 1 on a bridge, 0 on the embankment before it. */
+  private open: Uint8Array;
   private grid = new Map<number, number[]>();
 
   constructor(s: Sections) {
@@ -20,10 +22,11 @@ export class Decks {
     this.x = new Float32Array(n); this.y = new Float32Array(n);
     for (let i = 0; i < n; i++) { this.x[i] = s.d_xy[i * 2] / 10; this.y[i] = s.d_xy[i * 2 + 1] / 10; }
     this.lift = tenth(s.d_lift, 100); this.left = tenth(s.d_left); this.right = tenth(s.d_right);
-    this.fit = s.d_fit;
+    this.fit = s.d_fit; this.open = new Uint8Array(n);
     let from = 0;
     for (let i = 0; i < s.d_n.length; i++) {
       this.stretches.push({ from, n: s.d_n[i], cls: s.d_cls[i], open: s.d_open[i] === 1 });
+      this.open.fill(s.d_open[i], from, from + s.d_n[i]);
       for (let k = from; k < from + s.d_n[i] - 1; k++) {
         // Stations are at most 10 m apart, so the cell of the first one is enough when looking up with a margin
         const key = this.key(this.x[k], this.y[k]), cell = this.grid.get(key);
@@ -36,20 +39,21 @@ export class Decks {
 
   /**
    * Metres from the ground up to the deck at a point, or 0 when no deck is there. Give the direction of travel to
-   * leave out roads that cross above. Where a road runs along beneath a deck, `near` (the last known lift) picks
-   * the closer of the two.
+   * leave out roads that cross above, and the mapped level of the road (at least 1 on a bridge) to tell a viaduct
+   * from the road that runs along beneath it: level 0 only finds the embankments that lead up to a bridge.
    */
-  at(x: number, y: number, dx = 0, dy = 0, near?: number): number {
+  at(x: number, y: number, dx = 0, dy = 0, level?: number): number {
     const l = Math.hypot(dx, dy) || 1;
-    let best = 0, score = near === undefined ? Infinity : Math.abs(near) * 4;
+    let best = 0, score = Infinity;
     const x0 = Math.floor((x - 40) / CELL), x1 = Math.floor((x + 40) / CELL), y0 = Math.floor((y - 40) / CELL), y1 = Math.floor((y + 40) / CELL);
     for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) for (const k of this.grid.get((i + 512) * 1024 + j + 512) ?? []) {
+      if (level !== undefined && (level > 0) !== (this.open[k] === 1)) continue;
       const ax = this.x[k], ay = this.y[k], ex = this.x[k + 1] - ax, ey = this.y[k + 1] - ay, e = Math.hypot(ex, ey) || 1;
       const along = ((x - ax) * ex + (y - ay) * ey) / e, off = ((y - ay) * ex - (x - ax) * ey) / e;
-      if (along < -1 || along > e + 1 || off > this.left[k] + 0.5 || -off > this.right[k] + 0.5) continue;
+      if (along < -3 || along > e + 3 || off > this.left[k] + 0.5 || -off > this.right[k] + 0.5) continue;
       if ((dx || dy) && Math.abs((dx * ex + dy * ey) / (l * e)) < 0.8) continue;
       const t = Math.min(1, Math.max(0, along / e)), h = this.lift[k] * (1 - t) + this.lift[k + 1] * t;
-      const s = Math.abs(off) + (near === undefined ? 0 : Math.abs(h - near) * 4);
+      const s = Math.abs(off) + Math.max(0, -along, along - e) + (level ? Math.abs(h - 6.2 * level) : 0);
       if (s < score) { score = s; best = h; }
     }
     return best;

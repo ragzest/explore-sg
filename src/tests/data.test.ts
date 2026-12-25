@@ -98,8 +98,8 @@ describe('flyovers', () => {
     expect(decks.at(15, 2, -1, 0)).toBeCloseTo(6);
     expect(decks.at(15, 2, 0, 1)).toBe(0);
     expect(decks.at(15, 9, 1, 0)).toBe(0);
-    expect(decks.at(15, 2, 1, 0, 0.5)).toBe(0);
-    expect(decks.at(15, 2, 1, 0, 5)).toBeCloseTo(6);
+    expect(decks.at(15, 2, 1, 0, 0)).toBe(0);
+    expect(decks.at(15, 2, 1, 0, 1)).toBeCloseTo(6);
   });
   it('builds closed decks whose faces and normals agree', () => {
     const { body, top } = decks.build(() => 10), P = body.position, N = body.normal;

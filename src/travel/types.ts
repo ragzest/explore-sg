@@ -1,0 +1,139 @@
+import type * as THREE from 'three';
+import type { Index } from '../data/schema';
+
+/** Scene metres: x east, y north. Heading is in radians, clockwise from north. */
+export interface Pose { x: number; y: number; heading: number }
+
+/** How a craft moves. Metres, seconds. */
+export interface Body {
+  length: number; width: number;
+  /** Distance between axles. Longer means wider turns. */
+  wheelbase: number;
+  maxSpeed: number; maxReverse: number;
+  accel: number; brake: number;
+  /** Slows the craft when nothing is pressed. */
+  coast: number;
+  /** Sideways acceleration it can hold, which limits how fast it takes a bend. */
+  grip: number;
+  /** Largest steering angle, radians. */
+  steer: number;
+  /** Seconds to reach full steering. */
+  steerTime: number;
+  /** Radians of lean per m/s² sideways. Positive leans into the bend (bicycle), negative rolls out (car). */
+  lean: number;
+}
+
+/** Where a move ended after the course has had its say. */
+export interface Move {
+  x: number; y: number;
+  /** Metres the craft was pushed back by a kerb, wall or bank. 0 when it moved freely. */
+  hit: number;
+  /** Direction of the kerb, wall or bank that was touched. The craft is eased round to it instead of sticking. */
+  along?: number;
+  /** Street, path or water name, for the readout. */
+  name?: string;
+  /** Posted or typical limit, m/s. */
+  limit?: number;
+  /** True when the limit is a typical value for the road class, not a mapped one. */
+  limitGuess?: boolean;
+  /** Short advice, such as 'Wrong way'. */
+  warning?: string;
+}
+
+/** Help with steering while the user is not steering. */
+export interface Guide {
+  /** A point ahead to aim for. */
+  x: number; y: number;
+  /** Speed that is comfortable for what lies ahead, m/s. */
+  maxSpeed: number;
+}
+
+/**
+ * Decides where a craft may go. This is the only thing that keeps cars on roads and boats on water,
+ * so `move` must never return a position that is not allowed.
+ */
+export interface Course {
+  /** Load what is needed around a point. Called several times a second, so it must be cheap when nothing changes. */
+  prepare(x: number, y: number): void;
+  /** Nearest allowed place to start, or null when there is none within reach. Waits for data. */
+  place(x: number, y: number, heading?: number): Promise<Pose | null>;
+  move(from: Pose, to: Pose, body: Body): Move;
+  guide?(at: Pose, speed: number, steer: number, body: Body): Guide | null;
+  /** Height of the surface in drawn scene units. Leave it out to follow the terrain. */
+  height?(x: number, y: number): number;
+  /** Turn round where a U-turn does not fit. */
+  turn?(at: Pose): Pose;
+}
+
+export interface Stop { /** Metres along the route. */ at: number; name: string; /** Seconds to wait. */ wait: number; code?: string }
+export interface Route {
+  id: string; name: string; note: string;
+  /** x, y pairs in scene metres, already on the correct side of the road. */
+  points: ArrayLike<number>;
+  /** Cruising speed, m/s. Bends and stops slow it further. */
+  speed: number;
+  /** Speed limit from point i to i + 1, m/s, where it is known. */
+  limits?: ArrayLike<number>;
+  /** Street name from each point index on: [[0, 'Orchard Road'], ...] */
+  names?: [number, string][];
+  stops?: Stop[];
+  loop?: boolean;
+}
+
+/** What a model or a sound can react to. */
+export interface Motion {
+  speed: number; /** Steering angle now, radians, positive to the right. */ steer: number;
+  throttle: number; braking: boolean; distance: number; night: number; time: number; view: View;
+  /** True while waiting at a stop. */ waiting: boolean;
+}
+export interface Model {
+  /** Faces -z, stands on y = 0, origin at the centre of the craft. */
+  root: THREE.Object3D;
+  /** Shown instead of `root` in first person, in the same coordinates. */
+  cockpit?: THREE.Object3D;
+  update(m: Motion, dt: number): void;
+}
+export interface Sound { update(m: Motion): void; horn?(): void; stop(): void }
+
+export type View = 'third' | 'first';
+export interface Eyes {
+  /** Third person: metres behind, metres up, and how far ahead of the craft to look. */
+  back: number; up: number; ahead: number;
+  /** First person: eye position in model coordinates. */
+  eye: [number, number, number];
+  /** First person: how far the gaze drops below level, radians. */
+  tilt?: number;
+}
+
+export interface Context {
+  index: Index;
+  /** Address of a file under public/data. */
+  url(path: string): string;
+  /** Drawn ground height at a point. */
+  ground(x: number, y: number): number;
+  /** Drawn height of a flyover above that ground, for a road running along (dx, dy). See Decks.at. */
+  deck(x: number, y: number, dx: number, dy: number, level: number): number;
+}
+
+export interface TravelMode {
+  id: string; name: string;
+  /** Key in src/ui/icons.tsx. */
+  icon: string;
+  body: Body; eyes: Eyes;
+  /** Where to begin when the camera is too far out to mean one place. */
+  home: Pose;
+  /** What the note says when nothing suitable is near. */
+  nowhere: string;
+  course(ctx: Context): Course;
+  model(ctx: Context): Model;
+  routes?(ctx: Context): Promise<Route[]>;
+  sound?(audio: AudioContext, out: AudioNode): Sound;
+}
+
+/** Sent to the interface a few times a second. */
+export interface TravelState {
+  mode: string; view: View; speed: number;
+  name?: string; limit?: number; limitGuess?: boolean; warning?: string; note?: string;
+  route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean };
+  loading: boolean; sound: boolean;
+}

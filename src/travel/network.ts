@@ -1,0 +1,244 @@
+import { loadContainer } from '../data/container';
+import { wrap } from './path';
+import type { Body, Context, Course, Guide, Move, Pose } from './types';
+
+/** Flag bits, as in pipeline/nav.py. */
+export const F = { CAR: 1, BIKE: 2, FWD: 4, BACK: 8, BRIDGE: 16, LINK: 32, GUESS: 64, CYCLE: 128 } as const;
+
+export interface Edge {
+  id: string; a: number; b: number;
+  /** x, y pairs in scene metres, and metres along at each point. */
+  p: Float32Array; d: Float32Array;
+  cls: number; half: number; limit: number; flags: number; level: number; name: string;
+}
+interface Near { e: Edge; x: number; y: number; dist: number; at: number; dx: number; dy: number }
+
+/** Closest point on an edge, with the direction of travel there. */
+export function nearest(e: Edge, x: number, y: number): Near {
+  const { p, d } = e;
+  let best = Infinity, out: Near = { e, x: p[0], y: p[1], dist: Infinity, at: 0, dx: 0, dy: 1 };
+  for (let i = 2; i < p.length; i += 2) {
+    const ax = p[i - 2], ay = p[i - 1], ex = p[i] - ax, ey = p[i + 1] - ay, l2 = ex * ex + ey * ey;
+    if (!l2) continue;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / l2)), px = ax + ex * t, py = ay + ey * t, q = (x - px) ** 2 + (y - py) ** 2;
+    if (q < best) { best = q; const l = Math.sqrt(l2); out = { e, x: px, y: py, dist: Math.sqrt(q), at: d[i / 2 - 1] + l * t, dx: ex / l, dy: ey / l }; }
+  }
+  return out;
+}
+function along(e: Edge, at: number) {
+  const { p, d } = e;
+  let i = 1;
+  while (i < d.length - 1 && d[i] < at) i++;
+  const l = d[i] - d[i - 1] || 1, f = Math.max(0, Math.min(1, (at - d[i - 1]) / l)), dx = p[i * 2] - p[i * 2 - 2], dy = p[i * 2 + 1] - p[i * 2 - 1], n = Math.hypot(dx, dy) || 1;
+  return { x: p[i * 2 - 2] + dx * f, y: p[i * 2 - 1] + dy * f, dx: dx / n, dy: dy / n };
+}
+const PATHS = ['Shared path', 'Cycling path'];
+
+/** Roads and paths as a graph, streamed in 1.5 km tiles. */
+export class Network {
+  readonly edges = new Map<string, Edge>();
+  readonly at = new Map<number, Edge[]>();
+  private tiles = new Map<string, Promise<void>>();
+  private held = new Map<string, Edge[]>();
+  private list?: Promise<{ tiles: Set<string>; names: string[] }>;
+  constructor(private url: (p: string) => string, private size: number, readonly surface?: Pick<Context, 'ground' | 'deck'>) {}
+
+  private index() {
+    if (!this.list) (this.list = fetch(this.url('nav/index.json')).then((r) => { if (!r.ok) throw new Error(`nav: HTTP ${r.status}`); return r.json(); }).then((j) => ({ tiles: new Set<string>(j.tiles), names: j.names }))).catch(() => { this.list = undefined; });
+    return this.list;
+  }
+  /** Loads the tiles around a point and forgets the ones far behind. */
+  load(x: number, y: number): Promise<unknown> {
+    const cx = Math.floor(x / this.size), cy = Math.floor(y / this.size), all: Promise<void>[] = [];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) all.push(this.tile(cx + i, cy + j));
+    for (const [k, es] of this.held) {
+      const [a, b] = k.split('_').map(Number);
+      if (Math.max(Math.abs(a - cx), Math.abs(b - cy)) < 4) continue;
+      for (const e of es) {
+        this.edges.delete(e.id);
+        for (const n of [e.a, e.b]) { const l = this.at.get(n)?.filter((o) => o !== e); if (l?.length) this.at.set(n, l); else this.at.delete(n); }
+      }
+      this.held.delete(k); this.tiles.delete(k);
+    }
+    return Promise.all(all);
+  }
+  private tile(tx: number, ty: number) {
+    const k = `${tx}_${ty}`;
+    let p = this.tiles.get(k);
+    if (!p) {
+      p = this.index().then(async (ix) => { if (ix.tiles.has(k)) this.add(k, tx, ty, await loadContainer(this.url(`nav/${k}.bin`)), ix.names); });
+      p.catch(() => this.tiles.delete(k));
+      this.tiles.set(k, p);
+    }
+    return p;
+  }
+  add(key: string, tx: number, ty: number, s: Awaited<ReturnType<typeof loadContainer>>, names: string[]) {
+    const ox = (tx + 0.5) * this.size, oy = (ty + 0.5) * this.size, es: Edge[] = [];
+    for (let i = 0, c = 0; i < s.e_n.length; i++) {
+      const n = s.e_n[i], p = new Float32Array(n * 2), d = new Float32Array(n);
+      for (let j = 0; j < n; j++) {
+        p[j * 2] = s.e_xy[c++] / 10 + ox; p[j * 2 + 1] = s.e_xy[c++] / 10 + oy;
+        if (j) d[j] = d[j - 1] + Math.hypot(p[j * 2] - p[j * 2 - 2], p[j * 2 + 1] - p[j * 2 - 1]);
+      }
+      const e: Edge = { id: `${key}:${i}`, a: s.e_a[i], b: s.e_b[i], p, d, cls: s.e_cls[i], half: s.e_half[i] / 10, limit: s.e_limit[i], flags: s.e_flags[i], level: s.e_level[i] - 5, name: names[s.e_name[i]] };
+      es.push(e); this.edges.set(e.id, e);
+      for (const v of e.a === e.b ? [e.a] : [e.a, e.b]) { const l = this.at.get(v); if (l) l.push(e); else this.at.set(v, [e]); }
+    }
+    this.held.set(key, es);
+  }
+}
+
+/** Keeps a bicycle or car on the network. Shared by every mode that uses roads. */
+export class NetworkCourse implements Course {
+  private now: Edge | null = null;
+  private near: Edge[] = [];
+  /** `bit` picks the edges this craft may use. `oneWay` turns on wrong-way warnings. */
+  constructor(private net: Network, private bit: number, private opts: { oneWay: boolean; reach?: number; prefer?: (e: Edge) => number }) {}
+
+  prepare(x: number, y: number) { void this.net.load(x, y).catch(() => {}); }
+  /** Ground, or the flyover this road runs over. */
+  height(x: number, y: number) {
+    const s = this.net.surface, e = this.now;
+    if (!s) return 0;
+    if (!e || e.cls > 6) return s.ground(x, y);
+    const n = nearest(e, x, y), level = e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level);
+    const lift = s.deck(n.x, n.y, n.dx, n.dy, level) || (level ? s.deck(n.x, n.y, n.dx, n.dy, 0) : 0);
+    // Decks are level from side to side, so measure at the centre line
+    return lift ? s.ground(n.x, n.y) + lift : s.ground(x, y);
+  }
+
+  async place(x: number, y: number, heading?: number): Promise<Pose | null> {
+    await this.net.load(x, y);
+    let best: Near | null = null, score = this.opts.reach ?? 600;
+    for (const e of this.net.edges.values()) {
+      if (!(e.flags & this.bit) || e.d[e.d.length - 1] < 4) continue;
+      const n = nearest(e, x, y), s = n.dist + (this.opts.prefer?.(e) ?? 0) + (e.half < 1.2 ? 15 : 0);
+      if (s < score) { score = s; best = n; }
+    }
+    if (!best) return null;
+    // Start in the lane, not on a corner, facing the way traffic goes
+    const len = best.e.d[best.e.d.length - 1], q = along(best.e, Math.max(Math.min(4, len / 2), Math.min(len - Math.min(4, len / 2), best.at)));
+    const h = Math.atan2(q.dx, q.dy), way = this.way(best.e, heading === undefined ? h : heading, h), side = this.lane(best.e);
+    this.enter(best.e);
+    return { x: q.x - q.dy * way * side, y: q.y + q.dx * way * side, heading: wrap(way > 0 ? h : h + Math.PI) };
+  }
+  /** 1 to follow the line, -1 to go against it. One-way streets decide for themselves. */
+  private way(e: Edge, heading: number, line: number) {
+    if (this.opts.oneWay && !(e.flags & F.BACK)) return 1;
+    if (this.opts.oneWay && !(e.flags & F.FWD)) return -1;
+    return Math.cos(heading - line) >= 0 ? 1 : -1;
+  }
+  /** Metres left of the centre line to keep to. Singapore drives on the left. */
+  private lane(e: Edge) {
+    const both = (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK);
+    if (e.cls > 6) return Math.min(0.5, e.half * 0.3);
+    if (this.bit === F.BIKE) return Math.max(0, e.half - 1);
+    return both ? e.half * 0.5 : e.cls < 5 && e.half > 4 ? e.half * 0.3 : 0;
+  }
+  /** Remembers the edges that can be reached from here, so a road crossing overhead is never picked up by mistake. */
+  private enter(e: Edge) {
+    if (this.now === e) return;
+    this.now = e;
+    const seen = new Set([e]), queue: [number, number][] = [[e.a, 0], [e.b, 0]], done = new Set<number>();
+    while (queue.length && seen.size < 90) {
+      const [n, d] = queue.shift()!;
+      if (done.has(n)) continue;
+      done.add(n);
+      for (const o of this.net.at.get(n) ?? []) {
+        if (!(o.flags & this.bit)) continue;
+        seen.add(o);
+        const far = d + o.d[o.d.length - 1];
+        if (far < 45) queue.push([o.a === n ? o.b : o.a, far]);
+      }
+    }
+    this.near = [...seen];
+  }
+  private room(e: Edge, body: Body) { return Math.max(0.12, e.half - body.width / 2 - 0.1); }
+
+  move(from: Pose, to: Pose, body: Body): Move {
+    if (!this.now) return { x: from.x, y: from.y, hit: 0 };
+    let inside: Near | null = null, score = Infinity, out: Near | null = null, over = Infinity;
+    const hx = Math.sin(to.heading), hy = Math.cos(to.heading);
+    for (const e of this.near) {
+      const n = nearest(e, to.x, to.y), room = this.room(e, body), s = n.dist - room;
+      if (s <= 0) {
+        // Of the roads underneath, take the one that points where the craft points
+        const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0);
+        if (k < score) { score = k; inside = n; }
+      } else if (s < over) { over = s; out = n; }
+    }
+    const n = inside ?? out;
+    if (!n) return { x: from.x, y: from.y, hit: 1 };
+    let { x, y } = to, hit = 0;
+    if (!inside) {
+      const k = this.room(n.e, body) / n.dist;
+      x = n.x + (to.x - n.x) * k; y = n.y + (to.y - n.y) * k; hit = over;
+      // A long way out means the data moved under us, not a kerb
+      if (Math.hypot(x - from.x, y - from.y) > 4) return { x: from.x, y: from.y, hit: 1 };
+    }
+    this.enter(n.e);
+    const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
+    const wrong = this.opts.oneWay && !(e.flags & (forward ? F.FWD : F.BACK));
+    const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), warning: ends ? 'The road ends here. Turn round to go on' : wrong ? 'Wrong way' : undefined };
+  }
+
+  /** Follows the road ahead, through junctions, taking the branch the user leans towards. */
+  guide(at: Pose, speed: number, steer: number, body: Body): Guide | null {
+    if (!this.now) return null;
+    const n = nearest(this.now, at.x, at.y), hx = Math.sin(at.heading), hy = Math.cos(at.heading);
+    let e = this.now, way = n.dx * hx + n.dy * hy >= 0 ? 1 : -1, s = n.at;
+    const look = Math.max(body.wheelbase * 1.6, 3) + Math.abs(speed) * 0.55, far = 12 + (speed * speed) / (body.brake * 0.9);
+    let left = look, aim: Guide | null = null, gone = 0, max = Math.min(body.maxSpeed, e.limit / 3.6 * 1.05);
+    let q = along(e, s), h = Math.atan2(q.dx * way, q.dy * way);
+    const seen = new Set<Edge>([e]);
+    while (gone < far || !aim) {
+      const len = e.d[e.d.length - 1], room = way > 0 ? len - s : s, go = Math.min(room, aim ? 5 : Math.min(left, 5));
+      s += go * way; gone += go; left -= go;
+      q = along(e, s);
+      const nh = Math.atan2(q.dx * way, q.dy * way), turn = Math.abs(wrap(nh - h));
+      // Slow enough to take the bend that starts here
+      if (turn > 0.03) max = Math.min(max, Math.sqrt((body.grip * 0.5 * Math.max(4, go + body.wheelbase * 1.2)) / turn + 2 * body.brake * 0.35 * Math.max(0, gone - 4)));
+      h = nh;
+      if (!aim && left <= 0.01) { const o = this.lane(e); aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
+      if (go >= room - 1e-3) {
+        const end = way > 0 ? e.b : e.a;
+        let next: Edge | null = null, nw = 1, score = 1.9;
+        for (const o of this.net.at.get(end) ?? []) {
+          if (o === e || seen.has(o) || !(o.flags & this.bit)) continue;
+          const w = o.a === end ? 1 : -1, d = along(o, w > 0 ? 0.01 : o.d[o.d.length - 1] - 0.01), t = wrap(Math.atan2(d.dx * w, d.dy * w) - h);
+          if (this.opts.oneWay && !(o.flags & (w > 0 ? F.FWD : F.BACK))) continue;
+          // Prefer straight on along the same street, unless the user leans one way
+          const k = Math.abs(t - steer * 1.2) + (o.name === e.name ? 0 : 0.25) + Math.abs(o.cls - e.cls) * 0.08;
+          if (k < score) { score = k; next = o; nw = w; }
+        }
+        if (!next) {
+          // Dead end: stop in time
+          max = Math.min(max, Math.sqrt(2 * body.brake * 0.5 * Math.max(0, gone - 1.5)));
+          aim ??= { x: q.x + Math.sin(h) * look, y: q.y + Math.cos(h) * look, maxSpeed: 0 };
+          break;
+        }
+        const limit = next.limit / 3.6 * 1.05;
+        max = Math.min(max, Math.sqrt(limit * limit + 2 * body.brake * 0.35 * gone));
+        seen.add(next); e = next; way = nw; s = nw > 0 ? 0 : next.d[next.d.length - 1];
+      }
+    }
+    aim.maxSpeed = max;
+    return aim;
+  }
+
+  /** Faces the other way in the opposite lane. */
+  turn(at: Pose): Pose {
+    if (!this.now) return at;
+    const n = nearest(this.now, at.x, at.y), h = Math.atan2(n.dx, n.dy), way = Math.cos(at.heading - h) >= 0 ? -1 : 1, o = Math.min(this.lane(this.now), Math.max(0, this.now.half - 0.5));
+    return { x: n.x - n.dy * way * o, y: n.y + n.dx * way * o, heading: wrap(way > 0 ? h : h + Math.PI) };
+  }
+}
+
+const nets = new WeakMap<object, Network>();
+/** One network for all road modes, so switching craft needs no new download. */
+export const network = (ctx: Context) => {
+  let n = nets.get(ctx.index);
+  if (!n) nets.set(ctx.index, (n = new Network(ctx.url, ctx.index.tileSize, ctx)));
+  return n;
+};
