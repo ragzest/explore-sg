@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+import { U } from '../../engine/materials';
+import { grounded } from '../kit';
+import type { Open, Spot } from '../types';
+import { baker, card, cardDepth, near as nearMaterial, tint } from './materials';
+import { leafSheet } from './leaves';
+import { SHAPES, SIZES, model } from './species';
+
+/** Set in `p_kind` by pipeline/city/trees.py: 128 for a species on record, 64 for four forest trees stored as one. */
+const CLUMP = 64, SHAPE = 63, SPREAD = 5.5;
+const FOREST = SHAPES.indexOf('forest'), BROAD = SHAPES.indexOf('broad');
+/** How many trees are drawn in full, and how far they reach in metres. The rest are flat cards. */
+const FULL = [{ most: 26, reach: 38 }, { most: 230, reach: 120 }], STEP = 5, BAND = 12;
+
+const hash = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+
+/** Trees of a block, five numbers each: x, z, height, crown radius, shape plus a steady random part. */
+function plant(spots: Spot[], h: ArrayLike<number>, r: ArrayLike<number>) {
+  const out: number[] = [];
+  for (const s of spots) {
+    const kind = s.kind & SHAPE;
+    if (!(s.kind & CLUMP)) { out.push(s.x, -s.y, h[s.i], r[s.i] / 2, kind + hash(s.x, s.y) * 0.99); continue; }
+    for (let k = 0; k < 4; k++) {
+      const a = hash(s.x + k, s.y), b = hash(s.x, s.y + k), c = hash(s.x - k, s.y + k * 3);
+      const x = s.x + (k & 1 ? SPREAD : -SPREAD) + (a - 0.5) * 7, y = s.y + (k & 2 ? SPREAD : -SPREAD) + (b - 0.5) * 7;
+      out.push(x, -y, h[s.i] * (0.72 + 0.3 * c), 5.2 + 2.6 * b, (kind === FOREST || kind === BROAD ? (c > 0.5 ? FOREST : BROAD) : kind) + a * 0.99);
+    }
+  }
+  return Float32Array.from(out);
+}
+
+const open: Open = (city) => {
+  const root = new THREE.Group(), sheet = leafSheet(), models = SIZES.map((k, i) => [model(k, 1, 40 + i), model(k, 0, 40 + i)]);
+  const leaf = [nearMaterial(sheet, 0), nearMaterial(sheet, 1)], bake = baker(SIZES, models.map((m) => m[0]), sheet), flat = card(bake), shade = cardDepth(bake);
+  const quad = new THREE.PlaneGeometry(2, 2), most = FULL.map((f) => (city.lite ? Math.round(f.most * 0.5) : f.most));
+  // The first frame paints the pictures for the cards, because only a drawing call hands out the renderer
+  const first = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(9, 3)), grounded(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })));
+  first.frustumCulled = false;
+  first.onBeforeRender = (renderer) => { first.onBeforeRender = () => {}; bake.run(renderer); first.visible = false; renderer.shadowMap.needsUpdate = true; };
+  first.renderOrder = -100;
+  root.add(first);
+
+  const pools = models.map((m) => m.map((g, d) => {
+    const o = new THREE.InstancedMesh(g, leaf[d], most[d]);
+    o.setColorAt(0, new THREE.Color()); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true;
+    root.add(o);
+    return o;
+  }));
+  const blocks = new Set<{ x0: number; x1: number; z0: number; z1: number; t: Float32Array }>();
+  const last = new THREE.Vector3(Infinity, 0, 0), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  let stale = true;
+
+  /** Chooses which trees near the camera are drawn in full. */
+  const choose = () => {
+    const eye = city.eye, reach = (city.lite ? 0.6 : 1) * FULL[1].reach, found: { d: number; t: Float32Array; i: number }[] = [];
+    for (const b of blocks) {
+      if (eye.x < b.x0 - reach || eye.x > b.x1 + reach || eye.z < b.z0 - reach || eye.z > b.z1 + reach) continue;
+      for (let i = 0; i < b.t.length; i += 5) {
+        const dx = b.t[i] - eye.x, dz = b.t[i + 1] - eye.z;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        const d = Math.hypot(dx, dz, city.ground(b.t[i], -b.t[i + 1]) - eye.y);
+        if (d < reach) found.push({ d, t: b.t, i });
+      }
+    }
+    found.sort((a, b) => a.d - b.d);
+    // The edges of the rings: where the count runs out, or the full reach. STEP is how far the eye may move before the next choice
+    const edge = FULL.map((f, k) => Math.max(0, Math.min((city.lite ? 0.6 : 1) * f.reach, found[most[k] - 1]?.d ?? Infinity) - STEP));
+    leaf.forEach((m) => m.userData.ring.value.set(edge[0], edge[1])); flat.userData.ring.value.set(edge[0], edge[1]);
+    const count = pools.map(() => [0, 0]);
+    const put = (f: (typeof found)[number], d: number) => {
+      const [x, z, h, r, k] = [f.t[f.i], f.t[f.i + 1], f.t[f.i + 2], f.t[f.i + 3], f.t[f.i + 4]], shape = Math.floor(k), pool = pools[shape][d], n = count[shape][d], seed = k - shape;
+      if (n >= most[d]) return;
+      pool.setMatrixAt(n, m4.compose(p.set(x, 0, z), q.setFromAxisAngle(up, seed * 44), s.set(r / SIZES[shape].r, h / SIZES[shape].h, r / SIZES[shape].r)));
+      pool.setColorAt(n, tint(seed, c)); count[shape][d]++;
+    };
+    for (const f of found) { if (f.d < edge[0] + STEP) put(f, 0); if (f.d > edge[0] - BAND - STEP && f.d < edge[1] + STEP) put(f, 1); }
+    pools.forEach((two, i) => two.forEach((o, d) => { o.count = count[i][d]; o.visible = o.count > 0; o.instanceMatrix.needsUpdate = true; o.instanceColor!.needsUpdate = true; }));
+  };
+
+  return {
+    root,
+    rings: [1500],
+    block(spots, tile) {
+      const t = plant(spots, tile.p_h, tile.p_r), n = t.length / 5, o = new THREE.InstancedMesh(quad, flat, n), data = new Float32Array(n * 3);
+      const b = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity, t };
+      for (let i = 0; i < n; i++) {
+        const x = t[i * 5], z = t[i * 5 + 1];
+        o.setMatrixAt(i, m4.makeTranslation(x, 0, z));
+        data.set([t[i * 5 + 2], t[i * 5 + 3], t[i * 5 + 4]], i * 3);
+        b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.z0 = Math.min(b.z0, z); b.z1 = Math.max(b.z1, z);
+      }
+      o.instanceColor = new THREE.InstancedBufferAttribute(data, 3);
+      // Heights are added in the shader, stretched by up to five times
+      o.boundingSphere = new THREE.Sphere(new THREE.Vector3((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2), Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2 + 60 + 165 * U.uLift.value);
+      o.customDepthMaterial = shade; o.castShadow = true; o.receiveShadow = true;
+      blocks.add(b); stale = true;
+      o.addEventListener('dispose', () => { blocks.delete(b); stale = true; });
+      return o;
+    },
+    tick() {
+      if (!stale && last.distanceToSquared(city.eye) < STEP * STEP * 0.6) return;
+      stale = false; last.copy(city.eye);
+      choose();
+    },
+  };
+};
+export default open;

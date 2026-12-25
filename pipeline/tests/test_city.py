@@ -15,6 +15,7 @@ from container import unpack  # noqa: E402
 PARTS = sorted(p.parent.name for p in DEST.glob("*/manifest.json"))
 CODE = sorted(p.parent.name for p in (ROOT / "src" / "city").glob("*/index.ts"))
 MB = 1024 * 1024
+LARGE = {"trees": 11}      # parts that may be larger than 5 MB, agreed with the integration thread
 LICENCES = ("Singapore Open Data Licence v1.0", "ODbL 1.0", "CC BY 4.0", "CC BY 3.0", "CC BY 2.0", "CC0 1.0", "MIT", "Public domain", "CDLA-Permissive-2.0", "Apache-2.0")
 
 
@@ -69,7 +70,7 @@ def test_manifest(id):
         assert s["url"].startswith("https://") and s["publisher"] and s["date"]
         assert s["licence"] in LICENCES, f"{s['licence']}: ask the integration thread before using a new licence"
     folder = [f for f in (DEST / id).iterdir()]
-    assert sum(f.stat().st_size for f in folder) < 5 * MB
+    assert sum(f.stat().st_size for f in folder) < LARGE.get(id, 5) * MB
     assert max(f.stat().st_size for f in folder) < MB
     assert (DEST / id / "manifest.json").stat().st_size < 60_000
 

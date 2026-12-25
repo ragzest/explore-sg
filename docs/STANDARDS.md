@@ -63,7 +63,7 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 | Triangles in any street view | see below; otherwise 150,000 | 6 million |
 | Draw calls in any street view | 30 | 700 |
 | Meshes per block | 3 | |
-| Files on disk | 5 MB; trees 11 MB; no file over 1 MB | 40 MB |
+| Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
