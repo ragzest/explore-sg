@@ -36,3 +36,7 @@ Contains information from LTA datasets accessed on 25 December 2026 from data.go
 | Guard rails | LTA Guardrail | Line is measured, height is a usual 0.75 m |
 
 LTA records overhead lights and arrow boards a quarter turn from the way they face. That was found by comparing them with the lane arrows nearby.
+
+## Sky and light
+
+`sky.ts` draws a dome with drifting clouds that fades in at street level. The clouds are invented; the sun follows the time of day. In a travel mode the shadow map covers about 200 m around a point ahead of the rider, so shadows there are sharp. `groundMaterial` adds lawn, paving and soil textures within about 1 km of the camera.

@@ -110,7 +110,7 @@ export function groundMaterial() {
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
     vertEnd: NEARER,
     vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass;`,
+    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; ${SURFACE}`,
     frag: /* glsl */ `
       int k = int(vKind + .5);
       if (uAreaShow[k] < .5) discard;
@@ -136,6 +136,18 @@ export function groundMaterial() {
         if (k == 3) col *= .94 + .12 * vnoise(vWp.xz * .012);
         // Greenery brightens towards the hilltops, so high ground reads even with the sun behind it
         if (g > .1) col *= mix(vec3(1.), vec3(1.16, 1.10, .88), smoothstep(25., 150., terra(vGround).x) * (1. - uData));
+        float close = uStreet * (1. - smoothstep(350., 1600., dist));
+        if (close > 0.) {
+          vec2 p = vec2(vGround.x, -vGround.y);
+          vec3 real;
+          if (k == 2 || k == 4 || k == 12 || k == 17) real = lawn(p, dist);
+          else if (k == 3 || k == 11) real = lawn(p, dist) * vec3(.62, .60, .55); // leaf litter in shade
+          else if (k == 7) real = mix(col, lawn(p, dist), .55);
+          else if (k == 9) real = paving(p, dist, false);
+          else if (k == 6) real = col * (.8 + .4 * texture2D(uGrain, p / 3.).r);
+          else real = paving(p, dist, true) * .92;
+          col = mix(col, real, close * (k == 6 ? 1. : .92));
+        }
       }
       diffuseColor.rgb = col;`,
   });
