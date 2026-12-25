@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { F, NetworkCourse, network } from '../network';
 import { bar, beam, box, glow, hull, mesh, paint, plate } from '../parts';
 import { engineSound } from '../sounds';
+import { tours } from '../tours';
 import type { Model, TravelMode } from '../types';
 
 const R = 0.33, AXLE = 1.32;
@@ -72,6 +73,7 @@ export const car: TravelMode = {
   eyes: { back: 8, up: 3, ahead: 7, eye: [0.38, 1.22, 0.18] },
   home: { x: 2560, y: -8170, heading: 1 },
   course: (ctx) => new NetworkCourse(network(ctx), F.CAR, { oneWay: true, prefer: (e) => (e.cls > 5 ? 40 : 0) }),
+  routes: (ctx) => tours(ctx, 'car', 13),
   model,
   sound: (a, out) => engineSound(a, out),
 };

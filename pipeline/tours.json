@@ -1,0 +1,17 @@
+{
+ "bicycle": [
+  {"id": "marina", "name": "Around Marina Bay", "note": "Merlion, Esplanade, Helix Bridge and Marina Bay Sands", "via": [[2319, -8180], [2500, -7850], [2850, -7700], ["The Helix", 3000, -7900], [2950, -8450], [2750, -8800], [2420, -8600], [2319, -8180]]},
+  {"id": "eastcoast", "name": "East Coast Park", "note": "Along the beach from Marine Parade towards Changi", "via": [["East Coast Park", 8122, -6814], ["East Coast Park", 10383, -6153], ["East Coast Park", 12941, -5419], ["East Coast Park", 15681, -4767]]},
+  {"id": "punggol", "name": "Punggol Waterway to Coney Island", "note": "Waterside housing, then the wild north-east shore", "via": [[6500, 5300], [7682, 5705], [8251, 5472], [9100, 5600], [9810, 5472]]},
+  {"id": "kallang", "name": "Bishan Park to Kallang", "note": "Down the Kallang River, through the heartlands to the basin", "via": [[1100, 250], [1723, 73], [2600, -500], [3300, -3000], [4000, -5000], [4300, -6700]]},
+  {"id": "railcorridor", "name": "Rail Corridor", "note": "The old railway line, from Buona Vista to Bukit Panjang", "via": [["Rail Corridor", -4757, -5402], ["Rail Corridor", -6427, -1606], ["Rail Corridor", -8794, 3240]]}
+ ],
+ "car": [
+  {"id": "orchard", "name": "Orchard Road to Marina Bay", "note": "The shopping belt, the civic district and the skyline", "via": [["Tanglin Road", -900, -5900], ["Orchard Road", 641, -6491], ["Bras Basah Road", 1803, -6854], ["Raffles Boulevard", 2655, -7469], ["Esplanade Drive", 2292, -8116], ["Fullerton Road", 2262, -8225], ["Raffles Quay", 2050, -8750], ["Marina Boulevard", 2479, -8854]]},
+  {"id": "airport", "name": "Changi Airport to the city", "note": "East Coast Parkway and the view from Benjamin Sheares Bridge", "via": [["Airport Boulevard", 16667, -1676], ["East Coast Parkway", 8788, -6421], ["Sheares Avenue", 2820, -9049]]},
+  {"id": "heartland", "name": "Heartland drive", "note": "Toa Payoh, Bishan and Ang Mo Kio, home to hundreds of HDB blocks", "via": [["Lorong 6 Toa Payoh", 1883, -3191], ["Lorong 6 Toa Payoh", 2105, -2301], ["Bishan Street 11", 2316, -1543], ["Ang Mo Kio Avenue 3", 1723, 970], ["Ang Mo Kio Avenue 3", 3645, 1285]]},
+  {"id": "faber", "name": "Up Mount Faber", "note": "The winding road to the hilltop above the harbour", "via": [["Telok Blangah Road", -1665, -10289], ["Mount Faber Road", -1057, -9841], ["Mount Faber Road", -1593, -9741], ["Mount Faber Loop", -2010, -9588]]},
+  {"id": "quarters", "name": "Chinatown to Little India", "note": "South Bridge Road, the civic district and Serangoon Road", "via": [["South Bridge Road", 1212, -8791], ["South Bridge Road", 1612, -8119], ["Serangoon Road", 1947, -6062], ["Serangoon Road", 2597, -5149], ["Serangoon Road", 3470, -4054]]},
+  {"id": "across", "name": "Across the island", "note": "East to west on the Pan-Island Expressway", "via": [["Pan-Island Expressway", 16484, -2477], ["Pan-Island Expressway", 8514, -3581], ["Pan-Island Expressway", 2946, -3289], ["Pan-Island Expressway", -3479, -1823], ["Pan-Island Expressway", -9925, -1719], ["Pan-Island Expressway", -15832, -1466]]}
+ ]
+}

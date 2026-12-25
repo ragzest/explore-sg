@@ -99,11 +99,13 @@ The browser gets a grid of distances to the nearest obstacle, always rounded dow
 
 ## Roads and paths to travel on
 
-`pipeline/nav.py` turns the OSM roads and paths in Overture into a network: 8,100 km open to cars and 14,700 km open to bicycles. It keeps one-way streets, access rules and names.
+`pipeline/nav.py` turns the OSM roads and paths in Overture into a network: 8,700 km open to cars and 14,600 km open to bicycles. It keeps one-way streets, access rules and names.
 
 - About a quarter of the pieces have a mapped speed limit. The app calls the rest a typical limit, which is a guess from the road class.
-- Tunnels are left out. Bicycles are kept off expressways.
-- The network is cut within 0.65 m of a building outline, so a road that really passes under a building ends there for now.
+- Tunnels longer than 800 m are left out. Shorter underpasses stay, so that roads connect, but they are drawn on the surface. Bicycles are kept off expressways.
+- The network is cut within 0.65 m of a building outline (1.2 m on service roads for cars), so a road that really passes under a building ends there for now. Small low outlines, under 150 m² and 8 m tall, do not close a public road: they stand where a footbridge or covered walkway crosses.
+
+`pipeline/tours.py` plans the guided routes over that network. `pipeline/tours.json` lists the places each one goes through, which are our choice. The way between them follows mapped roads, one-way streets included, and mapped paths.
 
 ## Coordinates
 
@@ -120,7 +122,8 @@ python pipeline/waters.py             # about 50 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
 python pipeline/bus.py                # about 75 s, independent of the other two
-python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars
+python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
+python pipeline/tours.py              # about 10 s, must follow nav.py: guided routes
 python -m pytest pipeline
 ```
 
