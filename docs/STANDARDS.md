@@ -151,13 +151,14 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 | `materials.ts` road and ground, `decks`, `palette.ts`, `hours.ts` | Streets |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |
-| `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18) | HDB |
-| The same files: every other style | Condominiums and commercial |
+| `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18), from the void deck up | HDB |
+| The same files: ground floors with shops and markets (`SHOPS`, `MARKET`) in HDB blocks and shophouses, and the part `hawkers` | Hawker centres and shops |
+| The same files: every other style, malls included | Condominiums and commercial |
 
 - The stencil buffer is shared bit by bit. Bit 1 belongs to `canals` and bit 2 to `tunnels`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.
-- After a tile rebuild, rerun what reads the buildings: `lines.py`; in `city/`: `rail`, `stations`, `exits`, `petrol`, `utilities`, `tanks`, `sites`, `names`; then `nav.py` and `tours.py`. In this order. If the tests still name a missing building, rerun the part they name.
+- After a tile rebuild, rerun what reads the buildings: `lines.py`; in `city/`: `rail`, `stations`, `exits`, `petrol`, `utilities`, `tanks`, `sites`, `names`, `airport`, `ports`; then `nav.py` and `tours.py`; then `city/traffic.py`, `city/parked.py`, `buslanes.py`, and `city/people.py walk` followed by `city/people.py files`. In this order. If the tests still name a missing building, rerun the part they name.
 - Do not reformat or rename in files you do not own.
 
 ## Pull requests
