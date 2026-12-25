@@ -22,6 +22,10 @@ MODEL_STYLE = {"Standard": HDB_SLAB, "Improved": None, "New Generation": HDB_SLA
                "Maisonette": HDB_BLOCK, "Model A-Maisonette": HDB_BLOCK, "Premium Apartment": HDB_PREMIUM, "Dbss": HDB_TOWER,
                "Terrace": HOUSE_ROW, "Type S1": HDB_TOWER, "Type S2": HDB_TOWER}
 
+# Flat types in HDB Property Information, in the order the app lists them. One and two-room flats are mostly rented out.
+FLATS = (("1room_rental", "2room_rental", "1room_sold", "2room_sold", "studio_apartment_sold"), ("3room_sold", "3room_rental", "other_room_rental"),
+         ("4room_sold",), ("5room_sold",), ("exec_sold", "multigen_sold"))
+
 # URA Master Plan zones, for buildings nobody has tagged. None means the zone does not settle it.
 ZONE_CATEGORY = {
     "COMMERCIAL": H.OFFICE, "COMMERCIAL / INSTITUTION": H.OFFICE, "WHITE": H.OFFICE, "BUSINESS PARK": H.OFFICE,
@@ -56,6 +60,21 @@ def hdb_style(category, levels, year, model):
     if not year:   # no property record yet: these are the newest estates
         return HDB_TOWER
     return HDB_SLAB if year < 1982 else HDB_BLOCK if year < 2000 else HDB_PREMIUM if year < 2012 else HDB_TOWER
+
+
+def flat_mix(record):
+    """Homes of each type in FLATS, from a row of HDB Property Information."""
+    return [sum(int(record.get(k) or 0) for k in keys) for keys in FLATS]
+
+
+def main_flat(mix):
+    """The commonest flat type, counted from 1. 0 means unknown."""
+    return mix.index(max(mix)) + 1 if any(mix) else 0
+
+
+def homes_per_floor(units, levels):
+    """The ground floor of a block has no homes, or hardly any."""
+    return min(255, round(units / max(levels - 1, 1))) if units and levels else 0
 
 
 def other_style(category, cls, levels, area, zone, conserved, monument, material, attached):
