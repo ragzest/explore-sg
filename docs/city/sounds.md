@@ -17,6 +17,7 @@ What people hear around them while travelling. It follows the sound button and p
 - **Crossings** have sound from 7 am to 9 pm, and [about 1,300 have it at all](https://www.mot.gov.sg/news-resources/newsroom/written-reply-to-parliamentary-question-on-installation-of-on-demand-audible-traffic-signals-at-pedestrian-crossings/). The app goes by how dark the sky is, not by the clock.
 - **Mynas at dusk** gather on Orchard Road by Paragon ([field recording note](https://xeno-canto.org/462641)) and in Potong Pasir ([news report](https://wildsingaporenews.blogspot.com/2018/08/cacophony-of-mynah-birds-headache-for.html)). Only these two roosts are placed.
 - **Planes** pass under the approach of a mapped runway, on the usual 3 degree slope. Sembawang is left out because it is a helicopter base.
+- **Trains** are heard where the `rail` part draws them (`src/city/live.ts`), louder with speed. Those underground or waiting at a platform are silent.
 - **Side and distance:** single places are heard from their real direction. Area sounds lean to the side where the map has more of them.
 
 ## Made up
@@ -27,6 +28,6 @@ What people hear around them while travelling. It follows the sound button and p
 
 ## Gaps
 
-- Trains, children in playgrounds, rain and thunder are missing.
+- Children in playgrounds, rain and thunder are missing.
 - Noise ignores the shadow of individual buildings and road tunnels.
 - There is no sound on the map view, only on trips.
