@@ -5,7 +5,8 @@ import { parseContainer } from '../data/container';
 import type { BuildingMeta, Index, SearchEntry } from '../data/schema';
 import { SearchIndex, normalise } from '../data/search';
 import { toLatLon } from '../data/svy21';
-import { blockNumbers, extrude, ground, packedLines, ribbons } from '../engine/geometry';
+import { blockNumbers, dense, extrude, ground, packedLines, ribbons } from '../engine/geometry';
+import { Terrain } from '../engine/terrain';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
 const json = <T>(f: string) => JSON.parse(read(f).toString()) as T;
@@ -58,6 +59,32 @@ describe('geometry', () => {
     const r = ribbons([{ xy: [0, 0, 10, 0, 10, 10], cls: 2, half: 3 }]);
     expect(r.position.length).toBe(18);
     expect(r.index.length).toBe(12);
+  });
+});
+
+describe('terrain', () => {
+  const land = new Terrain(bin('terrain.bin'));
+  const area = (p: number[], n: number) => { let a = 0; for (let i = 0; i < p.length; i += n) { const j = (i + n) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } return a / 2; };
+  it('cuts shapes along the grid without losing any of them', () => {
+    // From the sea off the west coast, over Bukit Timah, to beyond the grid
+    const tri = [-31000, -3000, 9000, -9000, 2000, 14500];
+    let sum = 0, off = 0;
+    land.drape([tri], (p) => {
+      sum += area(p, 3);
+      for (let i = 0; i < p.length; i += 3) off = Math.max(off, Math.abs(p[i + 2] - land.at(p[i], p[i + 1])));
+    });
+    expect(sum).toBeCloseTo(area(tri, 2), 0);
+    expect(off).toBeLessThan(1e-6);
+  });
+  it('stands buildings on the slope with their foundations in the ground', () => {
+    const slope = (x: number) => 20 + x;
+    const s = { b_xy: Int16Array.from([0, 0, 100, 0, 100, 100, 0, 100]), b_n: [4], b_rings: [1], b_base: [0], b_top: [300], b_cat: [6], b_year: [0], b_levels: [9], b_src: [2] } as never;
+    const y = extrude(s, 0.1, false, [], undefined, 0, 0, slope).position.filter((_, i) => i % 3 === 1);
+    expect(Math.min(...y)).toBe(19);
+    expect(Math.max(...y)).toBe(55);
+  });
+  it('adds points to long straights only', () => {
+    expect(Array.from(dense([0, 0, 100, 0, 110, 0], 45))).toEqual([0, 0, 100 / 3, 0, 200 / 3, 0, 100, 0, 110, 0]);
   });
 });
 

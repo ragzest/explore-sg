@@ -26,3 +26,8 @@ GENERIC_FLOOR_M = 3.3
 MIN_HEIGHT_M, MAX_HEIGHT_M = 2.5, 320.0
 
 TILE_M = 1500            # square tile edge
+
+# --- Terrain ---
+TERRAIN_M = 60                               # grid spacing
+TERRAIN_BOX = (-26400, -22800, 29280, 13200) # scene metres: west, south, east, north
+CANOPY_M = 7.0           # how far forest canopy sits above ground in the 30 m surface model

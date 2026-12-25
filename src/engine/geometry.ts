@@ -1,5 +1,6 @@
 import earcut from 'earcut';
-import { AREA_ORDER, type BuildingMeta, type Sections } from '../data/schema';
+import { AREA, AREA_ORDER, type BuildingMeta, type Sections } from '../data/schema';
+import type { Terrain } from './terrain';
 
 export interface Mesh {
   position: Float32Array;
@@ -69,26 +70,51 @@ export interface Solids extends Mesh {
   start: Uint32Array;
 }
 
+/** Ground height at a point, in the same local coordinates as the footprints. */
+export type Lay = (x: number, y: number) => number;
+
+/** Where each solid stands: ground level for its walls, and the lowest ground its foundation must reach. */
+function footing(s: Sections, scale: number, lay: Lay | undefined, pick?: (i: number) => boolean, dx = 0, dy = 0) {
+  const n = s.b_rings.length, level = new Float32Array(n), low = new Float32Array(n);
+  if (!lay) return { level, low };
+  // Parts of one building share a level, so towers stay on their podium
+  const key = (i: number) => (s.b_id ? s.b_id[i] : i), all = new Map<number, { sum: number; n: number; max: number; top: number }>();
+  for (const { i, flat, ends } of polygons(s, 'b', scale)) {
+    if (pick && !pick(i)) continue;
+    let g = all.get(key(i));
+    if (!g) all.set(key(i), (g = { sum: 0, n: 0, max: 0, top: 0 }));
+    low[i] = Infinity;
+    for (let k = 0; k < ends[0]; k++) {
+      const h = lay(flat[k * 2] - dx, flat[k * 2 + 1] - dy);
+      g.sum += h; g.n++; g.max = Math.max(g.max, h); low[i] = Math.min(low[i], h);
+    }
+    g.top = Math.max(g.top, s.b_top[i] / 10);
+  }
+  for (let i = 0; i < n; i++) { const g = all.get(key(i)); if (g) level[i] = Math.max(g.sum / g.n, g.max + 1.5 - g.top); }
+  return { level, low };
+}
+
 /**
  * Extrudes footprints. Scene axes: x east, y up, z south, so a footprint (x, north) maps to (x, -north).
- * aInfo = category, year - 1900, storeys, height source. aWall = metres along wall, roof height, tint.
+ * aInfo = category, year - 1900, storeys, height source. aWall = metres along wall, roof height, tint, ground height.
  */
-export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0): Solids {
+export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0, lay?: Lay): Solids {
   const cap = detail ? 1 << 16 : 1 << 12;
   const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4));
-  const W = new Buf(new Float32Array(cap * 3)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
+  const W = new Buf(new Float32Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
   let v = 0;
-  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id } = s;
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id } = s, { level, low } = footing(s, scale, lay, pick, dx, dy);
   for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     S.push(X.n);
     if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
-    const base = b_base[i] / 10, top = b_top[i] / 10, cat = b_cat[i];
+    const land = level[i], height = b_top[i] / 10, top = land + height, cat = b_cat[i];
+    const base = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
     const m = b_id ? meta[b_id[i]] : undefined;
     // Neighbouring blocks on one street share an accent, as real precincts do
     const tint = m?.s ? (hash(m.s) % 997) / 997 : ((Math.abs(flat[0] * 12.9898 + flat[1] * 78.233) * 43.7585) % 1);
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number) => {
-      P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, top, tint);
+      P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, height, tint, land);
       return v++;
     };
     let from = 0, u = 0;
@@ -115,7 +141,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       if (area > 0) X.push(a + p, a + q, a + r); else X.push(a + p, a + r, a + q);
     }
     // Stylised lift-motor rooms and water tanks on taller flats
-    if (detail && (cat === 1 || cat === 4) && top - base > 18) roofBoxes(flat, n, top, vert, X, tint);
+    if (detail && (cat === 1 || cat === 4) && height - b_base[i] / 10 > 18) roofBoxes(flat, n, top, vert, X, tint);
   }
   S.push(X.n);
   return { position: P.done(), normal: N.done(), aInfo: I.done(), aWall: W.done(), index: X.done(), start: S.done() };
@@ -178,16 +204,31 @@ const v4 = (c: number[][], y: number, vert: Vert) => {
   return a;
 };
 
-/** Flat ground polygons in painter's order. */
-export function ground(s: Sections, scale: number): Mesh {
+/** Ground polygons in painter's order, bent over the terrain when there is one. (ox, oy) is the local origin. */
+export function ground(s: Sections, scale: number, terrain?: Terrain, ox = 0, oy = 0): Mesh {
   const P = new Buf(new Float32Array(3 << 12)), K = new Buf(new Uint8Array(1 << 12)), byKind = new Map<number, Buf<Uint32Array>>();
   let v = 0;
   for (const { i, flat, holes } of polygons(s, 'a', scale)) {
     const kind = s.a_kind[i];
     let X = byKind.get(kind);
     if (!X) byKind.set(kind, (X = new Buf(new Uint32Array(1 << 10))));
-    for (let j = 0; j < flat.length; j += 2) { P.push(flat[j], 0, -flat[j + 1]); K.push(kind); }
     const tri = earcut(flat, holes);
+    if (terrain && kind !== AREA.FAR) {
+      const parts: number[][] = [];
+      for (let t = 0; t < tri.length; t += 3) {
+        let [p, q, r] = [tri[t] * 2, tri[t + 1] * 2, tri[t + 2] * 2];
+        const area = (flat[q] - flat[p]) * (flat[r + 1] - flat[p + 1]) - (flat[r] - flat[p]) * (flat[q + 1] - flat[p + 1]);
+        if (!area) continue;
+        if (area < 0) [q, r] = [r, q];
+        parts.push([flat[p] + ox, flat[p + 1] + oy, flat[q] + ox, flat[q + 1] + oy, flat[r] + ox, flat[r + 1] + oy]);
+      }
+      terrain.drape(parts, (c) => {
+        for (let j = 0; j < c.length; j += 3) { P.push(c[j] - ox, c[j + 2], oy - c[j + 1]); K.push(kind); if (j > 3) X!.push(v, v + j / 3 - 1, v + j / 3); }
+        v += c.length / 3;
+      });
+      continue;
+    }
+    for (let j = 0; j < flat.length; j += 2) { P.push(flat[j], 0, -flat[j + 1]); K.push(kind); }
     for (let t = 0; t < tri.length; t += 3) {
       const [p, q, r] = [tri[t], tri[t + 1], tri[t + 2]];
       const area = (flat[q * 2] - flat[p * 2]) * (flat[r * 2 + 1] - flat[p * 2 + 1]) - (flat[r * 2] - flat[p * 2]) * (flat[q * 2 + 1] - flat[p * 2 + 1]);
@@ -202,13 +243,44 @@ export function ground(s: Sections, scale: number): Mesh {
   return { position: P.done(), aKind: K.done(), index };
 }
 
+export interface Chunk { index: Uint32Array; centre: [number, number, number]; radius: number }
+/** Sorts triangles into squares, keeping their order, so the parts out of view can be skipped. */
+export function chunks(m: { position: Float32Array; index: Uint32Array }, size: number): Chunk[] {
+  const { position: P, index } = m, all = new Map<string, { X: Buf<Uint32Array>; lo: number[]; hi: number[] }>();
+  for (let t = 0; t < index.length; t += 3) {
+    const a = index[t] * 3, key = `${Math.floor(P[a] / size)},${Math.floor(P[a + 2] / size)}`;
+    let c = all.get(key);
+    if (!c) all.set(key, (c = { X: new Buf(new Uint32Array(1 << 10)), lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
+    for (let k = 0; k < 3; k++) {
+      c.X.push(index[t + k]);
+      for (let d = 0; d < 3; d++) { const v = P[index[t + k] * 3 + d]; if (v < c.lo[d]) c.lo[d] = v; if (v > c.hi[d]) c.hi[d] = v; }
+    }
+  }
+  return [...all.values()].map(({ X, lo, hi }) => ({
+    index: X.done(), centre: [(lo[0] + hi[0]) / 2, 0, (lo[2] + hi[2]) / 2],
+    radius: Math.hypot((hi[0] - lo[0]) / 2, (hi[2] - lo[2]) / 2, hi[1]),
+  }));
+}
+
 export interface Line { xy: ArrayLike<number>; cls: number; half: number; y?: number; closed?: boolean }
 
+/** Adds points along long straights, so a ribbon can follow the ground. */
+export function dense(xy: ArrayLike<number>, step: number): ArrayLike<number> {
+  const out = [xy[0], xy[1]];
+  for (let i = 2; i < xy.length; i += 2) {
+    const x = xy[i - 2], y = xy[i - 1], dx = xy[i] - x, dy = xy[i + 1] - y, n = Math.ceil(Math.hypot(dx, dy) / step);
+    for (let k = 1; k < n; k++) out.push(x + (dx * k) / n, y + (dy * k) / n);
+    out.push(xy[i], xy[i + 1]);
+  }
+  return out;
+}
+
 /** Ribbons whose width is finished in the shader, so far roads never drop below a pixel or so. */
-export function ribbons(lines: Line[]): Mesh {
+export function ribbons(lines: Line[], step = Infinity): Mesh {
   const P = new Buf(new Float32Array(3 << 12)), O = new Buf(new Float32Array(2 << 12)), R = new Buf(new Float32Array(4 << 12)), X = new Buf(new Uint32Array(6 << 12));
   let v = 0;
-  for (const { xy, cls, half, y = 0, closed } of lines) {
+  for (const { xy: raw, cls, half, y = 0, closed } of lines) {
+    const xy = step < Infinity ? dense(raw, step) : raw;
     const n = xy.length / 2;
     let u = 0;
     for (let i = 0; i < n; i++) {
@@ -248,7 +320,8 @@ export function packedLines(s: Sections, p: string, scale: number, read: (i: num
 }
 
 /** Block numbers painted on the two narrow end walls, the way HDB does it. */
-export function blockNumbers(s: Sections, scale: number, meta: BuildingMeta[]): Mesh {
+export function blockNumbers(s: Sections, scale: number, meta: BuildingMeta[], lay?: Lay): Mesh {
+  const { level } = footing(s, scale, lay);
   const P = new Buf(new Float32Array(3 << 10)), U = new Buf(new Float32Array(2 << 10)), X = new Buf(new Uint32Array(6 << 10));
   let v = 0;
   for (const { i, flat, ends } of polygons(s, 'b', scale)) {
@@ -267,7 +340,7 @@ export function blockNumbers(s: Sections, scale: number, meta: BuildingMeta[]): 
       if (best < 0) continue;
       const k = (best + 1) % n, x0 = flat[best * 2], y0 = flat[best * 2 + 1];
       const ex = flat[k * 2] - x0, ey = flat[k * 2 + 1] - y0, l = Math.hypot(ex, ey), tx = ex / l, ty = ey / l;
-      const off = (l - adv * text.length) / 2, y1 = top - 2.2, yb = y1 - size;
+      const off = (l - adv * text.length) / 2, y1 = level[i] + top - 2.2, yb = y1 - size;
       for (let c = 0; c < text.length; c++) {
         const g = GLYPHS.indexOf(text[c]);
         if (g < 0) continue;

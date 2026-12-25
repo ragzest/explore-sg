@@ -8,6 +8,8 @@
 | Microsoft ML Buildings, Google Open Buildings, Esri Community Maps, all inside Overture | Outlines where OSM has none | ODbL or CC BY 4.0, see [Overture attribution](https://docs.overturemaps.org/attribution/) | Same |
 | [HDB Existing Building](https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view), November 2026 | Official block outlines, block numbers, postal codes | [Singapore Open Data Licence](https://data.gov.sg/open-data-licence) | Public API, no key |
 | [HDB Property Information](https://data.gov.sg/datasets/d_17f5382f26140b1fdae0ba2ef6239d2f/view), October 2026 | Street, storeys, completion year, homes, type | Same | Same |
+| [SLA National Map Line](https://data.gov.sg/datasets/d_10480c0b59e65663dfae1028ff4aa8bb/view), December 2026 | 20 m contour lines, which shape the hills | Same | Same |
+| [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) | Ground between contours, low ground, reservoir levels | [Free with notice](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf), shown in the app under About the data | Public S3, no key |
 | [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
@@ -35,6 +37,12 @@ Best source first. The app shows which one applies to each building.
 
 All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 
+## Terrain
+
+`pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level.
+
+Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Roads and rail lie on the ground, so flyovers and tunnels are not modelled.
+
 ## Coordinates
 
 Downloads are WGS84 degrees. Everything is projected to SVY21 (EPSG:3414, metres) before any distance or area is measured. The scene origin is E 28000, N 38000.
@@ -44,8 +52,9 @@ Downloads are WGS84 degrees. Everything is projected to SVY21 (EPSG:3414, metres
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r pipeline/requirements.txt
-python pipeline/download.py --force   # about 430 MB into data/raw
+python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
+python pipeline/terrain.py            # about 25 s, must follow build.py
 python -m pytest pipeline
 ```
 
@@ -57,6 +66,6 @@ To move to a newer Overture release, change `OVERTURE_RELEASE` in `pipeline/conf
 
 - 123 HDB outlines, mostly small service buildings, have no property record.
 - Most low-rise and industrial heights are estimates.
-- The terrain is flat.
+- Johor and Batam are drawn flat.
 - Six rail links do not route, because part of the track is still mapped as under construction.
 - OSM does not say when a station is built but closed to passengers. `NOT_OPEN` in `pipeline/build.py` lists those by hand.

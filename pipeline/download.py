@@ -14,7 +14,11 @@ from config import BBOX, OVERTURE_RELEASE, RAW
 NUS_URL = "https://raw.githubusercontent.com/ualsg/hdb3d-data/master/hdb.json"
 
 # data.gov.sg dataset ids
-GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_property.csv": "d_17f5382f26140b1fdae0ba2ef6239d2f"}
+GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_property.csv": "d_17f5382f26140b1fdae0ba2ef6239d2f",
+       "national_map_line.geojson": "d_10480c0b59e65663dfae1028ff4aa8bb"}
+
+# Copernicus GLO-30 surface heights, one file per degree of longitude
+DEM_URL = "https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"
 
 LAYERS = {
     "building": "buildings/building",
@@ -72,6 +76,9 @@ def main():
     for name, dataset in GOV.items():
         if force or not (RAW / name).exists():
             data_gov(name, dataset)
+    for lon in (103, 104):
+        if force or not (RAW / f"dsm_e{lon}.tif").exists():
+            urllib.request.urlretrieve(DEM_URL.format(f"Copernicus_DSM_COG_10_N01_00_E{lon}_00_DEM"), RAW / f"dsm_e{lon}.tif")
     filesystem = s3()
     for name, path in LAYERS.items():
         if force or not (RAW / f"{name}.parquet").exists():
