@@ -17,7 +17,7 @@ HABITAT = "d_18bcfe0a1b8c77f9b4493cef72ffd717"
 STEP = 9
 REACH = 22                    # how far a survey polygon may lie from the drawn edge
 # Keep in step with src/city/shore/index.ts
-BUND, ROCKS, BEACH, WALL, BANK, PROMENADE, CANAL = range(1, 8)
+BUND, ROCKS, BEACH, WALL, BANK, PROMENADE, CANAL, GATE = range(1, 9)
 SOFT = 0                      # mangrove and mud: no edge at all
 KIND = {"Rock Bund": BUND, "Coral on Rock Bund": BUND, "Rocky Shore": ROCKS, "Sandy Beach": BEACH, "Mangrove": SOFT}
 # Lie in front of or behind an edge, so they only count where nothing above is near
@@ -59,6 +59,23 @@ def walk(shape, wet_side):
     return np.concatenate(rows)
 
 
+def under_road(at, water):
+    """Which points on the edge of the water have a road or path over them."""
+    t, g = load("segment", ["subtype", "class", "geometry"])
+    kinds = np.array([r["class"] or "" for r in t.to_pylist()])
+    road = np.array([r["subtype"] == "road" for r in t.to_pylist()])
+    clear = np.where(np.isin(kinds, ["motorway", "trunk", "primary", "secondary"]), 13, np.where(np.isin(kinds, ["footway", "path", "cycleway", "steps", "pedestrian"]), 5.5, 9))
+    crosses = np.zeros(len(at), bool)
+    shapely.prepare(water)
+    for d in np.unique(clear):
+        # only roads that go over the water: one that runs beside a canal needs the railing most
+        lines = g[road & (clear == d)]
+        lines = lines[shapely.intersects(water, lines)]
+        i = shapely.STRtree(shapely.intersection(lines, water)).query(at, predicate="dwithin", distance=d)[0]
+        crosses[i] = True
+    return crosses
+
+
 def canals(water, lakes, mangrove):
     """Steps along both sides of the mapped concrete canals and wide drains, without the places where a road or path crosses."""
     t, g = load("water", ["class", "names", "geometry"])
@@ -67,19 +84,28 @@ def canals(water, lakes, mangrove):
     rows = walk(shapely.intersection(own.buffer(.5), water), -1)
     at = shapely.points(rows[:, :2])
     out = shapely.points(rows[:, 0] - 3 * np.sin(rows[:, 2]), rows[:, 1] - 3 * np.cos(rows[:, 2]))
-    t, g = load("segment", ["subtype", "class", "geometry"])
-    kinds = np.array([r["class"] or "" for r in t.to_pylist()])
-    road = np.array([r["subtype"] == "road" for r in t.to_pylist()])
-    clear = np.where(np.isin(kinds, ["motorway", "trunk", "primary", "secondary"]), 13, np.where(np.isin(kinds, ["footway", "path", "cycleway", "steps", "pedestrian"]), 5.5, 9))
-    crosses = np.zeros(len(rows), bool)
-    shapely.prepare([own, water])
-    for d in np.unique(clear):
-        # only roads that go over the water: one that runs beside a canal needs the railing most
-        lines = g[road & (clear == d)]
-        lines = lines[shapely.intersects(own, lines)]
-        i = shapely.STRtree(shapely.intersection(lines, own)).query(at, predicate="dwithin", distance=d)[0]
-        crosses[i] = True
-    return rows[~crosses & ~shapely.contains(water, out) & ~shapely.dwithin(lakes, at, 3) & ~shapely.dwithin(mangrove, at, 25)]
+    shapely.prepare(water)
+    return rows[~under_road(at, own) & ~shapely.contains(water, out) & ~shapely.dwithin(lakes, at, 3) & ~shapely.dwithin(mangrove, at, 25)]
+
+
+def works(land):
+    """Rock breakwaters that are mapped only as a line, as (steps, kind), and the row of gates along each tidal gate."""
+    t, g = load("infrastructure", ["class", "names", "geometry"])
+    out = []
+    for r, q in zip(t.to_pylist(), g):
+        if r["class"] == "breakwater" and "LineString" in q.geom_type:
+            q = q.difference(land.buffer(3))
+            if q.length > 20:
+                out.append((walk(q.buffer(1.6, cap_style="flat"), 1), BUND))
+        elif r["class"] == "dam" and "tidal gate" in (name_of(r["names"]) or "").lower():
+            c = shapely.get_coordinates(q.minimum_rotated_rectangle)
+            a, b = c[1] - c[0], c[2] - c[1]
+            along, half = (a, b / 2) if np.hypot(*a) > np.hypot(*b) else (b, -a / 2)
+            start, size = (c[0] if along is a else c[1]), np.hypot(*along)
+            n = max(1, round(size / STEP))
+            mid = start + half + along * ((np.arange(n) + .5) / n)[:, None]
+            out.append((np.column_stack([mid, np.full(n, np.arctan2(-along[1], along[0]) % (2 * np.pi)), np.full(n, size / n)]), GATE))
+    return np.concatenate([w for w, _ in out]), np.concatenate([np.full(len(w), k) for w, k in out])
 
 
 def main():
@@ -110,16 +136,17 @@ def main():
     out = shapely.points(bank[:, 0] - 4 * np.sin(bank[:, 2]), bank[:, 1] - 4 * np.cos(bank[:, 2]))
     shapely.prepare(ground[0])
     shapely.prepare(ground[5])
-    dry = shapely.contains(ground[0], out) & ~shapely.contains(ground[5], out)
+    dry = shapely.contains(ground[0], out) & ~shapely.contains(ground[5], out) & ~under_road(b, lakes)
     bank_kind = np.where(shapely.contains(MARINA, b), PROMENADE, BANK)
 
     sides = canals(ground[5], lakes, shapely.union_all(shapely.make_valid(shapes[np.array(names) == "Mangrove"])))
-    rows = np.concatenate([coast, bank[dry], sides])
-    kind = np.concatenate([kind, bank_kind[dry], np.full(len(sides), CANAL)])
+    built, built_kind = works(ground[0])
+    rows = np.concatenate([coast, bank[dry], sides, built])
+    kind = np.concatenate([kind, bank_kind[dry], np.full(len(sides), CANAL), built_kind])
     keep = kind != SOFT
     rows, kind = rows[keep], kind[keep]
-    for k, n in zip("bund rocks beach wall bank promenade canal".split(), np.bincount(kind, minlength=8)[1:]):
-        print(f"  {k}: {n * STEP / 1000:.0f} km")
+    for k, n in zip("bund rocks beach wall bank promenade canal gate".split(), np.bincount(kind, minlength=9)[1:]):
+        print(f"  {k}: {n * STEP / 1000:.1f} km")
     lat, lon = zip(*[(c[1], c[2]) for c in CHECKS])
     publish(
         "shore", "Beaches and sea walls", rows[:, :2], heading=rows[:, 2], kind=kind, items={"p_len": ("u1", np.rint(rows[:, 3] * 10).clip(1, 255))},
