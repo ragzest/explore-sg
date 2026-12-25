@@ -90,3 +90,9 @@ describe('solid things on the road', () => {
     expect(solids.size).toBe(before); expect(solids.near(0, 0, 5).size).toBe(0);
   });
 });
+
+test('a search that reaches kilometres away stays small', () => {
+  const t = performance.now();
+  for (let i = 0; i < 50; i++) solids.near(0, 0, 30000);
+  expect(performance.now() - t).toBeLessThan(500);
+});

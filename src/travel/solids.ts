@@ -21,7 +21,7 @@ export interface Mover extends Solid {
 export type Source = (x: number, y: number, reach: number, see: (m: Mover) => void) => void;
 /** Lower than this rolls over it, and anything that starts above the tallest vehicle is passed under. */
 export const STEP = 0.35, HEAD = 1.75;
-const TALLEST = 3.2, CELL = 25;
+const TALLEST = 3.2, CELL = 25, FARTHEST = 200;
 export const matters = (z0: number, z1: number) => z0 < TALLEST && z1 > STEP;
 
 /**
@@ -60,6 +60,8 @@ export class Solids {
   /** Solids whose box may come within `reach` of a point, without the user's own vehicle. */
   near(x: number, y: number, reach: number) {
     const out = new Set<Solid>();
+    // Nobody looks further ahead than this. A mistaken aim kilometres away once meant a search of a million squares a frame
+    reach = Math.min(reach, FARTHEST);
     for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++) for (let j = Math.floor((y - reach) / CELL); j <= Math.floor((y + reach) / CELL); j++) for (const s of this.cells.get(`${i}_${j}`) ?? []) out.add(s);
     for (const s of this.movers) if (s.id !== 'me' && Math.hypot(s.x - x, s.y - y) < reach + (s.w + s.l) / 2) out.add(s);
     return out;
