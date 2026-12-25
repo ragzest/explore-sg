@@ -26,6 +26,9 @@ WEAK = {"Sandflat": BEACH, "Sand and Rubble": BEACH, "Mudflat": SOFT, "Coastal V
 MARINA = shapely.MultiPolygon([shapely.box(-600, -9200, 7200, -4000), shapely.box(-300, -13800, 2600, -12000)])
 CHECKS = [("Bedok Jetty", 1.30800, 103.94250), ("Siloso Beach", 1.25500, 103.81150), ("Changi Beach Park", 1.39100, 103.99100),
           ("MacRitchie Reservoir Park", 1.34260, 103.83430), ("Merlion Park", 1.28680, 103.85450), ("Raffles Marina", 1.34350, 103.63400)]
+# First corner of the protected place in the schedule of S 611/2015
+LAW = "https://sso.agc.gov.sg/SL/S611-2015?ValidDate=20151028&ProvIds=Sc-"
+GATE_CHECKS = [("Punggol Tidal Gates", 1.41500, 103.89604), ("Serangoon Tidal Gates", 1.40131, 103.92966)]
 
 
 def drawn():
@@ -96,8 +99,36 @@ def canals(water, lakes, mangrove):
     shapely.prepare(water)
     return rows[~under_road(at, own) & ~shapely.contains(water, out) & ~shapely.dwithin(lakes, at, 3) & ~shapely.dwithin(mangrove, at, 25)]
 
+# Kranji Dam: the sea side of the opening under the road, beside the round towers that are mapped there
+KRANJI = shapely.box(-10765, 8710, -10713, 8716)
 
-def works(land):
+
+def gates(q):
+    """A row of gates along the long middle line of an outline."""
+    c = shapely.get_coordinates(q.minimum_rotated_rectangle)
+    a, b = c[1] - c[0], c[2] - c[1]
+    along, half = (a, b / 2) if np.hypot(*a) > np.hypot(*b) else (b, -a / 2)
+    start, size = (c[0] if along is a else c[1]), np.hypot(*along)
+    n = max(1, round(size / STEP))
+    mid = start + half + along * ((np.arange(n) + .5) / n)[:, None]
+    return np.column_stack([mid, np.full(n, np.arctan2(-along[1], along[0]) % (2 * np.pi)), np.full(n, size / n)])
+
+
+def gate_houses():
+    """The long narrow buildings that stand on a dam: the housing over its gates."""
+    t, g = load("infrastructure", ["class", "names", "geometry"])
+    dams = [(name_of(r["names"]), q) for r, q in zip(t.to_pylist(), g) if r["class"] == "dam" and "Polygon" in q.geom_type and (name_of(r["names"]) or "").endswith("Dam")]
+    _, b = load("building", ["class", "geometry"])
+    out = []
+    for name, q in dams:
+        for h in b[shapely.STRtree(b).query(q, predicate="intersects")]:
+            if h.area > 600 and h.intersection(q).area > .7 * h.area and h.minimum_rotated_rectangle.length > 100:
+                print(f"  gates on {name}: {h.area:.0f} m2")
+                out.append(h)
+    return out
+
+
+def works(land, houses):
     """Rock breakwaters that are mapped only as a line, as (steps, kind), and the row of gates along each tidal gate."""
     t, g = load("infrastructure", ["class", "names", "geometry"])
     out = []
@@ -107,13 +138,8 @@ def works(land):
             if q.length > 20:
                 out.append((walk(q.buffer(1.6, cap_style="flat"), 1), BUND))
         elif r["class"] == "dam" and "tidal gate" in (name_of(r["names"]) or "").lower():
-            c = shapely.get_coordinates(q.minimum_rotated_rectangle)
-            a, b = c[1] - c[0], c[2] - c[1]
-            along, half = (a, b / 2) if np.hypot(*a) > np.hypot(*b) else (b, -a / 2)
-            start, size = (c[0] if along is a else c[1]), np.hypot(*along)
-            n = max(1, round(size / STEP))
-            mid = start + half + along * ((np.arange(n) + .5) / n)[:, None]
-            out.append((np.column_stack([mid, np.full(n, np.arctan2(-along[1], along[0]) % (2 * np.pi)), np.full(n, size / n)]), GATE))
+            out.append((gates(q), GATE))
+    out += [(gates(q), GATE) for q in (*houses, KRANJI)]
     return np.concatenate([w for w, _ in out]), np.concatenate([np.full(len(w), k) for w, k in out])
 
 
@@ -149,7 +175,8 @@ def main():
     bank_kind = np.where(shapely.contains(MARINA, b), PROMENADE, BANK)
 
     sides = canals(ground[5], lakes, shapely.union_all(shapely.make_valid(shapes[np.array(names) == "Mangrove"])))
-    built, built_kind = works(ground[0])
+    houses = gate_houses()
+    built, built_kind = works(ground[0], houses)
     rows = np.concatenate([coast, bank[dry], sides, built])
     kind = np.concatenate([kind, bank_kind[dry], np.full(len(sides), CANAL), built_kind])
     keep = kind != SOFT
@@ -162,9 +189,10 @@ def main():
         sources=[open_data("Coastal habitat map", "National Parks Board", HABITAT, date),
                  dict(name="Land and water outlines", publisher="OpenStreetMap contributors, through Overture Maps", url="https://overturemaps.org", licence="ODbL 1.0", date="2026-12-16")],
         measured="where the coast is rock wall, natural rock, beach or mangrove",
-        estimated="the shape of each rock, wall heights, foam, canal walls and railings, and sea walls where the survey says nothing",
-        stands="any",
-        checks=[dict(name=n, lat=a, lon=o, within=200, url=f"https://www.openstreetmap.org/#map=17/{a}/{o}") for n, a, o in CHECKS])
+        estimated="the shape of each rock, how many gates a dam has, wall heights, foam, canal walls and railings, and sea walls where the survey says nothing",
+        stands="any", replaces=[h.representative_point().coords[0] for h in houses],
+        checks=[dict(name=n, lat=a, lon=o, within=200, url=f"https://www.openstreetmap.org/#map=17/{a}/{o}") for n, a, o in CHECKS]
+               + [dict(name=n, lat=a, lon=o, within=100, url=LAW) for n, a, o in GATE_CHECKS])
 
 
 if __name__ == "__main__":
