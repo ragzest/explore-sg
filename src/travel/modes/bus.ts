@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BusTrip } from '../../data/bus';
 import { boardNear, busNetwork, busTunnels, tripRoute } from '../busroute';
+import { lacquer } from '../../city/traffic/materials';
+import { cityBus, heavyWheels } from '../../city/traffic/heavy';
+import { DARK, DO, box as part, detail, limb, type Look } from '../../city/traffic/shapes';
 import { F, NetworkCourse, network } from '../network';
-import { bar, beam, box, fuse, glow, mesh, paint, plate } from '../parts';
+import { bar, beam, box, fuse, glow, paint, plate } from '../parts';
 import { engineSound, hiss } from '../sounds';
 import type { Model, Sound, TravelMode } from '../types';
 
@@ -11,7 +14,7 @@ import type { Model, Sound, TravelMode } from '../types';
 export const signs = { no: 'SG', to: 'Explore Singapore', change: 0 };
 export function showTrip(t: BusTrip | null) { signs.no = t?.no ?? 'SG'; signs.to = t?.to ?? 'Explore Singapore'; signs.change++; }
 
-const W = 2.5, L = 12, R = 0.49, FRONT = -3.35, REAR = 2.55, DECK = 2.32;
+const W = 2.5, L = 12, R = 0.48, FRONT = -3.3, REAR = 2.75, DECK = 2.32;
 const GREEN = '#5fae32';
 
 /** Amber dots on black, as on the real thing. */
@@ -32,80 +35,74 @@ function display(w: number, h: number, draw: () => string, px = 512) {
   } };
 }
 
-function wheel() {
-  const g = new THREE.Group(), spin = new THREE.Group();
-  spin.add(mesh(new THREE.CylinderGeometry(R, R, 0.3, 28).rotateZ(Math.PI / 2), paint('#17191b')), mesh(new THREE.CylinderGeometry(R * 0.6, R * 0.6, 0.31, 24).rotateZ(Math.PI / 2), paint('#a9afb3')));
-  for (let i = 0; i < 8; i++) spin.add(box(0.33, 0.05, 0.05, paint('#4d5357'), 0, Math.cos((i * Math.PI) / 4) * R * 0.4, Math.sin((i * Math.PI) / 4) * R * 0.4));
-  g.add(fuse(spin));
-  return { g, spin };
+/** The bus of the traffic, up close and without what we make ourselves. What it needs from the shared paint sits in `looks` and `run`. */
+function coachwork() {
+  detail.fine = true;
+  const x = W / 2 + 0.07, front = heavyWheels(x, R, 0.3, [-FRONT], 1.2), half = front.length / 2, one = heavyWheels(0.17, R, 0.3, [0]);
+  // The front wheels steer, so only their dark wells belong to the body
+  const fixed = [...cityBus(2, true), ...heavyWheels(x, R, 0.3, [-REAR], 1.2), front[half - 1], front[half * 2 - 1], ...saloon()].map((g) => (g.index ? g.toNonIndexed() : g));
+  const body = mergeGeometries(fixed), sides = [one.slice(0, one.length / 2), one.slice(one.length / 2)].map((g) => mergeGeometries(g.map((q) => (q.index ? q.toNonIndexed() : q))));
+  detail.fine = false;
+  const colour = new THREE.Color(GREEN), looks = new THREE.InstancedBufferAttribute(new Float32Array([colour.r, colour.g, colour.b, 0]), 4), run = new THREE.InstancedBufferAttribute(new Float32Array(1), 1);
+  const make = (g: THREE.BufferGeometry) => {
+    g.setAttribute('aLook', looks); g.setAttribute('aRun', run);
+    const m = new THREE.InstancedMesh(g, lacquer(), 1);
+    m.setMatrixAt(0, new THREE.Matrix4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+    return m;
+  };
+  const wheels = sides.map((g, k) => { const m = make(g); m.position.set((k ? -1 : 1) * (x - 0.17), 0, FRONT); return m; });
+  return { body: make(body), wheels, looks, run };
 }
 
-/** Rounded body shell: a rounded rectangle seen from above, pulled up. */
-function shell(w: number, l: number, h: number, r: number, m: THREE.Material, y: number) {
-  const s = new THREE.Shape(), a = w / 2, b = l / 2;
-  s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b);
-  return mesh(new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 5 }).rotateX(-Math.PI / 2), m, 0, y);
+/** The lower deck as seen through the open doors: floor, far wall, seats, yellow poles and the stairs. */
+function saloon() {
+  // Lit at night, like a sign
+  const [FLOOR, WALL, POLE, SEAT, DIM] = ['#6d7377', '#cfd3d0', '#e3b414', '#3b7a57', '#9aa09f'].map((c): Look => [c, DO.sign]);
+  const parts = [part(2.3, 0.04, 10.4, 0, 0.36, 0.4, FLOOR), part(2.3, 0.03, 10.4, 0, 2.2, 0.4, WALL), part(0.03, 0.75, 10.4, 1.17, 0.74, 0.4, WALL), part(2.3, 1.8, 0.03, 0, 1.28, -4.7, DIM)];
+  // The steps at the doors are edged in yellow, the driver sits behind a panel on the right
+  for (const f of [4.82, 0.3]) parts.push(part(0.06, 0.02, 1.1, -1.17, 0.385, f, POLE));
+  parts.push(part(1.0, 1.0, 0.04, 0.65, 0.88, 4.15, DIM), part(0.5, 1.1, 0.12, 0.7, 1.0, 4.35, DARK), part(0.9, 1.75, 1.7, 0.68, 1.25, 2.6, DIM));
+  for (const f of [1.1, 0.25, -0.6, -1.45, -3.3, -4.1]) for (const x of [0.42, 0.88]) parts.push(part(0.42, 0.08, 0.42, x, 0.8, f, SEAT), part(0.42, 0.6, 0.07, x, 1.12, f - 0.2, SEAT));
+  for (const [x, f] of [[-0.62, 4.05], [-0.62, 1.1], [-0.62, -0.5], [0.15, 0.7], [0.15, -1.1]]) parts.push(limb([x, 0.38, f], [x, 2.18, f], 0.018, POLE));
+  return parts;
 }
 
 interface Door { leaves: [THREE.Object3D, number][] }
 
 function model(): Model {
-  const root = new THREE.Group(), coat = { shininess: 65, specular: '#4a524a' }, body = paint(GREEN, coat), dark = paint('#1d2225', coat), white = paint('#eef1ec', coat);
-  const glassMat = paint('#1f2b31', { shininess: 150, specular: '#a9c0cb', emissive: '#ffdf9e', emissiveIntensity: 0 });
-  // Lower body, windows, belt between the decks, windows, roof. The glass sits a hand's width in.
-  root.add(shell(W, L, 0.93, 0.28, body, 0.3), shell(W - 0.05, L - 0.05, 1.02, 0.28, glassMat, 1.2), shell(W, L, 0.5, 0.28, body, 2.2), shell(W - 0.05, L - 0.05, 1.1, 0.28, glassMat, 2.68), shell(W, L, 0.36, 0.34, body, 3.76), shell(W - 0.3, L - 0.4, 0.14, 0.3, white, 4.1));
-  root.add(shell(W + 0.01, L + 0.01, 0.12, 0.28, dark, 0.28));
-  root.add(box(1.7, 0.2, 2.6, white, 0, 4.32, 3.2));
-  const posts: THREE.BufferGeometry[] = [];
-  for (const s of [1, -1]) {
-    for (let z = -4.3; z < 5.4; z += 1.42) { posts.push(new THREE.BoxGeometry(0.03, 1.08, 0.09).translate(s * (W / 2 - 0.015), 3.22, z)); if (s > 0 || z > 1.4 || z < -5) posts.push(new THREE.BoxGeometry(0.03, 1.0, 0.09).translate(s * (W / 2 - 0.015), 1.71, z)); }
-    posts.push(new THREE.BoxGeometry(0.04, 1.2, 1.5).translate(s * (W / 2 - 0.02), 1.75, 5.1));
-    posts.push(new THREE.BoxGeometry(0.06, 1.1, 0.12).translate(s * (W / 2 - 0.12), 3.22, -L / 2 + 0.06));
-  }
-  posts.push(new THREE.BoxGeometry(W - 0.3, 1.1, 0.05).translate(0, 1.72, L / 2 - 0.02));
-  root.add(new THREE.Mesh(mergeGeometries(posts), body));
-  // Front: display, lights, mirrors, wipers
-  const face = display(1.9, 0.36, () => `${signs.no}  ${signs.to}`, 768), side = display(1.05, 0.24, () => `${signs.no} ${signs.to}`), rear = display(0.62, 0.3, () => signs.no, 192);
-  face.o.position.set(0, 2.46, -L / 2 - 0.012); face.o.rotation.y = Math.PI;
-  side.o.position.set(-W / 2 - 0.012, 2.44, -3.3); side.o.rotation.y = -Math.PI / 2;
-  rear.o.position.set(0, 2.46, L / 2 + 0.012);
-  root.add(face.o, side.o, rear.o, box(2.0, 0.44, 0.02, dark, 0, 2.46, -L / 2), box(1.8, 0.3, 0.03, dark, 0, 0.62, -L / 2));
-  const heads = glow('#fff6df'), tails = new THREE.MeshBasicMaterial({ color: '#7c1712' }), amber = glow('#ffb340');
-  for (const s of [1, -1]) {
-    root.add(mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 18).rotateX(Math.PI / 2), heads, s * 0.92, 0.82, -L / 2 - 0.01), mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 18).rotateX(Math.PI / 2), heads, s * 0.7, 0.8, -L / 2 - 0.01));
-    root.add(box(0.13, 0.42, 0.03, tails, s * 1.05, 1.0, L / 2), box(0.13, 0.12, 0.03, amber, s * 1.05, 1.3, L / 2));
-    root.add(bar({ x: s * 1.18, y: 2.32, z: -L / 2 + 0.06 }, { x: s * 1.42, y: 2.22, z: -L / 2 - 0.3 }, 0.022, dark), box(0.2, 0.42, 0.1, dark, s * 1.42, 1.98, -L / 2 - 0.3));
-    root.add(bar({ x: s * 0.25, y: 1.28, z: -L / 2 - 0.02 }, { x: s * 0.72, y: 1.92, z: -L / 2 - 0.02 }, 0.012, dark));
-  }
+  const root = new THREE.Group(), dark = paint('#1d2225', { shininess: 65, specular: '#4a524a' }), shell = coachwork();
+  root.add(shell.body, ...shell.wheels);
+  // The signs follow the curve of the front
+  const face = display(1.72, 0.3, () => `${signs.no}  ${signs.to}`, 768), side = display(1.1, 0.24, () => `${signs.no} ${signs.to}`), rear = display(0.5, 0.26, () => signs.no, 192);
+  const bent = new THREE.PlaneGeometry(1.72, 0.3, 10, 1), p = bent.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setZ(i, -0.12 * (p.getX(i) / (W / 2)) ** 2);
+  face.o.geometry = bent;
+  face.o.position.set(0, 2.52, -L / 2 + 0.035); face.o.rotation.y = Math.PI;
+  side.o.position.set(-W / 2 - 0.012, 2.45, -3.3); side.o.rotation.y = -Math.PI / 2;
+  rear.o.position.set(0.45, 2.45, L / 2 - 0.03);
+  root.add(face.o, side.o, rear.o);
   const back = plate('SG 1965 B', 0.52, 0.12), front = back.clone();
-  back.position.set(0, 0.68, L / 2 + 0.03); front.position.set(0, 0.45, -L / 2 - 0.02); front.rotation.y = Math.PI; root.add(back, front);
+  back.position.set(0, 0.52, L / 2 - 0.02); front.position.set(0, 0.46, -L / 2 - 0.06); front.rotation.y = Math.PI; root.add(back, front);
   // Doors on the left: front to board, middle to alight. The leaves slide apart.
   const doors: Door[] = [];
-  const pane = paint('#3d525c', { shininess: 140, specular: '#c4d8e0', transparent: true, opacity: 0.75 }), inside = new THREE.MeshBasicMaterial({ color: '#f4e7c6' });
-  for (const [z, wide] of [[-4.75, 1.2], [-0.35, 1.3]] as const) {
-    root.add(box(0.02, 1.98, wide + 0.12, dark, -W / 2 - 0.004, 1.36, z), box(0.02, 1.86, wide, inside, -W / 2 - 0.012, 1.34, z));
+  const pane = paint('#3d525c', { shininess: 140, specular: '#c4d8e0', transparent: true, opacity: 0.75 });
+  for (const [z, wide] of [[-4.82, 1.06], [-0.3, 1.16]] as const) {
     const leaves: [THREE.Object3D, number][] = [];
     for (const s of [1, -1]) {
       const leaf = new THREE.Group();
-      leaf.add(box(0.035, 1.84, wide / 2 - 0.02, pane, 0, 0, 0));
-      for (const e of [1, -1]) leaf.add(box(0.045, 1.86, 0.045, dark, 0, 0, e * (wide / 4 - 0.03)), box(0.045, 0.05, wide / 2, dark, 0, e * 0.91, 0));
-      fuse(leaf); leaf.position.set(-W / 2 - 0.03, 1.34, z + (s * wide) / 4);
+      leaf.add(box(0.035, 1.72, wide / 2 - 0.02, pane, 0, 0, 0));
+      for (const e of [1, -1]) leaf.add(box(0.045, 1.76, 0.045, dark, 0, 0, e * (wide / 4 - 0.03)), box(0.045, 0.05, wide / 2, dark, 0, e * 0.86, 0));
+      fuse(leaf); leaf.position.set(-W / 2 - 0.02, 1.26, z + (s * wide) / 4);
       root.add(leaf); leaves.push([leaf, s * wide * 0.46]);
     }
     doors.push({ leaves });
   }
   const home = doors.map((d) => d.leaves.map(([o]) => o.position.z));
-  const wheels = [[-1, FRONT], [1, FRONT], [-1, REAR], [1, REAR]].map(([s, z]) => {
-    const w = wheel();
-    w.g.position.set(s * 1.1, R, z);
-    root.add(w.g, mesh(new THREE.CylinderGeometry(R + 0.12, R + 0.12, 0.05, 26).rotateZ(Math.PI / 2), dark, s * 1.235, R + 0.05, z));
-    return w;
-  });
   const light = beam(11, 28), light2 = light.clone();
   // What never moves becomes one mesh per kind of surface
-  const loose = new Set<THREE.Object3D>([...wheels.map((w) => w.g), ...doors.flatMap((d) => d.leaves.map(([o]) => o))]), fixed = new THREE.Group();
+  const loose = new Set<THREE.Object3D>([shell.body, ...shell.wheels, ...doors.flatMap((d) => d.leaves.map(([o]) => o))]), fixed = new THREE.Group();
   fixed.add(...root.children.filter((o) => !loose.has(o)));
-  root.add(fuse(fixed, [glassMat, tails, ...[face, side, rear].map((d) => d.o.material)]));
+  root.add(fuse(fixed, [face, side, rear].map((d) => d.o.material as THREE.Material)));
   light.position.z -= L / 2; light2.position.z -= L / 2;
   // The camera looks along the roof, so the pool of light must hide behind the bus
   (light.material as THREE.Material).depthTest = true;
@@ -133,13 +130,12 @@ function model(): Model {
     root, cockpit,
     update(m, dt) {
       if (seen !== signs.change) { seen = signs.change; face.paint(); side.paint(); rear.paint(); }
-      const spin = -m.distance / R;
-      wheels.forEach((w, i) => { w.spin.rotation.x = spin; w.g.rotation.y = i < 2 ? -m.steer : 0; });
+      shell.run.setX(0, m.distance); shell.run.needsUpdate = true;
+      for (const w of shell.wheels) w.rotation.y = -m.steer;
       open += Math.max(-dt * 0.9, Math.min(dt * 0.9, (m.waiting ? 1 : 0) - open));
       const e = open * open * (3 - 2 * open);
-      doors.forEach((d, i) => d.leaves.forEach(([o, by], k) => { o.position.z = home[i][k] + by * e; o.position.x = -W / 2 - 0.03 - 0.05 * Math.min(1, e * 6); }));
-      tails.color.set(m.braking || m.waiting ? '#ff3b26' : '#7c1712').lerp(new THREE.Color('#d2281a'), m.braking ? 0 : m.night * 0.7);
-      glassMat.emissiveIntensity = 0.62 * m.night;
+      doors.forEach((d, i) => d.leaves.forEach(([o, by], k) => { o.position.z = home[i][k] + by * e; o.position.x = -W / 2 - 0.02 - 0.05 * Math.min(1, e * 6); }));
+      shell.looks.setW(0, m.braking || m.waiting ? 1 : 0); shell.looks.needsUpdate = true;
       for (const l of [light, light2]) (l.material as THREE.MeshBasicMaterial).opacity = 0.55 * m.night;
     },
   };

@@ -4,7 +4,7 @@ import type { Sections } from '../../data/schema';
 import { Builder } from '../build';
 import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
-import { COOKED, FLOOR, TABLE, core, diners, furnish, halls, items, name, overhead, place, shell, surfaces, type Hall, type Item } from './hall';
+import { COOKED, FLOOR, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
 import { skin } from './skin';
 
 /** Hawker centres and wet markets: open halls in place of the mapped buildings. */
@@ -38,7 +38,7 @@ const open: Open = async (city) => {
   const contents = async (h: Hall) => { let k = kept.get(h.ref); if (!k) { const file = await city.load(`hall${h.ref}.bin`); kept.set(h.ref, (k = { file, items: items(h, file) })); } return k; };
 
   // ---- people behind the counters and in front of them
-  const people: Guest[] = [];
+  const people: Guest[] = [], outside = new WeakSet<Guest>();
   let serving = -1, from = [0, 0];
   const serve = (h: Hall, list: Item[]) => {
     people.length = 0;
@@ -51,7 +51,7 @@ const open: Open = async (city) => {
     };
     open_.slice(0, COOKS).forEach((t) => add(t, (t.seed * 13) % 1 - 0.5, 0.15, 0, 7.3));
     open_.filter((t) => (t.seed * 7) % 1 < 0.4).slice(0, QUEUES).forEach((t) => { add(t, 0.1, 1.72, Math.PI, 5.1); if ((t.seed * 17) % 1 < 0.5) add(t, 0.85, 1.75, Math.PI + 0.3, 3.7); });
-    for (const t of near) { if (t.kind === TABLE) people.push(...diners(t, city.ground(t.x, t.y) + FLOOR)); if (people.length >= COOKS + QUEUES + DINERS) break; }
+    for (const t of near) { if (t.kind === TABLE) people.push(...diners(t, city.ground(t.x, t.y) + FLOOR)); else if (t.kind === YARD) for (const g of diners(t, city.ground(t.x, t.y))) { outside.add(g); people.push(g); } if (people.length >= COOKS + QUEUES + DINERS) break; }
   };
   let wait = 0;
   const tick = (dt: number) => {
@@ -61,7 +61,7 @@ const open: Open = async (city) => {
     let best: Hall | undefined, d = SERVED;
     if (city.riding) for (const h of all) { const e = Math.hypot(h.mid[0] - x, h.mid[1] - y); if (e < d && kept.has(h.ref) && (shown.get(h.ref) ?? 0) > 0) { d = e; best = h; } }
     if ((best?.ref ?? -1) === serving && Math.hypot(x - from[0], y - from[1]) < MOVED) {
-      for (const g of people) g.up = city.ground(g.x, g.y) + FLOOR; // the land rises when a trip begins
+      for (const g of people) g.up = city.ground(g.x, g.y) + (outside.has(g) ? 0 : FLOOR); // the land rises when a trip begins
       return;
     }
     serving = best?.ref ?? -1;
@@ -81,9 +81,9 @@ const open: Open = async (city) => {
         const h = all[ref], { file, items: list } = await contents(h), near = !lod;
         since = performance.now();
         b.at(...h.foot);
-        surfaces(b, h, file, near); name(b, h, file);
+        surfaces(b, h, file, near); name(b, h, file); upstairs(b, h);
         await breathe();
-        for (let i = 0; i < list.length; i++) { furnish(b, h, list[i], near); if (i % 8 === 7) await breathe(); }
+        for (let i = 0; i < list.length; i++) { furnish(b, h, list[i], near && seen(h, list[i])); if (i % 8 === 7) await breathe(); }
         if (near) overhead(b, h, list.filter((t) => t.kind === TABLE));
         await breathe();
       }

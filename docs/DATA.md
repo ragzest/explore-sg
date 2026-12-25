@@ -73,6 +73,8 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 
 `pipeline/buslanes.py` then writes `public/bus/lanes.bin`: how far left of the middle a bus drives, every 8 m, taken from the lanes of [the moving traffic](city/traffic.md). It is the leftmost lane, or the rightmost one in the last 72 m before a right turn. That is known for 95% of the distance; elsewhere it is a guess from the road's width. Where that line comes within 1.6 m of a building or leaves the asphalt, the lane moves over by up to 6 m, but not into the oncoming lanes. At a stop the bus stands 35 cm from the kerb, in the bay if there is one: it crosses up to 9 m for that, in the 40 m before the stop or more. This works at 96% of stops; at the others the asphalt shows no edge, or a wall is too near. A point's level and width in `bus.bin` are those of the road that leads to it, and both ends of every bridge are kept. **Run it again after `city/traffic.py`.**
 
+`pipeline/shelters.py` writes `public/bus/shelters.json`: the size of the shelter at each stop and where it stands. The stop is LTA's. OpenStreetMap says that 27 stops have no shelter. **Estimates:** every other stop has one, 11.4 m long where six or more services call and 7.8 m elsewhere, shorter or narrower where the pavement is tight. It moves up to 9 m along the kerb and 6 m back, so that it stands on no road, building, fence, covered walkway or footbridge, and no path runs through its seats. A stop without room gets a pole, and 33 get nothing, most of them inside a building or an interchange. The shelter in `src/travel/shelter.ts` keeps [the 1.8 m that LTA asks for between bollards and seats](https://corenet.gov.sg/media/2391980/revision_to_standard_details_of_road_elements.pdf). Its other sizes, its colours and the map in it are made up, and flowers fill the place of advertisements.
+
 Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
 The mirror also holds lines patched from OneMap and Citymapper. Those are not used.
@@ -158,6 +160,7 @@ python pipeline/streets.py            # about 25 min on 4 cores, must follow dec
 python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/buslanes.py           # 2 to 3 minutes, after bus.py, nav.py, city/traffic.py and city/tunnels.py
+python pipeline/shelters.py           # 1 minute, after buslanes.py, city/linkways.py, city/walkways.py, city/trees.py, city/people.py and city/fences.py
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/footing.py            # about 8 min, must follow nav.py, decks.py, streets.py and city/walkways.py: keeps riders off the water and out of footbridge stairs
 python pipeline/tours.py              # about 10 s, must follow footing.py: guided routes

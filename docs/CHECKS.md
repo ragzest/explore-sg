@@ -45,10 +45,12 @@ These compare the files that the app loads with each other, for the whole island
 | --- | --- |
 | `roads-walls`, `paths-walls`, `people-walls` | A road, a rider's path or a footpath runs through a building |
 | `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels |
+| `stops` | A bus shelter stands on a road or in a building |
 | `roads-blocked` | A building stands in the middle four fifths of a public road |
 | `traffic-walls`, `buses-walls` | A car or a bus would scrape a building. Bus routes are counted in pieces of 4 m along the line that the bus drives |
 | `traffic-stale` | `traffic.py` has not run since `nav.py`, so lanes belong to the wrong roads |
 | `riders-water` | Somewhere within the clear width of a road or path, a wheel would be over water or beside a bridge deck for over 3 m, or run into the stairs, a pier or a lift of a footbridge |
+| `riders-road` | A bicycle at the edge of a public road is off the asphalt. One point every 5 m, on each side it may ride |
 | `paths-water`, `people-water` | A path crosses open water, over 3 m from the bank, where no road, pavement, pier or deck is drawn |
 | `people-road` | A pavement, not a crossing, runs along the asphalt |
 | `boats` | A boat route or lane has less clear water than half the width of its boat, or crosses a building |
