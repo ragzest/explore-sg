@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CITY } from './facades-city';
 import { patch } from './materials';
 import { HDB } from './facades-hdb';
+import { TERRACE } from './facades-terrace';
 import { WALLS, wallTextures } from './walls';
 
 /**
@@ -135,7 +136,7 @@ const FRAG_PARS = /* glsl */ `
       col = mix(col, goods.rgb * (k == 0 ? .7 : .95), goods.a);
     }
     return mix(vec3(dot(col, vec3(.3, .6, .1))), col, .74);
-  }${CITY}${WALLS}${HDB}`;
+  }${CITY}${WALLS}${HDB}${TERRACE}`;
 
 const FRAG = /* glsl */ `
   vec3 col = vBase; gGlow = vec3(0.); gN = vWorldN; gSun = 1.; gAo = 1.;
@@ -170,13 +171,16 @@ const FRAG = /* glsl */ `
     bool hut = st == 0 && top < 8.6;
     if (hut) fh = top;
     if (gh > top - 1.) gh = max(top - 1., 2.6);
+    // Shophouses fill their height with whole floors
+    int way = terraceKind(seed); bool upstairs = st == 10 && top - gh > 2.5;
+    if (upstairs) fh = (top - gh) / max(1., floor((top - gh) / 3.7 + .5));
     bool ground_ = y < gh;
     bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || (hdb && below > .5) || (st == 12 && cat != 13 && top < 32. && seed > .35) || (st == 6 && cat != 4) || (st == 11 && cat == 7));
     if (shops) bw = st == 13 ? 8. : 5.;
     float bays = max(1., floor(L / bw + .5)), w = L / bays, h = ground_ ? gh : fh;
     vec2 id = vec2(min(floor(u / w), bays - 1.), ground_ ? -1. : floor((y - gh) / fh)), p = vec2(u - id.x * w, ground_ ? y : y - gh - id.y * fh);
     float r = h21(id + seed * 311.), rc = h21(vec2(id.x, seed * 77.)), roomTop = top - (hdb || st == 5 ? 1.1 : .9);
-    bool fits = hut || (ground_ ? y > start : gh + (id.y + 1.) * fh < roomTop + .35 && gh + id.y * fh > start - .1);
+    bool fits = hut || (upstairs && y > max(gh, start)) || (ground_ ? y > start : gh + (id.y + 1.) * fh < roomTop + .35 && gh + id.y * fh > start - .1);
 
     // ---------------- the opening in this bay
     vec4 box = vec4(0.); float depth = .15; int kind = 0;
@@ -210,7 +214,7 @@ const FRAG = /* glsl */ `
       if (id.y < .5) { bool door = mod(id.x + floor(seed * 3.), 3.) < 1.; kind = door && L > 6. ? BALCONY : WINDOW; box = door ? vec4(.3, .05, w - .3, 2.6) : vec4(w * .2, .9, w * .8, 2.35); depth = door ? 1.1 : .16; }
       else { bool b = seed > .55 && mod(id.x, 2.) < 1.; kind = b ? BALCONY : WINDOW; box = b ? vec4(.15, .95, w - .15, 2.7) : vec4(w * .22, .8, w * .78, 2.3); depth = b ? 1.2 : .16; }
     }
-    else if (st == 10) { float b = w / 3.; float i = floor(p.x / b); kind = LOUVRE; box = vec4(i * b + b * .16, .35, (i + 1.) * b - b * .16, 2.65); depth = .16; }
+    else if (st == 10) { kind = way == 2 ? WINDOW : LOUVRE; box = terraceBox(way, p, w, h, depth); }
     else if (st == 14) { if (id.y < .5 && rc > .45) { kind = ROLLER; box = vec4(.8, 0., w - .8, 4.2); depth = .35; } else if (id.y > .5 || top < 6.) { kind = WINDOW; box = vec4(.4, h - 1.5, w - .4, h - .6); } }
     else if (st == 16) { bool c = seed > .3 && mod(floor(dot(vWorldN.xz, vec2(3., 5.))), 2.) < 1.; kind = c ? CORRIDOR : WINDOW; box = c ? vec4(.2, 1.05, w - .2, 3.05) : vec4(.3, .95, w - .3, 2.7); depth = c ? 1.9 : .2; }
     else if (st == 17) { kind = WINDOW; box = vec4(w * .27, .5, w * .73, 3.2); depth = .3; }
@@ -235,9 +239,9 @@ const FRAG = /* glsl */ `
     wall *= 1. + mid * (.10 * (vnoise(vec2(u * .5, y * .4) + seed * 40.) - .5) - .09 * smoothstep(.55, .95, vnoise(vec2(u * 3.1, y * .16) + seed * 9.)));
     wall *= 1. + fine * .07 * (vnoise(vec2(u, y) * 18.) - .5);
     if (hdb && y > top - 1.1) wall = mix(wall, accent, .5 * ink);
-    if (st == 10) { // cornices, pilasters
-      float o = max(line(p.y, 0., .16, px), line(p.y, 2.95, .06, px)); wall = mix(wall, trim, o * .8); wall *= 1. - .3 * mid * line(p.y, -.0 + h - .24, .05, px);
-      wall = mix(wall, trim, max(1. - smoothstep(.2, .2 + px, p.x), smoothstep(w - .2 - px, w - .2, p.x)) * .7);
+    if (st == 10) {
+      if (!ground_ && role != 3 && upstairs) wall = stucco(way, wall, p, w, h, box, seed, ink, px);
+      else if (kind == SHOP) wall = mix(wall, pillar(vec3(0., p.y, p.x), wall, seed, px), mid * ink);
     }
     if (st == 17 && vStyle.z > .5 && kind == WINDOW) { // painted shutters, in a rainbow along the wall
       float leaf = (band(p.x, w * .05, box.x - .04, px) + band(p.x, box.z + .04, w * .95, px)) * band(p.y, box.y, box.w, px);
@@ -252,7 +256,7 @@ const FRAG = /* glsl */ `
     // ---------------- what is seen through the opening
     vec3 view = wall; float mask = 0.;
     float near = 1. - smoothstep(.16, .5, px / 1.1);
-    if (kind != 0) mask = band(p.x, box.x, box.z, px * .7) * band(p.y, box.y, box.w, px * .7);
+    if (kind != 0) mask = band(p.x, box.x, box.z, px * .7) * band(p.y, box.y, box.w, px * .7) * (st == 10 && kind == LOUVRE && way == 1 ? arched(p, box, px) : 1.);
     vec3 paneFar = kind == CURTAIN ? mix(vBase * 1.25, uSky * .85, .42) : mix(vec3(.10, .12, .13), uSky * .62, glassy + .22);
     if (kind == CORRIDOR || kind == BALCONY || kind == DECK) paneFar = wall * (kind == DECK ? .16 : .42);
     float litFar = kind == 0 ? 0. : kind == CORRIDOR ? .5 : kind == DECK ? .3 : .38;
@@ -286,7 +290,8 @@ const FRAG = /* glsl */ `
           } else if (kind == CORRIDOR) {
             float f = mod(id.x, 2.) * w + q.x, d = h21(vec2(floor(id.x * .5), id.y) + seed * 50.);
             view = mix(vBase, vec3(.9), .3) * .85;
-            if (f > .5 && f < 1.45 && q.y < 2.1) { view = mix(vec3(.30, .19, .12), .25 + .3 * cos(6.283 * (d + vec3(0., .33, .67))), step(.6, d)); view = mix(view, vec3(.55), .55 * step(.6, fract(f * 9.)) * fine); }
+            if (hdb) view = landing(vec2(f, q.y), 2. * w, d, mix(wall, vec3(.92, .91, .87), .6) * .86, px);
+            else if (f > .5 && f < 1.45 && q.y < 2.1) { view = mix(vec3(.30, .19, .12), .25 + .3 * cos(6.283 * (d + vec3(0., .33, .67))), step(.6, d)); view = mix(view, vec3(.55), .55 * step(.6, fract(f * 9.)) * fine); }
             else if (f > 2. && f < 2. * w - .5 && q.y > .95 && q.y < 2.15) { view = mix(vec3(.12, .14, .15), vec3(.5, .55, .57), .5 * step(.5, fract(q.y * 8.))); gGlow += vec3(1., .75, .45) * uNight * step(.6, d) * .5; }
           } else if (kind == BALCONY) {
             view = hdb ? mix(wall * .8, vec3(.12, .14, .15), step(box.x + .5, q.x) * step(q.x, box.z - .5) * step(q.y, 2.3)) : pane(q.xy, box, r, .12, T);
@@ -305,8 +310,14 @@ const FRAG = /* glsl */ `
             bool open_ = r > .6; view = wood * mix(1., .62 + .5 * slat, fine);
             if (open_ && half_ < (box.z - box.x) * .3) view = pane(q.xy, box, r, .1, T);
             view = mix(view, wood * .55, max(line(half_, 0., .015, px), line(q.y, .95, .03, px)));
+            float r_ = (box.z - box.x) * .5; vec2 fan = q.xy - vec2(box.x + r_, box.w - r_);
+            if (way == 1 && fan.y > -.05) { // a fanlight in the round head
+              float spoke = abs(fract(atan(fan.y, fan.x) / 3.1416 * 5.) - .5) * length(fan) * .63;
+              view = mix(pane(q.xy, box, r, .16, T), wood, max(max(line(fan.y, 0., .05, px), line(length(fan), r_, .05, px)), max(line(length(fan), r_ * .4, .02, px), (1. - smoothstep(.012, .012 + px, .315 * length(fan) - spoke)) * step(r_ * .4, length(fan)))));
+            }
+            float rail = balusters(p, box, px); view = mix(view, mix(wall, vec3(.88, .86, .80), .7), rail); gGlow *= 1. - rail;
           } else if (kind == LOBBY) {
-            view = lobby(q.xy, vec4(-20., 0., w + 20., box.w), fract(vStyle.z * .37)); ao = 1.; sun *= .25;
+            view = lobby(q.xy, vec4(-20., 0., w + 20., box.w), fract(vStyle.z * .37), id.x * w); ao = 1.; sun *= .25;
             gGlow += view * mix(.7, 1.1, uNight); view *= .25;
             float bars = max(line(q.x, box.x, .04, px), line(q.x, box.z, .04, px)), f = .08 + .7 * pow(1. - abs(dot(V, vWorldN)), 4.);
             bars = max(bars, max(line(q.y, 2.6, .04, px), line(q.y, box.w, .06, px)));

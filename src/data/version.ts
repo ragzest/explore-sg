@@ -25,14 +25,17 @@ export async function outdated(): Promise<'' | 'code' | 'files'> {
     return old && sessionStorage.getItem(SEEN) === newest ? '' : old;
   } catch { return ''; }
 }
-let newest = '', going: 'ride' | 'map' | null = null;
-/** Remembers where somebody is going, so that a new start goes on past the title screen. */
-export function heading(to: 'ride' | 'map' | null) { going = to; }
+let newest = '', going: 'ride' | 'map' | null = null, renewing = false;
+const keep = () => {
+  try {
+    sessionStorage.setItem(SEEN, newest);
+    if (going) { sessionStorage.setItem(ENTER, going); history.replaceState(null, '', location.pathname + location.search); }
+  } catch { /* the title screen shows again */ }
+};
+/** Remembers where somebody is going, so that a new start goes on past the title screen. A click still counts while the page is on its way out. */
+export function heading(to: 'ride' | 'map' | null) { going = to; if (renewing) keep(); }
 /** Loads the newest version. The address keeps the place on a trip and on the map. */
-export function renew() {
-  try { sessionStorage.setItem(SEEN, newest); if (going) { sessionStorage.setItem(ENTER, going); history.replaceState(null, '', location.pathname + location.search); } } catch { /* the title screen shows again */ }
-  location.reload();
-}
+export function renew() { renewing = true; keep(); location.reload(); }
 /** Where somebody was going when the page had to be loaded again. */
 export const entering = (() => {
   try { const e = sessionStorage.getItem(ENTER); sessionStorage.removeItem(ENTER); return e === 'ride' || e === 'map' ? e : null; } catch { return null; }

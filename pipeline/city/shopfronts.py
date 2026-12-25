@@ -29,7 +29,7 @@ HDB, SHOPS = (1, 2, 3, 4), 18               # b_style
 AWNING, GOODS, TABLES, MORE, STEP, PAVED = 1, 2, 4, 8, 16, 32     # p_kind, added up
 EAT = (0, 8, 17, 18, 22, 24)                # trades with tables, in the order of pipeline/shopart.py
 SELL = (2, 5, 7, 9, 14, 15, 16, 21, 23, 25, 26, 28, 30, 31)
-LOT = .05                                   # metres per step in the outlines of the carparks part
+LOT = .05                                   # metres per step in the outlines of the parts carparks and play
 BODY = .45                                  # room that somebody passing needs beside the middle of a path
 
 
@@ -116,6 +116,24 @@ def known():
     return out, date, listed
 
 
+def play():
+    """Floors of playgrounds, and courts, of the part `play`."""
+    f = unpack((CITY / "play/floors.bin").read_bytes())[1]
+    ends, xy, out = np.cumsum(f["f_n"].astype(int)), f["f_xy"].reshape(-1, 2) * LOT, []
+    for mid, s in files(CITY / "play", "[-0-9]*_*.bin"):
+        at, turn = s["p_xy"].reshape(-1, 2) * UNIT + mid, s["c_dir"] / 65536 * 2 * np.pi
+        for k in np.flatnonzero(s["p_kind"] < 30):
+            if s["p_kind"][k] == 0:
+                i = s["c_a"][k]
+                out.append(shapely.Polygon(xy[ends[i] - f["f_n"][i]:ends[i]] + at[k]))
+            else:
+                w, l = s["c_a"][k] * LOT / 2, s["c_b"][k] * LOT / 2
+                ahead = np.array([np.sin(turn[k]), np.cos(turn[k])])
+                right = np.array([ahead[1], -ahead[0]])
+                out.append(shapely.Polygon([at[k] + right * a * w + ahead * b * l for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]))
+    return shapely.make_valid(np.array(out))
+
+
 def solid_part(g):
     """Only the areas of a shape. Cutting leaves stray lines behind, which the next cut refuses."""
     return shapely.union_all([q for q in shapely.get_parts(shapely.make_valid(g)) if q.geom_type == "Polygon"])
@@ -134,6 +152,7 @@ def main():
     solid = solid["geom"][solid["base"] < 3.5]
     parking = [(np.array([int(v) for v in f.stem[1:].split("_")]) + .5, unpack(f.read_bytes())[1]) for f in sorted((CITY / "carparks").glob("a*_*.bin"))]
     parking = np.concatenate([polygons(s["s_xy"].reshape(-1, 2) * LOT, s["s_n"], s["s_rings"], mid * TILE_M) for mid, s in parking])
+    parking = np.concatenate([parking, play()])
     path, kind = footpaths()
     spot, radius, soft = discs()
     trees = [STRtree(g) for g in (np.concatenate([asphalt(), lots(), base()[1]]), path, shapely.buffer(shapely.points(spot), radius, quad_segs=2), np.concatenate([fences(), parking]))]
