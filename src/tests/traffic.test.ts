@@ -98,6 +98,24 @@ describe('traffic', () => {
     }
     expect(passed).toBeGreaterThan(0);
   }, 30000);
+  it('settles with a guided trip who goes first where their ways cross', () => {
+    const { flow } = streetWorld(-4949, 8418, [{ name: 'car', length: 4.6, width: 1.8, share: 1, top: 25, least: 6 }]);
+    let t = 0;
+    for (; t < 15; t += 0.05) flow.update(0.05, t, -4949, 8418, 300, 70);
+    const c = flow.all.find((v) => v.speed > 6 && v.next && v.held === Infinity && v.gap > 60 && Math.hypot(v.x + 4949, v.y - 8418) < 250)!;
+    // The user comes from the right, and both would be at the same spot at the same time
+    const q = 7 * 5, x = c.way[q], y = c.way[q + 1], hx = -c.way[q + 3], hy = c.way[q + 2], far = 7 * c.step, way = new Float32Array(75);
+    const answer = (rank: number) => {
+      for (let k = 0; k < 15; k++) way.set([x + hx * (k * 3 - far), y + hy * (k * 3 - far), hx, hy, rank], k * 5);
+      const plan = { way, step: 3, held: Infinity, gap: Infinity, lead: 0 }, me = { x: x - hx * (far + 2.3), y: y - hy * (far + 2.3), heading: Math.atan2(hx, hy), speed: c.speed, length: 4.6, width: 1.8, z: c.z, plan };
+      flow.all.splice(0, flow.all.length, c); c.speed = me.speed = 8;
+      for (let i = 0; i < 3; i++) flow.update(1e-4, t, -4949, 8418, 300, 1, [me]);
+      return { user: plan.gap, car: c.gap };
+    };
+    const minor = answer(40), major = answer(0);
+    expect(minor.user).toBeLessThan(far); expect(minor.car).toBeGreaterThan(60);
+    expect(major.user).toBe(Infinity); expect(major.car).toBeLessThan(far);
+  });
   it('has light models that stand on the road', () => {
     for (const k of Object.keys(MODELS) as (keyof typeof MODELS)[]) {
       const g = model(k), b = g.boundingBox!;

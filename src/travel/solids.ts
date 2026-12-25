@@ -7,6 +7,17 @@ export interface Solid {
   w: number; l: number;
   z0: number; z1: number;
 }
+/** Where a guided trip is about to go, and the answer of the traffic to that. There is one judge of who goes first, so nobody waits for each other. */
+export interface Way {
+  /** From the nose on, `step` metres apart: x, y, direction, rank. A higher rank gives way. */
+  way: Float32Array; step: number;
+  /** Metres from the nose to where it stops anyway, for a red light or at a stop. */
+  held: number;
+  /** Written by the traffic: metres to keep to whoever goes first, and how fast that one drives. */
+  gap: number; lead: number;
+}
+/** Points in a Way, and numbers for each. */
+export const AHEAD = 15, Q = 5;
 /** Something solid that moves, or that could, such as a parked car. */
 export interface Mover extends Solid {
   /** The same one keeps the same id. The user's own vehicle is 'me'. */
@@ -16,6 +27,10 @@ export interface Mover extends Solid {
   speed: number;
   /** Stands here for good, so go round it. Anything else that stands still is waiting. */
   parked?: boolean;
+  /** On a guided trip. */
+  plan?: Way;
+  /** Part of the traffic, which settles with a `plan` who goes first. */
+  settles?: boolean;
 }
 /** Hands over whatever it moves within `reach` metres of a point. It may use the same records again each time. */
 export type Source = (x: number, y: number, reach: number, see: (m: Mover) => void) => void;

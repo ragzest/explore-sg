@@ -1,6 +1,7 @@
 import type { Sections } from '../../data/schema';
 import { signal } from '../../engine/signals';
 import { F, type Edge, type Network } from '../../travel/network';
+import { AHEAD, Q, type Way } from '../../travel/solids';
 
 export interface LaneSet { /** Metres left of the centre line, for lanes that run with it and against it. The leftmost lane of the traffic comes first. These are the usual values: see `offset`. */ ahead: number[]; back: number[]; /** Tenths of metres, 128 being the centre line: one row per lane with a value at `k` even steps along the edge. */ all: ArrayLike<number>; k: number; stops: { at: number; way: number; group: number; phase: number }[] }
 
@@ -24,7 +25,7 @@ export function offset(set: LaneSet, way: number, lane: number, s: number, long:
 
 export interface Kind { name: string; length: number; width: number; /** Share of traffic. */ share: number; /** Top speed, m/s. */ top: number; /** Highest road class it uses, 6 being service roads. */ least: number }
 /** Something to brake for: the rider, or another vehicle. */
-export interface Thing { x: number; y: number; heading: number; speed: number; length: number; width?: number; /** Somebody on foot. */ afoot?: boolean; /** Height above the sea. */ z?: number; /** The user. */ mine?: boolean }
+export interface Thing { x: number; y: number; heading: number; speed: number; length: number; width?: number; /** Somebody on foot. */ afoot?: boolean; /** Height above the sea. */ z?: number; /** The user. */ mine?: boolean; /** Where the user's guided trip is about to go. */ plan?: Way }
 interface Place { x: number; y: number; dx: number; dy: number }
 interface Leg { e: Edge; way: number; lane: number; from: number; /** Who gives way, for the first metres after a turn. */ yields?: number; /** The pieces of a junction between the last road and this one. */ over?: Edge[]; /** How far it has turned already, on a road so short that another turn would make it a U-turn. */ turned?: number }
 export interface Vehicle extends Thing {
@@ -42,14 +43,12 @@ export interface Vehicle extends Thing {
   /** Points along the way ahead, from the nose on: x, y, direction, rank. `step` metres apart. */
   way: Float32Array; step: number;
   /** Metres to the right of its lane now, and where it wants to be, while it passes something. */
-  aside: number; want: number; /** What stands in its way and is no part of this traffic. */ by: Thing | null; /** In a tunnel or hall. */ below: boolean;
+  aside: number; want: number; /** What stands in its way and is no part of this traffic. */ by: Thing | null; /** In a tunnel or hall. */ below: boolean; /** No faster than this while it falls back beside something, to return behind it. */ cap: number;
 }
 const W = 9;
 export const STRIDE = W;
 /** Metres sideways for every metre forward when moving over, and how far a vehicle may leave the middle of its lane without using another. */
 const SLANT = 0.4, SPARE = 0.4;
-/** How far ahead vehicles look: so many points, farther apart at speed. */
-const AHEAD = 15, Q = 5;
 /** Roads shorter than this are pieces of a junction, in metres. */
 const SHORT = 16;
 
@@ -84,7 +83,7 @@ export class Traffic {
     if ((this.look -= dt) <= 0) { this.look = 1.5; this.survey(x, y, reach); }
     for (let i = this.all.length - 1; i >= 0; i--) {
       const v = this.all[i], d = Math.hypot(v.x - x, v.y - y);
-      if (d > reach * 1.2 || !this.drive(v, dt, time, others) || (v.still > 60 && d > 120)) this.all.splice(i, 1);
+      if (d > reach * 1.2 || !this.drive(v, dt, time, others) || (v.still > 60 && (d > 120 || (d > 35 && v.still > 80 && v.held === Infinity)))) this.all.splice(i, 1);
     }
     if (this.turn % 3 === 0) this.watch(others);
     const want = Math.min(most, Math.round(this.room));
@@ -119,7 +118,7 @@ export class Traffic {
       const dx = px - v.x, dy = py - v.y, sx = Math.sin(v.heading), sy = Math.cos(v.heading), beside = Math.abs(dx * sy - dy * sx) > 2.7 && Math.abs(sx * at.dx + sy * at.dy) > 0.9, room = (v.length + this.kinds[kind].length) / 2;
       return Math.hypot(dx, dy) < (beside ? 1 : 9 + (dx * sx + dy * sy > 0 ? v.speed * 1.6 : 6)) + room;
     }) || this.others.some((o) => Math.hypot(o.x - px, o.y - py) < 10 + o.speed * 1.6 + (o.length + this.kinds[kind].length) / 2)) return;
-    const v: Vehicle = { kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false };
+    const v: Vehicle = { kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false, cap: Infinity };
     this.extend(v);
     if (v.path.length < W * 2) return;
     if (v.stops.length && v.stops[0].at - v.s < 32) return; // too late to brake for a red light
@@ -254,6 +253,7 @@ export class Traffic {
     const P = v.path, top = this.kinds[v.kind].top;
     let want = Math.min(top, P[v.at * W + 4] * v.pace);
     for (let i = v.at + 1; i * W < P.length; i++) { const d = P[i * W + 3] - v.s; if (d > 60) break; want = Math.min(want, Math.sqrt((P[i * W + 4] * v.pace) ** 2 + 3.2 * Math.max(0, d))); }
+    want = Math.min(want, v.cap);
     let gap = v.gap, lead = v.lead;
     v.held = Infinity;
     while (v.stops.length && v.stops[0].at < v.s + v.length * 0.1) v.stops.shift();
@@ -301,7 +301,8 @@ export class Traffic {
   /** Works out for every vehicle how far it is to whatever it has to stop for or follow. */
   private watch(others: Thing[]) {
     const all = this.all;
-    for (const v of all) { v.gap = v.full = Infinity; v.lead = 0; this.pass(v); v.by = null; this.ahead(v); }
+    for (const v of all) { v.gap = v.full = v.cap = Infinity; v.lead = 0; this.pass(v); v.by = null; this.ahead(v); }
+    for (const o of others) if (o.plan) this.settle(o, o.plan);
     for (let i = 0; i < all.length; i++) {
       const a = all[i], reach = AHEAD * a.step;
       for (const o of others) if ((o.z === undefined || Math.abs(o.z - a.z) < 4) && Math.abs(o.x - a.x) + Math.abs(o.y - a.y) < reach * 1.4) this.behind(a, o, o.afoot ? 1.3 : undefined, o.afoot || o.speed > 0.5 ? 0 : 5);
@@ -316,6 +317,19 @@ export class Traffic {
         if (!ab && !ba && d < (a.speed + b.speed) * 4 + 30) this.cross(a, b);
       }
     }
+  }
+  /** Who goes first where the way of a guided trip meets the traffic, by the same rules as among the traffic. */
+  private settle(o: Thing, plan: Way) {
+    const me = { ...o, width: o.width ?? 0.6, tone: 0.5, way: plan.way, step: plan.step, held: plan.held, gap: Infinity, lead: 0, full: Infinity } as Vehicle, reach = AHEAD * me.step;
+    for (const a of this.all) {
+      const d = Math.hypot(a.x - o.x, a.y - o.y);
+      if (d > Math.max(reach, AHEAD * a.step) + 10 || d > (a.speed + o.speed) * 4 + 30 || Math.abs(a.z - (o.z ?? a.z)) > 4) continue;
+      // What is on the other's way already is seen by each of them
+      const { gap, lead, full, by } = me, mine = this.behind(me, a), { gap: g, lead: l, full: f, by: b } = a, its = this.behind(a, o);
+      Object.assign(me, { gap, lead, full, by }); a.gap = g; a.lead = l; a.full = f; a.by = b;
+      if (!mine && !its) this.cross(a, me);
+    }
+    plan.gap = me.gap; plan.lead = me.lead;
   }
   /** Keeps `v` behind `o` if any part of `o` stands on its way. */
   private behind(v: Vehicle, o: Thing, apart = v.length > 7 ? 0.45 : 0.2, stand = 0) {
@@ -384,7 +398,18 @@ export class Traffic {
       if (same < (o.speed > 0.5 ? 0.8 : -2) || (Math.abs(r) > (v.width! + (o.width ?? 0.6)) / 2 + 0.35 && (v.by !== o || Math.abs(r) > 4)) || f < -(v.length + reach + 1.5) || f > reach + 14 + v.speed * 2.5) continue;
       if (!best || f < best.f) best = { o, f, r };
     }
-    if (!best) { v.want = 0; return; }
+    if (!best) {
+      // Back into its lane, but not into who drives there by now. Slower, if need be, to come in behind
+      let side: Thing | null = null;
+      if (Math.abs(v.aside) > 0.3) for (const list of [this.others, this.all] as Thing[][]) for (const b of list) {
+        if (b === v || (b.z !== undefined && Math.abs(b.z - v.z) > 4) || Math.abs(b.x - x) + Math.abs(b.y - y) > 40) continue;
+        const q = seen(b), room = (v.width! + (b.width ?? 0.6)) / 2 + 0.3, f = q.f + v.length * 0.3, half = (b.length + v.length) / 2 + 1.5;
+        // Between here and there, and not the one it drives behind over here
+        if (q.same > 0.7 && (v.aside > 0 ? q.r < v.aside - 0.8 && q.r > -room : q.r > v.aside + 0.8 && q.r < room) && f < half + Math.max(0, v.speed - b.speed) && f > -half - Math.max(0, b.speed - v.speed) * 1.5) { side = b; if (f > -half * 0.5 || b.speed > v.speed) v.cap = Math.min(v.cap, Math.max(1, b.speed - 2.5)); }
+      }
+      v.want = side ? v.aside : 0;
+      return;
+    }
     const { o, f, r } = best, clear = (v.width! + (o.width ?? 0.6)) / 2 + ((o.width ?? 0.6) < 1.2 && o.speed > 0.5 ? 1 : v.still > 10 ? 0.3 : 0.5), spare = v.still > 10 ? 0.9 : SPARE; // after a while they squeeze past
     if (going) { v.want = v.want > 0 ? Math.max(v.want, Math.min(r + clear, v.want + 0.5)) : Math.min(v.want, Math.max(r - clear, v.want - 0.5)); return; }
     // Somebody who has only just stopped may drive on

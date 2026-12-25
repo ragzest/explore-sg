@@ -73,6 +73,8 @@ export class Path {
     const a = this.at(s - wheelbase / 2), b = this.at(s + wheelbase / 2), c = this.at(s);
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, heading: Math.atan2(b.x - a.x, b.y - a.y), max: c.max, limit: c.limit, name: c.name, level: c.level };
   }
+  /** The middle line of the road at s, of which the route may keep to one side. */
+  middle(s: number) { const p = this.pose(s, 2), { side } = this.below(s); return { x: p.x + Math.cos(p.heading) * side, y: p.y - Math.sin(p.heading) * side, heading: p.heading }; }
   /** How far the road is below the street at s, and what is overhead. */
   below(s: number) { const i = this.find(Math.max(0, Math.min(this.length, s))), f = Math.max(0, Math.min(1, (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1))); return { down: this.down[i - 1] + (this.down[i] - this.down[i - 1]) * f, cover: this.cover[i], side: this.side[i] }; }
   /** Drawn height of the road at s, up on the flyover where the route takes it. */
