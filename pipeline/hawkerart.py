@@ -13,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 OUT = Path(__file__).resolve().parent.parent / "src" / "city" / "hawkers"
-SIZE, K = 1024, 3                       # drawn three times as large, then made smaller
+SIZE, HIGH, K = 1024, 1368, 3                       # drawn three times as large, then made smaller
 R = random.Random(65)
 find = lambda name: subprocess.run(["fc-match", "-f", "%{file}|%{index}", name], capture_output=True, text=True).stdout.split("|")
 _fonts = {}
@@ -53,7 +53,7 @@ SIGNS = [
 ]
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&/'-."
 rect = {}
-page = Image.new("RGB", (SIZE * K, SIZE * K), "#ffffff")
+page = Image.new("RGB", (SIZE * K, HIGH * K), "#ffffff")
 
 
 def rgb(c, k=1.):
@@ -300,13 +300,35 @@ def surfaces():
         part(name, sum(v + 2 for v in (162, 162, 162, 162, 122, 122, 116)[:i]), y, w, 162, "#dddddd", p)
 
 
+def blades():
+    """Narrow signs that stick out from shophouses, one for each trade of shopart.py that is found in streets."""
+    from shopart import SHOPS
+    for i, (en, zh, back, ink, *_) in enumerate(SHOPS[:32]):
+        def paint(im, d, w, h):
+            han = zh if all(ord(c) > 0x3000 for c in zh) else ""
+            d.rectangle((0, 0, w - 1, h - 1), outline=ink, width=4)
+            if han:
+                size = int(min(w * .74, h * .74 / len(han)))
+                step = min(size * 1.12, h * .8 / len(han))
+                for k, c in enumerate(han):
+                    d.text((w / 2, h * .46 + (k - (len(han) - 1) / 2) * step), c, font=font(HAN, size), fill=ink, anchor="mm", stroke_width=1, stroke_fill=ink)
+                d.text((w / 2, h * .94), en, font=fit(d, en, LATIN, 24, w * .84), fill=ink, anchor="mm")
+            else:                       # Latin letters run down the board
+                t = Image.new("L", (h, w), 0)
+                e = ImageDraw.Draw(t)
+                e.text((h / 2, w / 2), en, font=fit(e, en, LATIN, int(w * .6), h * .88), fill=255, anchor="mm")
+                t = t.rotate(-90, expand=True)
+                im.paste(Image.new("RGB", t.size, ink), (0, 0), t)
+        part("blade", i % 20 * 50, 1020 + i // 20 * 170, 48, 168, back, paint)
+
+
 def main():
-    for f in (signs, letters, kitchens, displays, surfaces):
+    for f in (signs, letters, kitchens, displays, surfaces, blades):
         f()
-    im = page.resize((SIZE, SIZE), Image.LANCZOS)
-    im.paste("#ffffff", (0, SIZE - 5, SIZE, SIZE))
+    im = page.resize((SIZE, HIGH), Image.LANCZOS)
+    im.paste("#ffffff", (0, HIGH - 5, SIZE, HIGH))
     im.save(OUT / "atlas.webp", quality=88, method=6)
-    (OUT / "atlas.json").write_text(json.dumps(dict(size=SIZE, letters=LETTERS, **rect), separators=(",", ":")))
+    (OUT / "atlas.json").write_text(json.dumps(dict(size=SIZE, high=HIGH, letters=LETTERS, **rect), separators=(",", ":")))
     print((OUT / "atlas.webp").stat().st_size // 1024, "KB")
 
 

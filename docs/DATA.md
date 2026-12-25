@@ -71,7 +71,7 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 - The median route length differs from LTA's by 1.7%. LTA rounds to 100 m.
 - Two trips are cut short where the road is missing from the map: 186 and 254.
 
-`pipeline/buslanes.py` then writes `public/bus/lanes.bin`: how far left of the middle a bus drives, every 8 m, taken from the lanes of [the moving traffic](city/traffic.md). It is the leftmost lane, or the rightmost one in the last 72 m before a right turn. That is known for 94% of the distance; elsewhere it is a guess from the road's width. **Run it again after `city/traffic.py`.**
+`pipeline/buslanes.py` then writes `public/bus/lanes.bin`: how far left of the middle a bus drives, every 8 m, taken from the lanes of [the moving traffic](city/traffic.md). It is the leftmost lane, or the rightmost one in the last 72 m before a right turn. That is known for 95% of the distance; elsewhere it is a guess from the road's width. Where that line comes within 1.6 m of a building or leaves the asphalt, the lane moves over by up to 6 m, but not into the oncoming lanes. A point's level and width in `bus.bin` are those of the road that leads to it, and both ends of every bridge are kept. **Run it again after `city/traffic.py`.**
 
 Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
@@ -86,6 +86,8 @@ A building's type comes from its OSM tag first. Without one, the zone it stands 
 Condominiums, offices, hotels, malls and factories each have five wall designs, in `src/engine/facades-city.ts`. **Which one a building gets is made up**: no open dataset records it. Neighbouring towers of similar height are treated as one estate and share a design (`kin()` in `src/engine/solids.ts`). Wall materials, rain stains on walls and roofs, joints between panels, window grilles, doors, shutters, wall lamps and what stands in a lobby are made up too. The render and brick are scans of real walls, though not of walls in Singapore: [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) and [factory_brick](https://polyhaven.com/a/factory_brick) from Poly Haven, CC0 1.0.
 
 Shops at street level have 48 everyday trades, 32 for streets and estates and 16 for malls. `pipeline/shopart.py` paints a sign, the back of the shop and the goods near the window for each. **Which trade is where, which shops are shut and what stands in them is made up**, and no sign belongs to a real shop. Where HDB records shops on the ground floor of a block, that is real.
+
+Shophouses have three kinds of front above the shop, in `src/engine/facades-terrace.ts`: plain with timber shutters and vents, ornate with arches, pilasters and tiles, and Art Deco with steel windows and long ledges. Conserved shophouses come from URA, but **which one has which front is made up**.
 
 Low buildings without a type on record, such as kiosks, shelters and pump houses in parks, are drawn as one storey with a rendered, timber or glass front. Which front is made up.
 
@@ -155,7 +157,7 @@ python pipeline/lines.py              # about 5 s, the coloured MRT lines and th
 python pipeline/streets.py            # about 25 min on 4 cores, must follow decks.py
 python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
-python pipeline/buslanes.py           # 15 s, after bus.py, nav.py and city/traffic.py
+python pipeline/buslanes.py           # 90 s, after bus.py, nav.py, city/traffic.py and city/tunnels.py
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/tours.py              # about 10 s, must follow nav.py: guided routes
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above

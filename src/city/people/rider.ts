@@ -6,7 +6,7 @@ import { BONES } from './gait';
 export { BONES, PARENT } from './gait';
 
 /** What each corner belongs to, as in pipeline/cast.py. */
-export const PART = { FIXED: 0, TOP: 1, BOTTOM: 2, SKIN: 3, HAIR: 4, PHONE: 5 } as const;
+export const PART = { FIXED: 0, TOP: 1, BOTTOM: 2, SKIN: 3, HAIR: 4, PHONE: 5, BAG: 6 } as const;
 
 /** Where one level of detail of one person lies in a cast file. */
 export interface Slice { corner: number; corners: number; index: number; indices: number }

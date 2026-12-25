@@ -73,6 +73,59 @@ export const HDB = /* glsl */ `
     wall = mix(wall, wall * mix(vec3(.40, .40, .36), vec3(.46, .36, .26), step(.7, h21(id.yx + seed * 3.)) * .6), clamp(wet * dirt * 1.5, 0., .7) * mid);
     return wall;
   }
+  /** The wall of a home along an open corridor, 'wide' metres of it: a door behind its steel gate, the unit number, a window with a grille. d is the home's own number. */
+  vec3 landing(vec2 p, float wide, float d, vec3 wall, float px){
+    float fine = 1. - smoothstep(.012, .05, px), k = fract(d * 17.), g = fract(d * 29.), m = fract(d * 41.);
+    vec3 v = wall, dark = vec3(.10, .09, .08);
+    float x = p.x - 1.;
+    if (abs(x) < .53 && p.y < 2.14) {
+      v = vec3(.50, .49, .46);
+      if (abs(x) < .46 && p.y < 2.08) {
+        vec3 wood = k < .34 ? vec3(.22, .125, .075) : k < .60 ? vec3(.34, .205, .12) : k < .76 ? vec3(.56, .52, .45) : k < .90 ? vec3(.21, .21, .22) : vec3(.36, .13, .095);
+        v = wood * mix(1., .86 + .28 * vnoise(p * vec2(26., 2.2) + d * 60.), fine);
+        v *= 1. - .4 * fine * max(line(abs(x), .27, .012, px), max(line(p.y, 1.05, .014, px), line(p.y, 1.86, .014, px)) * step(abs(x), .27));
+        if (m < .13) { v = vec3(.20, .15, .10) * (.5 + p.y * .3); gGlow += vec3(1., .74, .45) * uNight * .55; } // left open
+        if (m > .86) { float r = abs(x) + abs(p.y - 1.55); v = mix(v, mix(vec3(.62, .07, .05), vec3(.80, .58, .20), step(abs(r - .10), .02) * fine), step(r, .17)); } // a red paper for luck
+        if (g < .84) {
+          vec3 steel = g < .30 ? vec3(.66, .66, .63) : g < .58 ? vec3(.07, .07, .075) : g < .72 ? vec3(.27, .20, .13) : vec3(.40, .42, .43);
+          float bars = max(line(fract(p.x / .115) * .115, .0575, .016, px), max(line(p.y, 1.02, .05, px), max(line(p.y, 2.04, .05, px), line(abs(x), .43, .045, px))));
+          if (g > .44) bars = max(bars, line(fract((p.y + abs(x)) / .46) * .46, .23, .014, px));
+          v = mix(v, steel, max(bars, .16 * (1. - fine)));
+        }
+      }
+    }
+    // Unit number, and a pipe under the ceiling
+    v = mix(v, mix(vec3(.88), vec3(.12, .14, .18), step(abs(p.y - 1.86), .032) * step(abs(p.x - 1.76), .085) * step(.35, fract(p.x * 23.)) * fine), step(abs(p.x - 1.76), .13) * step(abs(p.y - 1.86), .062));
+    v = mix(v, vec3(.62, .63, .62), line(p.y, 2.44, .045, px));
+    float l = 2.05, r = wide - .45;
+    if (p.x > l - .05 && p.x < r + .05 && p.y > .9 && p.y < 2.2) {
+      v = vec3(.74, .75, .74);
+      if (p.x > l && p.x < r && p.y > .95 && p.y < 2.15) {
+        float drawn = step(.35, k), fold = .82 + .18 * sin(p.x * 34. + d * 40.), slat = fract(p.y / .13);
+        v = g < .45 ? mix(vec3(.13, .16, .17), vec3(.52, .57, .58), smoothstep(.1, .9, slat) * .8) : mix(vec3(.09, .11, .12), mix(vec3(.62, .58, .50), vec3(.42, .47, .52), step(.7, m)) * fold, drawn * .85);
+        gGlow += vec3(1., .75, .45) * uNight * step(.55, fract(d * 7.)) * .5;
+        float n = max(2., floor((r - l) / .75 + .5)), bars = max(line(fract((p.x - l) / (r - l) * n) * (r - l) / n, 0., .035, px), line(p.y, 1.80, .03, px));
+        v = mix(v, vec3(.70, .71, .71), bars);
+        if (m > .25) v = mix(v, m > .6 ? vec3(.72, .72, .69) : dark, max(line(fract(p.x / .125) * .125, .0625, .011, px), line(fract(p.y / .4) * .4, .2, .013, px)) * .9);
+      }
+    }
+    return v;
+  }
+  /** A stair bay seen from outside: a landing and a flight behind vent blocks, concrete fins, or a parapet with a rail, one kind for each block. x is from the middle of the bay. */
+  vec3 stairwell(vec2 p, vec4 box, float floor_, float seed, vec3 wall, float px){
+    float way = mod(floor_, 2.) < .5 ? 1. : -1., rise = p.y - .3 - (way * p.x + .85) * .95, half_ = (box.z - box.x) * .5;
+    // Behind: a wall, the underside of the flight in shadow, its edge, and a tube light
+    vec3 v = vec3(.50, .49, .46) * mix(.55, .85, smoothstep(.3, 2.5, p.y));
+    v = mix(v, vec3(.20, .195, .185), step(abs(rise - .1), .16)); v = mix(v, vec3(.26), step(rise, -.06) * .6);
+    gGlow += vec3(.95, 1., .92) * v * uNight * .55;
+    float k = fract(seed * 31.7), bar;
+    if (k < .4) { vec2 f = abs(fract(vec2(p.x / .22, p.y / .22)) - .5) * .22; bar = 1. - smoothstep(.078, .078 + px, max(f.x, f.y)); bar = 1. - bar; bar = mix(bar, .5, smoothstep(.10, .25, px)); }
+    else if (k < .72) { float f = abs(fract(p.y / .24) - .5) * .24; bar = mix(smoothstep(.062, .062 + px, f), .45, smoothstep(.10, .25, px)); }
+    else { bar = 1. - smoothstep(1.12, 1.12 + px, p.y); bar = max(bar, max(line(p.y, 1.3, .025, px), line(abs(p.x), half_, .04, px))); }
+    vec3 cast_ = mix(wall, vec3(.86, .85, .81), .7);
+    v = mix(v, cast_, bar); gGlow *= 1. - bar;
+    return v;
+  }
   /** Where a precinct puts its accent colour: whole columns of rooms, bands of floors, or frames. The scheme is shared by a street. */
   float hdbAccent(int st, int type, float scheme, float floor_, float home){
     if (scheme < 1.) return type == 1 ? .85 : 0.;
