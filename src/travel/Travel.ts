@@ -233,7 +233,9 @@ export class Travel {
     c.side += (c.speed * turn - c.side) * k;
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
     c.x = q.x; c.y = q.y; c.heading = q.heading;
-    this.tracked = this.course?.track?.(q, q.level) ?? false;
+    // The course knows roads by their middle line, and an outer lane can be far from it
+    const { side } = g.path.below(g.s);
+    this.tracked = this.course?.track?.({ x: q.x + Math.cos(q.heading) * side, y: q.y - Math.sin(q.heading) * side, heading: q.heading }, q.level) ?? false;
     this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined, limitGuess: g.path.route.limitGuess };
   }
 

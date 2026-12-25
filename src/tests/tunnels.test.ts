@@ -9,7 +9,7 @@ import { Path } from '../travel/path';
 import { HALL, RAMP, TUNNEL, Tunnels } from '../travel/tunnels';
 
 const read = (p: string) => { const raw = gunzipSync(readFileSync(p)); return parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer); };
-const net = new BusNetwork(JSON.parse(readFileSync('public/bus/bus.json', 'utf8')), read('public/bus/bus.bin')), map = new Tunnels(read('public/city/tunnels/roads.bin'));
+const net = new BusNetwork(JSON.parse(readFileSync('public/bus/bus.json', 'utf8')), read('public/bus/bus.bin'), read('public/bus/lanes.bin')), map = new Tunnels(read('public/city/tunnels/roads.bin'));
 const path = (no: string, way: number) => new Path(tripRoute(net, net.trips.find((t) => t.no === no && t.way === way)!, map), bus.body);
 const seen = (p: Path) => { const out = new Set<number>(); for (let s = 0; s < p.length; s += 2) out.add(p.below(s).cover); return out; };
 

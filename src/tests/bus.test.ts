@@ -3,10 +3,12 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { BusNetwork, type BusFile } from '../data/bus';
 import { parseContainer } from '../data/container';
+import { laneLine } from '../travel/busroute';
 
-const raw = gunzipSync(readFileSync('public/bus/bus.bin'));
+const read = (p: string) => { const raw = gunzipSync(readFileSync(p)); return parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer); };
+const roads = read('public/bus/bus.bin'), lanes = read('public/bus/lanes.bin');
 const file: BusFile = JSON.parse(readFileSync('public/bus/bus.json', 'utf8'));
-const net = new BusNetwork(file, parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer));
+const net = new BusNetwork(file, roads, lanes);
 
 describe('bus routes', () => {
   it('covers the public network', () => {
@@ -34,6 +36,18 @@ describe('bus routes', () => {
     }
     expect(all).toBeGreaterThan(26000);
     expect(far / all).toBeLessThan(0.001);
+  });
+
+  it('knows the lane on nearly every road, and keeps to it without kinks', () => {
+    expect(lanes.o_n.length).toBe(roads.leg_n.length);
+    expect(lanes.o_off.length).toBe(Array.from(lanes.o_n).reduce((a, b) => a + b, 0));
+    expect(Array.from(lanes.o_off).filter(Boolean).length / lanes.o_off.length).toBeGreaterThan(0.93);
+    let kinks = 0, all = 0;
+    for (const t of net.trips) {
+      const { points: p } = laneLine(net.path(t.id)), way = (i: number) => Math.atan2(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]);
+      for (let i = 2; i < p.length / 2; i++) { all++; const d = Math.abs(way(i) - way(i - 1)); if (Math.min(d, 2 * Math.PI - d) > 1) kinks++; }
+    }
+    expect(kinks / all).toBeLessThan(0.00008);
   });
 
   it('finds services by number, by stop and by place', () => {
