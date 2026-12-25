@@ -96,7 +96,8 @@ def items(part):
             _, s = unpack(f.read_bytes())
             for k, name in enumerate("lsi"):
                 on = s[f"{name}_up"] == 0      # not the ones that stand on a flyover
-                xy.append((s[f"{name}_xy"].reshape(-1, 2) / STREET + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[on])
+                at = "s_base" if name == "s" else f"{name}_xy"      # lights hang over the road, their posts stand beside it
+                xy.append((s[at].reshape(-1, 2) / STREET + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[on])
                 kind.append(np.full(on.sum(), k))
         return np.concatenate(xy), np.concatenate(kind)
     xy, kind = [np.empty((0, 2))], [np.empty(0, int)]

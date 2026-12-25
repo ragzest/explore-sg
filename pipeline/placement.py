@@ -70,17 +70,29 @@ def asphalt():
     return np.concatenate([polygons(s["a_xy"].reshape(-1, 2) / 40, s["a_n"], s["a_rings"], at) for at, s in files(OUT / "streets")])
 
 
+@cache
+def firm():
+    """What covers water at street level: roads, pavements, verges, piers, and the footbridges and low decks of the walkways part."""
+    made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[s["p_kind"] > 0] for at, s in files(OUT / "streets")]
+    s = unpack((CITY / "piers" / "decks.bin").read_bytes())[1]
+    made.append(polygons(s["d_xy"].reshape(-1, 2) / 10, s["d_n"], s["d_rings"], np.zeros(2)))
+    for at, s in files(CITY / "walkways"):
+        mid, half = s["p_xy"].reshape(-1, 2) / 40 + at, np.column_stack([s["p_dx"], s["p_dy"]]) / 40
+        made.append(shapely.buffer(shapely.linestrings(np.stack([mid - half, mid + half], 1)), s["p_w"] / 20 + .5, quad_segs=2))
+    return np.concatenate([asphalt(), *made])
+
+
 def lines(xy, counts):
     return shapely.linestrings(xy, indices=np.repeat(np.arange(len(counts)), counts))
 
 
 @cache
 def network():
-    """Every road and path that vehicles or riders use, with its flags, class and level."""
+    """Every road and path that vehicles or riders use, with its flags, class, level and half width."""
     got = []
     for at, s in files(OUT / "nav"):
         n = s["e_n"].astype(int)
-        got.append((lines(s["e_xy"].reshape(-1, 2) / 10 + at, n), s["e_flags"].astype(int), s["e_cls"].astype(int), s["e_level"].astype(int) - 5))
+        got.append((lines(s["e_xy"].reshape(-1, 2) / 10 + at, n), s["e_flags"].astype(int), s["e_cls"].astype(int), s["e_level"].astype(int) - 5, s["e_half"] / 10))
     return [np.concatenate(v) for v in zip(*got)]
 
 
@@ -146,7 +158,7 @@ def lots():
 # ---------------------------------------------------------------- checks. Each gives geometries and how bad each one is
 
 def metres_in(line, polys, half=0.):
-    """Metres of each line that run through the polygons, or nearer to them than `half`."""
+    """Metres of each line that run through the polygons, or nearer to them than `half`. A negative one forgives the edge."""
     i, j = STRtree(polys).query(line, predicate="dwithin", distance=max(half, 0))
     which, back = np.unique(j, return_inverse=True)
     grown = shapely.buffer(polys[which], half, quad_segs=2)
@@ -157,6 +169,19 @@ def metres_off(line, polys):
     """Metres of each line that no polygon covers."""
     i, j = STRtree(polys).query(line, predicate="intersects")
     return np.maximum(shapely.length(line) - np.bincount(i, shapely.length(shapely.intersection(line[i], polys[j])), len(line)), 0)
+
+
+def metres_wet(line):
+    """Metres of each line on open water, over 3 m from the bank, with nothing drawn that carries it. Drains that are mapped as a line are narrower."""
+    out = metres_in(line, base()[1], -3)
+    wet = np.flatnonzero(out > 3)
+    i, j = STRtree(base()[1]).query(line[wet], predicate="intersects")
+    under, tree = {k: base()[1][j[i == k]] for k in np.unique(i)}, STRtree(firm())
+    for k, water in under.items():
+        part = shapely.intersection(line[wet[k]], shapely.buffer(shapely.union_all(water), -3))
+        dry = tree.query(part, predicate="intersects")
+        out[wet[k]] = shapely.length(shapely.difference(part, shapely.union_all(firm()[dry])) if len(dry) else part)
+    return out
 
 
 def overlap(poly, other=None):
@@ -216,9 +241,28 @@ def doubled():
     return both, np.where((area > .1 * small) & (area < .95 * small), area, 0)
 
 
+def blocking():
+    """Buildings that stand in the middle four fifths of a public road at street level. Square metres."""
+    line, flags, cls, level, half = network()
+    use = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0)
+    b, _ = base()
+    wall = b["geom"][b["base"] < 4]
+    way = shapely.buffer(line[use], half[use] * .8, cap_style="flat")
+    i, j = STRtree(way).query(wall, predicate="intersects")
+    out = np.zeros(len(wall))
+    np.maximum.at(out, i, shapely.area(shapely.intersection(wall[i], way[j])))
+    return wall, out
+
+
 def roads(car):
-    line, flags, cls, level = network()
+    line, flags, *_ = network()
     return line[((flags & CAR) > 0) == car]
+
+
+def streets():
+    """Public roads at street level."""
+    line, flags, cls, level, _ = network()
+    return line[((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0)]
 
 
 def ground_paths():
@@ -229,15 +273,17 @@ def ground_paths():
 # name: (what it finds, how bad an item has to be to count, function)
 CHECKS = {
     "roads-walls": ("roads for cars that run through a building, over .5 m", .5, lambda: (roads(True), metres_in(roads(True), walls(), -SLACK))),
+    "roads-asphalt": ("public roads that leave the asphalt, over 3 m", 3, lambda: (streets(), metres_off(streets(), asphalt()))),
+    "roads-blocked": ("buildings that stand in a public road, over 3 m²", 3, blocking),
     "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
-    "paths-water": ("roads and paths that cross water without a bridge, over 10 m", 10, lambda: (ground_paths(), metres_in(ground_paths(), base()[1]))),
+    "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
     "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),
     "buses-walls": ("bus routes where a bus would scrape a building, over .5 m", .5, lambda: (buses(), metres_in(buses(), walls(), BUS_HALF - SLACK))),
     "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), asphalt()))),
     "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
-    "people-water": ("footpaths that cross water, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], base()[1]))),
+    "people-water": ("footpaths over open water without a deck, over 3 m", 3, lambda: (footpaths()[0], metres_wet(footpaths()[0]))),
     "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),
     "boats": ("boat routes over land or shallows, over 2 m", 2, afloat),
     "lots-walls": ("parking lots in use that reach into a building, over 1 m²", 1, lambda: (lots(), overlap(lots(), walls()))),
