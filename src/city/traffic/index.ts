@@ -162,7 +162,7 @@ const open: Open = (city) => {
     for (const v of flow.all) {
       if (v.below || Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach || v.z < city.ground(v.x, v.y) - 3) continue; // nobody meets what drives in a tunnel
       const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = records[n] ?? (records[n] = {} as Mover); own.add(r); n++;
-      r.id = v; r.kind = wheels(k.name); r.x = v.x; r.y = v.y; r.heading = v.heading; r.speed = v.speed; r.w = k.width; r.l = v.length; r.z0 = up; r.z1 = up + 1.4;
+      r.id = v; r.settles = true; r.kind = wheels(k.name); r.x = v.x; r.y = v.y; r.heading = v.heading; r.speed = v.speed; r.w = k.width; r.l = v.length; r.z0 = up; r.z1 = up + 1.4;
       see(r);
     }
   });
@@ -197,7 +197,7 @@ const open: Open = (city) => {
   /** The user, buses and people on the road. Parked vehicles need no braking for: the lanes keep clear of them. */
   const others = () => {
     const out: Thing[] = [];
-    for (const m of solids.movers) if (!m.parked && (m.id === 'me' || m.kind === 'bus' || m.kind === 'cycle' || m.kind === 'car') && !own.has(m)) out.push({ x: m.x, y: m.y, heading: m.heading, speed: m.speed, length: m.l, width: m.w, z: city.ground(m.x, m.y) + m.z0, mine: m.id === 'me' });
+    for (const m of solids.movers) if (!m.parked && (m.id === 'me' || m.kind === 'bus' || m.kind === 'cycle' || m.kind === 'car') && !own.has(m)) out.push({ x: m.x, y: m.y, heading: m.heading, speed: m.speed, length: m.l, width: m.w, z: city.ground(m.x, m.y) + m.z0, mine: m.id === 'me', plan: m.plan });
     for (const list of afoot.values()) for (const p of list) out.push({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true });
     return out;
   };

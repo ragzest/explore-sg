@@ -14,7 +14,7 @@ About two million trees, each at a real spot. `pipeline/city/trees.py` finds the
 1. A treetop is the highest point within a window of 5 to 11 m, wider for taller trees. Long ridges, where a row has grown together, get more tops until no crown is too long.
 2. Every leafy square metre goes to its nearest top. That area gives the crown's width.
 3. A heritage or mapped tree replaces the treetop next to it.
-4. Tops over a road, path, building, bus shelter or petrol station are where a crown leans over. The trunk steps back to open ground, or the tree is left out if that is too far.
+4. Tops over a road, path, building, bus shelter or petrol station are where a crown leans over. The trunk steps back to open ground, or the tree is left out if that is too far. Thick trunks keep more room from a path. A tree that would still stand in the middle of a mapped road or path is left out, unless it is on record. Crowns reach at most a metre into a building. Nothing grows on the aprons, taxiways and runways that the airport part draws, so run `airport.py` first. Driving lanes of HDB car parks count as roads. `planting.py` and then `carparks.py` have to run after this.
 5. Nothing stands on water, runways, pitches or flyovers, or more than 5 m from land, so ships and most cranes drop out.
 
 ## What is estimated
@@ -26,6 +26,7 @@ About two million trees, each at a real spot. `pipeline/city/trees.py` finds the
 ## How it is drawn
 
 - Trees give way to the rider: whatever stands within about 3 m of the line from the camera to the rider fades out, trunk and branches too, and so do leaves hanging lower than about 3 m close by. The ground does not hide what lies below it, so trunks are cut off at ground level.
+- Trunks are solid: those within 60 m of the rider are in the shared list of `src/travel/solids.ts` (`trunks.ts`).
 - A casuarina far wider than the species grows is drawn as a broad-leaved tree instead.
 - In the Realistic view, forest ground away from the street is shaded as a closed canopy of crowns about ten metres wide (`canopy()` in `src/engine/materials.ts`, from a pattern painted once by `src/city/cover/crowns.ts`). The crowns there are a pattern, not measured trees.
 - Bark is scanned: Bark Brown 02 for trunks and Palm Tree Bark for palms (Poly Haven, CC0, 138 KB together), made grey by `pipeline/city/scans.py` and coloured per species. These are general scans, not bark of the Singapore species. Leaves are painted in code. The sheet is 2048 px, or 1024 px on small machines.

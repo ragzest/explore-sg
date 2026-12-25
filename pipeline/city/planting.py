@@ -11,7 +11,10 @@ import shapely
 from scipy import ndimage
 from shapely.strtree import STRtree
 
+from PIL import Image
+
 import canopy
+import cover
 import trees
 from common import DEST, TILE_M, UNIT, publish
 from container import unpack
@@ -19,6 +22,8 @@ from container import unpack
 PIT, SHRUB, HEDGE, FLOWER, FERN = range(5)
 STEP = 5.5                                   # one plant per square of this side
 GREEN = (2, 3, 4, 11, 12)                    # park, forest, grass, wetland, golf
+ESTATE = 17                                  # estate ground, painted as grass and paving mixed
+SOIL = (*GREEN, ESTATE)
 PAVED = (9, 13)                              # plaza, built-up plot
 
 
@@ -39,12 +44,25 @@ def inside(points, shapes):
     return out
 
 
+def soil(q, A, green):
+    """Where the app paints something a plant can grow in: a park, a verge, or plain land that the satellites saw green."""
+    P = shapely.points(q)
+    kind = np.zeros(len(q), int)
+    if len(A.area):
+        i, j = STRtree(A.area).query(P, predicate="intersects")
+        order = np.argsort(-shapely.area(A.area[j]), kind="stable")      # the smallest shape lies on top
+        kind[i[order]] = A.area_kind[j[order]]
+    x, y = ((q - [cover.X0, cover.Y1]) / [cover.CELL, -cover.CELL]).astype(int).T
+    seen = GROWN[np.clip(y, 0, cover.H - 1), np.clip(x, 0, cover.W - 1)] > .5
+    return np.isin(kind, green) | (kind == 0) & seen | inside(P, A.beside[A.beside_kind == 2])
+
+
 def tile(key):
     tx, ty = key
     m = trees.MARGIN
     A = trees.Around(tx, ty)
     corner = np.array([tx, ty]) * TILE_M
-    solid = np.concatenate([A.build, A.road, A.beside[np.isin(A.beside_kind, (0, 1, 3))]])
+    solid = np.concatenate([A.build, A.road, A.lane, A.beside[np.isin(A.beside_kind, (0, 1, 3))]])
     solid = solid[~shapely.is_empty(solid)]
     S, roads = STRtree(solid), STRtree(A.road)
     green = A.area[np.isin(A.area_kind, GREEN)]
@@ -101,7 +119,7 @@ def tile(key):
         seen = np.zeros(len(q), bool)                              # farther from any road or path nobody comes close enough to see them
         if len(ways):
             seen[STRtree(ways[~shapely.is_empty(ways)]).query(P, predicate="dwithin", distance=22)[0]] = True
-        ok &= seen
+        ok &= seen & soil(q, A, SOIL)
         ok[trees.DECKS.query(P, predicate="intersects")[0]] = False
         wild = np.arange(len(q)) >= len(xy)
         u, patch = trees.noise(q, .5, 9), trees.noise(q, 40, 10)
@@ -125,6 +143,8 @@ def tile(key):
 
 
 def main():
+    global GROWN
+    GROWN = np.asarray(Image.open(DEST / "cover" / "cover.webp").convert("RGB")).sum(2) / 255
     coast, date = trees.prepare()
     keys = sorted(trees.TILES)
     keys = [k for k in keys if trees.LAND.intersects(shapely.box(k[0] * TILE_M, k[1] * TILE_M, (k[0] + 1) * TILE_M, (k[1] + 1) * TILE_M))]

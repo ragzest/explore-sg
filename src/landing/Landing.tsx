@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Time } from '../engine/palette';
+import { heading } from '../data/version';
 import { Icon } from '../ui/icons';
 import { Logo } from './Logo';
 import { TALL, WIDE } from './logo';
@@ -15,9 +16,9 @@ export const skyNow = (): Time => {
 };
 const SKIES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
 
-export function Landing({ ready, failed, time, setTime, onEnter, onGone }: { ready: boolean; failed: boolean; time: Time; setTime(t: Time): void; onEnter(w: Way): void; onGone(): void }) {
+export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }: { /** Already on the way in, after the page had to be loaded again. */ going: Way | null; ready: boolean; failed: boolean; time: Time; setTime(t: Time): void; onEnter(w: Way): void; onGone(): void }) {
   const root = useRef<HTMLDivElement>(null), back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), art = useRef<HTMLHeadingElement>(null), scene = useRef<Scene | null>(null);
-  const [tall, setTall] = useState(innerWidth / innerHeight < 0.95), [want, setWant] = useState<Way | null>(null), [phase, setPhase] = useState<'' | 'dive' | 'open'>(''), [now, setNow] = useState(clock);
+  const [tall, setTall] = useState(innerWidth / innerHeight < 0.95), [want, setWant] = useState(going), [phase, setPhase] = useState<'' | 'dive' | 'open'>(''), [now, setNow] = useState(clock);
   const held = useRef(new Set<string>());
   const cb = useRef({ onEnter, onGone }); cb.current = { onEnter, onGone };
 
@@ -26,7 +27,7 @@ export function Landing({ ready, failed, time, setTime, onEnter, onGone }: { rea
     if (!s || !el) return;
     setTall(t);
     // The logo stands just above the rooftops, as large as the sky allows
-    const { roof } = s.resize(w, h), top = t ? h * 0.1 : Math.max(62, h * 0.09), k = Math.min((w * (t ? 0.88 : 0.84)) / l.w, (roof - top) / (l.h - 10));
+    const { roof } = s.resize(w, h), top = t ? h * 0.1 : Math.max(62, h * 0.09), k = Math.max(0.05, Math.min((w * (t ? 0.88 : 0.84)) / l.w, (roof - top) / (l.h - 10)));
     const x = (w - l.w * k) / 2, y = t ? (h * 0.07 + roof - l.h * k) / 2 : roof - (l.base + 15) * k - 8;
     Object.assign(el.style, { width: `${l.w * k}px`, height: `${l.h * k}px`, transform: `translate(${x}px, ${y}px)` });
     const [dx, dy, dr] = l.dot;
@@ -61,6 +62,7 @@ export function Landing({ ready, failed, time, setTime, onEnter, onGone }: { rea
   }, []);
   const press = (e: React.PointerEvent) => { const d = e.clientX > innerWidth / 2 ? 'r' : 'l'; held.current.add(d); scene.current?.steer(d === 'r' ? 1 : -1); };
 
+  useEffect(() => { if (want) heading(want); }, [want]);
   // The red dot swallows the screen, then opens onto the real city
   useEffect(() => {
     if (!want || !ready || phase) return;
