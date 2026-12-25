@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Estate } from './estate';
+import { FURNITURE, type Estate } from './estate';
 import { U, patch } from './materials';
 import { wallTextures } from './walls';
 
@@ -115,7 +115,19 @@ function board() {
   return mergeGeometries(p);
 }
 
-const MOST = 30000, SEATS = 160;
+/** Cars on the decks of car parks. White paint takes the colour of each car. */
+function car() {
+  const p = [box(1.72, 0.55, 4.3, 0, 0.28, 0, '#ffffff'), box(1.4, 0.06, 1.7, 0, 1.4, 0.35, '#ffffff'), box(1.5, 0.12, 0.05, 0, 0.62, -2.16, '#c9ced2'), box(1.5, 0.12, 0.05, 0, 0.66, 2.16, '#7a1616')];
+  const cabin = new THREE.CylinderGeometry(0.5, 0.72, 0.6, 4, 1, true).rotateY(Math.PI / 4).scale(1.68, 1, 2.9).translate(0, 1.12, 0.3);
+  p.push(tint(cabin, '#1b2126'));
+  for (const z of [-1.32, 1.32]) p.push(tint(new THREE.CylinderGeometry(0.31, 0.31, 1.76, 8).rotateZ(Math.PI / 2).translate(0, 0.31, z), '#141516'));
+  return mergeGeometries(p);
+}
+const PAINT = ['#e4e5e5', '#e4e5e5', '#b7babd', '#84898d', '#50555a', '#1b1d20', '#1b1d20', '#26364f', '#7c1f1f', '#2f5a68'].map((c) => new THREE.Color(c));
+
+const MOST = 30000;
+/** How many of each kind of FURNITURE at most, and how far off they are drawn. */
+const SEATS = [160, 160, 160, 160, 700], AWAY = [UNDER, UNDER, UNDER, UNDER, 130];
 /** One list of boxes and one of each kind of furniture, filled with whatever is around the camera. */
 export class Estates {
   readonly root = new THREE.Group();
@@ -132,9 +144,10 @@ export class Estates {
     this.walls = new THREE.Mesh(g, boxes(wallTextures()));
     this.walls.customDepthMaterial = patch(new THREE.MeshDepthMaterial(), 'estateDepth', { vertPars: PLACE, vert: VERT, vertEnd: HIDE });
     const mat = kit(), depth = patch(new THREE.MeshDepthMaterial(), 'estateKitDepth', { vertPars: STANDS, vert: STAND, vertEnd: HIDE });
-    this.things = [table, bench, bicycles, board].map((make) => {
-      const shape = make(), m = new THREE.InstancedMesh(shape, mat, SEATS);
-      shape.setAttribute('aFloor', new THREE.InstancedBufferAttribute(new Float32Array(SEATS), 1));
+    this.things = [table, bench, bicycles, board, car].map((make, kind) => {
+      const shape = make(), m = new THREE.InstancedMesh(shape, mat, SEATS[kind]);
+      if (kind === FURNITURE.CAR) m.setColorAt(0, PAINT[0]);
+      shape.setAttribute('aFloor', new THREE.InstancedBufferAttribute(new Float32Array(SEATS[kind]), 1));
       m.customDepthMaterial = depth;
       return m;
     });
@@ -168,12 +181,13 @@ export class Estates {
     const count = this.things.map(() => 0), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     if (low < UNDER) for (const { stand } of this.tiles.values()) for (let i = 0; i < stand.length; i += 5) {
       const x = stand[i], z = stand[i + 1], kind = stand[i + 4];
-      if (Math.hypot(x - eye.x, z - eye.z) > UNDER * k || count[kind] >= SEATS) continue;
+      if (Math.hypot(x - eye.x, z - eye.z) > AWAY[kind] * k || count[kind] >= SEATS[kind]) continue;
       const m = this.things[kind], c = count[kind]++;
       m.setMatrixAt(c, m4.compose(p.set(x, 0, z), q.setFromAxisAngle(up, -stand[i + 3]), one));
+      if (kind === FURNITURE.CAR) m.setColorAt(c, PAINT[Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233 + stand[i + 2]) * 43758.5) % PAINT.length)]);
       (m.geometry.getAttribute('aFloor') as THREE.InstancedBufferAttribute).setX(c, stand[i + 2]);
     }
-    this.things.forEach((m, i) => { m.count = count[i]; m.visible = count[i] > 0; m.instanceMatrix.needsUpdate = true; m.geometry.getAttribute('aFloor').needsUpdate = true; });
+    this.things.forEach((m, i) => { m.count = count[i]; m.visible = count[i] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.geometry.getAttribute('aFloor').needsUpdate = true; });
     return true;
   }
   /** How far the camera is above street level: from high up none of this can be seen. */

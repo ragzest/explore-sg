@@ -225,6 +225,14 @@ describe('HDB estates', () => {
     // Every box belongs to one square
     expect(e.cells[e.cells.length - 1]).toBe(n);
   });
+  it('parks cars inside the walls of a car park, on every deck', () => {
+    const e = estate(slab({ b_style: [5], b_top: [157], b_xy: Int16Array.from([0, 0, 800, 0, 800, 320, 0, 320]) }), 0.1, meta, 0, 0), decks = new Set<number>();
+    for (let i = 0; i < e.stand.length; i += 5) {
+      expect(e.stand[i] > 2 && e.stand[i] < 78 && -e.stand[i + 1] > 2 && -e.stand[i + 1] < 30).toBe(true);
+      decks.add(Math.round(e.stand[i + 2] * 10));
+    }
+    expect(decks.size).toBe(6); // five storeys and the roof
+  });
   it('gives the same estate each time, and nothing to other buildings', () => {
     expect([...estate(slab(), 0.1, meta, 0, 0).at]).toEqual([...estate(slab(), 0.1, meta, 0, 0).at]);
     expect(estate(slab({ b_style: [6] }), 0.1, meta, 0, 0).at.length).toBe(0);

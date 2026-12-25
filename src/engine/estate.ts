@@ -1,7 +1,7 @@
-import type { BuildingMeta, Sections } from '../data/schema';
+import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
 import { FLOOR, GROUND, ROOM, bayWidth, lobbySide, opening, room, shift } from './facades-hdb';
 import { Buf, pointInRing, polygons, type Lay } from './geometry';
-import { boxOf, footing, hdbTone, isHDB, liftSide, runs, spotOf, streetTint, styleOf } from './solids';
+import { boxOf, decksOf, footing, hdbTone, isHDB, liftSide, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
 
 /**
  * What hangs on HDB blocks and stands under them, for people on the street: sunshades, air conditioners, pipes, laundry poles,
@@ -9,7 +9,7 @@ import { boxOf, footing, hdbTone, isHDB, liftSide, runs, spotOf, streetTint, sty
  * the walls and floors are real, but nobody records whose washing is out.
  */
 export const PART = { CONCRETE: 0, COOLER: 1, CLOTHES: 2, PIPE: 3, SCREEN: 4, LEAVES: 5, POT: 6, METAL: 7 } as const;
-export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3 } as const;
+export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3, CAR: 4 } as const;
 
 export interface Estate {
   /** Middle of the back edge (scene x, height, scene z), then ground level. */
@@ -31,6 +31,7 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
   const { level } = footing(s, scale, lay), cells = new Map<string, { x: number; z: number; big: number[]; small: number[] }>(), stand: number[] = [];
   for (const { i, flat, ends } of polygons(s, 'b', scale)) {
     const style = styleOf(s, i), top = s.b_top[i] / 10, n = ends[0];
+    if (style === STYLE.CARPARK) { park(i, flat, n, level[i]); continue; }
     if (!isHDB(style) || s.b_base[i] || top < 9) continue;
     const spot = spotOf(flat), seed = Math.floor(spot * 255.99), tint = streetTint(meta[s.b_id[i]], spot), type = s.b_flat?.[i] ?? 0, tone = hdbTone(s, i, style, tint);
     const b = boxOf(flat, n), side = liftSide(flat, n, b.angle, seed), slab = b.w > b.d * 2.2, ax = Math.cos(b.angle), ay = Math.sin(b.angle), r = runs(flat, 0, n);
@@ -109,6 +110,22 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
           const kind = c < 0.24 ? FURNITURE.TABLE : c < 0.42 ? FURNITURE.BENCH : c < 0.55 ? FURNITURE.BICYCLES : FURNITURE.BOARD;
           stand.push(x + ox, -(y + oy), land + 0.14, Math.PI / 2 - b.angle + (e > 0 ? 0 : Math.PI) + (kind === FURNITURE.TABLE ? chance() : 0), kind);
         }
+      }
+    }
+  }
+
+  /** Cars along the edge of every deck, nose in, where people outside can see them. How full it is, is a guess. */
+  function park(i: number, flat: number[], n: number, land: number) {
+    const b = boxOf(flat, n), decks = decksOf(s, i, b.area), r = runs(flat, 0, n), towers = towersOf(b);
+    if (!decks || b.d < 7) return;
+    let salt = Math.floor(spotOf(flat) * 1e6);
+    const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
+    for (let l = 0; l <= decks.count; l++) for (let j = 0; j < n; j++) {
+      const len = r.len[j], k = (j + 1) % n, tx = (flat[k * 2] - flat[j * 2]) / len, ty = (flat[k * 2 + 1] - flat[j * 2 + 1]) / len;
+      for (let u = 6.5; u < len - 6; u += 2.5) {
+        const x = flat[j * 2] + tx * u - ty * 3.2, y = flat[j * 2 + 1] + ty * u + tx * 3.2;
+        if (chance() > (l === decks.count ? 0.3 : 0.68) || !pointInRing(flat, n, x - ty * 3, y + tx * 3) || towers.some(([p, q]) => Math.hypot(p - x, q - y) < 5.5)) continue;
+        stand.push(x + ox, -(y + oy), land + l * decks.pitch + 0.02, Math.atan2(ty, -tx) + (chance() < 0.3 ? Math.PI : 0), FURNITURE.CAR);
       }
     }
   }

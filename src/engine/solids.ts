@@ -172,6 +172,13 @@ export const wallTone = (s: Sections, i: number, shared: number) => {
 };
 
 const H = STYLE;
+/** Car parks with open decks: how many above the ground, the roof included, and the metres between them. Heights come from the storeys on record. */
+export const decksOf = (s: Sections, i: number, area: number) => {
+  const height = s.b_top[i] / 10, count = Math.max(1, Math.round((height - 1.2) / 2.9));
+  return styleOf(s, i) === H.CARPARK && !s.b_base[i] && height > 3.6 && area > 250 ? { count, pitch: (height - 1.1) / count } : null;
+};
+/** Stair and lift towers of a car park, along its middle line. */
+export const towersOf = (b: { x: number; y: number; w: number; angle: number }) => [-0.7, 0.7].map((f) => [b.x + Math.cos(b.angle) * b.w * f, b.y + Math.sin(b.angle) * b.w * f]);
 export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
@@ -243,6 +250,9 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     // The corridor side of a slab faces one way, and which way is not on record
     const flip = isHDB(style) ? liftSide(flat, n, b.angle, seed) : seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
 
+    const decks = detail ? decksOf(s, i, b.area) : null;
+    if (decks) { parking(decks.count, decks.pitch); continue; }
+
     // ---- walls
     let from = 0;
     for (const end of ends) {
@@ -286,6 +296,46 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
           if ([[cw, cd], [-cw, cd], [cw, -cd], [-cw, -cd], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * ax - h * ay, y + g * ay + h * ax))) box(x, y, cw, cd, b.angle, floor, base, FACE.CORE);
         }
       }
+    }
+
+    /** Open decks on columns, with a parapet round each. */
+    function parking(count: number, pitch: number) {
+      const LIP = 1.1, BEAM = 0.45, ring = (z: number, start: number, end: number, k: number, lower: number, back: boolean) => {
+        const j = k + 1 === end ? start : k + 1, a = [flat[k * 2], flat[k * 2 + 1]], c = [flat[j * 2], flat[j * 2 + 1]], len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+        const ix = (-(c[1] - a[1]) / len) * 0.18, iy = ((c[0] - a[0]) / len) * 0.18, d = [c[0] + ix, c[1] + iy], e = [a[0] + ix, a[1] + iy], u = [0, len, len, 0];
+        quad([[...a, z - lower], [...c, z - lower], [...c, z + LIP], [...a, z + LIP]], u);
+        if (!back) return;
+        quad([[...a, z + LIP], [...c, z + LIP], [...d, z + LIP], [...e, z + LIP]], u);
+        quad([[...d, z], [...e, z], [...e, z + LIP], [...d, z + LIP]], u);
+      };
+      for (let l = 0; l <= count; l++) {
+        const z = land + l * pitch + (l ? 0 : 0.08);
+        ink = tone; face = l === count ? FACE.PARKING : FACE.FLOOR;
+        cap3(flat, holes, z);
+        if (!l) continue;
+        face = FACE.SOFFIT; cap3(flat, holes, z - 0.25, false);
+        face = FACE.CONCRETE;
+        let start = 0;
+        for (const end of ends) { for (let k = start; k < end; k++) ring(z, start, end, k, BEAM, true); start = end; }
+      }
+      // Plinth
+      ink = tone; face = FACE.CONCRETE;
+      for (let k = 0; k < n; k++) { const j = (k + 1) % n; quad([[flat[k * 2], flat[k * 2 + 1], foot], [flat[j * 2], flat[j * 2 + 1], foot], [flat[j * 2], flat[j * 2 + 1], land + 0.08], [flat[k * 2], flat[k * 2 + 1], land + 0.08]]); }
+      const roof = land + count * pitch, r = runs(flat, 0, n), inside = (x: number, y: number, m: number) => [[m, m], [-m, m], [m, -m], [-m, -m]].every(([p, q]) => pointInRing(flat, n, x + p, y + q));
+      // Columns stand behind the parapet, and in rows between the lanes
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n, len = r.len[k], c = Math.max(1, Math.round(len / 7.6));
+        if (len < 3) continue;
+        for (let q = 0; q < c; q++) {
+          const f = q / c, dx = (flat[j * 2] - flat[k * 2]) / len, dy = (flat[j * 2 + 1] - flat[k * 2 + 1]) / len, a = f * len + 0.5;
+          box(flat[k * 2] + dx * a - dy * 0.42, flat[k * 2 + 1] + dy * a + dx * 0.42, 0.22, 0.22, r.dir[k], land, roof - 0.2, FACE.CONCRETE);
+        }
+      }
+      for (let q = 1; q * 16 < b.d * 2; q++) for (let p = 4; p < b.w * 2; p += 7.6) {
+        const g = p - b.w, h = q * 16 - b.d, x = b.x + g * ax - h * ay, y = b.y + g * ay + h * ax;
+        if (inside(x, y, 1)) box(x, y, 0.3, 0.3, b.angle, land, roof - 0.2, FACE.CONCRETE);
+      }
+      for (const [x, y] of towersOf(b)) if (inside(x, y, 3)) box(x, y, 3, 2.2, b.angle, land, roof + 2.9, FACE.CONCRETE, FACE.ROOF);
     }
 
     /** A solid that is all roof: a dome, an onion dome or a spire, turned from its own footprint. */

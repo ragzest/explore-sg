@@ -355,13 +355,19 @@ const FRAG = /* glsl */ `
     else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
     else if (role == 13) {
       col *= .92 + .12 * grain;
+      if (st == 5) { // car park decks: painted concrete with rain marks under the top edge
+        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y);
+        if (abs(vWorldN.y) < .5) { col *= skin(uPlaster, at, 1.8, .9, T, close); col *= 1. - .15 * close * smoothstep(.4, .95, vnoise(vec2(at.x * 3., y * .5))); }
+        else col *= .7;
+        gGlow += col * uNight * .04;
+      }
       if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
         vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float tiled = step(.4, fract(seed * 3.1));
         if (y > .14 && y < 1.36) { col = mix(mix(accent, vec3(dot(accent, vec3(.33))), .25) * .8, vec3(.42, .36, .30), tiled); col *= 1. - tiled * .3 * close * step(.46, max(t.x, t.y)); }
         col *= skin(uPlaster, at, 1.4, 1.2, T, close) * (1. - .35 * smoothstep(.5, .0, y - .14 - .25 * vnoise(at * 6.)));
       }
     }
-    else if (role == 14) { col = mix(col, vec3(.85), .4) * .85; gAo = .75; gGlow += vec3(1., .92, .75) * uNight * .22 * smoothstep(.6, .9, vnoise(xz * .35 + 3.)); if (hdb) {
+    else if (role == 14) { col = mix(col, vec3(.85), .4) * .85; gAo = .75; gGlow += vec3(1., .92, .75) * uNight * .22 * smoothstep(.6, .9, vnoise(xz * .35 + 3.)); if (st == 5) col *= .72; if (hdb || st == 5) {
         gGlow += col * uNight * .25;
         // Under the first floor: bare painted slab, beams, pipes and strip lights
         vec2 g = xz, b = abs(fract(g / 6.) - .5) * 6.; float beam = 1. - smoothstep(.16, .16 + w2, min(b.x, b.y));
