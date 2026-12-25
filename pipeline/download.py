@@ -26,7 +26,10 @@ GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_proper
        "ura_landed.geojson": "d_70a5a4b67d9171dc0db6f6fd259a3215", "ura_monuments.geojson": "d_fd3080b6a60664d0712f394eae077d79",
        "resale_1990.csv": "d_ebc5ab87086db484f88045b47411ebc5", "resale_2000.csv": "d_43f493c6c50d54243cc1eab0df142d6a",
        "resale_2012.csv": "d_2d5ff9ea31397b66239f245f57751537", "resale_2015.csv": "d_ea9ed51da2787afaf8e51f827c304208",
-       "resale_2017.csv": "d_8b84c4ee58e3cfc0ece0d773c8ca6abc"}
+       "resale_2017.csv": "d_8b84c4ee58e3cfc0ece0d773c8ca6abc",
+       "national_map_polygon.geojson": "d_29f066d67df3eae91df8a42f443863c8",
+       "coastal_habitat.geojson": "d_18bcfe0a1b8c77f9b4493cef72ffd717",      # NParks, 2018 survey
+       "activity_waterbody.geojson": "d_d9d92f27221a3572202e0c167488e1f8"}   # URA
 
 # Copernicus GLO-30 surface heights, one file per degree of longitude
 DEM_URL = "https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"

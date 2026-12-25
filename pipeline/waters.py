@@ -1,0 +1,287 @@
+"""Navigable water and boat routes. Usage, after download.py: python pipeline/waters.py
+
+A cell is navigable only if every source agrees: it is mapped as water, it is inside Singapore's limits, nothing stands in
+it (piers, breakwaters, dams, fish farms), it is not a reef, flat or shore in the NParks habitat map, and it is not a
+prohibited area. Drains, ponds and reservoirs closed to boats never qualify. See docs/DATA.md.
+"""
+import collections
+import heapq
+import json
+
+import numpy as np
+import pyarrow.parquet as pq
+import rasterio.features
+import scipy.ndimage as ndi
+import shapely
+import shapely.geometry
+from rasterio.transform import from_origin
+
+from build import build_land, load, name_of, project
+from config import BOAT_AREAS, BOAT_PLACES, BOAT_PROHIBITED, BOAT_ROUTES, OUT, RAW
+from container import pack
+
+STEP = 0.5          # metres per unit of stored clearance
+FAR = 250           # units; anything further from an obstacle is stored as this
+# NParks habitat types that dry out, or are too shallow for a hull
+SHALLOW = {"Coral Reef Slope", "Coral Rubble with Seagrass and Algae", "Mangrove", "Mudflat", "Rocky Shore", "Sand and Rubble",
+           "Sandflat", "Sandy Beach", "Seagrass Meadow", "Seagrass and Algae", "Coral on Rock Bund", "Rock Bund", "Shallow Water",
+           "Coastal Vegetation"}
+K = 3               # raster cells per grid node, each way
+HULL = 2.0          # metres of clear water a route needs on both sides
+
+
+def official(name):
+    rows = [f for f in json.loads((RAW / name).read_text())["features"] if f["geometry"]]
+    return [f["properties"] for f in rows], project(shapely.force_2d(np.array([shapely.geometry.shape(f["geometry"]) for f in rows])))
+
+
+def union(g):
+    return shapely.union_all(shapely.make_valid(np.asarray(g, object)))
+
+
+class Sources:
+    def __init__(self):
+        self.land, self.abroad, _, _, land_t, land_g = build_land()
+        kinds = np.array(land_t["class"].to_pylist())
+        t, g = load("division_area", ["country", "subtype", "names", "geometry"])
+        self.limits = union([q for r, q in zip(t.to_pylist(), g) if r["country"] == "SG" and r["subtype"] == "country"])
+        t, g = load("water", ["class", "subtype", "names", "geometry"])
+        rows = t.to_pylist()
+        inland = [i for i, (r, q) in enumerate(zip(rows, g)) if q.geom_type.endswith("Polygon") and r["subtype"] not in ("ocean", "physical")
+                  and r["class"] not in ("swimming_pool", "reflecting_pool", "wastewater", "pond")]
+        self.water, self.water_name = g[inland], [name_of(rows[i]["names"]) for i in inland]
+        t, g = load("infrastructure", ["class", "names", "geometry"])
+        built = []
+        for c, q in zip(t["class"].to_pylist(), g):
+            if c in ("pier", "breakwater", "dam", "weir"):
+                built.append(q if q.geom_type.endswith("Polygon") else q.buffer({"pier": 2, "weir": 2}.get(c, 5)))
+        self.built = union(built)
+        self.reef = union([q.buffer(8) if q.geom_type == "Point" else q for q, k in zip(land_g, kinds) if k in ("reef", "rock", "bare_rock", "shingle")])
+        p, g = official("national_map_polygon.geojson")
+        # a "linkway" is a bridge or jetty, which piers and land already cover where it matters
+        coast = [i for i, r in enumerate(p) if r["FOLDERPATH"] == "Layers/Coastal_Outlines" and "LINKWAY" not in (r["NAME"] or "")]
+        self.coast = union(g[coast])
+        p, g = official("coastal_habitat.geojson")
+        self.shallow = union([q for r, q in zip(p, g) if r["HABITAT_TYPE"] in SHALLOW])
+        p, g = official("national_map_line.geojson")
+        self.boundary = union([q for r, q in zip(p, g) if r["FOLDERPATH"] == "Layers/International_bdy"])
+        self.activity = union(official("activity_waterbody.geojson")[1])
+        t = pq.read_table(RAW / "segment.parquet", filters=[("subtype", "=", "water")], columns=["names", "geometry"])
+        g = project(shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False)))
+        self.ferries = [(name_of(n), q) for n, q in zip(t["names"].to_pylist(), g)]
+        # A scheduled ferry proves its own channel is deep enough, as at Changi Creek
+        lanes = union([q.buffer(30) for q in g])
+        self.shallow, self.reef = self.shallow.difference(lanes), self.reef.difference(lanes)
+
+
+class Grid:
+    """Metres of clear water around every node, never overstated. Row 0 is the north edge."""
+
+    def __init__(self, box, cell):
+        self.x0, y0, x1, self.y1 = box
+        self.cell = cell
+        self.w, self.h = int((x1 - self.x0) / cell) + 1, int((self.y1 - y0) / cell) + 1
+
+    def burn(self, geoms, rows, touched):
+        """Raster of some rows of nodes, K cells to a node, so that every node is the middle of one."""
+        c, n = self.cell / K, rows[1] - rows[0]
+        y = self.y1 - rows[0] * self.cell
+        to = from_origin(self.x0 - c * K / 2, y + c * K / 2, c, c)
+        frame = shapely.box(self.x0 - self.cell, y - (n + 1) * self.cell, self.x0 + (self.w + 1) * self.cell, y + self.cell)
+        geoms = [q for q in (g.intersection(frame) for g in geoms if g.intersects(frame)) if not q.is_empty]
+        if not geoms:
+            return np.zeros((n * K, self.w * K), bool)
+        return rasterio.features.rasterize(geoms, (n * K, self.w * K), transform=to, all_touched=touched, dtype="u1") > 0
+
+    def fill(self, water, blocked, seeds):
+        water, blocked = [[p for g in gs for p in shapely.get_parts(g)] for gs in ([water], blocked)]
+        c, margin = self.cell / K, int(FAR * STEP / self.cell) + 2
+        self.m = np.zeros((self.h, self.w), "f4")
+        for top in range(0, self.h, 600):     # in bands, to keep memory low
+            r0, r1 = max(0, top - margin), min(self.h, top + 600 + margin)
+            # a cell must lie in the water, and one that anything solid touches is lost
+            ok = self.burn(water, (r0, r1), False) & ~self.burn(blocked, (r0, r1), True)
+            ok[:, [0, -1]] = False            # never sail off the chart
+            if r0 == 0:
+                ok[0] = False
+            if r1 == self.h:
+                ok[-1] = False
+            d = ndi.distance_transform_edt(ok)[1::K, 1::K] * c - c
+            n = min(600, self.h - top)
+            self.m[top:top + n] = d[top - r0:top - r0 + n]
+        self.m = np.minimum(np.floor(np.maximum(self.m, 0) / STEP), FAR) * STEP
+        label, n = ndi.label(self.m > 0)
+        keep = np.zeros(n + 1, bool)
+        for x, y in seeds:
+            v = label[int(round((self.y1 - y) / self.cell)), int(round((x - self.x0) / self.cell))]
+            if not v:
+                raise RuntimeError(f"seed {x}, {y} is not afloat")
+            keep[v] = True
+        self.m[~keep[label]] = 0
+        return self
+
+    def every(self, n):
+        """The same water on fewer nodes, for route finding."""
+        g = Grid.__new__(Grid)
+        g.x0, g.y1, g.cell, g.m = self.x0, self.y1, self.cell * n, self.m[::n, ::n]
+        g.h, g.w = g.m.shape
+        return g
+
+    def at(self, p):
+        """Clear water at points, as src/data/waters.ts reads it. Clearance cannot fall faster than one metre per metre, so the
+        best of the four nodes around a point, less the distance to it, can never promise water that is not there."""
+        p = np.atleast_2d(p)
+        u, v = (p[:, 0] - self.x0) / self.cell, (self.y1 - p[:, 1]) / self.cell
+        j, i = np.clip(u.astype(int), 0, self.w - 2), np.clip(v.astype(int), 0, self.h - 2)
+        return np.max([self.m[i + b, j + a] - np.hypot(u - j - a, v - i - b) * self.cell for a in (0, 1) for b in (0, 1)], axis=0)
+
+    def nearest(self, x, y, room):
+        i, j = np.nonzero(self.m >= room)
+        k = np.argmin((self.x0 + j * self.cell - x) ** 2 + (self.y1 - i * self.cell - y) ** 2)
+        return int(i[k]), int(j[k])
+
+    def path(self, a, b, room, guide=None):
+        """Cheapest way between two points that keeps `room` metres off, prefers open water, and hugs `guide` if given."""
+        (si, sj), (ti, tj) = self.nearest(*a, room), self.nearest(*b, room)
+        pad = max(80, int(max(abs(si - ti), abs(sj - tj)) * .8))
+        i0, i1 = max(0, min(si, ti) - pad), min(self.h, max(si, ti) + pad)
+        j0, j1 = max(0, min(sj, tj) - pad), min(self.w, max(sj, tj) + pad)
+        m = self.m[i0:i1, j0:j1]
+        cost = 1 + 3 * np.clip(1 - m / (room * 4), 0, 1) ** 2
+        if guide is not None:
+            line = np.ones(m.shape, bool)
+            q = shapely.get_coordinates(shapely.segmentize(guide, self.cell / 2))
+            r, c = np.rint((self.y1 - q[:, 1]) / self.cell).astype(int) - i0, np.rint((q[:, 0] - self.x0) / self.cell).astype(int) - j0
+            ok = (r >= 0) & (c >= 0) & (r < m.shape[0]) & (c < m.shape[1])
+            line[r[ok], c[ok]] = False
+            cost = cost + np.minimum(ndi.distance_transform_edt(line) * self.cell / 60, 6)
+        H, W = m.shape
+        cost, free = cost.ravel(), (m >= room).ravel()
+        start, end = (si - i0) * W + sj - j0, (ti - i0) * W + tj - j0
+        best, back, heap = {start: 0.0}, {}, [(0.0, start)]
+        moves = [(r, c, float(np.hypot(r, c))) for r in (-2, -1, 0, 1, 2) for c in (-2, -1, 0, 1, 2)
+                 if (r or c) and (abs(r) + abs(c) == 3 or max(abs(r), abs(c)) == 1)]
+        while heap:
+            _, u = heapq.heappop(heap)
+            if u == end:
+                break
+            g, r, c = best[u], u // W, u % W
+            for dr, dc, l in moves:
+                y, x = r + dr, c + dc
+                if not (0 <= y < H and 0 <= x < W):
+                    continue
+                v = y * W + x
+                if not free[v]:
+                    continue
+                n = g + l * cost[v]
+                if n < best.get(v, 1e18):
+                    best[v], back[v] = n, u
+                    heapq.heappush(heap, (n + float(np.hypot(y - end // W, x - end % W)), v))
+        else:
+            raise RuntimeError(f"no water between {a} and {b}")
+        out = [end]
+        while out[-1] != start:
+            out.append(back[out[-1]])
+        u = np.array(out[::-1])
+        return np.column_stack([self.x0 + (u % W + j0) * self.cell, self.y1 - (u // W + i0) * self.cell])
+
+
+def resample(p, step):
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    t = np.linspace(0, d[-1], max(2, int(round(d[-1] / step)) + 1))
+    return np.column_stack([np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])])
+
+
+def smooth(grid, p, room, step):
+    """Relaxes a path into gentle curves. A point only moves where it still has room, so the line stays in the water."""
+    p = resample(p, step)
+    odd = np.arange(len(p)) % 2 == 1
+    odd[[0, -1]] = False
+    even = ~odd
+    even[[0, -1]] = False
+    room *= .6
+    for k in range(320):
+        q = p.copy()
+        i = np.flatnonzero(even if k % 2 else odd)    # neighbours hold still, so whole segments can be checked
+        q[i] = p[i] * .5 + (p[i - 1] + p[i + 1]) * .25
+        ok = np.min([grid.at(q[i] * t + p[i + j] * (1 - t)) for j in (-1, 1) for t in (.25, .5, .75, 1)], axis=0) >= room
+        p[i[ok]] = q[i[ok]]
+    return p
+
+
+def build_grids(src):
+    grids, areas, sections = {}, [], {}
+    for a in BOAT_AREAS:
+        box = a["box"]
+        frame = shapely.box(*box)
+        if a["id"] == "sea":
+            # the limits come as one polygon in Overture; SLA draws the same line with Malaysia
+            water = src.limits.intersection(frame)
+            blocked = [q.intersection(frame) for q in (src.land, src.abroad, src.coast, src.reef, src.shallow, src.built, src.boundary.buffer(10))]
+            blocked += [shapely.Point(x, y).buffer(r) for x, y, r in BOAT_PROHIBITED.values()]
+        else:
+            near = [q for q in src.water if q.intersects(frame)]
+            water = union(near).intersection(frame)
+            if a.get("activity"):
+                # URA leaves gaps under bridges, and the two surveys differ by a few metres
+                water = water.buffer(.5).intersection(src.activity.buffer(40))
+            blocked = [src.built.intersection(frame)]
+        g = Grid(box, a["cell"]).fill(water, blocked, a["seeds"])
+        km2 = round(float((g.m > 0).sum()) * a["cell"] ** 2 / 1e6, 2)
+        grids[a["id"]] = g
+        units = np.rint(g.m / STEP).astype(int)
+        key = f"m{len(areas)}"
+        sections[key] = ("u1", (np.diff(units, axis=0, prepend=0) & 255).ravel())
+        areas.append(dict(id=a["id"], name=a["name"], boat=a["boat"], x0=g.x0, y1=g.y1, cell=g.cell, w=g.w, h=g.h, km2=km2))
+        print(a["id"], g.w, g.h, km2, "km2", flush=True)
+
+    return grids, areas, sections
+
+
+def plan(src, grids):
+    coarse, places = {k: g.every(2) for k, g in grids.items()}, []
+    for p in BOAT_PLACES:
+        g = coarse[p["area"]]
+        (px, py), = shapely.get_coordinates(project(np.array([shapely.Point(*p["at"])])))
+        i, j = g.nearest(px, py, p["room"])
+        x, y = g.x0 + j * g.cell, g.y1 - i * g.cell
+        places.append(dict(id=p["id"], name=p["name"], area=p["area"], x=round(x), y=round(y), moved=round(float(np.hypot(x - px, y - py)))))
+    at = {p["id"]: (p["x"], p["y"]) for p in places}
+    ferries = collections.defaultdict(list)
+    for n, q in src.ferries:
+        ferries[n].append(q)
+    routes = []
+    for r in BOAT_ROUTES:
+        g, room = grids[r["area"]], r["room"]
+        legs, stops, d = [], [], 0.0
+        for a, b, *mapped in r["legs"]:
+            guide = union(ferries[mapped[0]]) if mapped else None
+            if mapped and guide.is_empty:
+                raise RuntimeError(f"ferry line missing: {mapped[0]}")
+            leg = smooth(g, coarse[r["area"]].path(at[a], at[b], room, guide), room, r["step"])
+            if not stops:
+                stops.append([a, 0])
+            d += float(np.hypot(*np.diff(leg, axis=0).T).sum())
+            stops.append([b, round(d)])
+            legs.append(leg if not legs else leg[1:])
+        line = np.vstack(legs)
+        worst = float(g.at(resample(line, 1)).min())
+        if worst < HULL:
+            raise RuntimeError(f"{r["id"]} leaves the water: {worst:.1f} m near {resample(line, 1)[g.at(resample(line, 1)).argmin()].round()}")
+        routes.append(dict(id=r["id"], name=r["name"], note=r["note"], area=r["area"], boat=r["boat"], mapped=any(len(l) > 2 for l in r["legs"]),
+                           km=round(d / 1000, 1), clear=round(worst, 1), stops=stops, line=np.rint(line * 2).astype(int).ravel().tolist()))
+        print(r["id"], round(d / 1000, 1), "km, least clearance", round(worst, 1), "m", flush=True)
+    return places, routes
+
+
+def main():
+    src = Sources()
+    grids, areas, sections = build_grids(src)
+    places, routes = plan(src, grids)
+    (OUT / "waters.json").write_text(json.dumps(dict(step=STEP, areas=areas, places=places, routes=routes), separators=(",", ":")))
+    (OUT / "waters.bin").write_bytes(pack(sections))
+    print("waters.bin", (OUT / "waters.bin").stat().st_size // 1000, "KB")
+
+
+if __name__ == "__main__":
+    main()
