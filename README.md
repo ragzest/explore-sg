@@ -26,7 +26,7 @@ Import the repository at [vercel.com/new](https://vercel.com/new). `vercel.json`
 
 Drag to move, scroll to zoom, right-drag to turn, double-click to go closer. Press `/` to search. Click any building for its details.
 
-Pick **Bicycle** or **Car** on the left to travel at street level. Arrow keys or WASD move, `C` changes between the seat and the view from behind, `T` turns round, `H` sounds the bell or horn, `Shift` goes faster on the bicycle, `Esc` opens the menu with the time of day, and `M` goes back to the map.
+Pick **Bicycle**, **Electric scooter** or **Car** on the left to travel at street level. Arrow keys or WASD move, `C` changes between the seat and the view from behind, `T` turns round, `B` sounds the bell or horn, `Shift` goes faster on the bicycle, `Esc` opens the menu with the time of day, and `M` goes back to the map.
 
 ## More
 

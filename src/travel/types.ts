@@ -127,6 +127,8 @@ export interface TravelMode {
   id: string; name: string;
   /** Key in src/ui/icons.tsx. */
   icon: string;
+  /** What B sounds, for the key hints. 'horn' when left out. */
+  horn?: string;
   body: Body; eyes: Eyes;
   /** Where to begin when the camera is too far out to mean one place. */
   home: Pose;
