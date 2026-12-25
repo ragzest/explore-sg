@@ -10,13 +10,14 @@ import shapely
 import shapely.geometry
 
 from common import OUT_LAND, data_gov, open_data, publish, scene
+from build import load, name_of
 from container import unpack
 
 HABITAT = "d_18bcfe0a1b8c77f9b4493cef72ffd717"
 STEP = 9
 REACH = 22                    # how far a survey polygon may lie from the drawn edge
 # Keep in step with src/city/shore/index.ts
-BUND, ROCKS, BEACH, WALL, BANK, PROMENADE = range(1, 7)
+BUND, ROCKS, BEACH, WALL, BANK, PROMENADE, CANAL = range(1, 8)
 SOFT = 0                      # mangrove and mud: no edge at all
 KIND = {"Rock Bund": BUND, "Coral on Rock Bund": BUND, "Rocky Shore": ROCKS, "Sandy Beach": BEACH, "Mangrove": SOFT}
 # Lie in front of or behind an edge, so they only count where nothing above is near
@@ -58,6 +59,29 @@ def walk(shape, wet_side):
     return np.concatenate(rows)
 
 
+def canals(water, lakes, mangrove):
+    """Steps along both sides of the mapped concrete canals and wide drains, without the places where a road or path crosses."""
+    t, g = load("water", ["class", "names", "geometry"])
+    own = shapely.union_all([q for r, q in zip(t.to_pylist(), g) if r["class"] in ("canal", "drain") and q.geom_type.endswith("Polygon")
+                              and not (name_of(r["names"]) or "").startswith("Selat")])         # a tidal strait, mapped as a canal
+    rows = walk(shapely.intersection(own.buffer(.5), water), -1)
+    at = shapely.points(rows[:, :2])
+    out = shapely.points(rows[:, 0] - 3 * np.sin(rows[:, 2]), rows[:, 1] - 3 * np.cos(rows[:, 2]))
+    t, g = load("segment", ["subtype", "class", "geometry"])
+    kinds = np.array([r["class"] or "" for r in t.to_pylist()])
+    road = np.array([r["subtype"] == "road" for r in t.to_pylist()])
+    clear = np.where(np.isin(kinds, ["motorway", "trunk", "primary", "secondary"]), 13, np.where(np.isin(kinds, ["footway", "path", "cycleway", "steps", "pedestrian"]), 5.5, 9))
+    crosses = np.zeros(len(rows), bool)
+    shapely.prepare([own, water])
+    for d in np.unique(clear):
+        # only roads that go over the water: one that runs beside a canal needs the railing most
+        lines = g[road & (clear == d)]
+        lines = lines[shapely.intersects(own, lines)]
+        i = shapely.STRtree(shapely.intersection(lines, own)).query(at, predicate="dwithin", distance=d)[0]
+        crosses[i] = True
+    return rows[~crosses & ~shapely.contains(water, out) & ~shapely.dwithin(lakes, at, 3) & ~shapely.dwithin(mangrove, at, 25)]
+
+
 def main():
     path, date = data_gov(HABITAT, "coastal_habitat.geojson")
     rows = [f for f in json.loads(path.read_text())["features"] if f["geometry"] and f["properties"]["HABITAT_TYPE"] in KIND | WEAK]
@@ -89,11 +113,12 @@ def main():
     dry = shapely.contains(ground[0], out) & ~shapely.contains(ground[5], out)
     bank_kind = np.where(shapely.contains(MARINA, b), PROMENADE, BANK)
 
-    rows = np.concatenate([coast, bank[dry]])
-    kind = np.concatenate([kind, bank_kind[dry]])
+    sides = canals(ground[5], lakes, shapely.union_all(shapely.make_valid(shapes[np.array(names) == "Mangrove"])))
+    rows = np.concatenate([coast, bank[dry], sides])
+    kind = np.concatenate([kind, bank_kind[dry], np.full(len(sides), CANAL)])
     keep = kind != SOFT
     rows, kind = rows[keep], kind[keep]
-    for k, n in zip("bund rocks beach wall bank promenade".split(), np.bincount(kind, minlength=7)[1:]):
+    for k, n in zip("bund rocks beach wall bank promenade canal".split(), np.bincount(kind, minlength=8)[1:]):
         print(f"  {k}: {n * STEP / 1000:.0f} km")
     lat, lon = zip(*[(c[1], c[2]) for c in CHECKS])
     publish(
@@ -101,7 +126,7 @@ def main():
         sources=[open_data("Coastal habitat map", "National Parks Board", HABITAT, date),
                  dict(name="Land and water outlines", publisher="OpenStreetMap contributors, through Overture Maps", url="https://overturemaps.org", licence="ODbL 1.0", date="2026-12-16")],
         measured="where the coast is rock wall, natural rock, beach or mangrove",
-        estimated="the shape of each rock, wall heights, foam, and sea walls where the survey says nothing",
+        estimated="the shape of each rock, wall heights, foam, canal walls and railings, and sea walls where the survey says nothing",
         stands="any",
         checks=[dict(name=n, lat=a, lon=o, within=200, url=f"https://www.openstreetmap.org/#map=17/{a}/{o}") for n, a, o in CHECKS])
 
