@@ -12,6 +12,8 @@ import { VEHICLES, type Vehicle } from './vehicles';
 
 // Keep in step with pipeline/city/airport.py
 const PLANES: Plane[] = ['narrow', 'wide', 'super', 'freighter', 'prop', 'jet', 'light'], SERVICE: Vehicle[] = ['tug', 'belt', 'dollies', 'catering', 'fuel', 'power', 'stairs', 'loader'], FIRST = 10;
+/** On a road trip nothing on the ground is drawn beyond this. Aircraft in the air pass overhead, so near ones stay. */
+const RIDING = 8000, OVERHEAD = 4000;
 /** Where the detail of aircraft drops, and where vehicles and everything else stop. */
 const NEAR = 150, MIDDLE = 700, FAR = 6000, CREW = 900;
 /** Moving aircraft, in turn around each loop. */
@@ -98,7 +100,7 @@ const open: Open = async (city) => {
   /** Spots of each block in the scene. A block that was freed has lost its parent. */
   const shown = new Map<THREE.Object3D, { spots: Spot[]; tones: ArrayLike<number> }>();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), turn = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), size = new THREE.Vector3(1, 1, 1), last = new THREE.Vector3(1e9, 0, 0);
-  let lift = 0, blocks = -1, still: number[] = [], flying = false;
+  let lift = 0, blocks = -1, still: number[] = [], flying = false, away = false;
 
   const draw = (kind: number, x: number, y: number, up: number, heading: number, pitch: number, colour: THREE.Color, scale = 1) => {
     const d = Math.hypot(x - city.eye.x, y + city.eye.z, up - city.eye.y), k = city.lite ? 0.6 : 1;
@@ -117,12 +119,13 @@ const open: Open = async (city) => {
     still = sets.map((s) => s.mesh.count);
   };
   const moving = (time: number) => {
-    let n = 0;
+    let n = 0, seen = false;
     loops.forEach((l: Timetable, j) => {
       for (let i = 0; i < l.count; i++) {
         const at = place(l, time, i), kind = PLANES.indexOf(MOVING[j][i % MOVING[j].length]);
         // In the air the height counts from the runway, not from the ground below
-        const low = city.ground(at.x, at.y), up = low + (city.ground(l.x, l.y) - low) * Math.min(1, at.up / 60) + at.up, near = Math.hypot(at.x - city.eye.x, at.y + city.eye.z) < 11000;
+        const low = city.ground(at.x, at.y), up = low + (city.ground(l.x, l.y) - low) * Math.min(1, at.up / 60) + at.up, near = Math.hypot(at.x - city.eye.x, at.y + city.eye.z) < (away ? OVERHEAD : 11000);
+        seen ||= near;
         if (near) draw(kind, at.x, at.y, up, at.heading, at.pitch, TAILS[(i * 5 + j * 3) % TAILS.length], at.fade);
         const half = LENGTH[kind] / 2, tall = TALL[kind];
         for (const [k, forward, height] of [[10, half * 0.8, tall * 0.18], [11, 0, tall * 0.55], [12, -half, tall * 0.4]]) {
@@ -132,6 +135,7 @@ const open: Open = async (city) => {
       }
     });
     where.setXYZ(n, BEACON[0], city.ground(BEACON[0], BEACON[1]) + BEACON[2], -BEACON[1]); what.setXY(n, 13, 0);
+    shine.visible = seen || !away;
     where.needsUpdate = what.needsUpdate = true;
   };
 
@@ -141,8 +145,14 @@ const open: Open = async (city) => {
     tick(_, time) {
       for (const g of shown.keys()) if (!g.parent && blocks >= 0) shown.delete(g);
       const eye = city.eye;
-      ground.glow.visible = city.night > 0.02;
-      for (const o of ground.root.children) if (o.userData.reach) { const b = (o as THREE.Mesh).geometry.boundingSphere!; o.visible = Math.hypot(o.position.x - eye.x, o.position.z - eye.z, eye.y) - b.radius < o.userData.reach; }
+      let here = false;
+      for (const o of ground.root.children) if (o !== ground.glow) {
+        const b = (o as THREE.Mesh).geometry.boundingSphere!, d = Math.hypot(o.position.x - eye.x, o.position.z - eye.z, eye.y) - b.radius;
+        o.visible = d < Math.min(o.userData.reach ?? Infinity, city.riding ? RIDING : Infinity);
+        here ||= d < RIDING;
+      }
+      away = city.riding && !here;
+      ground.glow.visible = city.night > 0.02 && !away;
       arms.visible = Math.hypot(arms.position.x - eye.x, arms.position.z - eye.z, eye.y) < 5000;
       cab.visible = Math.hypot(cab.position.x - eye.x, cab.position.z - eye.z, eye.y) < 5000;
       const fly = loops.some((l) => Math.hypot(l.x - eye.x, l.y + eye.z, eye.y) < 14000), changed = shown.size !== blocks || lift !== U.uLift.value || last.distanceToSquared(eye) > 900 || fly !== flying;
