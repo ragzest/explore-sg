@@ -80,6 +80,8 @@ A building's type comes from its OSM tag first. Without one, the zone it stands 
 
 `pipeline/styles.py` then picks one of 21 facade styles from the records: HDB generation from flat model and completion year, shophouse from URA's conserved buildings, and so on. A style changes how a building is drawn, never its outline or height. OSM wall and roof colours are used where mapped (about 2,700 walls and 17,400 roofs); other colours are invented.
 
+Condominiums, offices, hotels, malls and factories each have five wall designs, in `src/engine/facades-city.ts`. **Which one a building gets is made up**: no open dataset records it. Neighbouring towers of similar height are treated as one estate and share a design (`kin()` in `src/engine/solids.ts`).
+
 Public roads that run through a building are left open: the building starts 5.5 m above them.
 
 ## Navigable water
@@ -95,6 +97,8 @@ Public roads that run through a building are left open: the building starts 5.5 
 Four guided routes follow ferry lines mapped in OpenStreetMap. The two Marina Bay routes are planned through the widest water between real boarding points, so they are close to what the river boats do but are not an operator's published track.
 
 There is no open depth chart, fairway or anchorage data in these sources, so depth is inferred from habitats only. This is for exploring, **not for navigation**.
+
+**The colour of the water** comes from `public/data/shore.webp`, made by `pipeline/shoremap.py` on a 40 m grid. It holds the distance to land, the reefs, flats and beaches of the NParks coastal habitat map, and how muddy the water is. Mud is an estimate: more behind the Causeway and beside mangroves and mudflats. Wide inland water is drawn as a clear reservoir, narrow water as a silty river or canal. Wave size, and the lamps that shine on the water at night, are made up, though the lamps only appear where there are buildings.
 
 **Ships and other boats are invented.** Ships lie in nine real anchorages of the port. Their positions were read from extracts of the Port Regulations and MPA's port information, and `BOAT_ANCHORAGES` replaces each outline with a circle, so the edges are estimates. Which ships are there, and how many, is made up. Their hulls are cut out of the water map, so no boat or route passes through one. Other boats keep to starboard of the guided routes and turn back where the water is too narrow to pass.
 
@@ -121,6 +125,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r pipeline/requirements.txt
 python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
+python pipeline/shoremap.py           # about 10 s, must follow build.py
 python pipeline/waters.py             # about 60 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py

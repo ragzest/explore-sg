@@ -80,6 +80,21 @@ def field(rows, name):
     return np.array([float(r[name] or 0) for r in rows])
 
 
+def signals():
+    """Every traffic light: position, kind, the way it faces, its junction and the phase it runs in."""
+    rows, g = geojson("lta_signal")
+    kind = np.array([SIGNALS.get(r["TYP_NAM"], -1) for r in rows])
+    keep = kind >= 0
+    xy, kind = shapely.get_coordinates(g)[keep], kind[keep]
+    face = unit(field(rows, "BEARG_NUM")[keep] - np.where(np.isin(kind, list(QUARTER_SIGNAL)), 90, 0))
+    junction = groups(xy, 32)
+    first = np.zeros((junction.max() + 1, 2))
+    for i in np.flatnonzero(kind == 0)[::-1]:
+        first[junction[i]] = face[i]
+    phase = (np.abs((face * first[junction]).sum(1)) < 0.7).astype(int)
+    return xy, kind, face, junction % 65521, phase
+
+
 def main():
     ps = [p for p in pieces() if p["cls"] <= 6 and not p["tunnel"]]
     main_roads, any_road = Near([p for p in ps if p["cls"] <= 5]), Near(ps)
@@ -111,16 +126,7 @@ def main():
     out["l"] = dict(xy=xy, turn=turn(to), kind=kind, up=up(xy))
 
     # Traffic lights: one post for the lights that stand together, an arm for those that hang over the road
-    rows, g = geojson("lta_signal")
-    kind = np.array([SIGNALS.get(r["TYP_NAM"], -1) for r in rows])
-    keep = kind >= 0
-    xy, kind = shapely.get_coordinates(g)[keep], kind[keep]
-    face = unit(field(rows, "BEARG_NUM")[keep] - np.where(np.isin(kind, list(QUARTER_SIGNAL)), 90, 0))
-    junction = groups(xy, 32)
-    first = np.zeros((junction.max() + 1, 2))
-    for i in np.flatnonzero(kind == 0)[::-1]:
-        first[junction[i]] = face[i]
-    phase = (np.abs((face * first[junction]).sum(1)) < 0.7).astype(int)
+    xy, kind, face, junction, phase = signals()
     row, _, way, foot = main_roads(xy, 25)
     # Overhead lights hang from a post on the left of their traffic
     out_ = xy - foot
@@ -132,7 +138,7 @@ def main():
         spots = shapely.get_coordinates(posts.geometries[near])
         spots = spots[np.hypot(*(spots - xy[i]).T) > 1.5] if len(spots) else spots
         base[i] = spots[np.hypot(*(spots - xy[i]).T).argmin()] if len(spots) else xy[i] + away[i] * 4
-    out["s"] = dict(xy=xy, base=base, turn=turn(face), kind=kind, phase=phase, group=junction % 65521, up=up(xy))
+    out["s"] = dict(xy=xy, base=base, turn=turn(face), kind=kind, phase=phase, group=junction, up=up(xy))
 
     # Signs. Those within half a metre share a post and are stacked, the largest number of the code lowest
     rows, g = geojson("lta_sign")

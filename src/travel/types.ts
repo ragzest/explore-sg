@@ -103,6 +103,9 @@ export interface Model {
 }
 export interface Sound { update(m: Motion): void; horn?(): void; stop(): void }
 
+/** Where sound goes. The same object for as long as the page has one AudioContext. */
+export interface Speaker { readonly audio: AudioContext; readonly out: AudioNode }
+
 export type View = 'third' | 'first';
 export interface Eyes {
   /** Third person: metres behind, metres up, and how far ahead of the craft to look. */
