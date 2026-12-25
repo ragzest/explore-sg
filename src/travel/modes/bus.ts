@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { BusTrip } from '../../data/bus';
 import { boardNear, busNetwork, busTunnels, tripRoute } from '../busroute';
 import { F, NetworkCourse, network } from '../network';
-import { bar, beam, box, glow, mesh, paint, plate } from '../parts';
+import { bar, beam, box, fuse, glow, mesh, paint, plate } from '../parts';
 import { engineSound, hiss } from '../sounds';
 import type { Model, Sound, TravelMode } from '../types';
 
@@ -34,9 +34,9 @@ function display(w: number, h: number, draw: () => string, px = 512) {
 
 function wheel() {
   const g = new THREE.Group(), spin = new THREE.Group();
-  spin.add(mesh(new THREE.CylinderGeometry(R, R, 0.3, 28).rotateZ(Math.PI / 2), paint('#17191b')), mesh(new THREE.CylinderGeometry(R * 0.6, R * 0.6, 0.31, 24).rotateZ(Math.PI / 2), paint('#a9afb3', { shininess: 70 })));
+  spin.add(mesh(new THREE.CylinderGeometry(R, R, 0.3, 28).rotateZ(Math.PI / 2), paint('#17191b')), mesh(new THREE.CylinderGeometry(R * 0.6, R * 0.6, 0.31, 24).rotateZ(Math.PI / 2), paint('#a9afb3')));
   for (let i = 0; i < 8; i++) spin.add(box(0.33, 0.05, 0.05, paint('#4d5357'), 0, Math.cos((i * Math.PI) / 4) * R * 0.4, Math.sin((i * Math.PI) / 4) * R * 0.4));
-  g.add(spin);
+  g.add(fuse(spin));
   return { g, spin };
 }
 
@@ -50,7 +50,7 @@ function shell(w: number, l: number, h: number, r: number, m: THREE.Material, y:
 interface Door { leaves: [THREE.Object3D, number][] }
 
 function model(): Model {
-  const root = new THREE.Group(), body = paint(GREEN, { shininess: 70, specular: '#55664c' }), dark = paint('#1d2225', { shininess: 60 }), white = paint('#eef1ec', { shininess: 60 });
+  const root = new THREE.Group(), coat = { shininess: 65, specular: '#4a524a' }, body = paint(GREEN, coat), dark = paint('#1d2225', coat), white = paint('#eef1ec', coat);
   const glassMat = paint('#1f2b31', { shininess: 150, specular: '#a9c0cb', emissive: '#ffdf9e', emissiveIntensity: 0 });
   // Lower body, windows, belt between the decks, windows, roof. The glass sits a hand's width in.
   root.add(shell(W, L, 0.93, 0.28, body, 0.3), shell(W - 0.05, L - 0.05, 1.02, 0.28, glassMat, 1.2), shell(W, L, 0.5, 0.28, body, 2.2), shell(W - 0.05, L - 0.05, 1.1, 0.28, glassMat, 2.68), shell(W, L, 0.36, 0.34, body, 3.76), shell(W - 0.3, L - 0.4, 0.14, 0.3, white, 4.1));
@@ -89,7 +89,7 @@ function model(): Model {
       const leaf = new THREE.Group();
       leaf.add(box(0.035, 1.84, wide / 2 - 0.02, pane, 0, 0, 0));
       for (const e of [1, -1]) leaf.add(box(0.045, 1.86, 0.045, dark, 0, 0, e * (wide / 4 - 0.03)), box(0.045, 0.05, wide / 2, dark, 0, e * 0.91, 0));
-      leaf.position.set(-W / 2 - 0.03, 1.34, z + (s * wide) / 4);
+      fuse(leaf); leaf.position.set(-W / 2 - 0.03, 1.34, z + (s * wide) / 4);
       root.add(leaf); leaves.push([leaf, s * wide * 0.46]);
     }
     doors.push({ leaves });
@@ -102,6 +102,10 @@ function model(): Model {
     return w;
   });
   const light = beam(11, 28), light2 = light.clone();
+  // What never moves becomes one mesh per kind of surface
+  const loose = new Set<THREE.Object3D>([...wheels.map((w) => w.g), ...doors.flatMap((d) => d.leaves.map(([o]) => o))]), fixed = new THREE.Group();
+  fixed.add(...root.children.filter((o) => !loose.has(o)));
+  root.add(fuse(fixed, [glassMat, tails, ...[face, side, rear].map((d) => d.o.material)]));
   light.position.z -= L / 2; light2.position.z -= L / 2;
   // The camera looks along the roof, so the pool of light must hide behind the bus
   (light.material as THREE.Material).depthTest = true;
@@ -120,7 +124,9 @@ function model(): Model {
   cockpit.add(bar({ x: -a, y: 2.98, z: f + 0.2 }, { x: a, y: 2.98, z: f + 0.2 }, 0.022, rail));
   const parts: THREE.BufferGeometry[] = [];
   for (const x of [-0.92, -0.47, 0.47, 0.92]) for (let z = -3.55; z < 5; z += 0.86) parts.push(new THREE.BoxGeometry(0.41, 0.09, 0.42).translate(x, DECK + 0.44, z), new THREE.BoxGeometry(0.41, 0.66, 0.07).rotateX(0.13).translate(x, DECK + 0.78, z + 0.25));
-  cockpit.add(new THREE.Mesh(mergeGeometries(parts), seatMat), light2);
+  cockpit.add(new THREE.Mesh(mergeGeometries(parts), seatMat));
+  fuse(cockpit);
+  cockpit.add(light2);
 
   let open = 0, seen = -1;
   return {

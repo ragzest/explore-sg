@@ -240,7 +240,9 @@ export class Travel {
     c.side += (c.speed * turn - c.side) * k;
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
     c.x = q.x; c.y = q.y; c.heading = q.heading;
-    this.tracked = this.course?.track?.(q, q.level) ?? false;
+    // The course knows roads by their middle line, and an outer lane can be far from it
+    const { side } = g.path.below(g.s);
+    this.tracked = this.course?.track?.({ x: q.x + Math.cos(q.heading) * side, y: q.y - Math.sin(q.heading) * side, heading: q.heading }, q.level) ?? false;
     this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined, limitGuess: g.path.route.limitGuess };
   }
 
@@ -363,7 +365,9 @@ export class Travel {
     }
     if (!near) return false;
     const p = line(g.s - back), b = g.path.below(g.s - back), w = b.cover === 255 ? 0 : b.cover === RAMP ? Math.min(1, b.down / 3) : 1;
-    pos.x += (p.x - pos.x) * w; pos.z += (-p.y - pos.z) * w;
+    // From nearer the middle of the road, clear of the wall beside the lane
+    const l = Math.hypot(bus.x - p.x, bus.y - p.y) || 1, inward = back > 0 ? b.side * 0.7 / l : 0, x = p.x + (bus.y - p.y) * inward, y = p.y - (bus.x - p.x) * inward;
+    pos.x += (x - pos.x) * w; pos.z += (-y - pos.z) * w;
     pos.y = Math.max(Math.min(pos.y, most), this.host.ground(pos.x, -pos.z) - b.down + 0.7);
     return true;
   }

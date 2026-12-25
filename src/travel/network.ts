@@ -337,7 +337,8 @@ export class NetworkCourse implements Course {
     const n = nearest(this.now, at.x, at.y), far = 14 + (speed * speed) / (body.brake * 0.6), nose = body.length / 2 + 0.6, need = (speed * speed) / (2 * body.brake * 0.75);
     let e = this.now, way = n.dx * Math.sin(at.heading) + n.dy * Math.cos(at.heading) >= 0 ? 1 : -1, s = n.at, gone = 0;
     const seen = new Set([e]);
-    for (let k = 0; k < 6; k++) {
+    // Junctions are mapped with many short pieces
+    for (let k = 0; k < 24; k++) {
       const len = e.d[e.d.length - 1];
       let best = Infinity;
       if (e.cls <= 6) for (const q of stops(e) ?? []) {
