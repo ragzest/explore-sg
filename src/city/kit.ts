@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { raised } from '../engine/materials';
 import type { Spot } from './types';
 
+export { shiny } from '../engine/reflect';
+
 const depth = raised(new THREE.MeshDepthMaterial());
 const UP = new THREE.Vector3(0, 1, 0);
 
