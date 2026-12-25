@@ -15,7 +15,7 @@ const CULL = `if (uShow[int(aInfo.x + .5)] < .5) gl_Position = vec4(0., 0., 2., 
 const VERT_PARS = /* glsl */ `
   attribute vec4 aInfo, aWall, aStyle, aTone; attribute vec2 aSpan;
   uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind, uGlass; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[6];
-  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec3 vMeta; varying float vSpan;
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan;
   vec3 ramp(float t){ t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(uRamp[i], uRamp[i+1], t - float(i)); }`;
 
 const VERT = /* glsl */ `
@@ -30,13 +30,13 @@ const VERT = /* glsl */ `
     else d = uSourceCol[int(aInfo.w + .5)];
     c = mix(c, d, uData);
   }
-  vBase = c; vStyle = aStyle; vMeta = vec3(aInfo.x, aInfo.y, aSpan.y); vSpan = aSpan.x;
+  vBase = c; vStyle = aStyle; vMeta = vec4(aInfo.x, aInfo.y, aSpan.y, aTone.w); vSpan = aSpan.x;
   vW = vec4(aWall.x, position.y - aWall.w, aWall.y, aWall.z);
   vWorldN = normal; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`;
 
 const FRAG_PARS = /* glsl */ `
   uniform float uNight, uData, uGlass, uLift; uniform vec3 uSky, uAccent[8], uSunDir; uniform sampler2D uSigns;
-  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec3 vMeta; varying float vSpan;
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan;
   // Results: emitted light, surface normal, direct sun, ambient light
   vec3 gGlow, gN; float gSun, gAo;
   // The ray, in wall axes: x along the wall, y up, z into the building. sR is towards the sun.
@@ -107,9 +107,9 @@ const FRAG_PARS = /* glsl */ `
     vec2 g = min(wide * size, 12.) / vec2(2048., 1800.);
     return textureGrad(uSigns, vec2(px_.x / 2048., 1. - px_.y / 1800.), vec2(g.x, 0.), vec2(0., g.y));
   }
-  /** What the shop in bay x of a wall sells, and a number from 0 to 1 of its own. Depends on the building, the way the wall faces and its length. In whole numbers, so that pipeline/city/shopfronts.py works out the same. */
+  /** What the shop in bay x of a wall sells, and a number from 0 to 1 of its own. Depends on the building, the number of the wall, the way it faces and its length. In whole numbers, so that pipeline/city/shopfronts.py works out the same. */
   float tradeOf(int st, float x, float seed, float bays, out float own){
-    int s = int(seed * 255. + .5), b = int(bays) + (vWorldN.x * .8 + vWorldN.z * .6 > 0. ? 7 : 0) + (vWorldN.z * .8 - vWorldN.x * .6 > 0. ? 16 : 0) + int(vSpan * 2. + .01) * 3, many = st == 13 ? 16 : 32, slot = (s * 13 + b * 5 + int(x) * (5 + s * 7 % 5 * 2) + many * 64) % many;
+    int s = int(seed * 255. + .5), b = int(bays) + (vWorldN.x * .8 + vWorldN.z * .6 > 0. ? 7 : 0) + (vWorldN.z * .8 - vWorldN.x * .6 > 0. ? 16 : 0) + int(vSpan * 2. + .01) * 3 + int(vMeta.w + .5) * 37 % 61, many = st == 13 ? 16 : 32, slot = (s * 13 + b * 5 + int(x) * (5 + s * 7 % 5 * 2) + many * 64) % many;
     own = (float((s * 37 + b * 11 + int(x) * 61 + 6464) % 101) + .5) / 101.;
     return float(slot + (st == 13 ? 32 : 0));
   }
