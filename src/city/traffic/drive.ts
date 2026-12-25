@@ -304,7 +304,7 @@ export class Traffic {
     for (const v of all) { v.gap = v.full = Infinity; v.lead = 0; this.pass(v); v.by = null; this.ahead(v); }
     for (let i = 0; i < all.length; i++) {
       const a = all[i], reach = AHEAD * a.step;
-      for (const o of others) if ((o.z === undefined || Math.abs(o.z - a.z) < 4) && Math.abs(o.x - a.x) + Math.abs(o.y - a.y) < reach * 1.4) this.behind(a, o, undefined, o.afoot || o.speed > 0.5 ? 0 : 5);
+      for (const o of others) if ((o.z === undefined || Math.abs(o.z - a.z) < 4) && Math.abs(o.x - a.x) + Math.abs(o.y - a.y) < reach * 1.4) this.behind(a, o, o.afoot ? 0.5 : undefined, o.afoot || o.speed > 0.5 ? 0 : 5);
       for (let j = i + 1; j < all.length; j++) {
         const b = all[j], d = Math.hypot(a.x - b.x, a.y - b.y);
         if (d > Math.max(reach, AHEAD * b.step) + 10 || Math.abs(a.z - b.z) > 4) continue;
