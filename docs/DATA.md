@@ -81,7 +81,9 @@ A building's type comes from its OSM tag first. Without one, the zone it stands 
 
 `pipeline/styles.py` then picks one of 21 facade styles from the records: HDB generation from flat model and completion year, shophouse from URA's conserved buildings, and so on. A style changes how a building is drawn, never its outline or height. OSM wall and roof colours are used where mapped (about 2,700 walls and 17,400 roofs); other colours are invented.
 
-Condominiums, offices, hotels, malls and factories each have five wall designs, in `src/engine/facades-city.ts`. **Which one a building gets is made up**: no open dataset records it. Neighbouring towers of similar height are treated as one estate and share a design (`kin()` in `src/engine/solids.ts`). Wall materials, rain stains, window grilles, doors, shutters and wall lamps are made up too.
+Condominiums, offices, hotels, malls and factories each have five wall designs, in `src/engine/facades-city.ts`. **Which one a building gets is made up**: no open dataset records it. Neighbouring towers of similar height are treated as one estate and share a design (`kin()` in `src/engine/solids.ts`). Wall materials, rain stains, window grilles, doors, shutters and wall lamps are made up too. The render and brick are scans of real walls, though not of walls in Singapore: [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) and [factory_brick](https://polyhaven.com/a/factory_brick) from Poly Haven, CC0 1.0.
+
+Low buildings without a type on record, such as kiosks, shelters and pump houses in parks, are drawn as one storey with a rendered, timber or glass front. Which front is made up.
 
 Public roads that run through a building are left open: the building starts 5.5 m above them.
 
