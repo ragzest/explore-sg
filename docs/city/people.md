@@ -10,6 +10,7 @@ Sixteen different people walk on Singapore's mapped footpaths, wait for the gree
 | Narrow strips in front of shophouses in the old town | The gap between LTA's kerb and the pillars, where it is at least 0.7 m wide | **Estimate**. The five-foot ways themselves are painted on flat walls, so nobody can stand in them |
 | Footbridges and their stairs | The decks and flights that the walkways part draws, tied to the nearest path within 6 m of their foot | Where a bridge is, is mapped. Its height and the way off it are an **estimate** |
 | Who sits on a bench | The benches of the furniture part. Four in ten places are taken by day | Where a bench stands is mapped, who sits there is invented |
+| Runners | About one in five of those who wear shorts and are on a quiet path, at about 2.6 m a second | Invented |
 | Which crossings have lights | LTA Traffic Signal Aspect: a pedestrian light within 7 m that faces along the crossing | Measured. The timing is the made-up one of `signals.ts` |
 | How busy a street is | Shops, food places and sights in Overture, MRT exits, bus stops and hawker centres, blurred over 45 m and 130 m | **Estimate.** From 1 person per 100 m on an ordinary path up to 50. Checked by eye only: there is no open count of people on foot |
 | Bodies, faces, hair, clothes | MakeHuman's base assets, CC0 | A mix of ages, builds and of Chinese, Malay, Indian and other looks, dressed for the heat. The shares and colours in `looks.ts` are a guess and not census figures |
@@ -41,5 +42,5 @@ Run `python pipeline/city/people.py` again after `streets.py`, `build.py`, `road
 ## Gaps
 
 - Nobody walks on the pavements of road bridges, uses underpasses or void decks, or goes in or out of a door.
-- There are no umbrellas, and nobody runs or uses a wheelchair or a pram.
+- There are no umbrellas, and nobody pushes a pram or uses a wheelchair or a pram.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

@@ -40,11 +40,23 @@ describe('people', () => {
       }
     }
   });
+  it('run with both feet off the ground between two steps', () => {
+    for (let n = 0; n < LOOKS.length; n++) {
+      if (!LOOKS[n].sport) continue;
+      const joints = jointsOf(casts[n >> 2], n % 4), { data, running, stride } = bake(joints), low: number[] = [];
+      expect(running / stride).toBeGreaterThan(1.25); expect(running / stride).toBeLessThan(2.2);
+      for (let row = CLIPS.run.from; row < ROWS; row++) {
+        const y = (bone: string, x: number, h: number, z: number) => { const o = (row * WIDTH + BONES.indexOf(bone) * 3 + 0) * 4 + 4; return data[o] * x + data[o + 1] * h + data[o + 2] * z + data[o + 3]; };
+        low.push(Math.min(...['L', 'R'].flatMap((s) => { const a = joints[BONES.indexOf(`foot.${s}`)], b = joints[BONES.indexOf(`toe.${s}`)]; return [y(`foot.${s}`, a.x, 0, a.z), y(`foot.${s}`, b.x, 0, b.z)]; })));
+      }
+      expect(Math.min(...low)).toBeGreaterThan(-0.01); expect(Math.max(...low)).toBeGreaterThan(0.03); expect(Math.max(...low)).toBeLessThan(0.2);
+    }
+  });
   it('sit on a seat with their feet on the floor', () => {
     for (let n = 0; n < LOOKS.length; n++) {
       if (LOOKS[n].child) continue;
       const joints = jointsOf(casts[n >> 2], n % 4), { data } = bake(joints);
-      for (let row = CLIPS.sit.from; row < ROWS; row++) {
+      for (let row = CLIPS.sit.from; row < CLIPS.run.from; row++) {
         const at = (bone: string, p: THREE.Vector3) => { const o = (row * WIDTH + BONES.indexOf(bone) * 3) * 4, r = (k: number) => data[o + k * 4] * p.x + data[o + k * 4 + 1] * p.y + data[o + k * 4 + 2] * p.z + data[o + k * 4 + 3]; return new THREE.Vector3(r(0), r(1), r(2)); };
         const hip = joints[BONES.indexOf('upperLeg.R')], knee = joints[BONES.indexOf('lowerLeg.R')], foot = joints[BONES.indexOf('foot.R')], hand = joints[BONES.indexOf('hand.L')];
         expect(at('upperLeg.R', hip).y).toBeGreaterThan(SEAT + 0.03); expect(at('upperLeg.R', hip).y).toBeLessThan(SEAT + 0.16);

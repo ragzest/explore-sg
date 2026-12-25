@@ -133,7 +133,7 @@ export function mayCross(e: Path, time: number, speed: number) {
 
 export interface Walker {
   look: number; x: number; y: number; /** Metres above the ground, on a footbridge. */ up: number; heading: number; /** Metres a second right now, and at an easy walk. */ speed: number; pace: number;
-  /** Share of the stride, 0 to 1. */ phase: number; /** Looks at a phone. */ phone: boolean; tall: number;
+  /** Share of the stride, 0 to 1. */ phase: number; /** Looks at a phone. */ phone: boolean; /** Out for a run. */ runs: boolean; /** Carries the bag that belongs to the looks. */ bag: boolean; tall: number;
   /** Numbers from 0 to 1 that pick colours. */ top: number; bottom: number; skin: number;
   e: Path; way: 1 | -1; s: number; /** Metres left of the middle of the path. */ off: number; lane: number; next: Path | null;
   /** Stands here and does not walk. */ still: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
@@ -294,9 +294,12 @@ export class Crowd {
     // Children do not walk alone
     const child = LOOKS[look].child, pal = child || this.random() < 0.28;
     if (child) look = index.get(LOOKS[look].with[Math.floor(this.random() * LOOKS[look].with.length)])!;
-    const still = !child && e.busy > 2 && e.room > 0.45 && s > 2 && s < e.long - 2 && Math.max(e.left, e.right) > 0.5 && this.random() < 0.13, one = this.person(look, e, s, way, still);
+    // Some run, in clothes for it, where there is room and few people
+    const runs = !child && LOOKS[look].sport && e.kind === K.PATH && !e.up && e.busy < 3 && this.random() < 0.22;
+    const still = !runs && !child && e.busy > 2 && e.room > 0.45 && s > 2 && s < e.long - 2 && Math.max(e.left, e.right) > 0.5 && this.random() < 0.13, one = this.person(look, e, s, way, still);
+    if (runs) { one.runs = true; one.phone = one.bag = false; one.pace *= 1.95; one.speed = one.pace; }
     this.all.push(one);
-    if (!pal || still) return;
+    if (!pal || still || runs) return;
     const kin = LOOKS[look].with, other = child ? (this.random() < 0.5 ? index.get('boy')! : index.get('girl')!) : index.get(kin[Math.floor(this.random() * kin.length)])!;
     const two = this.person(other, e, s, way, false);
     two.lead = one; two.phone = false; one.phone = false;
@@ -309,7 +312,7 @@ export class Crowd {
   private person(look: number, e: Path, s: number, way: 1 | -1, still: boolean): Walker {
     const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = this.lane(e, s, way, lane * e.room), p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
     const w: Walker = {
-      look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, up: p.up, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(),
+      look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, up: p.up, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(), runs: false, bag: r() < 0.65,
       phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
     };
     w.px = w.x; w.py = w.y; w.next = this.choose(w);
@@ -358,14 +361,15 @@ export class Crowd {
       let lane = w.lane * (w.waiting ? w.e.room + 0.5 : w.e.room);
       const hx = Math.sin(w.heading), hy = Math.cos(w.heading);
       let i = n;
-      while (i > 0 && w.x - row[i - 1].x < 1.8) i--;
-      for (; i < row.length && row[i].x - w.x < 1.8; i++) {
+      const see = w.runs ? 3.2 : 1.8;
+      while (i > 0 && w.x - row[i - 1].x < see) i--;
+      for (; i < row.length && row[i].x - w.x < see; i++) {
         const o = row[i];
         if (o === w || o.lead === w || Math.abs(o.up - w.up) > LEVEL) continue;
         const vx = o.x - w.x, vy = o.y - w.y;
-        if (vy > 1.8 || vy < -1.8) continue;
+        if (vy > see || vy < -see) continue;
         const f = vx * hx + vy * hy, side = vx * hy - vy * hx;
-        if (f < 0.05 || f > 1.7 || Math.abs(side) > 0.55) continue;
+        if (f < 0.05 || f > see - 0.1 || Math.abs(side) > 0.55) continue;
         lane += (side > 0 ? 1 : -1) * 0.7 * (1.2 - Math.abs(side));
         if (f < 0.75) want = Math.min(want, Math.max(0.25, o.speed * 0.8));
       }
@@ -385,10 +389,10 @@ export class Crowd {
         if (c.speed > 0.4 && Math.abs(vx * s + vy * k) < c.l / 2 + 0.3 + c.speed * 0.5 && Math.abs(vx * k - vy * s) < c.w / 2 + 0.4) want = 0;
       }
       // Around posts, trees and bins, well before reaching them
-      const to = w.s + w.way * 1.8, from = w.s - w.way * 0.3, v = free(w.e, Math.min(from, to), Math.max(from, to), lane * w.way), aside = Number.isNaN(v) ? free(w.e, w.s - 0.7, w.s + 0.7, w.off * w.way) : v;
+      const to = w.s + w.way * see, from = w.s - w.way * 0.3, v = free(w.e, Math.min(from, to), Math.max(from, to), lane * w.way), aside = Number.isNaN(v) ? free(w.e, w.s - 0.7, w.s + 0.7, w.off * w.way) : v;
       if (!Number.isNaN(aside)) lane = aside * w.way;
       // Around a vehicle that stands in the way, quickly enough not to stop in front of it
-      const round = w.up < LEVEL ? past(w.e, w.s, w.way, lane, w.e.kind === K.PATH ? this.bikes : cars) : lane, haste = round === lane && Math.abs(w.off) <= 1.5 ? 0.7 : 1.3;
+      const round = w.up < LEVEL ? past(w.e, w.s, w.way, lane, w.e.kind === K.PATH ? this.bikes : cars) : lane, haste = round === lane && Math.abs(w.off) <= 1.5 && !w.runs ? 0.7 : 1.3;
       w.off += Math.max(-haste * dt, Math.min(haste * dt, round - w.off));
       // Held up for long, by somebody in a narrow place for example: back the other way
       w.stuck = want > 0.3 && w.speed > 0.2 && w.pushed ? w.stuck + dt : Math.max(0, w.stuck - dt * 2);

@@ -17,12 +17,12 @@ const SHADED = 60;
 const SOME = 40;
 const COLOURS = LOOKS.map((l) => ({ tops: l.tops.map((c) => new THREE.Color(c)), bottoms: l.bottoms.map((c) => new THREE.Color(c)) }));
 
-type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still'> & { pose?: Guest['pose'] };
+type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still' | 'runs' | 'bag'> & { pose?: Guest['pose'] };
 const GROWN = LOOKS.flatMap((l, i) => (l.child ? [] : [i])), part = (v: number, k: number) => (v * k) % 1;
 /** The looks of somebody whom another part moves. */
 const seen = ({ id, pose }: Guest): Seen => {
   const look = GROWN[Math.floor(part(id, 7919) * GROWN.length)];
-  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false };
+  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false, runs: false, bag: part(id, 53) < 0.5 && !pose };
 };
 const poseOf = (clip: Clip, share: number, out: Pose) => {
   const c = CLIPS[clip], v = (share - Math.floor(share)) * c.frames, i = Math.floor(v) % c.frames;
@@ -85,13 +85,13 @@ const open: Open = (city) => {
     order.sort((a, b) => a.d - b.d);
     let full = 0, shadows = 0;
     order.forEach(({ w, d, up }, n) => {
-      const look = COLOURS[w.look], moves = Math.min(1, w.speed / 0.55), step = bodies!.stride[w.look] * w.tall;
+      const look = COLOURS[w.look], moves = Math.min(1, w.speed / 0.55), step = (w.runs ? bodies!.running : bodies!.stride)[w.look] * w.tall;
       if (!w.still) w.phase += (w.speed * Math.min(dt, 0.1)) / step;
       const level = d < NEAR[0] && full < (city.lite ? FULL / 2 : FULL) ? (full++, 0) : d < NEAR[1] ? 1 : d < NEAR[2] ? 2 : 3;
       if (d < SHADED && n < 40) shadows = n + 1;
       const still: Clip = w.pose === 'eat' ? 'eat' : w.pose ? (w.phone ? 'sitPhone' : 'sit') : w.phone ? 'phone' : 'stand', phone = w.phone && still !== 'eat', seconds = CLIPS[still].seconds;
-      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), w.pose ? 1 : 1 - moves,
-        phone, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
+      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.runs ? 'run' : w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), w.pose ? 1 : 1 - moves,
+        phone, w.bag, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
     });
     bodies.finish(order.length, shadows);
   };

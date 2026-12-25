@@ -35,7 +35,7 @@ PARENT = [-1, 0, 1, 2, 3] + [p for s in (5, 13) for p in (2, s, s + 1, s + 2, 0,
 # The MakeHuman bones that become one of ours; anything else follows its parent
 JOIN = {"root": "hips", "spine04": "spine", "spine02": "chest", "neck01": "neck", "head": "head", "clavicle": "shoulder", "upperarm01": "upperArm",
         "lowerarm01": "lowerArm", "wrist": "hand", "upperleg01": "upperLeg", "lowerleg01": "lowerLeg", "foot": "foot"}
-FIXED, TOP, BOTTOM, SKIN, HAIR, PHONE = range(6)
+FIXED, TOP, BOTTOM, SKIN, HAIR, PHONE, BAG = range(7)
 
 
 # --- MakeHuman's files -------------------------------------------------------------------------------------------------
@@ -699,8 +699,8 @@ def backpack(v, w, J):
     c = (J("spine02") + J("spine01")) / 2
     back = v[:13380][np.abs(v[:13380, 1] - c[1]) < .4][:, 2].min()
     col = lambda t, b: np.tile(np.array([.17, .20, .25], "f4"), (len(t), 1))
-    out = [block(np.array([0, c[1] - .25, back - .62]), np.eye(3), (2.9, 4.3, 1.5), col, "chest", FIXED, .42),
-           block(np.array([0, c[1] - 1.0, back - 1.4]), np.eye(3), (2.2, 1.9, .5), lambda t, b: np.tile(np.array([.21, .25, .31], "f4"), (len(t), 1)), "chest", FIXED, .4)]
+    out = [block(np.array([0, c[1] - .25, back - .62]), np.eye(3), (2.9, 4.3, 1.5), col, "chest", BAG, .42),
+           block(np.array([0, c[1] - 1.0, back - 1.4]), np.eye(3), (2.2, 1.9, .5), lambda t, b: np.tile(np.array([.21, .25, .31], "f4"), (len(t), 1)), "chest", BAG, .4)]
     return out
 
 
@@ -711,14 +711,14 @@ def tote(v, w, J):
     x = near[:, 0].max() + .42
     leather = lambda t, b: np.tile(np.array([.36, .22, .14], "f4"), (len(t), 1))
     sh = J("upperarm01.L")
-    bag = block(np.array([x, c[1] + .55, c[2] + .1]), np.eye(3), (.75, 2.3, 2.9), leather, "hips", FIXED, .3)
+    bag = block(np.array([x, c[1] + .55, c[2] + .1]), np.eye(3), (.75, 2.3, 2.9), leather, "hips", BAG, .3)
     a, b = np.array([x - .1, c[1] + 1.6, c[2] + .1]), np.array([sh[0] - .25, sh[1] + .5, sh[2]])
     way = b - a
     long = np.linalg.norm(way)
     way /= long
     side = np.cross(way, [0, 0, 1.])
     side /= np.linalg.norm(side)
-    strap = block((a + b) / 2, [way, side, np.cross(way, side)], (long, .1, .32), leather, "spine", FIXED, .1)
+    strap = block((a + b) / 2, [way, side, np.cross(way, side)], (long, .1, .32), leather, "spine", BAG, .1)
     return [bag, strap]
 
 
@@ -814,14 +814,14 @@ SHARE = [dict(head=1500, hair=800, top=950, bottom=700, skin=760, fixed=480, eye
 def build(p, side, head_room=2.8, share=SHARE):
     """Returns (levels, tile picture, joints). Levels hold p, n, uv, bone, weight, part, colour and tri in metres."""
     v, pieces = dress(p)
-    every = trimesh.util.concatenate([trimesh.Trimesh(q.v, q.tri, process=False) for q in pieces if q.part != PHONE])
+    every = trimesh.util.concatenate([trimesh.Trimesh(q.v, q.tri, process=False) for q in pieces if q.part not in (PHONE, BAG)])
     scene = trimesh.ray.ray_pyembree.RayMeshIntersector(every)
     # Hidden triangles go, so that the budget is spent on what shows
     kept = []
     for q in pieces:
         m = trimesh.Trimesh(q.v, q.tri, process=False)
         c, n = q.v[q.tri].mean(1), m.face_normals
-        see = np.ones(len(c)) if q.part in (PHONE, HAIR) or q.soft == "scarf" else openness(scene, c, n, 64)
+        see = np.ones(len(c)) if q.part in (PHONE, BAG, HAIR) or q.soft == "scarf" else openness(scene, c, n, 64)
         ring = see > .004
         # Keep the neighbours too, so that nothing opens up when a limb moves
         near = np.zeros(len(q.v), bool)
@@ -833,7 +833,7 @@ def build(p, side, head_room=2.8, share=SHARE):
     for q in kept:
         head = q.w[np.unique(q.tri)][:, [3, 4]].sum(1).mean() > .5
         small = np.ptp(q.v[np.unique(q.tri)], axis=0).max() < .9
-        names.append("hair" if q.soft == "scarf" else {TOP: "top", BOTTOM: "bottom", HAIR: "hair", PHONE: "phone", SKIN: "head" if head else "skin", FIXED: "eyes" if head and small else "fixed"}[q.part])
+        names.append("hair" if q.soft == "scarf" else {TOP: "top", BOTTOM: "bottom", HAIR: "hair", PHONE: "phone", BAG: "fixed", SKIN: "head" if head else "skin", FIXED: "eyes" if head and small else "fixed"}[q.part])
     # Samples of every surface, with shade
     rng = np.random.default_rng(2)
     S, C, N, K, W, G = [], [], [], [], [], []
