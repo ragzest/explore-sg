@@ -25,7 +25,7 @@ About two million trees, each at a real spot. `pipeline/city/trees.py` finds the
 
 ## How it is drawn
 
-- Up to 26 trees within 38 m in full, up to 230 within 120 m simpler, and flat cards out to 1.5 km. The base map's trees take over after that.
+- Up to 26 trees within 38 m in full, 1,000 to 5,600 triangles each, up to 230 within 120 m simpler, and flat cards out to 1.5 km. The base map's trees take over after that.
 - The cards are pictures of the full models from three heights, taken when the part opens. The same cards, turned to the sun, cast every tree's shadow.
 - Leaves within 8.5 m of the camera thin out, and none are left at 3.5 m, so a crown never hides the road.
 

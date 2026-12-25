@@ -68,10 +68,12 @@ function blade(sections: Section[], side: number, upright: boolean, colour: stri
   return skin(side < 0 && !upright ? rings.map((r) => [...r].reverse()) : rings, colour, what);
 }
 
-export function aircraft(kind: Plane, fine: boolean): THREE.BufferGeometry {
-  const s = SHAPES[kind], out: THREE.BufferGeometry[] = [], sides = fine ? 20 : 7, { length: L, radius: R, tall: H } = s;
+/** Detail 2 up close, 1 across the apron, 0 from far away. */
+export function aircraft(kind: Plane, detail: 0 | 1 | 2): THREE.BufferGeometry {
+  const fine = detail === 2;
+  const s = SHAPES[kind], out: THREE.BufferGeometry[] = [], sides = [7, 12, 20][detail], { length: L, radius: R, tall: H } = s;
   const ring = (z: number, k: number, lift: number): V[] => Array.from({ length: sides }, (_, i) => { const a = (i / sides) * Math.PI * 2; return [Math.sin(a) * R * k, s.middle + lift + Math.cos(a) * H * k, z]; });
-  const front = fine ? [0, 0.04, 0.12, 0.25, 0.42, 0.62, 0.82, 1] : [0, 0.12, 0.5, 1], back = fine ? [0.12, 0.28, 0.45, 0.62, 0.8, 0.94, 1] : [0.5, 1];
+  const front = detail ? [0, 0.04, 0.12, 0.25, 0.42, 0.62, 0.82, 1] : [0, 0.12, 0.5, 1], back = detail ? [0.12, 0.28, 0.45, 0.62, 0.8, 0.94, 1] : [0.5, 1];
   out.push(skin([
     ...front.map((t) => { const k = Math.max(0.03, Math.sqrt(1 - (1 - t) ** 2) ** 1.15); return ring(t * s.nose, k, -(1 - k) * H * 0.32); }),
     ...back.map((t) => { const k = Math.max(0.07, 1 - 0.93 * t ** 1.55); return ring(L - s.tail * (1 - t), k, (1 - k) * H * 0.62); }),
@@ -83,7 +85,7 @@ export function aircraft(kind: Plane, fine: boolean): THREE.BufferGeometry {
     if (s.fence) out.push(blade([[tip[0], tip[1], tip[2], tip[3], tip[4]], [tip[0] + s.fence * 0.35, tip[1] + s.fence, tip[2] + tip[3] * 0.75, tip[3] * 0.45, 0.06]], side, false, '#ffffff', LIVERY, fine));
     if (fine) out.push(box(0.16, 0.16, 0.3, side * (tip[0] + 0.05), tip[1] + 0.05, tip[2] + 0.1, side > 0 ? '#22ff66' : '#ff2a1c', LAMP));
     for (const [x, y, z0, z1, r] of s.engines) {
-      const l = z1 - z0, n = fine ? 16 : 6;
+      const l = z1 - z0, n = [6, 9, 16][detail];
       out.push(drum(r * 0.98, r * 0.93, l * 0.35, side * x, y, z0 + l * 0.175, n, '#eceeef', 0, true), drum(r * 0.98, r * 0.62, l * 0.65, side * x, y, z0 + l * 0.675, n, '#eceeef', 0));
       out.push(drum(r * 0.86, r * 0.86, 0.04, side * x, y, z0 + 0.12, n, '#1a1d20', 0));
       if (fine) {
@@ -93,10 +95,10 @@ export function aircraft(kind: Plane, fine: boolean): THREE.BufferGeometry {
       }
       if (s.blades) for (let i = 0; i < 3; i++) out.push(finish(new THREE.BoxGeometry(0.2, s.blades * 2, 0.05).rotateZ((i * Math.PI) / 3).translate(side * x, y, z0 - 0.15), '#2a2d30', 0));
     }
-    if (fine) for (const [z, x, r] of s.gear) {
+    if (detail) for (const [z, x, r] of s.gear) {
       if (!x && side < 0) continue;
       out.push(box(r * 0.4, s.middle - H * 0.5, r * 0.4, side * x, (s.middle - H * 0.5) / 2 + r, z, METAL));
-      for (const o of [-1, 1]) out.push(finish(new THREE.CylinderGeometry(r, r, r * 0.6, 10).rotateZ(Math.PI / 2).translate(side * x + o * r * 0.8, r, z), '#1b1c1e', 0));
+      for (const o of fine ? [-1, 1] : [0]) out.push(finish(new THREE.CylinderGeometry(r, r, r * (fine ? 0.6 : 2.2), fine ? 10 : 5).rotateZ(Math.PI / 2).translate(side * x + o * r * 0.8, r, z), '#1b1c1e', 0));
     }
   }
   if (!s.engines.length && s.blades) out.push(box(0.1, s.blades * 2, 0.05, 0, s.middle - 0.1, -0.06, '#2a2d30'));
@@ -141,8 +143,6 @@ export const PAINT = {
       diffuseColor.rgb = col;
     }`,
   fragEnd: /* glsl */ `{
-    float day = 1. - uNight * .93, up = smoothstep(-.1, .9, (vec4(normal, 0.) * viewMatrix).y), rim = pow(1. - abs(dot(normalize(vViewPosition), normal)), 4.);
-    outgoingLight += vec3(.62, .74, .86) * day * (.22 * rim + .05 * up);
     outgoingLight += vec3(1., .86, .6) * gLit * uNight * .55;
     if (vDo.x > 2.5) outgoingLight += diffuseColor.rgb * uNight * 2.5;
   }`,

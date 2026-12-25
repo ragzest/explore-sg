@@ -14,24 +14,24 @@ interface Kind {
   flat?: number; roots?: 'stilts' | 'aerial' | 'buttress'; limbs?: number;
 }
 export const KINDS: Record<(typeof SHAPES)[number], Kind> = {
-  rain: { h: 18, r: 11, bole: 0.24, trunk: 0.62, crown: 'umbrella', lobes: 26, cells: [[CELL.FINE, 1]], cards: 620, card: 2.7, bark: '#6f6455', flat: 0.42, limbs: 7 },
-  angsana: { h: 17, r: 7.5, bole: 0.26, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.DROOP, 1]], cards: 520, card: 2.4, bark: '#7a6a55', flat: 0.85, limbs: 6 },
-  flame: { h: 13, r: 5.6, bole: 0.3, trunk: 0.3, crown: 'umbrella', lobes: 17, cells: [[CELL.FINE, 0.74], [CELL.YELLOW, 0.26]], cards: 420, card: 2, bark: '#8b7d6b', flat: 0.6, limbs: 5 },
-  broad: { h: 13, r: 4.6, bole: 0.27, trunk: 0.3, crown: 'dome', lobes: 17, cells: [[CELL.BROAD, 1]], cards: 440, card: 1.8, bark: '#6f6557', flat: 0.9, limbs: 5 },
-  pink: { h: 8.5, r: 3, bole: 0.3, trunk: 0.16, crown: 'dome', lobes: 12, cells: [[CELL.LIGHT, 0.72], [CELL.PINK, 0.28]], cards: 280, card: 1.35, bark: '#8a7d6d', flat: 0.7, limbs: 5 },
-  palm: { h: 10, r: 2.8, bole: 0.78, trunk: 0.2, crown: 'palm', lobes: 0, cells: [[CELL.FROND, 1]], cards: 17, card: 3.1, bark: '#a59c8b' },
-  forest: { h: 28, r: 7, bole: 0.42, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.FOREST, 1]], cards: 480, card: 2.7, bark: '#8c8474', flat: 0.7, limbs: 6, roots: 'buttress' },
-  mangrove: { h: 8, r: 3.4, bole: 0.26, trunk: 0.13, crown: 'dome', lobes: 12, cells: [[CELL.MANGROVE, 1]], cards: 280, card: 1.5, bark: '#6d5c4c', flat: 0.7, limbs: 4, roots: 'stilts' },
-  small: { h: 5, r: 2.2, bole: 0.24, trunk: 0.09, crown: 'dome', lobes: 10, cells: [[CELL.GLOSSY, 0.55], [CELL.LIGHT, 0.45]], cards: 220, card: 1.05, bark: '#7a6c5a', flat: 0.85, limbs: 4 },
-  conifer: { h: 15, r: 2.7, bole: 0.14, trunk: 0.22, crown: 'column', lobes: 18, cells: [[CELL.NEEDLE, 1]], cards: 360, card: 1.7, bark: '#6a5a4a', flat: 0.7, limbs: 0 },
-  fig: { h: 17, r: 9, bole: 0.2, trunk: 0.8, crown: 'dome', lobes: 24, cells: [[CELL.GLOSSY, 1]], cards: 600, card: 2.4, bark: '#86796a', flat: 0.75, limbs: 8, roots: 'aerial' },
+  rain: { h: 18, r: 11, bole: 0.24, trunk: 0.62, crown: 'umbrella', lobes: 26, cells: [[CELL.FINE, 1]], cards: 620, card: 2.7, bark: '#a39584', flat: 0.42, limbs: 7 },
+  angsana: { h: 17, r: 7.5, bole: 0.26, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.DROOP, 1]], cards: 520, card: 2.4, bark: '#a8997f', flat: 0.85, limbs: 6 },
+  flame: { h: 13, r: 5.6, bole: 0.3, trunk: 0.3, crown: 'umbrella', lobes: 17, cells: [[CELL.FINE, 0.74], [CELL.YELLOW, 0.26]], cards: 420, card: 2, bark: '#b3a691', flat: 0.6, limbs: 5 },
+  broad: { h: 13, r: 4.6, bole: 0.27, trunk: 0.3, crown: 'dome', lobes: 17, cells: [[CELL.BROAD, 1]], cards: 440, card: 1.8, bark: '#978b7b', flat: 0.9, limbs: 5 },
+  pink: { h: 8.5, r: 3, bole: 0.3, trunk: 0.16, crown: 'dome', lobes: 12, cells: [[CELL.LIGHT, 0.72], [CELL.PINK, 0.28]], cards: 280, card: 1.35, bark: '#b5aa99', flat: 0.7, limbs: 5 },
+  palm: { h: 10, r: 2.8, bole: 0.78, trunk: 0.2, crown: 'palm', lobes: 0, cells: [[CELL.FROND, 1]], cards: 17, card: 3.1, bark: '#c2baa9' },
+  forest: { h: 28, r: 7, bole: 0.42, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.FOREST, 1]], cards: 480, card: 2.7, bark: '#b0a897', flat: 0.7, limbs: 6, roots: 'buttress' },
+  mangrove: { h: 8, r: 3.4, bole: 0.26, trunk: 0.13, crown: 'dome', lobes: 12, cells: [[CELL.MANGROVE, 1]], cards: 280, card: 1.5, bark: '#8f7f6e', flat: 0.7, limbs: 4, roots: 'stilts' },
+  small: { h: 5, r: 2.2, bole: 0.24, trunk: 0.09, crown: 'dome', lobes: 10, cells: [[CELL.GLOSSY, 0.55], [CELL.LIGHT, 0.45]], cards: 220, card: 1.05, bark: '#a09380', flat: 0.85, limbs: 4 },
+  conifer: { h: 15, r: 2.7, bole: 0.14, trunk: 0.22, crown: 'column', lobes: 18, cells: [[CELL.NEEDLE, 1]], cards: 360, card: 1.7, bark: '#8f7e6c', flat: 0.7, limbs: 0 },
+  fig: { h: 17, r: 9, bole: 0.2, trunk: 0.8, crown: 'dome', lobes: 24, cells: [[CELL.GLOSSY, 1]], cards: 600, card: 2.4, bark: '#aaa091', flat: 0.75, limbs: 8, roots: 'aerial' },
 };
 export const SIZES = SHAPES.map((s) => KINDS[s]);
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
 /** Collects triangles. `aLeaf` is 0 on wood and 1 on leaves; colour carries the shade inside the crown. */
-class Builder {
+export class Builder {
   p: number[] = []; n: number[] = []; uv: number[] = []; c: number[] = []; f: number[] = []; i: number[] = [];
   put(p: THREE.Vector3, n: THREE.Vector3, u: number, v: number, cell: number, c: THREE.Color, leaf: number) {
     // Half a pixel in, so that neighbours on the sheet never show
@@ -40,13 +40,22 @@ class Builder {
     this.uv.push(((cell % 4) + s(u)) / 4, (Math.floor(cell / 4) + s(v)) / 4);
     return this.f.length - 1;
   }
-  tube(path: THREE.Vector3[], radii: number[], sides: number, c: THREE.Color) {
+  /** `fine` bends the tube smoothly, in steps short enough for the bark to keep its scale. */
+  tube(path: THREE.Vector3[], radii: number[], sides: number, c: THREE.Color, fine = 0, cell: number = CELL.BARK) {
     const rows: number[][] = [];
+    if (fine) {
+      const curve = new THREE.CatmullRomCurve3(path, false, 'centripetal'), n = Math.max(path.length - 1, Math.min(16, Math.ceil(curve.getLength() / fine)));
+      const at = path.map((p) => p.distanceTo(path[0])), end = at[at.length - 1] || 1, old = radii;
+      path = curve.getSpacedPoints(n);
+      radii = path.map((p) => { const d = Math.min(p.distanceTo(path[0]), end), k = Math.max(1, at.findIndex((v) => v >= d - 1e-4)); return old[k - 1] + ((old[k] - old[k - 1]) * (d - at[k - 1])) / Math.max(1e-6, at[k] - at[k - 1]); });
+    }
     path.forEach((p, k) => {
       const t = (path[k + 1] ?? p).clone().sub(path[k - 1] ?? p).normalize(), a = Math.abs(t.y) > 0.9 ? V(1, 0, 0) : UP.clone(), x = a.cross(t).normalize(), y = t.clone().cross(x);
       rows.push(Array.from({ length: sides + 1 }, (_, s) => {
         const w = (s / sides) * Math.PI * 2, d = x.clone().multiplyScalar(Math.cos(w)).addScaledVector(y, Math.sin(w));
-        return this.put(p.clone().addScaledVector(d, radii[k]), d, s / sides, (k % 2), CELL.BARK, c, 0);
+        // Trunks are never quite round
+        const swell = fine ? 1 + 0.07 * Math.sin(w * 3 + k * 0.7) + 0.04 * Math.sin(w * 5 - k * 1.3) : 1;
+        return this.put(p.clone().addScaledVector(d, radii[k] * swell), d, s / sides, k % 2, cell, c, 0);
       }));
     });
     for (let k = 0; k < rows.length - 1; k++) for (let s = 0; s < sides; s++) { const [a, b] = [rows[k], rows[k + 1]]; this.i.push(a[s], a[s + 1], b[s], b[s], a[s + 1], b[s + 1]); }
@@ -68,7 +77,7 @@ class Builder {
 
 /** Builds a tree. `detail` 1 is for standing next to, 0 for across the road: the same tree with fewer, larger pieces. */
 export function model(k: Kind, detail: 0 | 1, seed: number) {
-  const b = new Builder(), r = random(seed), wood = new THREE.Color(k.bark), sides = detail ? 8 : 5, foot = k.h * k.bole;
+  const b = new Builder(), r = random(seed), wood = new THREE.Color(k.bark), sides = detail ? 12 : 5, fine = detail ? 1.1 : 0, foot = k.h * k.bole;
   if (k.crown === 'palm') return palm(b, k, detail, r, wood);
   const mid = V(0, (foot + k.h) / 2 * 0.98, 0), half = (k.h - foot) / 2, flat = k.flat ?? 0.8;
   // Lobes are the clumps of leaves at the ends of the limbs
@@ -89,18 +98,23 @@ export function model(k: Kind, detail: 0 | 1, seed: number) {
   // Trunk, limbs to the outer lobes, and twigs from the limbs to the rest
   const lean = V((r() - 0.5) * k.r * 0.12, 0, (r() - 0.5) * k.r * 0.12), fork = V(lean.x, foot, lean.z), stop = k.crown === 'column' ? V(0, k.h * 0.93, 0) : V(lean.x * 1.5, foot + (k.h - foot) * 0.42, lean.z * 1.5);
   const flare = k.roots === 'buttress' ? 2.3 : 1.45;
-  b.tube([V(0, -0.4, 0), V(0, k.h * 0.035, 0), V(lean.x * 0.4, foot * 0.5, lean.z * 0.4), fork, stop], [k.trunk * flare, k.trunk * 1.08, k.trunk * 0.88, k.trunk * 0.8, k.trunk * (k.crown === 'column' ? 0.12 : 0.3)], sides, wood);
+  b.tube([V(0, -0.4, 0), V(0, k.h * 0.035, 0), V(lean.x * 0.4, foot * 0.5, lean.z * 0.4), fork, stop], [k.trunk * flare, k.trunk * 1.08, k.trunk * 0.88, k.trunk * 0.8, k.trunk * (k.crown === 'column' ? 0.12 : 0.3)], sides, wood, fine);
   const outer = lobes.map((l, i) => ({ l, i })).sort((p, q) => Math.hypot(q.l.at.x, q.l.at.z) - Math.hypot(p.l.at.x, p.l.at.z));
   const limbs: THREE.Vector3[] = [], many = k.limbs ?? 0;
   for (let i = 0; i < many; i++) {
     const a = (i / many) * Math.PI * 2 + r() * 0.5, near = outer.slice(0, Math.ceil(lobes.length * 0.7)).reduce((p, q) => (Math.cos(Math.atan2(q.l.at.z, q.l.at.x) - a) > Math.cos(Math.atan2(p.l.at.z, p.l.at.x) - a) ? q : p));
     const from = fork.clone().lerp(stop, 0.12 + 0.3 * r()), to = near.l.at.clone(), elbow = from.clone().lerp(to, 0.45).add(V(0, (to.y - from.y) * (k.crown === 'umbrella' ? 0.2 : 0.05), 0));
-    b.tube([from, elbow, to], [k.trunk * 0.5, k.trunk * 0.32, k.trunk * 0.1], detail ? 6 : 3, wood);
+    b.tube([from, elbow, to], [k.trunk * 0.5, k.trunk * 0.32, k.trunk * 0.1], detail ? 7 : 3, wood, fine * 1.3);
     limbs.push(elbow);
   }
   if (detail && limbs.length) for (const { l } of outer) {
     const from = limbs.reduce((p, q) => (q.distanceTo(l.at) < p.distanceTo(l.at) ? q : p));
-    b.tube([from, from.clone().lerp(l.at, 0.55).add(V(0, l.r * 0.15, 0)), l.at], [k.trunk * 0.24, k.trunk * 0.15, k.trunk * 0.05], 4, wood);
+    b.tube([from, from.clone().lerp(l.at, 0.55).add(V(0, l.r * 0.15, 0)), l.at], [k.trunk * 0.24, k.trunk * 0.15, k.trunk * 0.05], 5, wood);
+    // Twigs fan out inside each clump of leaves, and show through the gaps
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.2566 + l.at.x, start = from.clone().lerp(l.at, 0.72);
+      b.tube([start, l.at.clone().add(V(Math.cos(a) * l.r * 0.72, l.r * flat * (0.1 + 0.12 * (i % 3)), Math.sin(a) * l.r * 0.72))], [k.trunk * 0.08, 0.012], 3, wood);
+    }
   }
   if (k.roots === 'stilts') for (let i = 0; i < (detail ? 11 : 6); i++) {
     const a = i * 2.4 + r(), d = k.r * (0.2 + 0.25 * r()), top = foot * (0.55 + 0.6 * r());
@@ -110,7 +124,7 @@ export function model(k: Kind, detail: 0 | 1, seed: number) {
     const a = i * 2.4 + r(), d = k.trunk * (0.7 + 3.4 * r() * r()), top = foot + (k.h - foot) * 0.18;
     b.tube([V(Math.cos(a) * d * 1.1, top, Math.sin(a) * d * 1.1), V(Math.cos(a) * d, -0.3, Math.sin(a) * d)], [0.09, 0.13], 4, wood);
   }
-  const total = lobes.reduce((n, l) => n + l.r * l.r, 0), cards = Math.round(k.cards * (detail ? 1 : 0.3)), size = k.card * (detail ? 1 : 1.62);
+  const total = lobes.reduce((n, l) => n + l.r * l.r, 0), cards = Math.round(k.cards * (detail ? 2.6 : 0.42)), size = k.card * (detail ? 0.66 : 1.4);
   for (const l of lobes) for (let i = 0, n = Math.round((cards * l.r * l.r) / total); i < n; i++) {
     const y = 1 - (2 * (i + 0.5)) / n * 0.93, q = Math.sqrt(1 - y * y), a = i * 2.39996 + r() * 1.2, out = V(Math.cos(a) * q, y, Math.sin(a) * q), depth = 0.62 + 0.42 * r();
     const at = l.at.clone().add(V(out.x * l.r * depth, out.y * l.r * flat * depth, out.z * l.r * depth));
@@ -128,9 +142,9 @@ export function model(k: Kind, detail: 0 | 1, seed: number) {
 
 function palm(b: Builder, k: Kind, detail: 0 | 1, r: () => number, wood: THREE.Color) {
   const top = k.h * k.bole, lean = V((r() - 0.5) * 0.8, top, (r() - 0.5) * 0.8), green = new THREE.Color('#7f9a55');
-  b.tube([V(0, -0.3, 0), V(0, 0.4, 0), V(lean.x * 0.35, top * 0.5, lean.z * 0.35), lean], [k.trunk * 1.5, k.trunk * 1.1, k.trunk, k.trunk * 0.72], detail ? 8 : 5, wood);
+  b.tube([V(0, -0.3, 0), V(0, 0.4, 0), V(lean.x * 0.35, top * 0.5, lean.z * 0.35), lean], [k.trunk * 1.5, k.trunk * 1.1, k.trunk, k.trunk * 0.72], detail ? 12 : 5, wood, detail ? 1.2 : 0, CELL.RINGS);
   b.tube([lean, lean.clone().add(V(0, k.h * 0.1, 0))], [k.trunk * 0.85, k.trunk * 0.4], detail ? 7 : 4, green);
-  const crown = lean.clone().add(V(0, k.h * 0.09, 0)), n = detail ? k.cards : 11, steps = detail ? 5 : 3;
+  const crown = lean.clone().add(V(0, k.h * 0.09, 0)), n = detail ? 26 : 12, steps = detail ? 8 : 3;
   for (let i = 0; i < n; i++) {
     const a = i * 2.39996 + r() * 0.3, t = i / n, rise = 1.25 - 1.55 * t + 0.2 * r(), out = V(Math.cos(a), 0, Math.sin(a)), side = V(-out.z, 0, out.x), long = k.card * (0.92 + 0.16 * r()), wide = long * 0.34;
     const rows: number[][] = [];
