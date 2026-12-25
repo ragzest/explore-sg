@@ -111,7 +111,8 @@ export class Pile {
     const s = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]);
     return this.add(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(x, y, z - d / 2), color);
   }
-  mesh() { return mesh(mergeGeometries(this.list), M.paint); }
+  geometry() { return mergeGeometries(this.list); }
+  mesh() { return mesh(this.geometry(), M.paint); }
 }
 
 export interface Frame { group: THREE.Group; /** Half the width across the front. */ w: number; /** Half the depth. */ d: number; h: number }
