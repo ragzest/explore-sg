@@ -4,6 +4,7 @@ import { step, type Craft } from './drive';
 import { Input, type Action } from './input';
 import { network } from './network';
 import { Path, wrap } from './path';
+import { HIGH, RAMP } from './tunnels';
 import { HEAD, solids, type Mover } from './solids';
 import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, Speaker, TravelMode, TravelState, View } from './types';
 import { Where } from './where';
@@ -56,7 +57,8 @@ export class Travel {
     const me: Mover = { id: 'me', kind: 'car', x: 0, y: 0, heading: 0, speed: 0, w: 0, l: 0, z0: 0, z1: 0 };
     solids.moving.add((_x, _y, _reach, see) => {
       const m = this.mode, c = this.craft;
-      if (!m || m.fixed) return;
+      // In a tunnel nobody on the street above meets us
+      if (!m || m.fixed || this.height < host.ground(c.x, c.y) - 3) return;
       me.kind = m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
       me.x = c.x; me.y = c.y; me.heading = c.heading; me.speed = c.speed; me.w = m.body.width; me.l = m.body.length;
       me.z0 = Math.max(0, this.height - host.ground(c.x, c.y)); me.z1 = me.z0 + (m.body.tall ?? HEAD);
@@ -91,7 +93,11 @@ export class Travel {
     this.silence();
     if (this.model) { this.rig.remove(this.model.root); if (this.model.cockpit) this.rig.remove(this.model.cockpit); }
     let model = this.models.get(mode.id);
-    if (!model) this.models.set(mode.id, (model = mode.model(h)));
+    if (!model) {
+      this.models.set(mode.id, (model = mode.model(h)));
+      // Drawn after tunnels and halls, which push everything drawn before them out of sight
+      for (const part of [model.root, model.cockpit]) part?.traverse((o) => { o.renderOrder += 20; });
+    }
     this.model = model;
     this.rig.add(model.root);
     if (model.cockpit) this.rig.add(model.cockpit);
@@ -294,9 +300,9 @@ export class Travel {
       const ahead = e.ahead * Math.max(0, Math.cos(i.yaw)) / Math.max(1, zoom * 0.7);
       target.set(c.x + Math.sin(this.camYaw) * ahead, this.height + e.up * 0.42, -c.y - Math.cos(this.camYaw) * ahead);
       const from = new THREE.Vector3(c.x, this.height + e.up * 0.55, -c.y), dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
-      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; }
+      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.covered ? Infinity : this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; }
       pos.copy(from).addScaledVector(dir, Math.min(dist, this.room));
-      pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
+      if (!this.tuck(pos, Math.min(dist, this.room))) pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
       if (this.blend) camera.position.copy(pos); else { const k = 1 - Math.exp(-dt * 14); camera.position.lerp(pos, camera.position.distanceTo(pos) > 60 ? 1 : k); }
     }
     camera.lookAt(target);
@@ -313,6 +319,34 @@ export class Travel {
       if (f.t >= 1) this.blend = null;
     }
     camera.fov = fov;
+  }
+  /** Something is overhead on the guided route. */
+  private get covered() { const g = this.guided, c = g?.path.below(g.s).cover ?? 255; return c !== 255 && c !== RAMP; }
+  /** Brings the camera along behind the craft, between the walls and under the roof of a tunnel. False out on the street. */
+  private tuck(pos: THREE.Vector3, back: number) {
+    const g = this.guided;
+    if (!g?.path.route.down) return false;
+    let most = Infinity, near = false;
+    // Closer in bends, or a corner of the wall hides the craft
+    const line = (s: number) => { const p = g.path.at(s); if (s >= 0) return p; const a = g.path.at(3); return { x: p.x + (a.x - p.x) * s / 3, y: p.y + (a.y - p.y) * s / 3 }; };
+    const bus = line(g.s), off = (d: number, k: number) => { const e = line(g.s - d), m = line(g.s - k), x = e.x - bus.x, y = e.y - bus.y; return Math.abs((m.x - bus.x) * y - (m.y - bus.y) * x) / (Math.hypot(x, y) || 1); };
+    if (this.covered) while (back > 10 && Math.max(off(back, back * 0.3), off(back, back * 0.5), off(back, back * 0.7)) > 1.6) back -= 1;
+    // Against the end wall of a hall there is no room behind, so look out from the front of the roof
+    if (this.covered && g.s + (g.path.route.behind ?? 99) < back) { back = g.s + (g.path.route.behind ?? 99) - 1; if (back < 9) { back = -7; const p = g.path.at(g.s + 40); this.host.target.set(p.x, this.height + 3, -p.y); } }
+    for (let k = -8; k <= back; k += 2) {
+      const b = g.path.below(g.s - k);
+      if (b.cover === 255) continue;
+      near = true;
+      if (b.cover === RAMP) continue;
+      const p = line(g.s - k);
+      // The line of sight has to pass under the edge of the roof too
+      most = Math.min(most, this.host.ground(p.x, p.y) - b.down + HIGH - 0.8 + Math.max(0, k - 2) * 0.3);
+    }
+    if (!near) return false;
+    const p = line(g.s - back), b = g.path.below(g.s - back), w = b.cover === 255 ? 0 : b.cover === RAMP ? Math.min(1, b.down / 3) : 1;
+    pos.x += (p.x - pos.x) * w; pos.z += (-p.y - pos.z) * w;
+    pos.y = Math.max(Math.min(pos.y, most), this.host.ground(pos.x, -pos.z) - b.down + 0.7);
+    return true;
   }
   private blendFrom(dur: number) {
     const { camera } = this.host, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
