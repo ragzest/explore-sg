@@ -4,8 +4,11 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Crowd, K, mayCross, Paths, readPaths, type Path } from '../city/people/crowd';
 import { bake, BONES, CLIPS, ROWS, SEAT, WIDTH } from '../city/people/gait';
+import { guests } from '../city/people/guests';
+import { Shoppers } from '../city/people/shoppers';
 import { LOOKS } from '../city/people/looks';
 import { jointsOf, slices } from '../city/people/rider';
+import type { City } from '../city/types';
 import { parseContainer } from '../data/container';
 import { readLanes, Traffic } from '../city/traffic/drive';
 import { signal } from '../engine/signals';
@@ -110,6 +113,18 @@ describe('people', () => {
     expect(out).toBeGreaterThan(2); expect(gone).toBeGreaterThan(2);
     // Down on one escalator and up on the other
     expect(wrong / on).toBeLessThan(0.02);
+  });
+  it('look at shops in small numbers, never inside each other, and not the same ones all day', async () => {
+    const at = { x: 1791, y: -2928 }, near = at, city = { load: async (f: string) => bin(f), focus: near, night: 0, ground: () => 0 } as unknown as City, shoppers = new Shoppers(city);
+    const look = (t: number) => { shoppers.update(1, t); return [...guests.get('shoppers')!]; };
+    look(0); await new Promise((ok) => setTimeout(ok));
+    const first = look(1), later = look(1000);
+    expect(first.length).toBeGreaterThan(5); expect(first.length).toBeLessThan(26);
+    for (const l of [first, later]) l.forEach((a, i) => l.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.58)));
+    expect(later.filter((g) => !first.includes(g)).length).toBeGreaterThan(2);
+    // Whoever is close by does not vanish
+    for (const g of first) if (Math.hypot(g.x - at.x, g.y - at.y) < 38) expect(later).toContain(g);
+    shoppers.clear();
   });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);
