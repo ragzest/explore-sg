@@ -14,6 +14,8 @@ Positions, outlines and most heights come from OpenStreetMap through Overture. C
 
 Heights taken from other published sources:
 
+- Marina Bay Sands (`src/engine/sands.ts`), 55 hotel floors: [Architect Magazine](https://www.architectmagazine.com/?p=120880). 340 m deck with a 66 m overhang and two slabs per tower: [Wikipedia](https://en.wikipedia.org/wiki/Marina_Bay_Sands). The outlines are mapped. How far each slab leans at each height, the room grid, lit rooms, balcony plants and roof garden layout are drawn by eye. Some sources count 57 storeys.
+- Merlion (`src/engine/merlion.ts`), 8.6 m: [Wikipedia](https://en.wikipedia.org/wiki/Merlion_Park). It faces east: [National Library Board](https://eresources.nlb.gov.sg/infopedia/articles/SIP_938_2004-12-27.html). It is drawn at its true size. The sculpture, plinth and water jet are by eye.
 - Parkview Square, 144 m: [Wikipedia](https://en.wikipedia.org/wiki/Parkview_Square)
 - Victoria Theatre clock tower, 54 m: [National Heritage Board](https://www.roots.gov.sg/places/places-landing/places/national-monuments/victoria-theatre-and-concert-hall)
 - The Pinnacle@Duxton, 156 m and sky gardens on the 26th and 50th storeys: [Wikipedia](https://en.wikipedia.org/wiki/The_Pinnacle@Duxton). The towers themselves are drawn at 143 m, from the HDB storey count.
