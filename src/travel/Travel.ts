@@ -37,6 +37,8 @@ export class Travel {
   private last: Move = { x: 0, y: 0, hit: 0 };
   private distance = 0; private time = 0;
   private camYaw = 0; private pitch = 0; private roll = 0; private height = 0; private room = Infinity; private nextRoom = 0;
+  /** Height that the camera stays under while the craft is below a low roof. */
+  private roof = Infinity;
   /** How hard the last bump still shakes the camera, 0 to 1. */
   private shake = 0; private nextKnock = 0; private stuck = 0;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
@@ -317,8 +319,9 @@ export class Travel {
       const ahead = e.ahead * Math.max(0, Math.cos(i.yaw)) / Math.max(1, zoom * 0.7);
       target.set(c.x + Math.sin(this.camYaw) * ahead, this.height + e.up * 0.42, -c.y - Math.cos(this.camYaw) * ahead);
       const from = new THREE.Vector3(c.x, this.height + e.up * 0.55, -c.y), dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
-      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.covered ? Infinity : this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; }
+      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.covered ? Infinity : this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; this.roof = this.ceiling(from, dir, Math.min(dist, this.room)); }
       pos.copy(from).addScaledVector(dir, Math.min(dist, this.room));
+      pos.y = Math.min(pos.y, this.roof);
       if (!this.tuck(pos, Math.min(dist, this.room))) pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
       if (this.blend) camera.position.copy(pos); else { const k = 1 - Math.exp(-dt * 14); camera.position.lerp(pos, camera.position.distanceTo(pos) > 60 ? 1 : k); }
     }
@@ -343,6 +346,15 @@ export class Travel {
       if (f.t >= 1) this.blend = null;
     }
     camera.fov = fov;
+  }
+  /** How high the camera may be when something low hangs over the craft or between it and the camera, such as the roof of a covered walkway. */
+  private ceiling(from: THREE.Vector3, dir: THREE.Vector3, dist: number) {
+    let low = Infinity;
+    for (let d = 0; d <= dist; d += 1.5) {
+      const x = from.x + dir.x * d, y = -from.z - dir.z * d;
+      for (const s of solids.near(x, y, 3)) if (s.z0 > HEAD && Math.hypot(s.x - x, s.y - y) < 2) low = Math.min(low, this.host.ground(x, y) + s.z0);
+    }
+    return low < from.y + 0.6 ? Infinity : low - 0.3;
   }
   /** Something is overhead on the guided route. */
   private get covered() { const g = this.guided; if (!g) return this.course?.covered?.(this.craft.x, this.craft.y) ?? false; const c = g.path.below(g.s).cover; return c !== 255 && c !== RAMP; }

@@ -4,6 +4,7 @@ Usage: python pipeline/footing.py, after nav.py, decks.py, streets.py, and city/
 
 Reads only files that the app loads, and changes public/data/nav in place: the clear width of each road and path (e_half) ends
 where the ground or the deck ends, stretches that lie on open water are closed, paths that run along the edge of a canal are moved onto its bank, and paths over a bridge get its height.
+Paths that run into the stairs, ramps, piers or lifts of a footbridge bend round them, or end there.
 Two sections are added, with a tenth of a metre for every point of e_xy: e_room, the clear width to each side, and e_up, the height.
 The number and order of the roads stay as they are, so what is made from them stays valid. Running it twice changes nothing more.
 """
@@ -25,6 +26,8 @@ SAME = 1.2                     # metres between two surfaces that count as one
 EDGE = .15                     # metres of the edge of a deck or bank that are forgiven
 REACH, SLOPE = 5, .4           # metres that a path may be moved to get off the water, and how fast it bends away
 DRAIN = 3                      # metres of a drain that a path may cross without a deck. Such drains are lines in the map, and their width is an estimate
+STEP_UP, HEAD = .5, 2.3        # metres. Whatever is between these heights above the wheels stops a rider. Low decks lie .4 above the water
+POSTS = {16: .5, 32: 1.4}      # half the size of a pier and a lift tower, by the bit of p_kind in city/walkways.py
 WALL = -9                      # where a path that was moved would run into a building
 
 
@@ -58,6 +61,34 @@ def footbridges():
     shape = np.concatenate([shapely.buffer(shapely.linestrings(np.stack([a, b], 1))[half == h], h, cap_style="square") for h in np.unique(half)])
     order = np.concatenate([np.flatnonzero(half == h) for h in np.unique(half)])
     return surfaces(shape, a[order], b[order], za[order], zb[order], np.ones(len(a), bool))
+
+
+@cache
+def hurdles():
+    """What a footbridge puts in the way of those below it: its stairs, ramps and low spans, and then its piers and lift towers with their height."""
+    made, stand, top = [], [], []
+    for at, s in files(CITY / "walkways"):
+        mid, half = s["p_xy"].reshape(-1, 2) / 40 + at, np.column_stack([s["p_dx"], s["p_dy"]]) / 40
+        made.append((mid - half, mid + half, s["p_za"] / 10, s["p_zb"] / 10, s["p_w"] / 20)) if len(mid) else None
+        for bit, size in POSTS.items():
+            use = (s["p_kind"] & bit) > 0
+            stand.append(shapely.buffer(shapely.points(mid[use]), size, quad_segs=2))
+            top.append(s["p_za"][use] / 10)
+    a, b, za, zb, half = (np.concatenate(v) for v in zip(*made))
+    use = (np.hypot(*(b - a).T) > .01) & (np.minimum(za, zb) < HEAD) & (np.maximum(za, zb) > STEP_UP)
+    a, b, za, zb, half = (v[use] for v in (a, b, za, zb, half))
+    shape = [shapely.buffer(shapely.linestrings([p, q]), h, cap_style="flat") for p, q, h in zip(a, b, half)]
+    return surfaces(np.array(shape, object), a, b, za, zb, None), STRtree(np.concatenate(stand)), np.concatenate(top)
+
+
+def barred(xy, up):
+    """Would a rider `up` metres above the ground hit stairs, a ramp, a pier or a lift there?"""
+    out, (low, stand, top) = np.zeros(len(xy), bool), hurdles()
+    i, _, h = heights(low, xy)
+    out[i[(h - up[i] > STEP_UP) & (h - up[i] < HEAD)]] = True
+    i, j = stand.query(shapely.points(xy), predicate="intersects")
+    out[i[up[i] < top[j] - 1]] = True
+    return out
 
 
 def surfaces(shape, a, b, za, zb, bridge):
@@ -119,7 +150,7 @@ def under_wheel(xy, up):
         good[i[np.abs(h - up[i]) < SAME]] = True
     low = np.flatnonzero(~good & (up < SAME))
     good[low] = dry(xy[low])
-    return good
+    return good & ~barred(xy, up)
 
 
 def sampled(line):
@@ -162,12 +193,14 @@ def clear(xy, way, up, half):
 
 
 def watched(line, flags):
-    """Roads on bridges and near water. All others have ground on both sides."""
+    """Roads on bridges, near water and near the stairs and piers of footbridges. All others have ground on both sides."""
     over = (flags & BRIDGE) > 0
     near = np.zeros(len(line), bool)
     i = np.flatnonzero(~over)
     for tree in (trees()[1], STRtree(cells_of_shore())):
         near[i[np.unique(tree.query(line[i], predicate="dwithin", distance=8)[0])]] = True
+    for tree in (hurdles()[0]["tree"], hurdles()[1]):
+        near[i[np.unique(tree.query(line[i], predicate="dwithin", distance=4)[0])]] = True
     return np.flatnonzero((over | near) & ((flags & RIDE) > 0))
 
 
@@ -230,6 +263,27 @@ def shifted(line, ends, move, e, s, xy, way, up, room):
         for n, w, d in ((ends[k][0], v[0].copy(), s[a:b]), (ends[k][1], v[-1].copy(), long[k] - s[a:b])):
             v = v + (node.get(n, zero) - w) * np.maximum(1 - d / far, 0)[:, None]
         out[a:b] = xy[a:b] + v
+    return out
+
+
+def banked(line):
+    """Footpaths as they are drawn, moved off the water in the same way as the paths that riders use. Lines that are dry come back as they are."""
+    near = np.unique(trees()[1].query(line, predicate="dwithin", distance=1)[0])
+    if not len(near):
+        return line
+    of, s, xy, way = sampled(line[near])
+    flat, old = np.zeros(len(xy)), xy.copy()
+    for _ in range(3):
+        want = np.zeros(len(xy))
+        bad = np.flatnonzero(clear(xy, way, flat, np.full(len(xy), .5)) < .5)
+        want[bad] = aside(xy[bad], way[bad], flat[bad])
+        for k in np.unique(of[bad]):
+            i = np.flatnonzero(of == k)
+            xy[i] = xy[i] + np.column_stack([-way[i, 1], way[i, 0]]) * eased(s[i], want[i])[:, None]
+        way = ways(xy, of)
+    out = line.copy()
+    for k in np.unique(of[np.hypot(*(xy - old).T) > .1]):
+        out[near[k]] = shapely.simplify(shapely.linestrings(xy[of == k]), .05)
     return out
 
 
@@ -304,11 +358,14 @@ def adrift():
     side, ok = np.column_stack([-way[:, 1], way[:, 0]]), np.ones(len(xy), bool)
     for part in (0, -1, -.5, .5, 1):
         ok &= under_wheel(xy + side * (np.maximum(room - .3, 0) * part)[:, None], up)
+    hit = barred(xy, up)
     # Drains that a path crosses are left out, as in main()
     off = np.flatnonzero(~ok)
     bad = np.zeros(len(line))
     for run in np.split(off, np.flatnonzero((np.diff(off) > 1) | (e[off[1:]] != e[off[:-1]])) + 1):
         long = s[run[-1]] - s[run[0]] if len(run) else 0
+        if len(run) and hit[run].any():
+            long = max(long, DRAIN + .5)
         if long > DRAIN:
             bad[e[run[0]]] += long
     return line, bad
@@ -325,6 +382,7 @@ def main():
         room = clear(xy, way, up, half[e])
         i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
         room[i[path[e[i]] & (np.hypot(*(xy - old)[i].T) > .1)]] = WALL
+        room[barred(xy, up)] = WALL
         return room
 
     up = look()
@@ -348,6 +406,7 @@ def main():
     room = clear(xy, way, up, half[e])
     i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
     room[i[moved[of[i]]]] = WALL
+    room[barred(xy, up)] = WALL
     stats["left_km"] = round(2 * ((room < 0) & path[e]).sum() / 1000, 1)
 
     # Between two points the width is never more than at either of them
