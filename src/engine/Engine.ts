@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
+import { manifests, Parts } from '../city/City';
 import { Decks } from './decks';
 import { buildingDepth, buildingMaterial } from './facades';
 import { dense, ribbons, type Chunk, type Mesh } from './geometry';
@@ -70,6 +71,7 @@ export class Engine {
   private decks?: Decks;
   private snap = true;
   private railLine?: THREE.Mesh;
+  private viaducts: THREE.Object3D[] = [];
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
   private skyTo: Sky = SKIES.day;
   private dataTo = 0;
@@ -88,11 +90,13 @@ export class Engine {
   private disposed = false;
   private shadowKey = '';
   private lite: boolean;
+  /** Everything in src/city. Set once the first view is up. */
+  city?: Parts;
   /** Riding, driving and sailing. It owns the camera while a mode is active. */
   readonly travel: Travel;
   private busStops?: BusStops; private host: Host;
 
-  constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string } = {}) {
+  constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string; city?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
     this.lite = coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
     this.maxTiles = this.lite ? 7 : 16;
@@ -142,8 +146,9 @@ export class Engine {
   private url(p: string) { return new URL(`${this.opts.base ?? '/data/'}${p}`, location.href).href; }
 
   async start() {
+    const parts = await manifests(this.opts.city);
     const [o, land, decks] = await Promise.all([
-      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) }),
+      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]), cuts: parts.flatMap((m) => m.replaces ?? []) }),
       loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
       loadContainer(this.url('decks.bin')).then((s) => new Decks(s)),
     ]);
@@ -199,6 +204,7 @@ export class Engine {
     this.scene.add(this.marks.root);
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, night: () => this.sky.night, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -261,6 +267,7 @@ export class Engine {
     const cars = new THREE.InstancedMesh(new THREE.BoxGeometry(2.8, 3.4, 21).translate(0, 2, 0), new THREE.MeshLambertMaterial({ color: '#f6f6f3', emissive: '#ffe9b8', emissiveIntensity: 0.05 }), paths.length * 4);
     cars.frustumCulled = pillars.frustumCulled = false;
     this.trains = { mesh: cars, paths };
+    this.viaducts = [deck, pillars];
     this.rail.add(deck, pillars, cars);
   }
 
@@ -693,6 +700,12 @@ export class Engine {
     const now = performance.now();
     let pending = -1;
     if (this.born >= 0 && now > this.nextStream) { this.nextStream = now + 220; pending = this.stream(); }
+    if (this.city) {
+      this.city.update(this.camera, dt, now);
+      const own = this.city.takes('viaducts');
+      for (const o of this.viaducts) o.visible = !own;
+      if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
+    }
     this.renderer.render(this.scene, this.camera);
     this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
@@ -705,7 +718,7 @@ export class Engine {
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
     removeEventListener('resize', this.resize);
-    this.travel.dispose(); this.worker.terminate(); this.controls.dispose(); this.labels?.dispose();
+    this.city?.dispose(); this.travel.dispose(); this.worker.terminate(); this.controls.dispose(); this.labels?.dispose();
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     U.uTerrain.value?.dispose();
     this.renderer.dispose();

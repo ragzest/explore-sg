@@ -18,6 +18,7 @@
 | [URA Master Plan 2025](https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view): land use, conserved buildings, landed housing areas, monuments | What an untagged building is, and which are shophouses | Singapore Open Data Licence | Same |
 | [HDB resale flat prices](https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view), 1990 to date | Flat model of each block (New Generation, Model A, Maisonette and so on) | Same | Same |
 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
+| [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view), December 2026 | Where station exits are | Singapore Open Data Licence | Public API, no key |
 | [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
@@ -121,6 +122,7 @@ python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
 python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars
+for f in pipeline/city/*.py; do python $f; done   # city parts, independent of the rest
 python -m pytest pipeline
 ```
 
