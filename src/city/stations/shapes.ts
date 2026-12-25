@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { U, patch } from '../../engine/materials';
+import { U, lifted, patch } from '../../engine/materials';
 
 /** Heights are measured from the sea and stretch with the land. `aGlow` is how much of its own colour a face gives off at night. */
 export const solid = patch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'station', {
   vertPars: 'attribute float aGlow; varying float vGlow;', vert: 'transformed.y *= uLift; vGlow = aGlow;',
   fragPars: 'varying float vGlow; uniform float uNight;', fragEnd: 'outgoingLight += diffuseColor.rgb * vGlow * uNight;',
 });
-export const glass = patch(new THREE.MeshLambertMaterial({ color: '#a9c4c6', transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, flatShading: true }), 'station-glass', { vert: 'transformed.y *= uLift;' });
-export const depth = patch(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }), 'station-depth', { vert: 'transformed.y *= uLift;' });
+export const glass = lifted(new THREE.MeshLambertMaterial({ color: '#a9c4c6', transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, flatShading: true }));
+/** The same shader as the shadows of flyovers: each new kind costs time to compile. Exits use all four materials of this file as well. */
+export const depth = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
 export const lettering = (map: THREE.Texture) => patch(new THREE.MeshBasicMaterial({ map }), 'station-sign', {
   vert: 'transformed.y *= uLift;', fragPars: 'uniform float uNight;', frag: 'diffuseColor.rgb *= mix(.92, .85, uNight);',
 });

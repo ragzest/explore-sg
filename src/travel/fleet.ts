@@ -6,6 +6,7 @@ import { buildShip, shipLamps, vesselMaterial, weld, type ShipKind } from './shi
 
 /** Boats on each lane, and their speed in m/s. */
 const SERVICE: Record<string, [count: number, speed: number]> = { river: [5, 3.4], kallang: [5, 3.8], ubin: [4, 5], southern: [4, 9], hantu: [3, 9] };
+const DARK = new THREE.Color('#46587c');
 const PAINT = ['#27466b', '#23272b', '#7a2f2b', '#2f5e4e', '#3a4a58', '#8c5a2e', '#1f5f86'];
 const ALONG = [1, 0.5, 0, -0.5, -1];
 
@@ -27,12 +28,27 @@ export interface Other extends Traveller { kind: BoatKind; lane: Lane; s: number
 /** A closed line that boats sail along. */
 export class Lane {
   readonly length: number;
+  /** Stretches where two boats can't pass each other, and the turns at the ends: middle, half length, and start and end along the lane. */
+  readonly tight: { x: number; y: number; half: number; from: number; to: number }[] = [];
   private d: Float64Array;
   constructor(readonly id: string, readonly kind: BoatKind, private p: number[]) {
     const n = p.length / 2;
     this.d = new Float64Array(n);
     for (let i = 1; i < n; i++) this.d[i] = this.d[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]) / 10;
     this.length = this.d[n - 1];
+    // A lane out and back holds the way out and then the way back, so point i lies across the route from point n - 2 - i.
+    const pass = 4 * HULLS[kind].beam + 1.6, across = (i: number) => Math.hypot(p[i * 2] - p[(n - 2 - i) * 2], p[i * 2 + 1] - p[(n - 2 - i) * 2 + 1]) / 10;
+    if (across(n >> 2) > 100) return; // a round trip, which never meets itself
+    const turn = (n - 1) >> 1, bad = (i: number) => { const k = i % (n - 1); return k === 0 || k === n - 2 || k === turn || k === turn - 1 || across(k) < pass; };
+    let first = 0;
+    while (first < n && bad(first)) first++;
+    for (let i = first; i < first + n - 1; i++) {
+      if (!bad(i)) continue;
+      const a = i;
+      while (i + 1 < first + n - 1 && (bad(i + 1) || bad(i + 2) || bad(i + 3))) i++;
+      const s = (k: number) => this.d[k % (n - 1)] + (k >= n - 1 ? this.length : 0), from = s(a) - 3, to = s(i) + 3, [x, y] = this.at((from + to) / 2);
+      this.tight.push({ x, y, half: (to - from) / 2, from, to });
+    }
   }
   at(s: number): [number, number] {
     const { d, p } = this, t = ((s % this.length) + this.length) % this.length;
@@ -70,6 +86,14 @@ export class Sailing {
       };
       let want = o.cruise;
       if (me) want = Math.min(want, heed(me));
+      for (const t of o.lane.tight) {
+        const { length } = o.lane, room = ((((t.from - o.s) % length) + length) % length) - o.hull.length;
+        if (room < 0 || room > 30) continue;
+        // Wait outside until whoever could meet this boat in there has gone through
+        const time = (room + t.half * 2 + o.hull.length * 2) / o.cruise + 6;
+        const taken = (q: Traveller, v: number) => Math.hypot(q.x - t.x, q.y - t.y) - t.half - q.hull.length < v * time;
+        if ((me && taken(me, 6)) || this.boats.some((q, k) => k !== i && q.lane === o.lane && Math.cos(q.heading - o.heading) < 0 && taken(q, k < i ? q.cruise : 0))) want = Math.min(want, Math.sqrt(Math.max(0, room - 2)));
+      }
       for (let k = 0; k < i; k++) if (Math.abs(this.boats[k].x - o.x) < 90 && Math.abs(this.boats[k].y - o.y) < 90) want = Math.min(want, heed(this.boats[k]));
       o.speed += Math.max(-1.2 * dt, Math.min(0.5 * dt, want - o.speed));
       o.s += o.speed * dt;
@@ -80,6 +104,8 @@ export class Sailing {
   clear(me: Traveller) { for (const o of this.boats) for (let k = 0; k < 40 && between(o, o.hull, me, me.hull) < 12; k++) { o.s += 6; this.put(o); } }
 }
 
+/** Metres from the camera within which small boats are drawn and moved smoothly. Further off they are a few pixels. */
+const SEEN = 2500;
 /** The boats sailing now. The water course reads it to keep the traveller from passing through them. */
 export let others: readonly Other[] = [];
 
@@ -91,6 +117,8 @@ export class Fleet {
   private wakes: Wake[];
   private lamps: THREE.PointsMaterial;
   private spot = new THREE.Vector3(NaN, 0, 0);
+  private at = new THREE.Matrix4(); private turn = new THREE.Euler(); private foam = new THREE.Color();
+  private level = (x: number, z: number) => this.water(x, -z);
   constructor(meta: WatersMeta, private water: (x: number, y: number) => number) {
     const paint = vesselMaterial(), at = new THREE.Object3D(), lights: number[] = [], color = new THREE.Color(), lamp = new THREE.Vector3();
     at.rotation.order = 'YXZ';
@@ -126,19 +154,22 @@ export class Fleet {
     if (!this.root.visible) return;
     if (me) { if (!(Math.hypot(me.x - this.spot.x, me.y - this.spot.y) < 30)) this.sailing.clear(me); this.spot.set(me.x, me.y, 0); } else this.spot.x = NaN;
     this.sailing.update(dt, me);
-    this.lamps.opacity = U.uNight.value; this.lamps.visible = U.uNight.value > 0.02;
-    const m = new THREE.Matrix4(), used = new Map<BoatKind, number>(), foam = new THREE.Color('#ffffff').lerp(new THREE.Color('#46587c'), U.uNight.value);
+    const night = U.uNight.value, t = U.uTime.value;
+    this.lamps.opacity = night; this.lamps.visible = night > 0.02;
+    this.foam.set('#ffffff').lerp(DARK, night);
+    for (const mesh of this.meshes.values()) mesh.count = 0;
     this.sailing.boats.forEach((b, i) => {
-      const k = used.get(b.kind) ?? 0, sway = Math.sin(U.uTime.value * 1.3 + i * 2);
-      used.set(b.kind, k + 1);
-      m.makeRotationFromEuler(new THREE.Euler(0.008 * sway + b.speed * 0.003, -b.heading, 0.014 * Math.sin(U.uTime.value * 0.9 + i), 'YXZ')).setPosition(b.x, this.water(b.x, b.y) + 0.04 * sway, -b.y);
-      this.meshes.get(b.kind)!.setMatrixAt(k, m);
-      const wake = this.wakes[i], near = Math.hypot(eye.x - b.x, eye.y, eye.z + b.y) < 700;
-      if (near) wake.update(dt, b.x - Math.sin(b.heading) * b.hull.length * 0.93, -b.y + Math.cos(b.heading) * b.hull.length * 0.93, b.heading, Math.min(1, b.speed / b.cruise) * 0.8, foam, (x, z) => this.water(x, -z));
+      const wake = this.wakes[i], d = Math.hypot(eye.x - b.x, eye.y, eye.z + b.y), near = d < 700;
+      if (d < SEEN) {
+        const mesh = this.meshes.get(b.kind)!, sway = Math.sin(t * 1.3 + i * 2);
+        this.turn.set(0.008 * sway + b.speed * 0.003, -b.heading, 0.014 * Math.sin(t * 0.9 + i), 'YXZ');
+        mesh.setMatrixAt(mesh.count++, this.at.makeRotationFromEuler(this.turn).setPosition(b.x, this.water(b.x, b.y) + 0.04 * sway, -b.y));
+      }
+      if (near) wake.update(dt, b.x - Math.sin(b.heading) * b.hull.length * 0.93, -b.y + Math.cos(b.heading) * b.hull.length * 0.93, b.heading, Math.min(1, b.speed / b.cruise) * 0.8, this.foam, this.level);
       else if (wake.mesh.visible) wake.clear();
       wake.mesh.visible = near;
     });
-    for (const mesh of this.meshes.values()) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of this.meshes.values()) { mesh.visible = mesh.count > 0; if (mesh.visible) mesh.instanceMatrix.needsUpdate = true; }
   }
 }
 
