@@ -15,6 +15,7 @@ MOST = {
     "paths-walls": 0,
     "paths-water": 7,
     "riders-water": 23,          # mostly water drawn over a road or path
+    "riders-road": 252504,     # of 1,188,360 points
     "traffic-stale": 0,
     "traffic-walls": 1178,
     "traffic-road": 7745,
