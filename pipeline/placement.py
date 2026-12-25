@@ -105,19 +105,35 @@ def lanes():
         s, lane = unpack((OUT / "nav" / f"{key}.bin").read_bytes())[1], unpack(f.read_bytes())[1]
         n = s["e_n"].astype(int)
         road = lines(s["e_xy"].reshape(-1, 2) / 10 + (np.array([int(v) for v in key.split("_")]) + .5) * TILE_M, n)
-        many = lane["n"].astype(int).reshape(-1, 2).sum(1)
+        many, k = lane["n"].astype(int).reshape(-1, 2).sum(1), lane["k"].astype(int)
         if len(many) != len(n):                 # traffic.py has to run again after nav.py. stale() counts these
             continue
-        edge, off = np.repeat(np.arange(len(n)), many), lane["off"] / 10 - 12.8
-        use = ((s["e_flags"][edge] & BRIDGE) == 0) & (s["e_level"][edge] == 5) & (s["e_cls"][edge] <= 6) & (shapely.length(road)[edge] > 1)
-        out.append(shapely.offset_curve(road[edge[use]], off[use]))
-    out = np.concatenate(out)
-    return out[~shapely.is_empty(out)]
+        # Points every 6 m along each road, and the way to its left there
+        long = shapely.length(road)
+        points = np.maximum(k, long // 6 + 2).astype(int)
+        first, edge = np.cumsum(points) - points, np.repeat(np.arange(len(n)), points)
+        step = np.arange(len(edge)) - first[edge]
+        part = step / (points[edge] - 1)
+        xy = shapely.get_coordinates(shapely.line_interpolate_point(road[edge], part, normalized=True))
+        way = xy[first[edge] + np.minimum(step + 1, points[edge] - 1)] - xy[first[edge] + np.maximum(step - 1, 0)]
+        left = np.column_stack([-way[:, 1], way[:, 0]]) / np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+        # Every lane has its distance from the middle of the road at k even steps
+        row = np.repeat(np.cumsum(many * k) - many * k, many) + (np.arange(many.sum()) - np.repeat(np.cumsum(many) - many, many)) * np.repeat(k, many)
+        of = np.repeat(np.arange(len(n)), many)
+        use = ((s["e_flags"][of] & BRIDGE) == 0) & (s["e_level"][of] == 5) & (s["e_cls"][of] <= 6) & (long[of] > 1)
+        row, of = row[use], of[use]
+        own = np.repeat(np.arange(len(of)), points[of])
+        at = first[of][own] + np.arange(len(own)) - np.repeat(np.cumsum(points[of]) - points[of], points[of])
+        t = part[at] * (k[of][own] - 1)
+        i = np.minimum(t.astype(int), np.maximum(k[of][own] - 2, 0))
+        far, near = lane["off"][row[own] + np.minimum(i + 1, k[of][own] - 1)] / 10 - 12.8, lane["off"][row[own] + i] / 10 - 12.8
+        out.append(shapely.linestrings(xy[at] + left[at] * (near + (far - near) * (t - i))[:, None], indices=own))
+    return np.concatenate(out)
 
 
 @cache
 def buses():
-    """Each piece of road that a bus route follows at street level, once."""
+    """Each piece of road that a bus route follows at street level, once. Not in the tunnels and halls of the tunnels part."""
     s = unpack((PUBLIC / "bus" / "bus.bin").read_bytes())[1]
     n = s["leg_n"].astype(int)
     first = np.cumsum(n) - n
@@ -128,7 +144,13 @@ def buses():
     joined = np.ones(len(xy), bool)
     joined[first] = False
     k = np.flatnonzero(joined & (s["leg_level"] == 0) & (np.r_[0, s["leg_level"][:-1]] == 0))
-    return shapely.linestrings(np.unique(np.concatenate([xy[k - 1], xy[k]], 1), axis=0).reshape(-1, 2, 2))
+    line = shapely.linestrings(np.unique(np.concatenate([xy[k - 1], xy[k]], 1), axis=0).reshape(-1, 2, 2))
+    s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
+    below = shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, s["l_n"].astype(int)), s["l_half"] / 10 + 2, quad_segs=2)
+    i, j = STRtree(below).query(line, predicate="intersects")
+    for k in np.unique(i):
+        line[k] = shapely.difference(line[k], shapely.union_all(below[j[i == k]]))
+    return line
 
 
 @cache
@@ -139,7 +161,8 @@ def footpaths():
         n = s["e_n"].astype(int)
         first = np.cumsum(n) - n
         step = np.zeros((n.sum(), 2), int)
-        step[np.setdiff1d(np.arange(len(step)), first)] = s["e_step"].reshape(2, -1).T
+        move = (s["e_step"].astype(int) + s["e_more"].astype(int) * 256).reshape(2, -1).T      # zigzag numbers
+        step[np.setdiff1d(np.arange(len(step)), first)] = np.where(move & 1, -(move + 1) // 2, move // 2)
         step[first] = s["e_at"].reshape(2, -1).T              # from the end of the path before
         got.append((lines(np.cumsum(step, 0) / 10 + at, n), s["e_kind"]))
     return [np.concatenate(v) for v in zip(*got)]

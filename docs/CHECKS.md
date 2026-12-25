@@ -44,7 +44,7 @@ These compare the files that the app loads with each other, for the whole island
 | Check | What counts as wrong |
 | --- | --- |
 | `roads-walls`, `paths-walls`, `people-walls` | A road, a rider's path or a footpath runs through a building |
-| `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m |
+| `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels |
 | `roads-blocked` | A building stands in the middle four fifths of a public road |
 | `traffic-walls`, `buses-walls` | A car or a bus would scrape a building |
 | `traffic-stale` | `traffic.py` has not run since `nav.py`, so lanes belong to the wrong roads |
@@ -55,4 +55,4 @@ These compare the files that the app loads with each other, for the whole island
 | `floating` | Part of a building starts in the air with nothing under it. Roofs on posts and shelters don't count |
 | `doubled` | Two different buildings share ground and neither lies inside the other |
 
-**Limits of these checks.** Outlines are off by up to a metre or so between LTA's surveys and OpenStreetMap, so a small count is noise. Buses that end inside an integrated interchange count as "in a building" although that is right. Whether two vehicles touch each other while they drive is tested in the app's own tests, not here.
+**Limits of these checks.** Outlines are off by up to a metre or so between LTA's surveys and OpenStreetMap, so a small count is noise. Whether two vehicles touch each other while they drive is tested in the app's own tests, not here.

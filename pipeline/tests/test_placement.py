@@ -9,6 +9,25 @@ from placement import CHECKS, run  # noqa: E402
 
 # How many each check found on 25 December 2026. Lower yours when you fix some, never raise it.
 MOST = {
+    "roads-walls": 4,
+    "roads-asphalt": 3971,
+    "roads-blocked": 394,
+    "paths-walls": 0,
+    "paths-water": 30,
+    "traffic-stale": 0,
+    "traffic-walls": 1300,
+    "traffic-road": 10943,
+    "buses-walls": 72,
+    "buses-road": 2595,
+    "people-walls": 0,
+    "people-water": 0,
+    "people-road": 58,
+    "boats": 3,
+    "lots-walls": 2084,
+    "lots-lots": 304,
+    "lots-lanes": 186,
+    "floating": 1138,
+    "doubled": 417,
 }
 
 
