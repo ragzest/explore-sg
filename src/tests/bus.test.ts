@@ -1,0 +1,45 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { BusNetwork, type BusFile } from '../data/bus';
+import { parseContainer } from '../data/container';
+
+const raw = gunzipSync(readFileSync('public/bus/bus.bin'));
+const file: BusFile = JSON.parse(readFileSync('public/bus/bus.json', 'utf8'));
+const net = new BusNetwork(file, parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer));
+
+describe('bus routes', () => {
+  it('covers the public network', () => {
+    expect(new Set(net.trips.map((t) => t.no)).size).toBeGreaterThan(550);
+    expect(net.stops.length).toBeGreaterThan(5000);
+  });
+
+  it('gives every trip an unbroken road that passes its stops in order', () => {
+    let far = 0, all = 0;
+    for (const t of net.trips) {
+      const { xy, width, at } = net.path(t.id);
+      expect(at.length).toBe(t.stops.length);
+      expect(width.length * 2).toBe(xy.length);
+      for (let i = 1; i < at.length; i++) expect(at[i]).toBeGreaterThanOrEqual(at[i - 1]);
+      let d = 0, k = 0;
+      for (let i = 0; i < xy.length; i += 2) {
+        if (i) d += Math.hypot(xy[i] - xy[i - 2], xy[i + 1] - xy[i - 1]);
+        while (k < at.length && d >= at[k] - 0.01) {
+          const s = net.stops[t.stops[k++]];
+          all++;
+          if (Math.hypot(xy[i] - s.x, xy[i + 1] - s.y) > 60) far++;
+        }
+      }
+      expect(Math.abs(d / 1000 - t.km)).toBeLessThan(0.3 + t.km * 0.02);
+    }
+    expect(all).toBeGreaterThan(26000);
+    expect(far / all).toBeLessThan(0.001);
+  });
+
+  it('finds services by number, by stop and by place', () => {
+    expect(net.find('190')[0].no).toBe('190');
+    expect(net.find('orchard').length).toBeGreaterThan(5);
+    const s = net.stops[net.trips[100].stops[3]];
+    expect(net.near(s.x, s.y, 60).map((n) => n.trip.id)).toContain(100);
+  });
+});

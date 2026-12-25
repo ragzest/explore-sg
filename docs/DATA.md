@@ -13,6 +13,7 @@
 | [NParks Coastal and Marine Habitat Map 2018](https://data.gov.sg/datasets/d_18bcfe0a1b8c77f9b4493cef72ffd717/view) | Reefs, seagrass, mudflats and shores that boats keep off | Same | Same |
 | [URA SDCP Activity Waterbody](https://data.gov.sg/datasets/d_d9d92f27221a3572202e0c167488e1f8/view) | Extent of the Marina Reservoir waterways that boats use | Same | Same |
 | [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) | Ground between contours, low ground, reservoir levels | [Free with notice](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf), shown in the app under About the data | Public S3, no key |
+| [LTA DataMall](https://datamall.lta.gov.sg/) bus stops, bus routes and service map, 1 December 2026, through the [sgbusdata](https://github.com/cheeaun/sgbusdata) mirror | Bus services, stops, stop order, distances | Singapore Open Data Licence, © Land Transport Authority | GitHub, no key |
 | [URA Master Plan 2025](https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view): land use, conserved buildings, landed housing areas, monuments | What an untagged building is, and which are shophouses | Singapore Open Data Licence | Same |
 | [HDB resale flat prices](https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view), 1990 to date | Flat model of each block (New Generation, Model A, Maisonette and so on) | Same | Same |
 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
@@ -51,6 +52,19 @@ All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 `pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level.
 
 Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Roads and rail lie on the ground, so flyovers and tunnels are not modelled.
+
+## Bus routes
+
+`pipeline/bus.py` writes `public/bus`. LTA publishes each service as a list of stops in order, with the distance driven so far. The road between stops is worked out by routing on the OSM roads:
+
+- One-way streets and turn bans are respected. Where that leaves no way through, as in some terminals, the ban is ignored for that leg only.
+- A stop is matched to the side of the road where a bus would board it, and all stops of a trip are matched together.
+- LTA's own drawing of the route steers the choice of road. It is not shipped. 98.2% of the distance driven lies within 30 m of it.
+- Of 802 directions, 23 have no usable drawing and rely on the shortest way that fits LTA's distances. They are listed in `public/bus/report.json`.
+- The median route length differs from LTA's by 1.7%. LTA rounds to 100 m.
+- Two trips are cut short where the road is missing from the map: 186 and 254.
+
+The mirror also holds lines patched from OneMap and Citymapper. Those are not used.
 
 ## Building types and styles
 
@@ -96,6 +110,7 @@ pip install -r pipeline/requirements.txt
 python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
 python pipeline/terrain.py            # about 25 s, must follow build.py
+python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/waters.py             # about 50 s, must follow build.py
 python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars
 python -m pytest pipeline
