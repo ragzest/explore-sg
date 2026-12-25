@@ -75,7 +75,8 @@ export class Terrain {
       const z = this.z, i = r * this.w + c, j = i + n * this.w;
       if (!z[i] && !z[i + n] && !z[j] && !z[j + n]) return;
       const a = id(c, r), b = id(c + n, r), d = id(c, r + n), e = id(c + n, r + n);
-      index.push(a, d, b, b, d, e);
+      // Of the two ways to fold a cell that is not even, the lower one: whatever is laid over the ground then never dips below this
+      if (z[i + n] + z[j] <= z[i] + z[j + n]) index.push(a, d, b, b, d, e); else index.push(a, d, e, a, e, b);
     };
     for (let r = 0; r < this.h - 1; r += BLOCK) for (let c = 0; c < this.w - 1; c += BLOCK) {
       if (this.isFlat(c / BLOCK, r / BLOCK)) { quad(c, r, BLOCK); continue; }
