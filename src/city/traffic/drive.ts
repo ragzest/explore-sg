@@ -178,7 +178,7 @@ export class Traffic {
     const long = l.e.d[l.e.d.length - 1], p = point(l.e, l.way, s), o = offset(set, l.way, l.lane, s, long) * l.way;
     return { x: p.x - p.dy * o, y: p.y + p.dx * o, dx: p.dx, dy: p.dy };
   }
-  private tail(v: Vehicle) { return v.path.length ? v.path[v.path.length - W + 3] : 0; }
+  tail(v: Vehicle) { return v.path.length ? v.path[v.path.length - W + 3] : 0; }
   private push(v: Vehicle, x: number, y: number, z: number, cap: number, rank: number) {
     const n = v.path.length;
     v.path.push(x, y, z, n ? v.path[n - W + 3] + Math.hypot(x - v.path[n - W], y - v.path[n - W + 1]) : 0, cap, rank);

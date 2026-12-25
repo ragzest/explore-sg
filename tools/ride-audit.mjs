@@ -12,7 +12,7 @@ const PLACES = {
   Bugis: [2700, -6300], 'Toa Payoh': [1634, -2834], Tampines: [12451, -700], 'Raffles Quay': [2290, -8135],
 };
 /** Limits for all places together. When you fix something, lower its limit. Never raise one. */
-const LIMITS = { offRoad: 4.6, inBuilding: 1.5, touching: 48, overPeople: 12, onRoad: 7, peopleInside: 0.2, red: 0.2 };
+const LIMITS = { offRoad: 2.2, inBuilding: 0.4, touching: 5, overPeople: 4, onRoad: 7, peopleInside: 0.2, red: 0.2 };
 const LABELS = {
   offRoad: '% of vehicles over a quarter off the asphalt', inBuilding: '% of vehicles in a building', touching: 'pairs of vehicles inside each other, per 1000 vehicles',
   overPeople: 'vehicles over a person, per 10,000 vehicles', onRoad: '% of people on a footpath who stand on asphalt', peopleInside: '% of people in a building', red: '% of stop lines passed on red',
@@ -97,7 +97,7 @@ function audit(place, [x, y]) {
   const look = (px, py) => { const i = Math.floor((px - left) / CELL), j = Math.floor((py - low) / CELL); return i < 0 || j < 0 || i >= WIDE || j >= WIDE ? -1 : map[j * WIDE + i]; };
   // Vehicles on bridges and in tunnels are left out: the map of the ground says nothing about them
   const under = new WeakMap(), extend = flow.extend.bind(flow);
-  flow.extend = (v) => { const e = v.next?.e, from = v.path.length ? v.path[v.path.length - 2] : 0; extend(v); if (e) under.set(v, [...(under.get(v) ?? []), [from, e]]); };
+  flow.extend = (v) => { const e = v.next?.e, from = flow.tail(v); extend(v); if (e) under.set(v, [...(under.get(v) ?? []), [from, e]]); };
   const grounded = (v) => { let on = null; for (const [from, e] of under.get(v) ?? []) if (from <= v.s) on = e; return !on || (on.level === 0 && !(on.flags & F.BRIDGE)); };
 
   const n = Object.fromEntries(Object.keys(sum).map((k) => [k, 0])), met = new Set(), ids = new WeakMap();
