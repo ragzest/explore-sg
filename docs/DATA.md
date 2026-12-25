@@ -9,6 +9,7 @@
 | [HDB Existing Building](https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view), November 2026 | Official block outlines, block numbers, postal codes | [Singapore Open Data Licence](https://data.gov.sg/open-data-licence) | Public API, no key |
 | [HDB Property Information](https://data.gov.sg/datasets/d_17f5382f26140b1fdae0ba2ef6239d2f/view), October 2026 | Street, storeys, completion year, homes, type | Same | Same |
 | [SLA National Map Line](https://data.gov.sg/datasets/d_10480c0b59e65663dfae1028ff4aa8bb/view), December 2026 | 20 m contour lines, which shape the hills | Same | Same |
+| [LTA Kerb Line](https://data.gov.sg/datasets/d_45d62178079823aea49a2a7d3d7803c7/view), [LTA Vehicular Bridge/Underpass/Flyover](https://data.gov.sg/datasets/d_97268dd70d5634bbed12c7845852ec4b/view) | Surveyed deck widths, bridge names | Same | Same |
 | [SLA National Map Polygon](https://data.gov.sg/datasets/d_29f066d67df3eae91df8a42f443863c8/view), December 2026 | Official coastlines, the Causeway | Same | Same |
 | [NParks Coastal and Marine Habitat Map 2018](https://data.gov.sg/datasets/d_18bcfe0a1b8c77f9b4493cef72ffd717/view) | Reefs, seagrass, mudflats and shores that boats keep off | Same | Same |
 | [URA SDCP Activity Waterbody](https://data.gov.sg/datasets/d_d9d92f27221a3572202e0c167488e1f8/view) | Extent of the Marina Reservoir waterways that boats use | Same | Same |
@@ -51,7 +52,11 @@ All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 
 `pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level.
 
-Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Roads and rail lie on the ground, so flyovers and tunnels are not modelled.
+Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Rail lies on the ground or at a fixed height above it.
+
+## Flyovers and bridges
+
+Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb lines. **Deck heights are estimates**, because nobody publishes them. `pipeline/decks.py` gives a road 6.2 m over any road it crosses (3.6 m over a path), keeps long viaducts at 6.2 m per mapped level, and brings approaches down at 5.5% on the bridge and 8% on the ground. Only the Benjamin Sheares Bridge has its height set by hand. Pier positions are made up, but kept off the roads below.
 
 ## Bus routes
 
@@ -110,6 +115,7 @@ pip install -r pipeline/requirements.txt
 python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
 python pipeline/terrain.py            # about 25 s, must follow build.py
+python pipeline/decks.py              # about 25 s, must follow terrain.py
 python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/waters.py             # about 50 s, must follow build.py
 python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars

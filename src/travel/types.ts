@@ -111,6 +111,8 @@ export interface Context {
   url(path: string): string;
   /** Drawn ground height at a point. */
   ground(x: number, y: number): number;
+  /** Drawn height of a flyover above that ground, for a road running along (dx, dy). See Decks.at. */
+  deck(x: number, y: number, dx: number, dy: number, level: number): number;
 }
 
 export interface TravelMode {

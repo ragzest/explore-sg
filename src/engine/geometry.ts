@@ -9,7 +9,7 @@ export interface Mesh {
 }
 
 /** Growable typed array, to avoid millions of boxed numbers. */
-class Buf<T extends Float32Array | Uint32Array | Int8Array | Uint8Array> {
+export class Buf<T extends Float32Array | Uint32Array | Int8Array | Uint8Array> {
   n = 0;
   constructor(public a: T) {}
   push(...v: number[]) {

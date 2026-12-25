@@ -41,7 +41,7 @@ export class Network {
   private tiles = new Map<string, Promise<void>>();
   private held = new Map<string, Edge[]>();
   private list?: Promise<{ tiles: Set<string>; names: string[] }>;
-  constructor(private url: (p: string) => string, private size: number) {}
+  constructor(private url: (p: string) => string, private size: number, readonly surface?: Pick<Context, 'ground' | 'deck'>) {}
 
   private index() {
     if (!this.list) (this.list = fetch(this.url('nav/index.json')).then((r) => { if (!r.ok) throw new Error(`nav: HTTP ${r.status}`); return r.json(); }).then((j) => ({ tiles: new Set<string>(j.tiles), names: j.names }))).catch(() => { this.list = undefined; });
@@ -96,6 +96,16 @@ export class NetworkCourse implements Course {
   constructor(private net: Network, private bit: number, private opts: { oneWay: boolean; reach?: number; prefer?: (e: Edge) => number }) {}
 
   prepare(x: number, y: number) { void this.net.load(x, y).catch(() => {}); }
+  /** Ground, or the flyover this road runs over. */
+  height(x: number, y: number) {
+    const s = this.net.surface, e = this.now;
+    if (!s) return 0;
+    if (!e || e.cls > 6) return s.ground(x, y);
+    const n = nearest(e, x, y), level = e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level);
+    const lift = s.deck(n.x, n.y, n.dx, n.dy, level) || (level ? s.deck(n.x, n.y, n.dx, n.dy, 0) : 0);
+    // Decks are level from side to side, so measure at the centre line
+    return lift ? s.ground(n.x, n.y) + lift : s.ground(x, y);
+  }
 
   async place(x: number, y: number, heading?: number): Promise<Pose | null> {
     await this.net.load(x, y);
@@ -229,6 +239,6 @@ const nets = new WeakMap<object, Network>();
 /** One network for all road modes, so switching craft needs no new download. */
 export const network = (ctx: Context) => {
   let n = nets.get(ctx.index);
-  if (!n) nets.set(ctx.index, (n = new Network(ctx.url, ctx.index.tileSize)));
+  if (!n) nets.set(ctx.index, (n = new Network(ctx.url, ctx.index.tileSize, ctx)));
   return n;
 };

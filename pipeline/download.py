@@ -22,6 +22,7 @@ NUS_URL = "https://raw.githubusercontent.com/ualsg/hdb3d-data/master/hdb.json"
 # data.gov.sg dataset ids
 GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_property.csv": "d_17f5382f26140b1fdae0ba2ef6239d2f",
        "national_map_line.geojson": "d_10480c0b59e65663dfae1028ff4aa8bb",
+       "lta_kerb.geojson": "d_45d62178079823aea49a2a7d3d7803c7", "lta_bridge.geojson": "d_97268dd70d5634bbed12c7845852ec4b",
        "ura_landuse.geojson": "d_a8c3546b26712e35021f3a681d0353ae", "ura_conserved.geojson": "d_a328030a7344573a34fd92808cb5713c",
        "ura_landed.geojson": "d_70a5a4b67d9171dc0db6f6fd259a3215", "ura_monuments.geojson": "d_fd3080b6a60664d0712f394eae077d79",
        "resale_1990.csv": "d_ebc5ab87086db484f88045b47411ebc5", "resale_2000.csv": "d_43f493c6c50d54243cc1eab0df142d6a",
