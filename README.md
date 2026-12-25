@@ -32,6 +32,7 @@ Pick **Bicycle** or **Car** on the left to travel at street level. Arrow keys or
 
 - [Data sources, licences and how to refresh them](docs/DATA.md)
 - [Architecture and performance](docs/ARCHITECTURE.md)
+- [Building standards, and how to add a part of the city](docs/STANDARDS.md)
 
 ## Credits
 

@@ -16,6 +16,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
 | Building facades | `src/engine/facades.ts`, shop signs in `signs.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `monuments.ts`, `landmark-kit.ts`, `labels.ts` |
+| City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
 | Interface | `src/App.tsx`, `src/ui/` |
 | Title screen and logo | `src/landing/`, see [BRAND.md](BRAND.md) |
@@ -44,11 +45,17 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **The course is the collision system.** Every step of movement goes through `Course.move`, which may only return an allowed position. For bicycles and cars that is `NetworkCourse`: the craft stays inside the corridor of the road or path it is on, or of one connected to it, so it cannot reach a road that merely crosses overhead. `pipeline/nav.py` cuts the network where it would pass through a building and narrows each corridor to what is clear of walls. A test drives thousands of random metres and checks the result against the building outlines.
 
-**Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops.
+**Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops. To add one for bicycles or cars, add its places to `pipeline/tours.json` and run `pipeline/tours.py`. During a guided trip `Course.track` keeps note of the road, so that steering away from it on a flyover does not drop the craft to the street below.
+
+**The bus follows records, not the user.** `busroute.ts` turns an LTA service into a guided `Route`: the middle of each road from `public/bus`, moved into the left lane and towards the kerb at stops. `TravelMode.begin` boards the nearest service at once, and `BusPanel.tsx` is the picker. A route that crosses bridges carries its mapped level at each point, so `Path.surface` can find the right deck. `stops.ts` draws the shelters for every mode. "Drive it yourself" hands the bus to `NetworkCourse`, like a car.
 
 **To add a mode:** write `src/travel/modes/<id>.ts`, add it to the array in `modes/index.ts`, and add an icon. The switcher, cameras, readout, sound button and route list need no changes.
 
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
+
+**Boats are held by distance, not by outlines.** `Waters` stores metres of clear water on a grid, and never overstates it. `WaterCourse` checks five points along the hull and pushes any that touch back into open water, so a boat slides along a bank. The middle of the boat always keeps half a beam of water around it. The waters a boat starts in decide which of the three boats it is.
+
+**Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
 
 ## Level of detail
 

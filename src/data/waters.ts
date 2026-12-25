@@ -2,7 +2,7 @@ import { loadContainer } from './container';
 import type { Sections } from './schema';
 
 export type BoatKind = 'bumboat' | 'launch' | 'electric';
-export interface WaterArea { id: string; name: string; boat: BoatKind; x0: number; y1: number; cell: number; w: number; h: number; km2: number }
+export interface WaterArea { id: string; name: string; boat: BoatKind; x0: number; y1: number; cell: number; w: number; h: number; km2: number; names: string[] }
 export interface BoatPlace { id: string; name: string; area: string; x: number; y: number }
 /** `line` is x, y pairs in half metres, x east and y north. `mapped` routes follow a ferry line in OpenStreetMap. */
 export interface BoatRoute { id: string; name: string; note: string; area: string; boat: BoatKind; mapped: boolean; km: number; clear: number; stops: [string, number][]; line: number[] }
@@ -12,11 +12,19 @@ export interface WatersMeta { step: number; areas: WaterArea[]; places: BoatPlac
 export interface Hull { length: number; beam: number }
 export interface Pose { x: number; y: number; heading: number }
 
+/** Grid nodes per cell of the name and reason maps. Keep in step with COARSE in pipeline/waters.py */
+const COARSE = 5;
+/** Keep in step with SOLID, TOO_SHALLOW, PROHIBITED and BORDER in pipeline/waters.py */
+const WHY = [undefined, undefined, 'Reef or mudflat, too shallow', 'Military waters, keep clear', 'Edge of Singapore waters'];
+/** Points checked along the hull, from bow to stern. The middle comes last, so it has the final say. */
+const ALONG = [1, -1, 0.5, -0.5, 0];
 const NEAR = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 
 /** Where boats may go. Made by pipeline/waters.py: each area is a grid of metres of clear water around every node. */
 export class Waters {
   private grids: Uint8Array[];
+  private names: Uint8Array[];
+  private reasons: Uint8Array[];
 
   constructor(readonly meta: WatersMeta, s: Sections) {
     this.grids = meta.areas.map(({ w }, i) => {
@@ -24,6 +32,7 @@ export class Waters {
       for (let k = 0; k < g.length; k++) g[k] = d[k] + (k >= w ? g[k - w] : 0); // stored as differences from the row above
       return g;
     });
+    this.names = meta.areas.map((_, i) => s[`n${i}`] as Uint8Array); this.reasons = meta.areas.map((_, i) => s[`y${i}`] as Uint8Array);
   }
 
   static async load(base: string) {
@@ -70,63 +79,58 @@ export class Waters {
     return out;
   }
 
-  /** Clear water left beside the hull, checked from bow to stern. Heading is clockwise from north, in radians. */
-  fits(area: number, p: Pose, hull: Hull) {
-    const n = Math.max(2, Math.ceil(hull.length / hull.beam)), sx = Math.sin(p.heading), sy = Math.cos(p.heading), reach = hull.length - hull.beam;
+  /** Direction in which the water opens out, as a unit vector, or null where it is the same all round. */
+  private open(area: number, x: number, y: number) {
+    const a = this.meta.areas[area], g = this.grids[area], u = (x - a.x0) / a.cell, v = (a.y1 - y) / a.cell, j = Math.floor(u), i = Math.floor(v);
+    // A wider window than one cell, so the banks feel smooth
+    const at = (c: number, r: number) => g[Math.min(a.h - 1, Math.max(0, r)) * a.w + Math.min(a.w - 1, Math.max(0, c))];
+    let dx = 0, dy = 0;
+    for (let k = -1; k <= 2; k++) { dx += at(j + 2, i + k) + at(j + 1, i + k) - at(j, i + k) - at(j - 1, i + k); dy += at(j + k, i - 1) + at(j + k, i) - at(j + k, i + 1) - at(j + k, i + 2); }
+    const l = Math.hypot(dx, dy);
+    return l < 1 ? null : { x: dx / l, y: dy / l };
+  }
+
+  /** Smallest gap between the hull and anything solid or shallow, checked from bow to stern. Below 0 it overlaps. */
+  gap(area: number, p: Pose, hull: Hull) {
     let least = Infinity;
-    for (let k = 0; k <= n; k++) { const t = reach * (k / n * 2 - 1); least = Math.min(least, this.clear(area, p.x + sx * t, p.y + sy * t) - hull.beam); }
+    for (const t of ALONG) least = Math.min(least, this.clear(area, p.x + Math.sin(p.heading) * (hull.length - hull.beam) * t, p.y + Math.cos(p.heading) * (hull.length - hull.beam) * t) - hull.beam);
     return least;
   }
 
   /**
-   * Moves a hull towards a pose, and stops it at the edge of the water. It slides along a bank instead of sticking.
-   * If the hull was afloat before, it is afloat after. Returns how much of the move was possible, 0 to 1.
+   * Where a hull that tries to reach `to` really ends up. Any part that would touch a bank is pushed back into open water.
+   * The middle of the boat always has at least half a beam of clear water: if no such place is found, the boat stays put.
+   * `bank` is the direction towards open water where it was pushed.
    */
-  move(area: number, from: Pose, to: Pose, hull: Hull): Pose & { free: number } {
-    const dx = to.x - from.x, dy = to.y - from.y, dh = to.heading - from.heading, full = Math.hypot(dx, dy);
-    const n = Math.max(1, Math.ceil(Math.max(full, Math.abs(dh) * hull.length) / 0.5)), p = { ...from };
-    let gone = 0;
-    for (let i = 0; i < n; i++) {
-      const turned = { ...p, heading: p.heading + dh / n };
-      if (this.fits(area, turned, hull) > 0) p.heading = turned.heading;
-      const go = (ax: number, ay: number) => {
-        const q = { x: p.x + ax, y: p.y + ay, heading: p.heading };
-        if (this.fits(area, q, hull) <= 0) return false;
-        p.x = q.x; p.y = q.y; gone += Math.hypot(ax, ay);
-        return true;
-      };
-      const sx = dx / n, sy = dy / n;
-      if (!full || go(sx, sy)) continue;
-      for (const turn of [0.4, -0.4, 0.8, -0.8, 1.2, -1.2]) {
-        const c = Math.cos(turn), s = Math.sin(turn);
-        if (go((sx * c - sy * s) * c, (sx * s + sy * c) * c)) break;
+  settle(area: number, from: Pose, to: Pose, hull: Hull): { x: number; y: number; bank: { x: number; y: number } | null } {
+    const p = { ...to }, sx = Math.sin(to.heading) * (hull.length - hull.beam), sy = Math.cos(to.heading) * (hull.length - hull.beam);
+    let bank: { x: number; y: number } | null = null;
+    for (let round = 0; round < 6; round++) {
+      let moved = false;
+      for (const t of ALONG) {
+        const x = p.x + sx * t, y = p.y + sy * t, short = hull.beam - this.clear(area, x, y);
+        if (short <= 0) continue;
+        const n = this.open(area, x, y) ?? this.open(area, p.x, p.y);
+        if (!n) continue;
+        const push = Math.min(short, 0.35) + 0.01;
+        p.x += n.x * push; p.y += n.y * push;
+        bank = n; moved = true;
       }
+      if (!moved) return { x: p.x, y: p.y, bank };
     }
-    return { ...p, free: full ? Math.min(1, gone / full) : 1 };
+    return this.clear(area, p.x, p.y) >= hull.beam ? { x: p.x, y: p.y, bank } : { x: from.x, y: from.y, bank };
   }
-}
 
-/** A route as a curve that can be read at any distance along it. */
-export class Course {
-  readonly length: number;
-  private d: number[] = [0];
-  private p: number[];
-  constructor(readonly route: BoatRoute) {
-    this.p = route.line.map((v) => v / 2);
-    for (let i = 2; i < this.p.length; i += 2) this.d.push(this.d[i / 2 - 1] + Math.hypot(this.p[i] - this.p[i - 2], this.p[i + 1] - this.p[i - 1]));
-    this.length = this.d[this.d.length - 1];
+  private coarse(list: Uint8Array[], area: number, x: number, y: number) {
+    const a = this.meta.areas[area], j = Math.floor(((x - a.x0) / a.cell + 0.5) / COARSE), i = Math.floor(((a.y1 - y) / a.cell + 0.5) / COARSE), w = Math.ceil(a.w / COARSE);
+    return i < 0 || j < 0 || j >= w ? 0 : list[area][i * w + j] ?? 0;
   }
-  at(s: number) {
-    const { d, p } = this;
-    let lo = 1, hi = d.length - 1;
-    while (lo < hi) { const m = (lo + hi) >> 1; if (d[m] < s) lo = m + 1; else hi = m; }
-    const t = Math.min(1, Math.max(0, (s - d[lo - 1]) / (d[lo] - d[lo - 1] || 1))), i = lo * 2;
-    return { x: p[i - 2] + (p[i] - p[i - 2]) * t, y: p[i - 1] + (p[i + 1] - p[i - 1]) * t };
+  /** Name of the water at a point. */
+  name(area: number, x: number, y: number) {
+    const k = this.coarse(this.names, area, x, y), a = this.meta.areas[area];
+    // Water without a mapped name of its own belongs to one of the two straits
+    return k || a.id !== 'sea' ? a.names[k] : y > 0 || (x < -21000 && y > -9000) ? 'Johor Strait' : 'Singapore Strait';
   }
-  /** Distance along the course of its closest point, for joining it part way. */
-  join(x: number, y: number) {
-    let best = Infinity, at = 0;
-    for (let i = 0; i < this.d.length; i++) { const q = Math.hypot(this.p[i * 2] - x, this.p[i * 2 + 1] - y); if (q < best) { best = q; at = this.d[i]; } }
-    return at;
-  }
+  /** Why a boat may not be at a point, when that is something other than land. */
+  why(area: number, x: number, y: number): string | undefined { return WHY[this.coarse(this.reasons, area, x, y)]; }
 }

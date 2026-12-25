@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { F, NetworkCourse, network } from '../network';
 import { bar, beam, box, glow, mesh, paint, span } from '../parts';
 import { cycleSound } from '../sounds';
+import { tours } from '../tours';
 import type { Model, TravelMode } from '../types';
 
 const R = 0.34, AXLE = 0.53, CRANK = 0.165;
@@ -111,6 +112,7 @@ export const bicycle: TravelMode = {
   eyes: { back: 3.7, up: 2.05, ahead: 5, eye: [0, 1.62, 0.3], tilt: 0.27 },
   home: { x: 2560, y: -8170, heading: 1 },
   course: (ctx) => new NetworkCourse(network(ctx), F.BIKE, { oneWay: false, prefer: (e) => (e.flags & F.CYCLE ? -25 : 0) }),
+  routes: (ctx) => tours(ctx, 'bicycle', 5.8),
   model,
   sound: cycleSound,
 };

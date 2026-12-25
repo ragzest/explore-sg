@@ -1,15 +1,17 @@
 import { useState } from 'react';
+import type { Manifest } from '../city/types';
 import { CATEGORIES, HEIGHT_SOURCES, type Index } from '../data/schema';
 import type { Layer } from '../engine/Engine';
 import { RAMPS, SOURCE_COLOURS, TYPE_COLOURS, type DataKind } from '../engine/palette';
 
 const LAYERS: [Layer, string][] = [['hdb', 'HDB buildings'], ['buildings', 'Other buildings'], ['schools', 'Schools'], ['malls', 'Shopping malls'], ['landmarks', 'Landmarks'], ['roads', 'Roads'], ['traffic', 'Moving traffic'], ['mrt', 'MRT and LRT'], ['green', 'Parks and trees'], ['water', 'Reservoirs and rivers'], ['areas', 'Planning areas'], ['labels', 'Labels']];
 
-export function LayersPanel({ on, toggle }: { on: Record<Layer, boolean>; toggle(l: Layer): void }) {
+export function LayersPanel({ on, toggle, parts, hidden, part }: { on: Record<Layer, boolean>; toggle(l: Layer): void; parts: Manifest[]; hidden: string[]; part(id: string): void }) {
   return (
     <section className="panel pop" aria-label="Layers">
       <h3>Layers</h3>
       {LAYERS.map(([id, name]) => <label key={id} className="switch"><span>{name}</span><input type="checkbox" checked={on[id]} onChange={() => toggle(id)} /></label>)}
+      {parts.map(({ id, name }) => <label key={id} className="switch"><span>{name}</span><input type="checkbox" checked={!hidden.includes(id)} onChange={() => part(id)} /></label>)}
     </section>
   );
 }
@@ -45,7 +47,7 @@ export function DataLegend({ kind, setKind }: { kind: DataKind; setKind(k: DataK
   );
 }
 
-export function About({ index, close }: { index: Index; close(): void }) {
+export function About({ index, parts, close }: { index: Index; parts: Manifest[]; close(): void }) {
   return (
     <div className="veil" onClick={close}>
       <section className="panel about" role="dialog" aria-label="About the data" onClick={(e) => e.stopPropagation()}>
@@ -61,7 +63,9 @@ export function About({ index, close }: { index: Index; close(): void }) {
           <li>Hills: contour lines from <a href="https://data.gov.sg/datasets/d_10480c0b59e65663dfae1028ff4aa8bb/view" target="_blank" rel="noreferrer">SLA National Map Line</a> under the same licence. Low ground between them: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30</li>
           <li>Building uses, conservation areas and landed estates: <a href="https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view" target="_blank" rel="noreferrer">URA Master Plan 2025</a>. Flat models: <a href="https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view" target="_blank" rel="noreferrer">HDB resale records</a>. Both from data.gov.sg under the same licence</li>
           <li>Heights with no record: <a href="https://sites.research.google/gr/open-buildings/temporal/" target="_blank" rel="noreferrer">Google Open Buildings 2.5D Temporal</a>, 2023, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>, median per outline</li>
+          <li>Buses: contains information from <a href="https://datamall.lta.gov.sg" target="_blank" rel="noreferrer">LTA DataMall</a> bus stops and bus routes, December 2026, under the same licence, by way of <a href="https://github.com/cheeaun/sgbusdata" target="_blank" rel="noreferrer">sgbusdata</a>. The roads between stops are worked out from OpenStreetMap; speeds, shelters, passengers and the bus itself are not from records</li>
           <li><a href="https://github.com/ualsg/hdb3d-data" target="_blank" rel="noreferrer">HDB 3D model</a>, NUS Urban Analytics Lab (Biljecki, 2020), used to link street codes to street names</li>
+          {parts.map((p) => <li key={p.id}>{p.name}: {p.sources.map((s, i) => <span key={s.url}>{i ? '; ' : ''}<a href={s.url} target="_blank" rel="noreferrer">{s.name}</a>, {s.publisher}, {s.date}, {s.licence}{s.credit ? `. ${s.credit}` : ''}</span>)}. {p.estimated && `Estimated: ${p.estimated}`}</li>)}
         </ul>
         <p className="fine">Built {index.built}. Not an official map, and not for navigation.</p>
         <button className="primary" onClick={close}>Back to the city</button>
