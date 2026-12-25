@@ -43,14 +43,14 @@ for (const v of views) {
     sg.tick(0.01); sg.tick(0.01); // some parts paint their textures in the first frame that is drawn
     r.info.autoReset = false; r.info.reset(); r.shadowMap.needsUpdate = false;
     r.render(sg.scene, sg.camera);
-    const main = { calls: r.info.render.calls, triangles: r.info.render.triangles };
+    const main = { calls: r.info.render.calls, triangles: r.info.render.triangles, programs: r.info.programs.length };
     r.info.autoReset = true;
     return { ...main, tiles: sg.tiles.size, parts: sg.city?.cost() ?? [], settled: calm >= 4 };
   }, time);
   const name = v.replace(/[^\w.-]+/g, '_');
   await page.screenshot({ path: `${out}/${name}.png` });
   rows.push({ view: v, ...cost, mb: +(bytes / 1e6).toFixed(2), trouble });
-  console.log(`${v.padEnd(16)} ${String(cost.calls).padStart(5)} calls ${(cost.triangles / 1e6).toFixed(2).padStart(6)} M triangles ${(bytes / 1e6).toFixed(1).padStart(5)} MB${cost.settled ? '' : '  (still loading)'}${trouble.length ? `  ERRORS: ${trouble.join(' | ').slice(0, 400)}` : ''}`);
+  console.log(`${v.padEnd(16)} ${String(cost.calls).padStart(5)} calls ${(cost.triangles / 1e6).toFixed(2).padStart(6)} M triangles ${String(cost.programs).padStart(4)} programs ${(bytes / 1e6).toFixed(1).padStart(5)} MB${cost.settled ? '' : '  (still loading)'}${trouble.length ? `  ERRORS: ${trouble.join(' | ').slice(0, 400)}` : ''}`);
   for (const p of cost.parts) if (p.blocks || p.triangles || p.failed) console.log(`    ${p.id.padEnd(14)} ${p.blocks} blocks ${p.meshes} meshes ${(p.triangles / 1e3).toFixed(0)} k triangles${p.failed ? '  FAILED' : ''}`);
   await page.close();
 }

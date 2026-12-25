@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Ahead } from './ahead';
 import { step, type Craft } from './drive';
 import { Input, type Action } from './input';
 import { network } from './network';
@@ -35,7 +36,7 @@ export class Travel {
   private distance = 0; private time = 0;
   private camYaw = 0; private pitch = 0; private roll = 0; private height = 0; private room = Infinity; private nextRoom = 0;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number } | null = null;
-  private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number } | null = null;
+  private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number; ahead: Ahead } | null = null;
   /** The course knows which road the guided trip is on. */
   private tracked = false;
   private note = ''; private noteFor = 0;
@@ -182,7 +183,7 @@ export class Travel {
     const path = new Path(route, this.mode.body), near = path.nearest(this.craft.x, this.craft.y), here = near.distance < 25;
     const s = board >= 0 ? path.stops[board].s : from || (here ? near.s : 0), p = path.pose(s, this.mode.body.wheelbase);
     if (!here || from || board >= 0) { this.blendFrom(2.4); this.jump(p); }
-    this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0 };
+    this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0, ahead: new Ahead() };
     if (this.guided.stop < 0) this.guided.stop = path.stops.length;
     this.tracked = false;
     this.push();
@@ -193,6 +194,7 @@ export class Travel {
     const g = this.guided;
     if (!g || !this.mode) return;
     this.blendFrom(1.6);
+    g.ahead = new Ahead();
     g.s = Math.max(0, Math.min(g.path.length, s)); g.wait = 0;
     g.stop = g.path.stops.findIndex((q) => q.s > g.s - 1);
     if (g.stop < 0) g.stop = g.path.stops.length;
@@ -208,6 +210,10 @@ export class Travel {
     if (stop) want = Math.min(want, Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (stop.s - g.s - 0.3))));
     const end = g.path.route.loop ? Infinity : Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (g.path.length - g.s)));
     want = Math.min(want, end, body.maxSpeed);
+    // Boats keep clear of each other through their own course, and a cable car hangs from its cable
+    const line = this.tracked ? this.course?.light?.(c, c.speed, body) : null;
+    if (typeof line === 'number') want = Math.min(want, Math.sqrt(2 * body.brake * 0.3 * line));
+    if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, Math.max(0, this.height - this.host.ground(c.x, c.y)), dt));
     if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
     else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }
     c.speed += Math.max(-body.brake * dt, Math.min(body.accel * 0.7 * dt, want - c.speed));
@@ -215,7 +221,7 @@ export class Travel {
     g.s += c.speed * dt;
     if (g.s >= g.path.length && g.path.route.loop) { g.s -= g.path.length; g.stop = 0; }
     g.s = Math.min(g.s, g.path.length);
-    const q = g.path.pose(g.s, body.wheelbase), turn = dt ? wrap(q.heading - c.heading) / dt : 0;
+    const q = g.ahead.pose(g.path, g.s, g.ahead.aside, body), turn = dt ? wrap(q.heading - c.heading) / dt : 0;
     const k = 1 - Math.exp(-dt * 8);
     c.side += (c.speed * turn - c.side) * k;
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
