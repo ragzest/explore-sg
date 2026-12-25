@@ -211,6 +211,8 @@ export class Travel {
     const end = g.path.route.loop ? Infinity : Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (g.path.length - g.s)));
     want = Math.min(want, end, body.maxSpeed);
     // Boats keep clear of each other through their own course, and a cable car hangs from its cable
+    const line = this.tracked ? this.course?.light?.(c, c.speed, body) : null;
+    if (typeof line === 'number') want = Math.min(want, Math.sqrt(2 * body.brake * 0.3 * line));
     if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, Math.max(0, this.height - this.host.ground(c.x, c.y)), dt));
     if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
     else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }

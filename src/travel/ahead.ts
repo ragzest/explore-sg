@@ -1,5 +1,5 @@
 import type { Path } from './path';
-import { HEAD, STEP, depth, solids, type Mover, type Solid } from './solids';
+import { HEAD, STEP, depth, later, solids, type Mover, type Solid } from './solids';
 import type { Body } from './types';
 
 const one: Solid[] = [];
@@ -35,7 +35,7 @@ export class Ahead {
     const steps = Math.ceil(far / 1.5), poses = (o: number) => Array.from({ length: steps }, (_, i) => this.pose(path, s + (i + 1) * 1.5, o, body));
     const waits = (o: Solid) => { const m = o as Partial<Mover>; return !!m.kind && !m.parked && (m.speed! > 0.3 || this.held < PATIENCE); };
     const free = (at: ReturnType<typeof poses>, which: (o: Solid) => boolean) => {
-      for (let i = 0; i < at.length; i++) for (const o of list) { one[0] = o; if (which(o) && depth(one, at[i], body, 0.12) > 0) return { room: i * 1.5, o, heading: at[i].heading }; }
+      for (let i = 0; i < at.length; i++) for (const o of list) { if (!which(o)) continue; one[0] = later(o, at[i].heading, ((i + 1) * 1.5) / Math.max(2, v)); if (depth(one, at[i], body, 0.12) > 0) return { room: i * 1.5, o, heading: at[i].heading }; }
       return null;
     };
     // Things that stay: the smallest step aside that gets past them, first towards the middle of the road

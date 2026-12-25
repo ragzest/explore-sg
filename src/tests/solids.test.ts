@@ -79,6 +79,17 @@ describe('solid things on the road', () => {
     }
     expect(near).toBeGreaterThan(0.3); expect(pace).toBeGreaterThan(5); expect(pace).toBeLessThan(7);
   });
+  it('waits at the line for a red light, and goes on when it is green', async () => {
+    const net = road(4); net.stops = () => [{ at: 200, way: 1, group: 0, phase: 1 }]; // red for the first 32 s
+    const course = new NetworkCourse(net, F.CAR, { oneWay: true }), c: Craft = { ...(await course.place(0, 60, 0))!, speed: 0, steer: 0, side: 0 };
+    let said = '';
+    for (let t = 0; t < 45; t += 0.02) {
+      net.clock = t;
+      said = step(c, { throttle: 1, brake: 0, steer: 0 }, car, course, 0.02).warning ?? said;
+      if (t < 31.9) expect(c.y + car.length / 2).toBeLessThan(200.1); if (t > 28 && t < 31) expect(c.y).toBeGreaterThan(192);
+    }
+    expect(said).toBe('Red light'); expect(c.y).toBeGreaterThan(230);
+  });
   it('lists the vehicle of the user, but does not hold it against itself', () => {
     const src = (_x: number, _y: number, _r: number, see: (m: Mover) => void) => see({ ...box(0, 0), id: 'me', kind: 'car', speed: 0 });
     solids.moving.add(src); undo.push(() => { solids.moving.delete(src); solids.movers.length = 0; });
