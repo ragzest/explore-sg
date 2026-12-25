@@ -9,6 +9,7 @@ import { flyer } from './flyer';
 import { supertrees } from './gardens';
 import { MONUMENTS } from './monuments';
 import { sands } from './sands';
+import { shoppes } from './shoppes';
 
 /**
  * Hand-made models for the places everyone looks for. Positions and outlines come from OpenStreetMap;
@@ -16,11 +17,11 @@ import { sands } from './sands';
  */
 /** Eased by the engine so landmarks light up after dark. */
 export function lightLandmarks(night: number) {
-  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34; M.petal.emissiveIntensity = night * 0.16; M.skylight.emissiveIntensity = night * 0.8; M.path.emissiveIntensity = night * 0.5; M.veil.emissiveIntensity = night * 0.6;
+  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34; M.petal.emissiveIntensity = night * 0.16; M.skylight.emissiveIntensity = night * 0.8; M.path.emissiveIntensity = night * 0.5; M.veil.emissiveIntensity = M.vault.emissiveIntensity = night * 0.6;
 }
 
-const BUILD: Record<string, (l: Landmark, g: THREE.Group) => ((t: number) => void) | void> = {
-  mbs: sands,
+const BUILD: Record<string, (l: Landmark, g: THREE.Group, rise: (x: number, y: number) => number) => ((t: number) => void) | void> = {
+  mbs: (l, g, rise) => { sands(l, g); shoppes(l, g, rise); },
   artscience,
   flyer,
   flowerdome: (l, g) => shell(l, g, l.height, M.glass, 0.62),
@@ -69,7 +70,7 @@ export function buildLandmarks(list: Landmark[], land: (x: number, y: number) =>
   const root = new THREE.Group(), ticks: ((t: number) => void)[] = [];
   for (const l of list) {
     const g = new THREE.Group();
-    const tick = (BUILD[l.id] ?? MONUMENTS[l.id])?.(l, g);
+    const tick = (BUILD[l.id] ?? MONUMENTS[l.id])?.(l, g, (x, y) => land(x, y) - land(l.x, l.y));
     if (tick) ticks.push(tick);
     g.position.set(l.x, 0, -l.y);
     g.userData.landmark = l.id;

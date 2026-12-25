@@ -47,3 +47,19 @@ def test_contours_shape_the_surface():
     ring = np.column_stack([cx + 500 * np.cos(a), cy + 500 * np.sin(a)])
     h = T.solve(land, np.full(land.shape, 26.), land * .05, [(20, ring)])
     assert abs(h[120, 120 + 8] - 20) < 2.5 and h[120, 120] > 20 and h[50, 50] == 0
+
+
+def test_still_water_lies_flat():
+    _, ov = unpack((OUT / "overview.bin").read_bytes())
+    grid, _ = heights()
+    lakes = [p for p in T.still(ov) if p.area > 5000]
+    assert len(lakes) > 100
+    slope = []
+    for p in lakes:
+        c = np.vstack([T.densify(shapely.get_coordinates(r), 20) for r in shapely.get_rings(p)])
+        z = T.ndi.map_coordinates(grid, [(T.Y1 - c[:, 1]) / TERRAIN_M, (c[:, 0] - T.X0) / TERRAIN_M], order=1)
+        slope.append(np.ptp(z))
+    assert np.mean(np.array(slope) < .3) > .8           # the rest share a 60 m cell with a higher lake, across a dam, or with the sea
+    assert max(slope) < 8
+    quarry = project(shapely.points([[103.7750, 1.3576]]))[0]
+    assert slope[int(np.argmin([p.distance(quarry) for p in lakes]))] < .1
