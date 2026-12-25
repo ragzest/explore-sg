@@ -13,7 +13,7 @@ Changi and Seletar: 217 parked aircraft, 662 ground vehicles, 167 jet bridge tun
 - Which stands are taken (84% at gates, 50% elsewhere), the aircraft, and their colours. No airline names or logos.
 - Aircraft on aprons without marked stands, such as all of Seletar. They stand in rows.
 - All ground vehicles. They stand where such vehicles work: loading on the right side, fuel under the right wing, tug at the nose.
-- Bridges at Terminals 1 and 2 gates without a mapped one, the slope of every bridge, and the 5.2 m floor of the lounges.
+- Bridges at gates without a mapped one, the slope of every bridge, and the 5.2 m floor of the lounges.
 - Lines and lamps. They follow the international standard, ICAO Annex 14: a stop line 90 m from the runway centre, runway edge lamps every 60 m, centre lamps every 30 m. The mapped data has none of them.
 
 **Replaces** 179 mapped "buildings" on aprons and taxiways. They are aircraft and jet bridges that were traced as buildings from aerial pictures.
