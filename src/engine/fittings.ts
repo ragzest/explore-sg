@@ -3,7 +3,7 @@ import { Buf, polygons, type Lay } from './geometry';
 import { footing, kin, runs, styleOf, wallTone } from './solids';
 
 /**
- * Things that stick out of private buildings: balconies, floor slabs, sunshades, fins and entrance canopies.
+ * Things that stick out of private buildings: balconies, floor slabs, sunshades and fins. The roof over the way in is in src/city/gardens, because it depends on the street.
  * All are boxes, so one instanced model draws them. They follow the same bays as cityBays() and cityBay() in facades-city.ts,
  * so a balcony sits in front of the opening the wall shader paints. Keep the two in step.
  */
@@ -37,7 +37,6 @@ export function fittings(s: Sections, scale: number, lay?: Lay): Fittings {
     if (top - base < 6) continue;
     const r = runs(flat, 0, n), tone = wallTone(s, i, like[i]), trim = mix(tone, grey(0.72), 0.6), metal = grey(0.5);
     const cx = Math.max(0, Math.min(CELLS - 1, Math.floor((flat[0] + HALF) / CELL))), cy = Math.max(0, Math.min(CELLS - 1, Math.floor((flat[1] + HALF) / CELL))), c = cells[cy * CELLS + cx];
-    let entrance = -1, widest = 9;
     for (let j = 0; j < n; j++) {
       const k = (j + 1) % n, x0 = flat[j * 2], y0 = flat[j * 2 + 1], len = r.len[j], tx = (flat[k * 2] - x0) / len, ty = (flat[k * 2 + 1] - y0) / len, turn = Math.atan2(ty, -tx);
       /** A box whose middle is `u` metres along this edge and whose foot is `y` above the building's floor. */
@@ -46,7 +45,6 @@ export function fittings(s: Sections, scale: number, lay?: Lay): Fittings {
         c.size.push(w, h, d, turn);
         c.tone.push(col[0], col[1], col[2], glass ? cat + GLASS : cat);
       };
-      if (len > widest) { widest = len; entrance = j; }
       const L = r.span[j], from = r.u[j];
       if (condo) {
         const d = CONDO[va], gh = style === STYLE.CONDO_TOWER ? 4.2 : 0, fh = 3.2, bays = Math.max(1, Math.floor(L / d.bay + 0.5)), w = L / bays;
@@ -71,12 +69,6 @@ export function fittings(s: Sections, scale: number, lay?: Lay): Fittings {
           if (h > 3) for (let b = Math.ceil(from / w); b * w <= from + len && b <= bays; b++) put(b * w - from, y, glass ? 0.14 : 0.3, h, 0.4, glass ? metal : tone);
         }
       } else if (mall && !base && len > 10) put(len / 2, Math.min(5.4, top - 1.5), len - 0.4, 0.2, 2.2, metal); // a canopy along the shops, over their signs
-    }
-    if ((office || (condo && style === STYLE.CONDO_TOWER)) && !base && entrance >= 0) { // a porch over the way in, on the longest wall
-      const j = entrance, k = (j + 1) % n, w = Math.min(12, widest * 0.5), tx = (flat[k * 2] - flat[j * 2]) / r.len[j], ty = (flat[k * 2 + 1] - flat[j * 2 + 1]) / r.len[j], x = (flat[j * 2] + flat[k * 2]) / 2, y = (flat[j * 2 + 1] + flat[k * 2 + 1]) / 2;
-      const deep = hotel ? 6 : 3.2, high = office ? 4 : 3.5, turn = Math.atan2(ty, -tx);
-      c.at.push(x, high, -y, level[i]); c.size.push(w, 0.35, deep, turn); c.tone.push(metal[0], metal[1], metal[2], cat);
-      for (const e of [-1, 1]) { const q = e * (w / 2 - 0.5), o = deep - 0.6; c.at.push(x + tx * q + ty * o, -1, -(y + ty * q - tx * o), level[i]); c.size.push(0.3, high + 1, 0.3, turn); c.tone.push(metal[0], metal[1], metal[2], cat); }
     }
   }
   const start = new Uint32Array(cells.length + 1);
