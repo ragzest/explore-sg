@@ -336,7 +336,9 @@ export class Travel {
     }
     if (!near) return false;
     const p = line(g.s - back), b = g.path.below(g.s - back), w = b.cover === 255 ? 0 : b.cover === RAMP ? Math.min(1, b.down / 3) : 1;
-    pos.x += (p.x - pos.x) * w; pos.z += (-p.y - pos.z) * w;
+    // From nearer the middle of the road, clear of the wall beside the lane
+    const l = Math.hypot(bus.x - p.x, bus.y - p.y) || 1, inward = back > 0 ? b.side * 0.7 / l : 0, x = p.x + (bus.y - p.y) * inward, y = p.y - (bus.x - p.x) * inward;
+    pos.x += (x - pos.x) * w; pos.z += (-y - pos.z) * w;
     pos.y = Math.max(Math.min(pos.y, most), this.host.ground(pos.x, -pos.z) - b.down + 0.7);
     return true;
   }

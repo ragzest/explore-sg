@@ -25,7 +25,7 @@ describe('tunnels', () => {
   it('starts Woodlands services below the street and Bedok services in a hall', () => {
     expect(path('169B', 1).below(0)).toMatchObject({ cover: TUNNEL });
     expect(path('169B', 1).below(0).down).toBeGreaterThan(6);
-    expect(path('14', 1).below(0)).toEqual({ down: 0, cover: HALL });
+    expect(path('14', 1).below(0)).toMatchObject({ down: 0, cover: HALL });
   });
   it('leaves a road alone that crosses above a tunnel', () => {
     // Service 10 on Telok Blangah Road, above the ramps at HarbourFront
