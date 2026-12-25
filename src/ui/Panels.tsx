@@ -1,0 +1,67 @@
+import { useState } from 'react';
+import { CATEGORIES, HEIGHT_SOURCES, type Index } from '../data/schema';
+import type { Layer } from '../engine/Engine';
+import { RAMPS, SOURCE_COLOURS, TYPE_COLOURS, type DataKind } from '../engine/palette';
+
+const LAYERS: [Layer, string][] = [['hdb', 'HDB buildings'], ['buildings', 'Other buildings'], ['schools', 'Schools'], ['malls', 'Shopping malls'], ['landmarks', 'Landmarks'], ['roads', 'Roads'], ['traffic', 'Moving traffic'], ['mrt', 'MRT and LRT'], ['green', 'Parks and trees'], ['water', 'Reservoirs and rivers'], ['areas', 'Planning areas'], ['labels', 'Labels']];
+
+export function LayersPanel({ on, toggle }: { on: Record<Layer, boolean>; toggle(l: Layer): void }) {
+  return (
+    <section className="panel pop" aria-label="Layers">
+      <h3>Layers</h3>
+      {LAYERS.map(([id, name]) => <label key={id} className="switch"><span>{name}</span><input type="checkbox" checked={on[id]} onChange={() => toggle(id)} /></label>)}
+    </section>
+  );
+}
+
+export function PlacesPanel({ index, pick }: { index: Index; pick(i: number): void }) {
+  const [all, setAll] = useState(false);
+  const list = index.areas.map((a, i) => ({ a, i })).filter(({ a }) => all || a.blocks > 40).sort((p, q) => p.a.name.localeCompare(q.a.name));
+  return (
+    <section className="panel pop places" aria-label="Neighbourhoods">
+      <h3>Neighbourhoods</h3>
+      <div className="scroll">{list.map(({ a, i }) => <button key={a.name} onClick={() => pick(i)}><span>{a.name}</span><small>{a.blocks ? `${a.blocks} blocks` : ''}</small></button>)}</div>
+      <button className="more" onClick={() => setAll(!all)}>{all ? 'Show HDB towns only' : `Show all ${index.areas.length} planning areas`}</button>
+    </section>
+  );
+}
+
+const DATA: [DataKind, string][] = [['year', 'Year built'], ['levels', 'Storeys'], ['type', 'Building type'], ['source', 'Height source']];
+export function DataLegend({ kind, setKind }: { kind: DataKind; setKind(k: DataKind): void }) {
+  const ramp = kind === 'year' || kind === 'levels' ? RAMPS[kind] : null;
+  return (
+    <section className="panel legend" aria-label="Data colours">
+      <div className="tabs" role="tablist">{DATA.map(([k, n]) => <button key={k} role="tab" aria-selected={k === kind} onClick={() => setKind(k)}>{n}</button>)}</div>
+      {ramp ? (
+        <>
+          <div className="ramp" style={{ background: `linear-gradient(90deg, ${ramp.stops.join(',')})` }} />
+          <div className="ticks"><span>{kind === 'year' ? '1960' : '1'}</span><span>{kind === 'year' ? '1990' : '23'}</span><span>{kind === 'year' ? '2020' : '45+'}</span></div>
+          {kind === 'year' && <p>HDB blocks only. Grey buildings have no year on record.</p>}
+        </>
+      ) : (
+        <ul className="keys">{(kind === 'type' ? CATEGORIES : HEIGHT_SOURCES).map((n, i) => <li key={n}><i style={{ background: (kind === 'type' ? TYPE_COLOURS : SOURCE_COLOURS)[i] }} />{n}</li>)}</ul>
+      )}
+    </section>
+  );
+}
+
+export function About({ index, close }: { index: Index; close(): void }) {
+  return (
+    <div className="veil" onClick={close}>
+      <section className="panel about" role="dialog" aria-label="About the data" onClick={(e) => e.stopPropagation()}>
+        <h2>About the data</h2>
+        <p>{index.buildings.toLocaleString('en-SG')} buildings stand on their real footprints. Block numbers, storeys and years come from HDB records matched to those footprints.</p>
+        <p>Many private and industrial buildings have no published height. Theirs is estimated from similar buildings nearby or from the building type. Click any building to see which applies, or colour the city by height source in Data view.</p>
+        <p>Facades, trees, traffic, trains and landmark models are stylised. Miniature view also stretches heights, more so from far away. Realistic view uses true proportions. The ground is flat: hills are not modelled yet.</p>
+        <h3>Sources</h3>
+        <ul>
+          <li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>, ODbL, through <a href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps</a> {index.overture}</li>
+          <li>Extra outlines in Overture: Microsoft ML Buildings, Google Open Buildings, Esri Community Maps</li>
+          <li><a href="https://github.com/ualsg/hdb3d-data" target="_blank" rel="noreferrer">HDB 3D model</a>, NUS Urban Analytics Lab (Biljecki, 2020), from HDB Property Information, OneMap and OpenStreetMap, {index.hdb}</li>
+        </ul>
+        <p className="fine">Built {index.built}. Not an official map, and not for navigation.</p>
+        <button className="primary" onClick={close}>Back to the city</button>
+      </section>
+    </div>
+  );
+}

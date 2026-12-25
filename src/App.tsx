@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Index, SearchEntry } from './data/schema';
+import { SearchIndex, type Hit } from './data/search';
+import { Engine, HOME, type Layer, type Status } from './engine/Engine';
+import type { DataKind, Mode, Time } from './engine/palette';
+import { Card, type Selection } from './ui/Card';
+import { Icon } from './ui/icons';
+import { About, DataLegend, LayersPanel, PlacesPanel } from './ui/Panels';
+import { SearchBar } from './ui/SearchBar';
+
+const MODES: [Mode, string][] = [['mini', 'Miniature'], ['real', 'Realistic'], ['data', 'Data']];
+const TIMES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
+const START: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
+const DATA = `${import.meta.env.BASE_URL}data/`;
+
+export default function App() {
+  const canvas = useRef<HTMLCanvasElement>(null), labels = useRef<HTMLDivElement>(null), engine = useRef<Engine | null>(null);
+  const [index, setIndex] = useState<Index | null>(null), [ready, setReady] = useState(false), [error, setError] = useState('');
+  const [search, setSearch] = useState<SearchIndex | null>(null), searching = useRef(false);
+  const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>('day'), [kind, setKind] = useState<DataKind>('year');
+  const [layers, setLayers] = useState(START), [pop, setPop] = useState<'' | 'layers' | 'places'>(''), [about, setAbout] = useState(false);
+  const [sel, setSel] = useState<Selection | null>(null), [status, setStatus] = useState<Status | null>(null), [hint, setHint] = useState(true);
+  const selRef = useRef<Selection | null>(null);
+  selRef.current = sel;
+
+  const goArea = useCallback((ix: Index, i: number) => {
+    const a = ix.areas[i];
+    engine.current?.clearSelection(); engine.current?.focusArea(a);
+    engine.current?.flyTo({ x: a.x, y: a.y, dist: Math.min(9000, Math.max(3200, Math.sqrt(a.km2) * 1300)), polar: 0.9 });
+    setSel({ type: 'area', a });
+  }, []);
+  const goLabel = useCallback((ix: Index, type: string, i: number) => {
+    const e = engine.current;
+    if (!e) return;
+    if (type === 'area') { goArea(ix, i); return; }
+    e.clearSelection(); e.focusArea(null);
+    if (type === 'mrt') { const s = ix.stations[i]; e.flyTo({ x: s.x, y: s.y, dist: 1100, polar: 0.95 }); setSel({ type: 'station', s }); }
+    else { const l = ix.landmarks[i]; e.flyTo({ x: l.x, y: l.y, dist: Math.max(330, l.height * 6.5), polar: 1.1 }); setSel({ type: 'landmark', l }); }
+  }, [goArea]);
+
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      const res = await fetch(`${DATA}index.json`);
+      if (!res.ok) throw new Error(`index.json: HTTP ${res.status}`);
+      const ix: Index = await res.json();
+      if (dead || !canvas.current || !labels.current) return;
+      const still = new URLSearchParams(location.search).has('still');
+      const e = new Engine(canvas.current, labels.current, ix, {
+        building: (b) => { engine.current?.focusArea(null); setSel(b ? { type: 'building', b } : null); setHint(false); },
+        label: (k, i) => goLabel(ix, k, i),
+        status: setStatus,
+      }, { still, base: DATA });
+      engine.current = e;
+      if (still) (window as unknown as { sg: Engine }).sg = e;
+      setIndex(ix);
+      await e.start();
+      if (dead) return;
+      setReady(true);
+      const h = location.hash.slice(1).split(',').map(Number);
+      if (h.length >= 5 && h.every(Number.isFinite)) {
+        e.flyTo({ x: h[0], y: h[1], dist: h[2], polar: h[3], azimuth: h[4] }, true);
+        if (h.length === 7) void e.selectBuilding(h[5], h[6]);
+      }
+    })().catch((err) => { console.error(err); if (!dead) setError(String(err?.message ?? err)); });
+    return () => { dead = true; engine.current?.dispose(); engine.current = null; };
+  }, [goLabel]);
+
+  // Keep a shareable address of the current view
+  useEffect(() => {
+    if (!status || !engine.current) return;
+    const v = engine.current.view, s = selRef.current;
+    const home = Math.abs(v.dist - HOME.dist) < 50 && !s;
+    const parts = [v.x.toFixed(0), v.y.toFixed(0), v.dist.toFixed(0), v.polar.toFixed(2), v.azimuth.toFixed(2)];
+    if (s?.type === 'building') parts.push(String(s.b.tile), String(s.b.id));
+    const next = home ? location.pathname + location.search : `#${parts.join(',')}`;
+    if (location.hash !== next) history.replaceState(null, '', next);
+  }, [status]);
+  useEffect(() => { document.documentElement.dataset.time = time; }, [time]);
+  useEffect(() => { const t = setTimeout(() => setHint(false), 14000); return () => clearTimeout(t); }, []);
+
+  const openSearch = () => {
+    if (searching.current || !index) return;
+    searching.current = true;
+    fetch(`${DATA}search.json`).then((r) => r.json()).then((rows: SearchEntry[]) => setSearch(new SearchIndex(index, rows))).catch(() => { searching.current = false; });
+  };
+  const onHit = (h: Hit) => {
+    const e = engine.current;
+    if (!e || !index) return;
+    setPop(''); setHint(false);
+    if (h.kind === 'a') goArea(index, h.ref!);
+    else if (h.kind === 'k') goLabel(index, 'landmark', h.ref!);
+    else if (h.kind === 'm') goLabel(index, 'mrt', h.ref!);
+    else if (h.tile !== undefined && h.id !== undefined) { e.focusArea(null); void e.selectBuilding(h.tile, h.id, true); }
+    else { e.clearSelection(); e.focusArea(null); setSel(null); e.flyTo({ x: h.x, y: h.y, dist: { h: 2600, w: 4200, g: 1500, r: 1300 }[h.kind] ?? 900, polar: 0.95 }); }
+  };
+  const close = () => { engine.current?.clearSelection(); engine.current?.focusArea(null); setSel(null); };
+  const far = !status || status.distance > 26000;
+
+  return (
+    <main className={`${mode} ${ready ? 'ready' : ''}`}>
+      <canvas ref={canvas} aria-label="3D map of Singapore" />
+      {mode === 'mini' && <div className="tiltshift" aria-hidden />}
+      <div ref={labels} className="labels" />
+
+      <header className={`brand ${far && ready ? '' : 'small'}`}>
+        <h1>Explore SG</h1>
+        <p>Singapore in miniature. Every block, where it really stands.</p>
+      </header>
+      <SearchBar index={search} onOpen={openSearch} onPick={onHit} />
+
+      <nav className="panel dock" aria-label="View">
+        <div className="seg" role="radiogroup" aria-label="Style">
+          {MODES.map(([m, n]) => <button key={m} role="radio" aria-checked={mode === m} onClick={() => { setMode(m); engine.current?.setMode(m); }}>{n}</button>)}
+        </div>
+        <span className="rule" />
+        <div className="seg icons" role="radiogroup" aria-label="Time of day">
+          {TIMES.map(([t, icon, n]) => <button key={t} role="radio" aria-checked={time === t} aria-label={n} title={n} onClick={() => { setTime(t); engine.current?.setTime(t); }}><Icon name={icon} /></button>)}
+        </div>
+        <span className="rule" />
+        <button className="tool" aria-expanded={pop === 'places'} aria-label="Neighbourhoods" title="Neighbourhoods" onClick={() => setPop(pop === 'places' ? '' : 'places')}><Icon name="map" /></button>
+        <button className="tool" aria-expanded={pop === 'layers'} aria-label="Layers" title="Layers" onClick={() => setPop(pop === 'layers' ? '' : 'layers')}><Icon name="layers" /></button>
+      </nav>
+      {pop === 'layers' && <LayersPanel on={layers} toggle={(l) => { const on = !layers[l]; setLayers({ ...layers, [l]: on }); engine.current?.setLayer(l, on); }} />}
+      {pop === 'places' && index && <PlacesPanel index={index} pick={(i) => { goArea(index, i); setHint(false); if (innerWidth < 720) setPop(''); }} />}
+      {mode === 'data' && !pop && <DataLegend kind={kind} setKind={(k) => { setKind(k); engine.current?.setData(k); }} />}
+
+      <div className="panel cam" role="group" aria-label="Camera">
+        <button aria-label="Zoom in" title="Zoom in" onClick={() => engine.current?.zoom(0.55)}><Icon name="plus" /></button>
+        <button aria-label="Zoom out" title="Zoom out" onClick={() => engine.current?.zoom(1.8)}><Icon name="minus" /></button>
+        <button aria-label="Tilt the view" title="Tilt" onClick={() => engine.current?.tilt()}><Icon name="tilt" /></button>
+        <button aria-label="Face north" title="Face north" onClick={() => engine.current?.north()}>
+          <svg width="20" height="20" viewBox="0 0 24 24" style={{ transform: `rotate(${status?.bearing ?? 0}rad)` }} aria-hidden><path d="M12 3l4 9H8z" fill="#d8432f" /><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35" /></svg>
+        </button>
+        <button aria-label="Show all of Singapore" title="Whole island" onClick={() => { close(); engine.current?.reset(); }}><Icon name="home" /></button>
+      </div>
+
+      {sel && index && <Card sel={sel} index={index} onClose={close} />}
+      {ready && hint && !sel && <p className="panel hint">{matchMedia('(pointer: coarse)').matches ? 'Drag to move, pinch to zoom, twist to turn. Tap any building.' : 'Drag to move, scroll to zoom, right-drag to turn. Click any building.'}</p>}
+
+      <footer className="credits">
+        <span className="state">{error ? '' : !ready ? 'Raising the city…' : status?.pending ? 'Loading detail…' : `${index?.buildings.toLocaleString('en-SG')} buildings`}</span>
+        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+        <button onClick={() => setAbout(true)}>About the data</button>
+      </footer>
+      {about && index && <About index={index} close={() => setAbout(false)} />}
+      {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
+    </main>
+  );
+}
