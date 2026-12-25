@@ -4,6 +4,7 @@ import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
 import { manifests, Parts } from '../city/City';
 import { Decks } from './decks';
+import { Estates } from './estate-mesh';
 import { fittingMeshes, showFittings } from './fittings-mesh';
 import { buildingDepth, buildingMaterial } from './facades';
 import { dense, ribbons, type Chunk, type Mesh } from './geometry';
@@ -73,6 +74,7 @@ export class Engine {
   /** Parts of the island-wide layers, with how far off they are still worth drawing on a road trip */
   private pieces: { o: THREE.Mesh; x: number; z: number; reach: number }[] = [];
   private streets?: StreetLayer;
+  private estates?: Estates;
   private rail = new THREE.Group();
   private borders = new THREE.Group();
   private fleet?: Fleet;
@@ -222,6 +224,7 @@ export class Engine {
     this.streets = new StreetLayer({ load: (url, x, y) => this.run<StreetTile>({ type: 'streets', url, x, y }), url: (p) => this.url(p), shape: geometry, size: this.index.tileSize }, this.lite ? 4 : 8);
     this.streets.show(this.layers.roads);
     this.scene.add(this.streets.root);
+    this.scene.add((this.estates = new Estates(this.lite)).root);
     this.buildRail(o);
     this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
@@ -404,6 +407,7 @@ export class Engine {
     this.scene.add(group);
     const tile = { group, solids, trees, data: d, used: this.frame };
     this.tiles.set(i, tile);
+    this.estates?.add(i, d.estate);
     this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
     return tile;
@@ -415,24 +419,26 @@ export class Engine {
     this.scene.remove(t.group);
     t.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     this.tiles.delete(i);
+    this.estates?.drop(i);
     this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
   }
 
   private get afloat() { return this.travel.active && this.travel.mode?.id === 'boat'; }
 
-  /** Simplified buildings stand in for tiles that are not loaded. On a road, what is too far off to see between the buildings is left out. */
+  /** Simplified buildings stand in for tiles that are not loaded. On a trip, what is too far off to see is left out; over open water that is twice as far. */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, road = this.travel.active && !this.afloat, limit = road ? 8000 : Infinity;
+    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, limit = trip ? 8000 * far : Infinity;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
       if (m) m.visible = !this.tiles.has(i) && Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z) < limit;
     });
     // By layer, because `visible` belongs to the switches in the panel
-    for (const p of this.pieces) p.o.layers.set(road && Math.hypot(p.x - c.x, p.z - c.z) > p.reach ? 31 : 0);
+    for (const p of this.pieces) p.o.layers.set(trip && Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far ? 31 : 0);
   }
 
   private stream() {
+    if (this.estates?.update(this.camera)) this.renderer.shadowMap.needsUpdate = true;
     this.showFar();
     const s = this.index.tileSize, dist = this.controls.getDistance(), wanted: number[] = [];
     if (dist < 8500) {

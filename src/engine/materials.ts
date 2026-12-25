@@ -5,6 +5,9 @@ import { ACCENTS, PALETTES, RAMPS, SOURCE_COLOURS, TYPE_COLOURS, vecs } from './
 const clone = (v: THREE.Vector3[]) => v.map((x) => x.clone());
 
 /** One uniform block shared by every material. The engine eases these to change mode or time of day. */
+const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+blank.needsUpdate = true;
+
 export const U = {
   uTime: { value: 0 },
   uNight: { value: 0 },
@@ -40,7 +43,23 @@ export const U = {
   /** Where the camera is, also in shadow passes. Base trees nearer to it than uBare are left to a city part. */
   uEye: { value: new THREE.Vector3() },
   uBare: { value: 0 },
+  /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
+  uCover: { value: blank as THREE.Texture },
+  /** Fallen leaves, in colour. Also set by `cover`. */
+  uLitter: { value: blank as THREE.Texture },
 };
+
+/** Grass, trees and soil from pipeline/city/cover.py. p is x and z in scene metres. */
+const LITTER = /* glsl */ `uniform sampler2D uLitter;
+// Fallen leaves with thin grass coming through. Two scales, so the scan does not show as tiles
+vec3 forestFloor(vec2 p, float away){
+  vec3 a = texture2D(uLitter, p / 2.3).rgb, b = texture2D(uLitter, vec2(-p.y, p.x) / 5.3).rgb;
+  vec3 leaves = pow(mix(a, b, .35), vec3(1.9)) * 2.4;
+  float green = smoothstep(.42, .72, vnoise(p * .13) * .6 + vnoise(p * .7) * .4);
+  return mix(leaves, lawn(p, away) * vec3(.62, .60, .55), .12 + .6 * green);
+}`;
+const COVER = /* glsl */ `uniform sampler2D uCover;
+vec3 coverAt(vec2 p){ vec2 uv = vec2((p.x + 26400.) / 55680., 1. - (p.y + 13200.) / 36000.); return texture2D(uCover, uv).rgb * step(abs(uv.x - .5), .5) * step(abs(uv.y - .5), .5); }`;
 
 const TERRA = /* glsl */ `
 uniform highp sampler2D uTerrain; uniform vec4 uTerrainBox; uniform float uLift;
@@ -137,7 +156,7 @@ export function groundMaterial() {
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
     vertEnd: NEARER,
     vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER}`,
+    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER} ${COVER} ${LITTER}`,
     normal: 'if (gWet > .99) slope = vec2(0.);',
     fragEnd: /* glsl */ `
       if (gWet > 0.) {
@@ -163,6 +182,14 @@ export function groundMaterial() {
       if (wet) {
         col = gBody;
       } else {
+        // Plain land: the soft edge of the picture is broken up, so it does not show as a blur
+        vec3 grown = k == 0 ? coverAt(vWp.xz) : vec3(0.);
+        if (k == 0) {
+          grown += (vnoise(vWp.xz * .11) + vnoise(vWp.xz * .4) - 1.) * .22 * step(.02, grown);
+          float tuft = (texture2D(uGrass, vec2(vGround.x, -vGround.y) / 3.7).r - .5) * uStreet * (1. - smoothstep(60., 200., dist)), soft = mix(.15, .035, uStreet * (1. - smoothstep(20., 200., dist)));
+          grown = smoothstep(.45 - soft, .45 + soft, grown + tuft * .3 * step(.02, grown));
+          col = mix(mix(mix(col, uAreaCol[6], grown.b * .6), uAreaCol[4], grown.r), uAreaCol[3], grown.g);
+        }
         float g = (k == 2 || k == 3 || k == 4 || k == 11 || k == 12) ? .16 : .04;
         float far = 1. - smoothstep(2500., 14000., dist);
         col *= 1. + g * (1. - uData) * ((vnoise(vWp.xz * .03) - .5) * far + (vnoise(vWp.xz * .0035) - .5) * 1.1);
@@ -174,11 +201,15 @@ export function groundMaterial() {
           vec2 p = vec2(vGround.x, -vGround.y);
           vec3 real;
           if (k == 2 || k == 4 || k == 12 || k == 17) real = lawn(p, dist);
-          else if (k == 3 || k == 11) real = lawn(p, dist) * vec3(.62, .60, .55); // leaf litter in shade
+          else if (k == 3 || k == 11) real = forestFloor(p, dist);
           else if (k == 7) real = mix(col, lawn(p, dist), .55);
           else if (k == 9) real = paving(p, dist, false);
           else if (k == 6) real = col * (.8 + .4 * texture2D(uGrain, p / 3.).r);
           else real = paving(p, dist, true) * .92;
+          if (k == 0) {
+            real = mix(real, vec3(.34, .25, .165) * (.7 + .6 * texture2D(uGrain, p / 3.).r) * (.8 + .4 * vnoise(p * .15)), grown.b);
+            real = mix(mix(real, lawn(p, dist), grown.r), forestFloor(p, dist), grown.g);
+          }
           col = mix(col, real, close * (k == 6 ? 1. : .92));
         }
       }
@@ -260,7 +291,7 @@ export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; op
   return withRibbon(m, opts.grow ?? 0, opts.minPx);
 }
 
-const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare; uniform vec3 uSunDir, uEye; varying float vT, vShade; float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
+const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare; uniform vec3 uSunDir, uEye; varying float vT, vShade; ${COVER} float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
 const TREE_VERT = /* glsl */ `
   float r1 = th(aPos), r2 = th(aPos.yx + 1.7);
   vT = r2;
@@ -273,6 +304,9 @@ const TREE_VERT = /* glsl */ `
   transformed.xz += aPos;
   vec3 land = terra((modelMatrix * vec4(aPos.x, 0., aPos.y, 1.)).xz);
   transformed.y += land.x * uLift;
+  // The base map scatters trees over every lawn. Where satellites saw open ground, such as an airfield, there are none
+  vec3 seen = coverAt((modelMatrix * vec4(aPos.x, 0., aPos.y, 1.)).xz);
+  if (seen.r + seen.b > .75 && seen.g < .15) transformed = vec3(0., -1e5, 0.);
   if (uBare > 0. && distance((modelMatrix * vec4(aPos.x, land.x * uLift, aPos.y, 1.)).xyz, uEye) < uBare) transformed = vec3(0., -1e5, 0.);
   land.yz *= uLift * RELIEF;
   vShade = clamp(dot(normalize(vec3(-land.y, 1., -land.z)), uSunDir) / max(uSunDir.y, .2), .35, 1.35);`;

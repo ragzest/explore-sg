@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import type { Sections } from '../../data/schema';
 import { NEARER, SURFACE, patch } from '../../engine/materials';
 import { grounded, scatter } from '../kit';
+import { guest } from '../parked';
+import { standing, touch, type Standing } from '../traffic/standing';
 import type { Open, Spot } from '../types';
 import { car } from './car';
 
@@ -32,12 +34,16 @@ const ground = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'carp
       col = mix(col, vLot.z > .5 ? vec3(.55, .09, .07) : vec3(.80, .80, .77), line * (.6 + .35 * vnoise(p * 7.)));
     }
     diffuseColor.rgb = col;`,
+  fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
 });
 const kerbs = grounded(new THREE.MeshLambertMaterial({ color: '#b3aea4' }));
+/** Within so many metres of the viewer the traffic part draws the cars. uHand is the middle of that circle and its radius. */
+const HAND = 90, uHand = { value: new THREE.Vector3() };
 const paint = patch(new THREE.MeshLambertMaterial(), 'carpark-car', {
-  vertPars: 'attribute float aPart; flat varying int vPart; varying vec3 vN, vAt;',
+  vertPars: 'uniform vec3 uHand; attribute float aPart; flat varying int vPart; varying vec3 vN, vAt;',
   vert: `
     #ifdef USE_INSTANCING
+      if (distance(vec2(instanceMatrix[3].x, -instanceMatrix[3].z), uHand.xy) < uHand.z) transformed *= 0.; // the traffic part draws this one
       transformed.y += terra(instanceMatrix[3].xz).x * uLift; vN = mat3(instanceMatrix) * normal; vAt = (instanceMatrix * vec4(transformed, 1.)).xyz;
     #endif
     vPart = int(aPart + .5);`,
@@ -45,12 +51,11 @@ const paint = patch(new THREE.MeshLambertMaterial(), 'carpark-car', {
   frag: /* glsl */ `
     vec3 r = reflect(normalize(vAt - cameraPosition), normalize(vN));
     if (vPart == 1) diffuseColor.rgb = mix(vec3(.02, .025, .03), uSky * .8, .12 + .5 * smoothstep(.1, .8, r.y));
-    else if (vPart == 2) diffuseColor.rgb = vec3(.018);
-    else if (vPart == 3) diffuseColor.rgb = vec3(.75, .78, .8);
-    else if (vPart == 4) diffuseColor.rgb = vec3(.34, .02, .02);
     else diffuseColor.rgb = mix(diffuseColor.rgb, uSky, .16 * smoothstep(.2, 1., r.y));`,
 });
-const NEAR = car(true), FAR = car(false);
+const inner = paint.onBeforeCompile;
+paint.onBeforeCompile = (s, r) => { inner.call(paint, s, r); s.uniforms.uHand = uHand; };
+const simple = car();
 
 const chance = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
 
@@ -140,7 +145,16 @@ function cars(lots: Lot[]): Spot[] {
   return out;
 }
 
+/** The same cars for the traffic part, which has better models of them. */
+const detailed = (full: Spot[]): Standing[] => full.map(({ x, y, heading, kind }) => {
+  const c = PAINT[kind], v = guest(x, y, heading, 0, WIDE, LONG, true)!;
+  return { ...v, x, y, heading, colour: v.name === 'van' ? v.colour : [c.r, c.g, c.b] };
+});
+
 const open: Open = (city) => {
+  /** Cars in the blocks around the viewer. Those within HAND metres are handed to the traffic part and left out here. */
+  const near = new Map<string, Standing[]>();
+  let fresh = false, wait = 0;
   const files = new Map<string, Promise<Lot[]>>();
   const mesh = (g: THREE.BufferGeometry, m: THREE.Material, order: number) => {
     const o = new THREE.Mesh(g, m);
@@ -150,6 +164,18 @@ const open: Open = (city) => {
   };
   return {
     rings: [150, 420, 1600],
+    tick(dt) {
+      const { x, y, distance } = city.focus, on = city.riding || distance < 900, h = uHand.value;
+      if ((wait -= dt) > 0 && !fresh && on === h.z > 0) return;
+      if (!fresh && on === h.z > 0 && Math.hypot(x - h.x, y - h.y) < 8) return;
+      wait = 0.4; fresh = false; h.set(x, y, on ? HAND : 0);
+      const list: Standing[] = [];
+      if (on) for (const [k, cars] of near) {
+        if (cars.length && Math.hypot(cars[0].x - x, cars[0].y - y) > 2500) { near.delete(k); continue; }
+        for (const c of cars) if (Math.hypot(c.x - x, c.y - y) < HAND) list.push(c);
+      }
+      standing.set('hdb', list); touch();
+    },
     async block(spots, tile, lod) {
       const tx = Math.floor(spots[0].x / TILE), ty = Math.floor(spots[0].y / TILE), key = `${tx}_${ty}`;
       let file = files.get(key);
@@ -158,9 +184,11 @@ const open: Open = (city) => {
       // Over the painted streets, under the paint on public roads
       g.add(mesh(surface(lots), ground, -12.3));
       if (lod === 0) g.add(mesh(edging(lots), kerbs, 0));
-      if (lod < (city.lite ? 1 : 2)) {
-        const full = cars(lots);
-        if (full.length) g.add(scatter(lod ? FAR : NEAR, paint, full, { shadow: lod === 0, colour: (s) => PAINT[s.kind] }));
+      if (lod < 2) {
+        const full = cars(lots), block = `${key} ${spots[0].i}`;
+        if (lod === 0) near.set(block, detailed(full)); else near.delete(block);
+        fresh = true;
+        if (full.length && !(city.lite && lod)) g.add(scatter(simple, paint, full, { shadow: false, colour: (s) => PAINT[s.kind] }));
       }
       return g;
     },

@@ -20,6 +20,7 @@ TYPES = {"narrow": (37.6, 35.8, 3.4, 5.0, 0), "wide": (66.8, 64.8, 4.9, 6.6, 18.
          "freighter": (70.6, 64.4, 4.9, 0, 0), "prop": (27.2, 27.1, 0, 0, 0), "jet": (24.0, 23.0, 0, 0, 0), "light": (8.2, 11.0, 0, 0, 0)}
 KIND = {k: i for i, k in enumerate(TYPES)}
 TUG, BELT, DOLLIES, CATERING, FUEL, POWER, STAIRS, LOADER = range(10, 18)
+DISPLACED = {"20R": 740}      # metres from the end of the runway to where aircraft may touch down, AIP Singapore AD 2.12
 GAP = 5                       # metres between the nose and the end of the stand
 FLOOR = 5.2                   # height of the gate lounges above the apron, an estimate
 CHECKS = [("Changi Airport reference point, at the control tower", 1.359211, 103.989325, 300, "https://aim-sg.caas.gov.sg/aip/"),
@@ -111,6 +112,11 @@ def strings(shape):
             yield shapely.get_coordinates(shapely.segmentize(q, 60))
 
 
+def gone_by(ref):
+    """Displaced threshold at the first and the second end of a runway, in metres."""
+    return [DISPLACED.get(v.strip(), 0) for v in ref.split("/")]
+
+
 def surfaces(air, aprons, base, changi, seletar, leads, lounges):
     """Pavement, painted lines, runways and lamps. The lines follow ICAO Annex 14, as they are not mapped."""
     lawns = shapely.union_all([shapely.make_valid(r["shape"]) for r in layer("land_use", ["class"]) if r["class"] in ("grass", "meadow", "park")
@@ -186,7 +192,8 @@ def surfaces(air, aprons, base, changi, seletar, leads, lounges):
         if w > 50:
             for t in np.arange(30, length - 15, 30):
                 lamp(3 if 300 < t < length - 300 else 2, c[0] + u * t, h if t > length / 2 else h + np.pi)
-        for o, f, way in ((c[0], u, h), (c[1], -u, h + np.pi)):
+        for o, f, way, skip in zip((c[0], c[1]), (u, -u), (h, h + np.pi), gone_by(ref)):
+            o = o + f * skip
             for k in np.linspace(-w / 2, w / 2, 21):
                 lamp(1, o - f * 1.5 + n * k, way)
             for t in np.arange(60, 900 if w > 50 else 0, 60):
@@ -217,6 +224,7 @@ def surfaces(air, aprons, base, changi, seletar, leads, lounges):
             "g_kind": ("u1", [k for k, _ in ground]), "l_xy": ("i4", np.rint(np.concatenate([c for _, c in lines]) * 20).ravel()), "l_n": ("u2", [len(c) for _, c in lines]),
             "l_kind": ("u1", [k for k, _ in lines]), "r_xy": ("i4", np.rint(np.concatenate([c for c, *_ in strips]) * 20).ravel()),
             "r_width": ("u1", [w for _, w, _ in strips]), "r_code": ("u1", np.ravel(code)),
+            "r_skip": ("u2", np.ravel([gone_by(r) for *_, r in strips])),
             "m_xy": ("i4", np.rint(m[:, :2] * 10).ravel()), "m_kind": ("u1", m[:, 2]), "m_dir": ("u1", np.rint(m[:, 3] / (2 * np.pi) * 256).astype(int) % 256)}
 
 
@@ -309,6 +317,9 @@ def main():
             kind = "freighter" if cargo and fits[0] != "narrow" else fits[0]
             if kind == "super" and rng.random() < .7:
                 kind = "wide"
+            if not mine:
+                # Away from the gates aircraft stop in the middle of the stand, as traced ones do
+                nose = nose - unit(h) * max(0, (depth - TYPES[kind][0]) / 2 - GAP)
             full = rng.random() < (.84 if mine else .5) and plane(kind, nose, h, rng.random())
             if full:
                 serve(kind, nose, h, bool(mine))

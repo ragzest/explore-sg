@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { F, NetworkCourse, network } from '../network';
-import { bar, beam, box, glow, hull, loft, mesh, paint, plate, reflection } from '../parts';
+import { bar, beam, box, fuse, gloss, glow, hull, loft, mesh, metal, paint, pane, plate } from '../parts';
 import { engineSound } from '../sounds';
 import { tours } from '../tours';
 import type { Model, TravelMode } from '../types';
@@ -9,14 +9,14 @@ import type { Model, TravelMode } from '../types';
 const R = 0.33, AXLE = 1.32;
 
 function wheel() {
-  const g = new THREE.Group(), spin = new THREE.Group(), alloy = paint('#c3c8cc', { shininess: 90, specular: '#999999' });
+  const g = new THREE.Group(), spin = new THREE.Group(), alloy = metal('#c3c8cc', 0.25);
   const tyre = new THREE.LatheGeometry([[0.2, -0.1], [0.29, -0.108], [R - 0.012, -0.092], [R, -0.06], [R, 0.06], [R - 0.012, 0.092], [0.29, 0.108], [0.2, 0.1]].map(([r, y]) => new THREE.Vector2(r, y)), 32).rotateZ(Math.PI / 2);
   spin.add(mesh(tyre, paint('#17191b', { side: THREE.DoubleSide })), mesh(new THREE.CylinderGeometry(0.205, 0.205, 0.15, 28).rotateZ(Math.PI / 2), paint('#25292c')), mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.2, 14).rotateZ(Math.PI / 2), alloy));
   for (const s of [1, -1]) {
     spin.add(mesh(new THREE.TorusGeometry(0.212, 0.014, 8, 36).rotateY(Math.PI / 2), alloy, s * 0.094));
     for (let i = 0; i < 10; i++) { const a = (Math.floor(i / 2) * Math.PI * 2) / 5 + (i % 2 ? 0.13 : -0.13); spin.add(bar({ x: s * 0.09, y: Math.cos(a) * 0.03, z: Math.sin(a) * 0.03 }, { x: s * 0.093, y: Math.cos(a) * 0.21, z: Math.sin(a) * 0.21 }, 0.014, alloy)); }
   }
-  g.add(spin);
+  g.add(fuse(spin));
   return { g, spin };
 }
 
@@ -42,16 +42,15 @@ function cabin(y: number, front: number, back: number, w: number): [number, numb
 }
 
 function model(): Model {
-  const shine = { envMap: reflection(), combine: THREE.MixOperation };
-  const root = new THREE.Group(), body = paint('#c4200f', { shininess: 110, specular: '#6a6a6a', reflectivity: 0.09, ...shine }), dark = paint('#1b2023'), trims = paint('#2a2f33', { shininess: 50 });
-  const glass = paint('#141c21', { shininess: 160, specular: '#c4d2da', reflectivity: 0.42, ...shine });
+  const root = new THREE.Group(), body = gloss('#b01a0c'), dark = paint('#1b2023'), trims = paint('#2a2f33', { shininess: 50 });
+  const glass = pane();
   root.add(loft(BODY.map(slice), body));
   root.add(loft([cabin(0.9, -1.12, 1.98, 0.8), cabin(1.06, -0.86, 1.86, 0.765), cabin(1.24, -0.55, 1.68, 0.71), cabin(1.38, -0.26, 1.46, 0.655)], glass, { closed: true, caps: false }));
   root.add(loft([cabin(1.365, -0.31, 1.52, 0.675), cabin(1.4, -0.26, 1.5, 0.668), cabin(1.435, -0.12, 1.36, 0.6), cabin(1.458, 0.14, 1.1, 0.42), cabin(1.465, 0.4, 0.8, 0.15)], body, { closed: true }));
   // Lip over the rear window, with the high brake light under it
   const lip = mesh(new RoundedBoxGeometry(1.14, 0.035, 0.2, 3, 0.015), body, 0, 1.4, 1.52, 0.1);
   root.add(lip);
-  const heads = glow('#fdf6e2'), tails = new THREE.MeshBasicMaterial({ color: '#7c1712' }), clear = paint('#dfe6ea', { shininess: 160, specular: '#ffffff', reflectivity: 0.35, ...shine });
+  const heads = glow('#fdf6e2'), tails = new THREE.MeshBasicMaterial({ color: '#560b09' }), clear = metal('#dfe6ea', 0.08);
   root.add(box(0.34, 0.016, 0.02, tails, 0, 1.378, 1.6));
   for (const s of [1, -1]) {
     const P = (x: number, y: number, z: number) => ({ x: s * x, y, z });
@@ -67,15 +66,16 @@ function model(): Model {
     // Lamps wrap round the corners
     const lamp = mesh(new RoundedBoxGeometry(0.4, 0.13, 0.12, 4, 0.045), tails, s * 0.62, 0.78, 2.07, 0, s * 0.32), beamer = mesh(new RoundedBoxGeometry(0.38, 0.105, 0.14, 4, 0.045), clear, s * 0.585, 0.6, -2.03, -0.15, -s * 0.52);
     root.add(lamp, mesh(new RoundedBoxGeometry(0.1, 0.045, 0.02, 2, 0.008), glow('#e9dcd2'), s * 0.52, 0.775, 2.143, 0, s * 0.3), beamer, mesh(new THREE.SphereGeometry(0.04, 12, 10), heads, s * 0.56, 0.6, -2.11));
-    root.add(box(0.16, 0.03, 0.02, tails, s * 0.66, 0.545, 2.115), mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.08, 16).rotateX(Math.PI / 2), paint('#8d9499', { shininess: 90 }), s * 0.5, 0.375, 2.06));
+    root.add(box(0.16, 0.03, 0.02, tails, s * 0.66, 0.545, 2.115), mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.08, 16).rotateX(Math.PI / 2), metal('#8d9499'), s * 0.5, 0.375, 2.06));
     // Wheel arches: a dark well in the side with a rolled lip
     for (const z of [-AXLE, AXLE]) root.add(mesh(new THREE.CylinderGeometry(0.375, 0.375, 0.3, 32, 1, false, -0.3, Math.PI + 0.6).rotateZ(Math.PI / 2), dark, s * 0.757, R + 0.02, z), mesh(new THREE.TorusGeometry(0.378, 0.02, 8, 28, Math.PI * 1.12).rotateZ(-Math.PI * 0.06).rotateY(Math.PI / 2), body, s * 0.9, R + 0.02, z));
   }
   // Bumpers, grille and boot seam
-  root.add(mesh(new RoundedBoxGeometry(1.4, 0.15, 0.14, 4, 0.05), trims, 0, 0.44, 2.07), mesh(new RoundedBoxGeometry(1.16, 0.16, 0.1, 4, 0.04), trims, 0, 0.41, -2.09), mesh(new RoundedBoxGeometry(0.62, 0.055, 0.06, 3, 0.02), dark, 0, 0.565, -2.115), box(0.62, 0.17, 0.012, dark, 0, 0.62, 2.128), box(0.26, 0.022, 0.03, paint('#c3c8cc', { shininess: 90 }), 0, 0.735, 2.13));
+  root.add(mesh(new RoundedBoxGeometry(1.4, 0.15, 0.14, 4, 0.05), trims, 0, 0.44, 2.07), mesh(new RoundedBoxGeometry(1.16, 0.16, 0.1, 4, 0.04), trims, 0, 0.41, -2.09), mesh(new RoundedBoxGeometry(0.62, 0.055, 0.06, 3, 0.02), dark, 0, 0.565, -2.115), box(0.62, 0.17, 0.012, dark, 0, 0.62, 2.128), box(0.26, 0.022, 0.03, metal('#c3c8cc', 0.15), 0, 0.735, 2.13));
   const back = plate('SGX 1965 S', 0.52, 0.12), front = back.clone();
   back.position.set(0, 0.62, 2.14); front.position.set(0, 0.45, -2.146); front.rotation.y = Math.PI;
   root.add(back, front);
+  fuse(root, [tails]);
   const wheels = [[-0.8, -AXLE], [0.8, -AXLE], [-0.8, AXLE], [0.8, AXLE]].map(([x, z]) => { const w = wheel(); w.g.position.set(x * 1.025, R, z); root.add(w.g); return w; });
   const light = beam(9, 24), light2 = light.clone();
   light.position.z -= 2.1; light2.position.z -= 2.1;
@@ -91,12 +91,12 @@ function model(): Model {
   const screen = mesh(new THREE.PlaneGeometry(0.26, 0.15), glow('#17323a'), 0, 1.0, -0.42, -0.2); cockpit.add(screen);
   for (const s of [1, -1]) cockpit.add(bar({ x: s * 0.8, y: 0.92, z: -0.98 }, { x: s * 0.66, y: 1.5, z: -0.2 }, 0.035, trim), box(0.08, 0.12, 1.6, trim, s * 0.84, 0.92, 0.1), box(0.16, 0.12, 0.09, body, s * 0.98, 1.0, -0.62));
   cockpit.add(box(1.5, 0.05, 0.3, soft, 0, 1.535, -0.12), box(0.2, 0.055, 0.03, trim, 0, 1.425, -0.4));
+  fuse(cockpit);
   const helm = new THREE.Group(), rim = new THREE.Group();
   rim.add(mesh(new THREE.TorusGeometry(0.185, 0.017, 10, 40), trim), box(0.35, 0.035, 0.02, trim), box(0.035, 0.18, 0.02, trim, 0, -0.09), mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 20).rotateX(Math.PI / 2), soft));
-  helm.add(rim); helm.position.set(0.38, 0.93, -0.22); helm.rotation.x = -0.42; cockpit.add(helm);
+  helm.add(fuse(rim)); helm.position.set(0.38, 0.93, -0.22); helm.rotation.x = -0.42; cockpit.add(helm);
   cockpit.add(light2);
 
-  const shiny = [[body, body.reflectivity], [glass, glass.reflectivity], [clear, clear.reflectivity]] as const;
   let turn = 0;
   return {
     root, cockpit,
@@ -105,9 +105,7 @@ function model(): Model {
       wheels.forEach((w, i) => { w.spin.rotation.x = spin; w.g.rotation.y = i < 2 ? -m.steer : 0; });
       turn += (m.steer * 5 - turn) * Math.min(1, dt * 9);
       rim.rotation.z = -turn;
-      // The painted sky is a daytime one
-      for (const [mat, k] of shiny) mat.reflectivity = k * (1 - 0.85 * m.night);
-      tails.color.set(m.braking ? '#ff3b26' : '#7c1712').lerp(new THREE.Color('#d2281a'), m.braking ? 0 : m.night * 0.7);
+      tails.color.set(m.braking ? '#ff3b26' : '#560b09').lerp(new THREE.Color('#d2281a'), m.braking ? 0 : m.night * 0.7);
       for (const l of [light, light2]) (l.material as THREE.MeshBasicMaterial).opacity = 0.55 * m.night;
     },
   };
