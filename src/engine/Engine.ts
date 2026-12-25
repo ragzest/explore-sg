@@ -3,11 +3,14 @@ import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
 import { Decks } from './decks';
-import { GLYPHS, dense, ribbons, type Chunk, type Mesh } from './geometry';
+import { buildingDepth, buildingMaterial } from './facades';
+import { dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
-import { U, buildingDepth, buildingMaterial, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
+import { skyAt } from './hours';
 import { FOLLOW, Terrain } from './terrain';
 import { BusStops } from '../travel/stops';
 import { Travel, type Host } from '../travel/Travel';
@@ -25,7 +28,7 @@ const LIFT: Record<Mode, number> = { mini: 1.25, real: 1, data: 1 };
 export const HOME: View = { x: 700, y: 600, dist: 48000, polar: 0.93, azimuth: 0 };
 const geometry = (m: Mesh) => {
   const g = new THREE.BufferGeometry();
-  const size: Record<string, number> = { position: 3, normal: 4, aInfo: 4, aWall: 4, aKind: 1, aOff: 2, aRoad: 4, uv: 2 };
+  const size: Record<string, number> = { position: 3, normal: 4, aInfo: 4, aWall: 4, aSpan: 2, aStyle: 4, aTone: 4, aKind: 1, aOff: 2, aRoad: 4, uv: 2 };
   for (const [k, a] of Object.entries(m)) if (size[k]) g.setAttribute(k, new THREE.BufferAttribute(a, size[k], k === 'normal'));
   g.setIndex(new THREE.BufferAttribute(m.index, 1));
   return g;
@@ -120,7 +123,6 @@ export class Engine {
       blocked: (ray, far) => { const c = new THREE.Raycaster(ray.origin, ray.direction, 0, far); return this.firstSolid(c)?.distance ?? Infinity; },
     };
     this.travel = new Travel(host, (s) => this.on.travel?.(s));
-    this.travel.onExit = () => this.stopTravel();
 
     this.worker.onmessage = (e) => {
       const j = this.jobs.get(e.data.id);
@@ -542,6 +544,10 @@ export class Engine {
   // ------------------------------------------------------------ look
   setMode(mode: Mode) { this.mode = mode; this.dataTo = mode === 'data' ? 1 : 0; this.settle = 1; }
   setTime(t: Time) { this.skyTo = SKIES[t]; this.settle = 1; }
+  /** Any hour of the day, 0 to 24. */
+  setHour(h: number) { this.skyTo = skyAt(h); this.settle = 1; }
+  /** The current view as a picture. */
+  photo() { this.renderer.render(this.scene, this.camera); return new Promise<Blob | null>((ok) => this.canvas.toBlob(ok, 'image/jpeg', 0.93)); }
   setData(kind: DataKind) {
     U.uDataKind.value = DATA_KINDS.indexOf(kind);
     if (kind === 'year' || kind === 'levels') U.uRamp.value = vecs(RAMPS[kind].stops);

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { step, type Craft } from './drive';
-import { Input } from './input';
+import { Input, type Action } from './input';
+import { network } from './network';
 import { Path, wrap } from './path';
 import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, TravelMode, TravelState, View } from './types';
+import { Where } from './where';
 
 /** What travel needs from the engine. */
 export interface Host extends Context {
@@ -37,9 +39,11 @@ export class Travel {
   private loading = false; private token = 0;
   private nextState = 0; private nextPrepare = 0;
   private audio?: AudioContext; private out?: GainNode; private sound?: Sound;
-  private muted = false;
+  private muted = false; private menu = false;
+  readonly where: Where; private nextWhere = 0;
 
   constructor(private host: Host, private emit: (s: TravelState | null) => void) {
+    this.where = new Where(network(host), host.index);
     this.shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob(), color: '#10202a', transparent: true, depthWrite: false, opacity: 0.55 }));
     this.shade.renderOrder = 3;
     this.rig.add(this.shade);
@@ -80,6 +84,7 @@ export class Travel {
     this.jump(at);
     if (away) this.say(mode.nowhere);
     this.input ??= new Input(h.canvas, (a) => this.action(a));
+    if (this.menu) this.setMenu(false);
     this.rig.visible = true;
     if (join) this.follow(join.route, 0, join.stop);
     this.play();
@@ -103,19 +108,35 @@ export class Travel {
     this.token++;
     this.silence();
     this.input?.dispose(); this.input = undefined;
-    this.mode = null; this.guided = null; this.rig.visible = false; this.blend = null; this.loading = false;
+    this.mode = null; this.guided = null; this.menu = false; this.where.line = null; this.rig.visible = false; this.blend = null; this.loading = false;
     this.emit(null);
   }
   dispose() { this.exit(); void this.audio?.close(); }
 
-  private action(a: 'view' | 'horn' | 'pause' | 'exit' | 'turn') {
+  private action(a: Action) {
     if (a === 'view') this.setView(this.view === 'third' ? 'first' : 'third');
-    else if (a === 'horn') this.sound?.horn?.();
-    else if (a === 'pause') this.pause();
+    else if (a === 'horn') this.horn();
+    else if (a === 'hold') this.pause();
     else if (a === 'turn') this.turn();
-    else this.onExit?.();
+    else if (a === 'reset') this.reset();
+    else if (a === 'sound') this.setSound(this.muted);
+    else if (a === 'menu') this.setMenu(!this.menu);
+    else this.onAction?.(a);
   }
-  onExit?: () => void;
+  /** Keys the interface handles itself: map, photo, routes and changing mode. */
+  onAction?: (a: Action) => void;
+  /** Stops the world for the pause menu. */
+  setMenu(on: boolean) {
+    this.menu = on;
+    if (this.input) { this.input.asleep = on; this.input.release(); }
+    if (this.audio && this.out) this.out.gain.setTargetAtTime(on ? 0 : 0.5, this.audio.currentTime, 0.15);
+    this.push();
+  }
+  /** Back to the middle of the nearest road or path. */
+  reset() {
+    if (this.guided || !this.mode) return;
+    void this.course?.place(this.craft.x, this.craft.y, this.craft.heading).then((p) => { if (p && !this.guided) { this.blendFrom(0.8); this.jump(p); } });
+  }
   setView(v: View) { if (v === this.view) return; this.blendFrom(0.7); this.view = v; if (this.input) this.input.yaw = this.input.pitch = 0; this.push(); }
   pad(k: string, on: boolean) { this.input?.pad(k, on); }
   horn() { this.sound?.horn?.(); }
@@ -183,7 +204,7 @@ export class Travel {
     c.side += (c.speed * turn - c.side) * k;
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
     c.x = q.x; c.y = q.y; c.heading = q.heading;
-    this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined };
+    this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined, limitGuess: g.path.route.limitGuess };
   }
 
   // ------------------------------------------------------------ each frame
@@ -192,6 +213,7 @@ export class Travel {
   update(dt: number) {
     const mode = this.mode, input = this.input, c = this.craft;
     if (!mode || !input || !this.course || !this.model) return;
+    if (this.menu) return;
     this.time += dt;
     input.update(dt, Math.abs(c.speed));
     if (this.guided) this.ride(dt);
@@ -202,6 +224,7 @@ export class Travel {
     }
     this.distance += Math.abs(c.speed) * dt;
     if (this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
+    if (this.time > this.nextWhere) { this.nextWhere = this.time + 0.6; this.where.update(c, this.last.name); }
 
     // Sit on the surface: height, slope and lean
     const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
@@ -295,10 +318,11 @@ export class Travel {
   private push(always = false) {
     if (!this.mode && !this.loading && !always) return;
     const g = this.guided, stop = g?.path.stops[g.stop], l = this.last;
+    this.where.line = g?.path.route.points ?? null;
     this.emit({
       mode: this.mode?.id ?? '', view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note,
-      route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0 } : undefined,
-      loading: this.loading, sound: !this.muted,
+      route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0, stop: g.stop } : undefined,
+      loading: this.loading, sound: !this.muted, paused: this.menu, cross: this.where.cross, area: this.where.area,
     });
   }
 }

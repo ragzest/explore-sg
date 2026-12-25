@@ -67,7 +67,7 @@ export function tripRoute(net: BusNetwork, trip: BusTrip): Route {
   for (let i = 0, k = 0; k < path.names.length && i < line.src.length; i++) while (k < path.names.length && path.names[k][0] <= line.src[i]) names.push([i, path.names[k++][1]]);
   return {
     id: tripRouteId(trip), name: `${trip.no} to ${trip.to}`, note: `From ${trip.from}`, points: line.points, speed: 50 / 3.6,
-    limits: Float32Array.from(line.width, typical), names, side: line.side, levels: Uint8Array.from(line.src, (k) => path.level[k + 1]),
+    limits: Float32Array.from(line.width, typical), limitGuess: true, names, side: line.side, levels: Uint8Array.from(line.src, (k) => path.level[k + 1]),
     stops: trip.stops.map((s, i) => ({ at: Math.max(0.1, Math.min(line.length - 0.1, line.stops[i] - DOOR)), name: net.stops[s].name, code: net.stops[s].code, wait: i && i < trip.stops.length - 1 ? 8 : 10 })),
   };
 }

@@ -103,6 +103,8 @@ function model(): Model {
   });
   const light = beam(11, 28), light2 = light.clone();
   light.position.z -= L / 2; light2.position.z -= L / 2;
+  // The camera looks along the roof, so the pool of light must hide behind the bus
+  (light.material as THREE.Material).depthTest = true;
   root.add(light);
 
   // The best seat: upper deck, front row

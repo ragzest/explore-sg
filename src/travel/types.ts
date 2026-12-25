@@ -19,6 +19,8 @@ export interface Body {
   steer: number;
   /** Seconds to reach full steering. */
   steerTime: number;
+  /** Top speed while holding Shift, as a multiple of maxSpeed. */
+  sprint?: number;
   /** Radians of lean per m/s² sideways. Positive leans into the bend (bicycle), negative rolls out (car). */
   lean: number;
 }
@@ -74,6 +76,8 @@ export interface Route {
   speed: number;
   /** Speed limit from point i to i + 1, m/s, where it is known. */
   limits?: ArrayLike<number>;
+  /** True when those limits are typical values, not mapped ones. */
+  limitGuess?: boolean;
   /** Storeys above the ground at each point, for routes over bridges, and how far left of the road's middle the points lie, metres. */
   levels?: ArrayLike<number>; side?: ArrayLike<number>;
   /** Street name from each point index on: [[0, 'Orchard Road'], ...] */
@@ -138,6 +142,8 @@ export interface TravelMode {
 export interface TravelState {
   mode: string; view: View; speed: number;
   name?: string; limit?: number; limitGuess?: boolean; warning?: string; note?: string;
-  route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean };
-  loading: boolean; sound: boolean;
+  route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean; /** Index of the next stop. */ stop: number };
+  loading: boolean; sound: boolean; paused: boolean;
+  /** Nearest other street, and the planning area. */
+  cross?: string; area?: string;
 }

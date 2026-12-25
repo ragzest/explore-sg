@@ -13,7 +13,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Flyovers and bridges | `pipeline/roads.py`, `pipeline/decks.py`, then `src/engine/decks.ts` |
 | Navigable water and boat routes | `pipeline/waters.py`, then `src/data/waters.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
-| Geometry | `src/engine/geometry.ts`, run in `worker.ts` |
+| Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
+| Building facades | `src/engine/facades.ts`, shop signs in `signs.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
 | Interface | `src/App.tsx`, `src/ui/` |
@@ -44,6 +45,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops.
 
+**The bus follows records, not the user.** `busroute.ts` turns an LTA service into a guided `Route`: the middle of each road from `public/bus`, moved into the left lane and towards the kerb at stops. `TravelMode.begin` boards the nearest service at once, and `BusPanel.tsx` is the picker. A route that crosses bridges carries its mapped level at each point, so `Path.surface` can find the right deck. `stops.ts` draws the shelters for every mode. "Drive it yourself" hands the bus to `NetworkCourse`, like a car.
+
 **To add a mode:** write `src/travel/modes/<id>.ts`, add it to the array in `modes/index.ts`, and add an icon. The switcher, cameras, readout, sound button and route list need no changes.
 
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
@@ -53,7 +56,8 @@ Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 - Far: one overview file with about 60,000 larger buildings, simplified and split per tile for culling.
 - Near (camera under 8.5 km): 1.5 km tiles with every building, minor roads, trees, roofs and painted block numbers. At most 16 at a time, 7 on phones. Unused tiles are freed.
 - Roads and MRT lines set their width in the shader, so they stay visible from any height.
-- Facades are drawn in the fragment shader and fade to a flat average before they can shimmer.
+- Facades are drawn in the fragment shader and fade to a flat average before they can shimmer. Walls stay flat: the shader splits each into bays, then follows the view ray into the window, corridor, balcony or shop in that bay, and works out sun and shade there. So depth costs no triangles.
+- Void decks, columns, pitched roofs, parapets and rooftop plant are real geometry, and only in near tiles.
 
 ## Other performance choices
 

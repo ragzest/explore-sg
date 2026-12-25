@@ -23,9 +23,7 @@ export function BusPanel({ state, engine, index, base }: { state: TravelState; e
   const near = useMemo(() => (net && choose ? net.near(t.pose.x, t.pose.y, 500) : []), [net, choose, cell]); // eslint-disable-line
   const found = useMemo(() => net?.find(text) ?? [], [net, text]);
 
-  const stops = trip ? t.stops() : [], done = stops.length && r ? r.progress * (stops[stops.length - 1].s + 4) : 0;
-  let next = stops.findIndex((s) => s.s > done - (r?.waiting ? 8 : 1));
-  if (next < 0) next = stops.length;
+  const stops = trip ? t.stops() : [], next = r?.stop ?? 0;
   useEffect(() => {
     const ol = list.current, li = ol?.children[Math.max(0, next - 1)] as HTMLElement | undefined;
     if (ol && li) ol.scrollTo({ top: li.offsetTop - ol.offsetTop - 6, behavior: 'smooth' });
@@ -51,7 +49,7 @@ export function BusPanel({ state, engine, index, base }: { state: TravelState; e
             {text && !found.length && <li className="none">No service matches that</li>}
             {!text && !near.length && <li className="none">No stop nearby. Search for a service, such as 190 or 65</li>}
           </ol>
-          {trip && <footer><button onClick={() => { setPicking(false); setText(''); }}>Stay on {trip.no}</button></footer>}
+          {trip && <footer><button onClick={() => { setPicking(false); setText(''); }}>Stay on {trip.no}</button><button onClick={() => { showTrip(null); t.follow(null); setPicking(false); setText(''); }}>Drive it yourself</button></footer>}
         </>
       )}
       {!small && !choose && net && trip && (
