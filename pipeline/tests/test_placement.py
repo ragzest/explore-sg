@@ -14,7 +14,7 @@ MOST = {
     "roads-blocked": 0,
     "paths-walls": 0,
     "paths-water": 7,
-    "riders-water": 43,          # 17 are stairs of footbridges that touch a road, the others are water drawn over a road or path
+    "riders-water": 23,          # mostly water drawn over a road or path
     "traffic-stale": 0,
     "traffic-walls": 1178,
     "traffic-road": 7745,
