@@ -3,15 +3,18 @@ import type { Sections } from './schema';
 /** Written by pipeline/bus.py: bus.json holds the names, bus.bin the roads driven. */
 export interface BusFile {
   updated: string;
-  /** code, name, road, east, north */
-  stops: [string, string, string, number, number][];
+  /** code, name, road, east, north, then the road beside it: east, north, heading, half width */
+  stops: [string, string, string, number, number, number, number, number, number][];
+  roads: string[];
   /** service, direction, kind, operator, first bus, last bus, km */
   trips: [string, number, string, string, string, string, number][];
 }
-export interface BusStop { id: number; code: string; name: string; road: string; x: number; y: number }
+export interface BusStop { id: number; code: string; name: string; road: string; x: number; y: number;
+  /** Middle of the road beside the stop, the way buses face there (radians clockwise from north), and half the road's width. */
+  bay: { x: number; y: number; heading: number; half: number } }
 export interface BusTrip { id: number; no: string; way: number; kind: string; operator: string; first: string; last: string; km: number; from: string; to: string; stops: number[] }
 /** A trip as one line: scene metres (x east, y north), road width at each point, and metres along at which each stop lies. */
-export interface BusPath { xy: Float64Array; width: Float32Array; at: number[] }
+export interface BusPath { xy: Float64Array; width: Float32Array; at: number[]; /** Street names from each point on. */ names: [number, string][] }
 
 const SCALE = 0.25; // metres per stored unit, as in pipeline/bus.py
 
@@ -22,9 +25,9 @@ export class BusNetwork {
   private first: number[] = [0];   // where each trip starts in trip_stops
   private leg: { at: number }[] = [];
 
-  constructor(file: BusFile, private s: Sections) {
+  constructor(private file: BusFile, private s: Sections) {
     this.updated = file.updated;
-    this.stops = file.stops.map(([code, name, road, x, y], id) => ({ id, code, name, road, x, y }));
+    this.stops = file.stops.map(([code, name, road, x, y, bx, by, heading, half], id) => ({ id, code, name, road, x, y, bay: { x: bx, y: by, heading, half } }));
     this.trips = file.trips.map(([no, way, kind, operator, first, last, km], id) => {
       const n = s.trip_n[id], a = this.first[id], stops = Array.from(s.trip_stops.subarray(a, a + n));
       this.first.push(a + n);
@@ -35,7 +38,7 @@ export class BusNetwork {
 
   /** The road from the first stop to the last. */
   path(id: number): BusPath {
-    const { s } = this, xy: number[] = [], width: number[] = [], at = [0], legs = this.first[id] - id;
+    const { s } = this, xy: number[] = [], width: number[] = [], at = [0], names: [number, string][] = [], legs = this.first[id] - id;
     let d = 0;
     for (let k = 0; k < s.trip_n[id] - 1; k++) {
       const l = s.trip_legs[legs + k], p = this.leg[l].at;
@@ -47,11 +50,13 @@ export class BusNetwork {
         const gap = n ? Math.hypot(X - xy[n - 2], Y - xy[n - 1]) : 1;
         if (gap < 0.3) continue;
         if (n) d += gap;
+        const road = this.file.roads[s.leg_road[p + i]];
+        if (road && road !== names[names.length - 1]?.[1]) names.push([n / 2, road]);
         xy.push(X, Y); width.push(s.leg_width[p + i] / 10);
       }
       at.push(d);
     }
-    return { xy: Float64Array.from(xy), width: Float32Array.from(width), at };
+    return { xy: Float64Array.from(xy), width: Float32Array.from(width), at, names };
   }
 
   /** Trips that call within `reach` metres, nearest first, with the stop to board at. */

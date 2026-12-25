@@ -61,6 +61,7 @@ export class Travel {
     const fail = () => { lost = true; return null; };
     let at = await course.place(want.x, want.y, near || this.mode ? want.heading : mode.home.heading).catch(fail);
     if (!at) { at = await course.place(mode.home.x, mode.home.y, mode.home.heading).catch(fail); away = true; }
+    const join = at && mode.begin ? await mode.begin(h, at).catch(() => null) : null;
     if (token !== this.token) return false;
     this.loading = false;
     if (!at) { this.say(lost ? 'The map for this did not load. Check your connection and try again' : mode.nowhere); this.push(true); return false; }
@@ -78,6 +79,7 @@ export class Travel {
     if (away) this.say(mode.nowhere);
     this.input ??= new Input(h.canvas, (a) => this.action(a));
     this.rig.visible = true;
+    if (join) this.follow(join.route, 0, join.stop);
     this.play();
     this.push();
     return true;
@@ -128,8 +130,8 @@ export class Travel {
     if (!p) { p = mode.routes(this.host); p.catch(() => this.routeLists.delete(mode.id)); this.routeLists.set(mode.id, p); }
     return p;
   }
-  /** Follows a route from its start, or from the nearest point when the craft is already on it. */
-  follow(route: Route | null, from = 0) {
+  /** Follows a route from one of its stops, from its start, or from the nearest point when the craft is already on it. */
+  follow(route: Route | null, from = 0, board = -1) {
     if (!this.mode) return;
     if (!route) {
       this.guided = null;
@@ -140,8 +142,8 @@ export class Travel {
       return;
     }
     const path = new Path(route, this.mode.body), near = path.nearest(this.craft.x, this.craft.y), here = near.distance < 25;
-    const s = from || (here ? near.s : 0), p = path.pose(s, this.mode.body.wheelbase);
-    if (!here || from) { this.blendFrom(2.4); this.jump(p); }
+    const s = board >= 0 ? path.stops[board].s : from || (here ? near.s : 0), p = path.pose(s, this.mode.body.wheelbase);
+    if (!here || from || board >= 0) { this.blendFrom(2.4); this.jump(p); }
     this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0 };
     if (this.guided.stop < 0) this.guided.stop = path.stops.length;
     this.push();

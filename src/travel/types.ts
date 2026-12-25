@@ -125,6 +125,8 @@ export interface TravelMode {
   course(ctx: Context): Course;
   model(ctx: Context): Model;
   routes?(ctx: Context): Promise<Route[]>;
+  /** A route to join at once, from one of its stops, when the mode starts at a place. */
+  begin?(ctx: Context, at: Pose): Promise<{ route: Route; stop: number } | null>;
   sound?(audio: AudioContext, out: AudioNode): Sound;
 }
 

@@ -64,6 +64,7 @@ def test_guide_line_wins_over_the_short_way():
 
 
 def test_shapes_round_trip():
-    s = bus.pack_shapes([(np.array([(0.0, 0.0), (10.0, 0.0), (10.0, 7.5)]), [9, 9, 12])])
+    s, names = bus.pack_shapes([(np.array([(0.0, 0.0), (10.0, 0.0), (10.0, 7.5)]), [(9, "A"), (9, "A"), (12, "B")])])
+    assert [names[i] for i in s["leg_road"][1]] == ["A", "A", "B"]
     assert list(s["leg_start"][1]) == [0, 0] and s["leg_n"][1] == [3] and s["leg_width"][1] == [90, 90, 120]
     assert (np.cumsum(np.reshape(s["leg_step"][1], (-1, 2)), axis=0)[-1] * bus.SCALE).tolist() == [10, 7.5]
