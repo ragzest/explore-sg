@@ -129,3 +129,49 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
   .pop, .legend { bottom: 76px; } kbd { display: none; } .tiltshift { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Travelling */
+.ways { left: var(--gap); top: 50%; transform: translateY(-50%); display: grid; gap: 2px; padding: 6px; z-index: 3; }
+.ways button { display: grid; justify-items: center; gap: 3px; width: 66px; padding: 9px 4px 7px; border-radius: 10px; color: var(--soft); font-size: 12.5px; font-weight: 600; transition: background 0.2s, color 0.2s; }
+.ways button:hover { color: var(--ink); background: var(--tint); }
+.ways [aria-pressed='true'] { background: var(--ink) !important; color: var(--paper) !important; }
+.ways[aria-busy='true'] { cursor: progress; }
+.trip .cam, .trip .credits, .trip .brand, .trip .legend { display: none; }
+.trip .dock { top: var(--gap); bottom: auto; left: auto; right: var(--gap); transform: none; }
+.trip .pop { bottom: auto; top: 78px; left: auto; right: var(--gap); transform: none; }
+.trip canvas { cursor: grab; }
+.hud { left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 18px; padding: 9px 10px 9px 20px; z-index: 3; }
+.speed { display: grid; justify-items: end; width: 48px; line-height: 1; }
+.speed b { font-size: 32px; font-weight: 720; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.speed small, .where small { color: var(--soft); font-size: 12.5px; }
+.where { width: 218px; display: grid; gap: 1px; }
+.where strong, .where small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar { display: block; height: 3px; border-radius: 2px; background: var(--line); margin-top: 5px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--red); }
+.acts { display: flex; align-items: center; gap: 3px; }
+.acts .text { height: 38px; padding: 0 12px; border-radius: 9px; font-weight: 600; white-space: nowrap; }
+.acts .text:hover { background: var(--tint); }
+.acts .leave { color: var(--red); }
+.tool[aria-pressed='true'] { background: var(--ink) !important; color: var(--paper) !important; }
+.say { left: 50%; bottom: 96px; transform: translateX(-50%); padding: 8px 15px; font-size: 14px; white-space: nowrap; z-index: 2; }
+.say.warn { background: var(--red); color: #fff; font-weight: 650; }
+.trip .trips { top: auto; bottom: 96px; left: 50%; right: auto; transform: translateX(-50%); width: min(400px, calc(100vw - 2 * var(--gap))); z-index: 4; }
+.trips .scroll { max-height: min(46vh, 400px); overflow: auto; margin: 0 -8px; }
+.trips .scroll button { display: flex; justify-content: space-between; gap: 16px; width: 100%; padding: 9px 8px; border-radius: 8px; text-align: left; font-weight: 600; }
+.trips .scroll button:hover, .trips [aria-current='true'] { background: var(--tint); }
+.trips small { display: block; font-weight: 400; color: var(--soft); font-size: 13px; line-height: 1.35; }
+.trips button > small { text-align: right; white-space: nowrap; }
+.trips p { padding: 8px; color: var(--soft); }
+.pads { position: absolute; inset: auto 14px 118px; display: flex; justify-content: space-between; pointer-events: none; z-index: 2; }
+.pads div { display: flex; gap: 10px; }
+.pads button { position: static; pointer-events: auto; width: 62px; height: 62px; display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; opacity: 0.86; }
+.pads button:active { background: var(--ink); color: var(--paper); }
+.trip .search { left: var(--gap); transform: none; width: min(360px, calc(100vw - 560px)); }
+@media (max-width: 720px) {
+  .ways { top: auto; bottom: 72px; transform: none; display: flex; padding: 4px; left: 50%; translate: -50% 0; } .ways button { width: 56px; padding: 6px 2px 4px; font-size: 11.5px; }
+  .hint { bottom: 146px; } .pop, .legend { bottom: 142px; } .card { bottom: 142px; }
+  .trip .ways { bottom: auto; top: 118px; left: var(--gap); translate: none; display: grid; } .trip .ways span { display: none; } .trip .ways button { width: 38px; padding: 8px 0; }
+  .trip .search { left: 50%; transform: translateX(-50%); width: calc(100vw - 2 * var(--gap)); } .trip .dock { top: 66px; }
+  .trip .pop { top: 118px; } .hud { left: var(--gap); right: var(--gap); bottom: 14px; transform: none; flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px 6px 14px; } .where { flex: 1; width: auto; } .acts { width: 100%; justify-content: space-between; } .acts .text { padding: 0 8px; }
+  .say { bottom: 124px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; } .pads { bottom: 166px; } .trip .trips { top: auto; bottom: 124px; }
+}

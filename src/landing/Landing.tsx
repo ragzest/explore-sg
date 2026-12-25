@@ -27,7 +27,7 @@ export function Landing({ ready, failed, time, setTime, onEnter, onGone }: { rea
     setTall(t);
     // The logo stands just above the rooftops, as large as the sky allows
     const { roof } = s.resize(w, h), top = t ? h * 0.1 : Math.max(62, h * 0.09), k = Math.min((w * (t ? 0.88 : 0.84)) / l.w, (roof - top) / (l.h - 10));
-    const x = (w - l.w * k) / 2, y = t ? Math.min(roof - l.h * k, h * 0.13) : roof - (l.base + 15) * k;
+    const x = (w - l.w * k) / 2, y = t ? (h * 0.07 + roof - l.h * k) / 2 : roof - (l.base + 15) * k - 8;
     Object.assign(el.style, { width: `${l.w * k}px`, height: `${l.h * k}px`, transform: `translate(${x}px, ${y}px)` });
     const [dx, dy, dr] = l.dot;
     s.setSun(x + dx * k, y + dy * k, dr * k);
@@ -66,11 +66,8 @@ export function Landing({ ready, failed, time, setTime, onEnter, onGone }: { rea
     if (!want || !ready || phase) return;
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
     setPhase('dive');
-    setTimeout(() => {
-      cb.current.onEnter(want);
-      // Give the city a frame to draw before it is uncovered
-      requestAnimationFrame(() => setTimeout(() => { setPhase('open'); setTimeout(() => cb.current.onGone(), calm ? 60 : 950); }, 60));
-    }, calm ? 0 : 560);
+    cb.current.onEnter(want); // at once, because sound may only start from a click
+    setTimeout(() => { setPhase('open'); setTimeout(() => cb.current.onGone(), calm ? 60 : 950); }, calm ? 0 : 620);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [want, ready]);
   useEffect(() => { if (failed) onGone(); }, [failed, onGone]);
@@ -91,7 +88,7 @@ export function Landing({ ready, failed, time, setTime, onEnter, onGone }: { rea
         <button className="start" autoFocus disabled={waiting} onClick={() => setWant('ride')}>{waiting && want === 'ride' ? 'Raising the city…' : 'Start exploring'}</button>
         <button className="over" disabled={waiting} onClick={() => setWant('map')}>{waiting && want === 'map' ? 'Raising the city…' : 'Open the map'}</button>
       </div>
-      <p className="ways">{matchMedia('(pointer: coarse)').matches ? 'Press and hold either side to ride' : <><kbd>A</kbd><kbd>D</kbd> ride along the bay</>}</p>
+      <p className="steering">{matchMedia('(pointer: coarse)').matches ? 'Press and hold either side to ride' : <><kbd>A</kbd><kbd>D</kbd> ride along the bay</>}</p>
       <i className="iris" aria-hidden />
     </div>
   );

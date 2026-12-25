@@ -20,6 +20,7 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
     const rows: [string, React.ReactNode][] = [];
     if (hdb) rows.push(['Type', CATEGORIES[b.cat]]);
     if (hdb && m.n && !/^(blk|block)?\s*\d+\w?$/i.test(m.n)) rows.push(['Known as', m.n]);
+    if (m.f) rows.push(['Flat model', m.f === 'Dbss' ? 'DBSS' : m.f]);
     if (m.p) rows.push(['Postal code', m.p]);
     if (b.year) rows.push(['Completed', b.year]);
     rows.push([est ? 'Storeys (estimate)' : 'Storeys', est ? `about ${b.levels}` : b.levels], [b.src === 1 ? 'Height' : 'Height (estimate)', `${b.src === 1 ? '' : 'about '}${Math.round(b.height)} m`]);

@@ -42,7 +42,6 @@ const deg = (id: string, metres: number) => (Math.atan2(metres, MARKS[id][1]) * 
 type Ctx = CanvasRenderingContext2D;
 
 export class Scene {
-  readonly speedLimit = 560;
   private back: Ctx;
   private front: Ctx;
   private w = 0; private hgt = 0; private dpr = 1;
@@ -87,7 +86,7 @@ export class Scene {
     if (this.fade < 1) { this.fade = Math.min(1, this.fade + dt / 0.9); this.pal = blend(this.from, P[this.to], this.fade); }
     if (this.intro) { this.v = Math.max(0, Math.min(420, -this.x * 0.95)); if (this.v < 4) { this.v = 0; this.intro = false; } }
     else {
-      const want = this.dir * this.speedLimit, rate = this.dir ? 1.5 : 1.1;
+      const want = this.dir * 560, rate = this.dir ? 1.5 : 1.1;
       this.v += (want - this.v) * (1 - Math.exp(-dt * rate));
       if (!this.dir && Math.abs(this.v) < 3) this.v = 0;
     }
@@ -150,6 +149,7 @@ export class Scene {
       const r = 14 + 34 * hump * (0.6 + 0.6 * rnd(i + k * 77)), cx = 45 + u * (W - 90), cy = H - 12 - hump * (H - 62) * rnd(i + k * 33 + 9);
       x.moveTo(cx + r, cy); x.arc(cx, cy, r, 0, TAU);
     }
+    x.moveTo(W - 70, H - 40); x.ellipse(W / 2, H - 40, W / 2 - 70, 34, 0, 0, TAU);
     const g = x.createLinearGradient(0, 10, 0, H); g.addColorStop(0, css(p.cloud)); g.addColorStop(0.55, css(mix(p.cloud, p.shade, 0.35))); g.addColorStop(1, css(p.shade, 0));
     x.fillStyle = g; x.fill();
     return c;
@@ -389,7 +389,7 @@ export class Scene {
       const d = Math.min(Math.hypot(bx - ax, by - ay), l1 + l2 - 0.001), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), o = Math.sqrt(Math.max(0, l1 * l1 - k * k)) * side, dx = (bx - ax) / d, dy = (by - ay) / d;
       return [ax + dx * k - dy * o, ay + dy * k + dx * o];
     };
-    const hip = [-0.62, -2.08], bb = [-0.12, 0.02], skin = dim([170, 112, 78]), skin2 = dim([140, 88, 62]), shorts = dim([28, 48, 74]), red = dim([224, 52, 43], 0.25), dark = dim([24, 34, 42]);
+    const hip = [-0.62, -2.08], bb = [-0.12, 0.02], skin = dim([170, 112, 78]), skin2 = dim([140, 88, 62]), shorts = dim([28, 48, 74]), frame = dim([22, 138, 134], 0.25), dark = dim([24, 34, 42]);
     const leg = (ph: number, s1: string, s2: string) => {
       const f = [bb[0] + Math.cos(ph) * 0.44, bb[1] + Math.sin(ph) * 0.44], k = joint(hip[0], hip[1], f[0] - 0.08, f[1] - 0.16, 1.3, 1.34, -1);
       line(0.33, s1, k[0], k[1], f[0] - 0.08, f[1] - 0.16); line(0.5, s2, hip[0], hip[1], hip[0] + (k[0] - hip[0]) * 0.82, hip[1] + (k[1] - hip[1]) * 0.82);
@@ -401,20 +401,20 @@ export class Scene {
       c.lineWidth = 0.13; c.strokeStyle = dark; c.beginPath(); c.arc(wx, 0, 0.94, 0, TAU); c.stroke();
       c.lineWidth = 0.022; c.strokeStyle = css(p.rail, 0.8); c.beginPath(); for (let i = 0; i < 14; i++) { const q = spin + (i / 14) * TAU; c.moveTo(wx, 0); c.lineTo(wx + Math.cos(q) * 0.88, Math.sin(q) * 0.88); } c.stroke();
     }
-    line(0.13, red, -1.5, 0, bb[0], bb[1], -0.55, -1.35, -1.5, 0); line(0.15, red, bb[0], bb[1], 1.02, -1.28, -0.55, -1.32); line(0.12, dark, -0.55, -1.32, -0.66, -1.74); line(0.2, dark, -0.95, -1.78, -0.38, -1.76);
-    line(0.13, red, 1.02, -1.28, 0.96, -1.52); line(0.12, dark, 1.03, -1.25, 1.5, 0); line(0.1, dark, 0.96, -1.5, 0.92, -1.82, 1.2, -1.9);
+    line(0.13, frame, -1.5, 0, bb[0], bb[1], -0.55, -1.35, -1.5, 0); line(0.15, frame, bb[0], bb[1], 1.02, -1.28, -0.55, -1.32); line(0.12, dark, -0.55, -1.32, -0.66, -1.74); line(0.2, dark, -0.95, -1.78, -0.38, -1.76);
+    line(0.13, frame, 1.02, -1.28, 0.96, -1.52); line(0.12, dark, 1.03, -1.25, 1.5, 0); line(0.1, dark, 0.96, -1.5, 0.92, -1.82, 1.2, -1.9);
     c.fillStyle = dark; c.beginPath(); c.arc(bb[0], bb[1], 0.24, 0, TAU); c.fill();
     if (p.lamp > 0.3) { const l = c.createLinearGradient(1.2, 0, 7, 0); l.addColorStop(0, `rgb(255 240 190 / ${0.5 * p.lamp})`); l.addColorStop(1, 'rgb(255 240 190 / 0)'); c.fillStyle = l; c.beginPath(); c.moveTo(1.2, -1.7); c.lineTo(7, -0.4); c.lineTo(7, 1.2); c.lineTo(1.2, -1.55); c.fill(); c.fillStyle = '#ff4d3d'; c.beginPath(); c.arc(-1, -1.55, 0.11, 0, TAU); c.fill(); }
     leg(a, skin, shorts);
     const sh = [0.18, -3.42], hand = [1.14, -1.98], e2 = joint(sh[0], sh[1], hand[0], hand[1], 0.88, 0.86, 1);
     // Body, bag and head
-    c.fillStyle = dim([246, 178, 52]); c.beginPath(); c.moveTo(-0.9, -2.0); c.quadraticCurveTo(-0.85, -3.1, -0.12, -3.68); c.quadraticCurveTo(0.35, -3.72, 0.4, -3.3); c.quadraticCurveTo(0.1, -2.5, -0.28, -1.92); c.closePath(); c.fill();
-    c.fillStyle = dim([20, 104, 110]); c.beginPath(); c.moveTo(-1.02, -2.4); c.quadraticCurveTo(-1.42, -3.2, -0.72, -3.72); c.quadraticCurveTo(-0.3, -3.78, -0.28, -3.4); c.quadraticCurveTo(-0.55, -2.9, -0.7, -2.35); c.closePath(); c.fill();
+    c.fillStyle = dim([224, 60, 38]); c.beginPath(); c.moveTo(-0.9, -2.0); c.quadraticCurveTo(-0.85, -3.1, -0.12, -3.68); c.quadraticCurveTo(0.35, -3.72, 0.4, -3.3); c.quadraticCurveTo(0.1, -2.5, -0.28, -1.92); c.closePath(); c.fill();
+    c.fillStyle = dim([22, 44, 60]); c.beginPath(); c.moveTo(-1.02, -2.4); c.quadraticCurveTo(-1.42, -3.2, -0.72, -3.72); c.quadraticCurveTo(-0.3, -3.78, -0.28, -3.4); c.quadraticCurveTo(-0.55, -2.9, -0.7, -2.35); c.closePath(); c.fill();
     line(0.26, skin, 0.18, -3.6, 0.36, -3.95);
     c.fillStyle = skin; c.beginPath(); c.ellipse(0.55, -4.2, 0.36, 0.42, 0.1, 0, TAU); c.fill();
     c.fillStyle = dim([250, 248, 240], 0.2); c.beginPath(); c.moveTo(0.06, -4.2); c.quadraticCurveTo(0.02, -4.9, 0.62, -4.84); c.quadraticCurveTo(1.02, -4.74, 1.02, -4.36); c.quadraticCurveTo(0.6, -4.5, 0.06, -4.2); c.fill();
-    line(0.045, dark, 0.4, -4.36, 0.44, -3.86); line(0.05, red, 0.24, -4.62, 0.82, -4.68);
-    line(0.3, dim([246, 178, 52]), sh[0], sh[1], sh[0] + (e2[0] - sh[0]) * 0.6, sh[1] + (e2[1] - sh[1]) * 0.6); line(0.21, skin, sh[0] + (e2[0] - sh[0]) * 0.6, sh[1] + (e2[1] - sh[1]) * 0.6, e2[0], e2[1], hand[0], hand[1]);
+    line(0.045, dark, 0.4, -4.36, 0.44, -3.86); line(0.05, frame, 0.24, -4.62, 0.82, -4.68);
+    line(0.3, dim([224, 60, 38]), sh[0], sh[1], sh[0] + (e2[0] - sh[0]) * 0.6, sh[1] + (e2[1] - sh[1]) * 0.6); line(0.21, skin, sh[0] + (e2[0] - sh[0]) * 0.6, sh[1] + (e2[1] - sh[1]) * 0.6, e2[0], e2[1], hand[0], hand[1]);
     c.restore();
   }
 }
