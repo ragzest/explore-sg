@@ -10,3 +10,5 @@
 - **Gaps:** three stations in Shell's listing are left out because the map is unclear there (Serangoon North Avenue 5, Changi Road, Tampines Avenue 2). More than 30 places points in Singapore have no mapped canopy near them, so those stations, and any that neither source names, are missing. Bicycles and cars still treat the old outline as solid.
 
 `src/city/build.ts` collects small shapes into one mesh per block. Each shape stands on the ground of its own anchor, so a canopy stays level on a slope while the pumps under it touch the ground. `pipeline/city/mapped.py` reads OpenStreetMap layers and the outlines on the base map. Other parts can use both.
+
+Pumps, price signs and shops keep off the lanes that run through a station (708 pumps remain). Five canopies have their middle above a lane, which is right: cars drive under them.

@@ -9,6 +9,7 @@ import shapely
 
 from common import ORIGIN_E, ORIGIN_N, _project, data_gov, publish, scene
 from mapped import HALF_WIDTH, OSM, drawn, layer, roads
+from space import Space
 
 LANDUSE = "d_a8c3546b26712e35021f3a681d0353ae"      # Master Plan land use, only to check positions
 SUBSTATION, MAST, LIGHTS = 0, 1, 2
@@ -67,6 +68,25 @@ def main():
                 said["mast or light on a building"] += 1
                 continue
             xy.append(np.array(p.coords[0])); heading.append(np.arctan2(*toward(p)) % (2 * np.pi)); kind.append(k); high.append(min(120, r["height"] or USUAL[k])); ref.append(0)
+    # A substation in a lane goes to the nearest place, up to 5 m away, where its whole outline is clear. Without one it is left out
+    space, keep, turn = Space(), np.ones(len(xy), bool), np.arange(16) * np.pi / 8
+    way = np.concatenate([np.zeros((1, 2)), *(np.column_stack([np.sin(turn), np.cos(turn)]) * r for r in np.arange(.5, 5.1, .5))])
+    lanes = space.road(xy, 0)
+    for i in [i for i, k in enumerate(kind) if k == SUBSTATION and lanes[i]]:
+        shape = shapely.Polygon(rings[ref[i]].reshape(-1, 2) * UNIT).segmentize(1)
+        x0, y0, x1, y1 = shape.bounds
+        inner = np.stack(np.meshgrid(np.arange(x0, x1), np.arange(y0, y1)), -1).reshape(-1, 2)
+        p = np.concatenate([shapely.get_coordinates(shape), inner[shapely.contains_xy(shape, inner)]])
+        at = xy[i] + way
+        spots = (at[:, None] + p).reshape(-1, 2)
+        ok = ~(space.road(spots) | space.built(spots, .3)).reshape(len(way), -1).any(1)
+        if ok.any():
+            xy[i] = at[ok.argmax()]
+            said["substation moved out of a lane"] += 1
+        else:
+            keep[i] = False
+            said["substation left out, in a lane"] += 1
+    xy, heading, kind, high, ref = ([v for v, k in zip(vs, keep) if k] for vs in (xy, heading, kind, high, ref))
     # URA zones the plots of substations and other works as UTILITY. That is a second source for where they stand
     path, _ = data_gov(LANDUSE, "ura_landuse.geojson")
     plots = [shapely.transform(shapely.geometry.shape(f["geometry"]), lambda p: scene(p[:, 0], p[:, 1]))
