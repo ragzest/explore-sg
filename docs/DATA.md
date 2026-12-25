@@ -18,6 +18,7 @@
 | [URA Master Plan 2025](https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view): land use, conserved buildings, landed housing areas, monuments | What an untagged building is, and which are shophouses | Singapore Open Data Licence | Same |
 | [HDB resale flat prices](https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view), 1990 to date | Flat model of each block (New Generation, Model A, Maisonette and so on) | Same | Same |
 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
+| LTA road surveys: kerbs, lane and arrow markings, lamp posts, traffic lights, signs, guard rails | Street surfaces and everything beside the road, listed in [STREETS.md](STREETS.md) | Singapore Open Data Licence | Public API, no key |
 | City parts (station exits and so on) | One note each in [docs/city](city), sources in `public/city/<id>/manifest.json` | See each | See each |
 | [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
@@ -134,7 +135,7 @@ python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/tours.py              # about 10 s, must follow nav.py: guided routes
-for f in pipeline/city/*.py; do python $f; done   # city parts, independent of the rest
+for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
 python -m pytest pipeline
 ```
 
