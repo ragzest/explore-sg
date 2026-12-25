@@ -29,6 +29,8 @@ function board(w: Waters, area: number, x: number, y: number) {
 
 /** Size of the boat the user is in. */
 export const aboard = () => HULLS[now.kind];
+/** Metres of clear water around a point, 0 where boats may not be or while the water map is on its way. */
+export const afloat = (x: number, y: number) => { const area = ready ? ready.at(x, y) : -1; return area < 0 ? 0 : ready!.clear(area, x, y); };
 
 /** Two crossing swells, in metres. Small behind the barrage and in reservoirs, larger at sea. */
 export function swell(x: number, y: number, t: number, size: number) {

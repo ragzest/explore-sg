@@ -13,7 +13,7 @@ Sixteen different people walk on Singapore's mapped footpaths, wait for the gree
 | Bodies, faces, hair, clothes | MakeHuman's base assets, CC0 | A mix of ages, builds and of Chinese, Malay, Indian and other looks, dressed for the heat. The shares and colours in `looks.ts` are a guess and not census figures |
 | How they walk | Typical hip, knee and ankle angles of adults over a stride, as gait textbooks show them | Approximate: a few points on each curve, set by hand. No motion capture |
 
-The items of this part are the 11,587 mapped crossings. They are checked against five MRT exits from LTA.
+The items of this part are the 11,901 stretches where a mapped crossing runs over a road. 1,488 mapped crossings are moved between the dots that LTA painted for them (`lta_lane`, type A4), because people cross there. By how much: 1.9 m in the middle. They are checked against five MRT exits from LTA.
 
 ## How it runs
 
@@ -21,7 +21,7 @@ The items of this part are the 11,587 mapped crossings. They are checked against
 - `gait.ts` works out every pose once, when people first load, and `draw.ts` keeps them in a texture. The feet do not slide: the length of a stride comes from how far the standing foot moves, and each person's steps follow the distance they really cover.
 - `crowd.ts` streams the paths in 1.5 km tiles, finds the ones around you, nearest first, until about 160 people would be on them (60 on phones), and moves people along. They keep left, pass each other, and step aside for you.
 - **Nobody walks through anything.** `obstacles.py` collects every lamp post, light, sign, trunk, shrub, bin, bench, rack and walkway post that the other parts draw, and hoardings count as walls. Each path knows what stands beside it and how far away the next wall is. People steer around things from 1.8 m away, turn into another street where nothing is wide enough, and are pushed apart if they still touch.
-- **Roads.** Paths are cut where they run onto LTA's road surface: a way over of up to 16 m is the mouth of a side road, longer stretches are left out, and so is whatever runs over water. Next to a kerb nobody steps past it to make room. Without lights people wait at the kerb until no car is close, and after 12 seconds go as soon as cars can still stop.
+- **Roads.** Paths are cut where they run onto LTA's road surface: a way over of up to 16 m is the mouth of a side road, longer stretches are left out, and so are 0.8 km over open water where neither a deck nor a pavement is drawn. Next to a kerb nobody steps past it to make room. Without lights people wait at the kerb until no car is close, and after 12 seconds go as soon as cars can still stop.
 - People are in `solids.movers` of `src/travel/solids.ts`, so that whoever drives sees them. They read the same list to wait for vehicles, walk around ones that stand on a crossing, and step aside for bicycles on the footpath.
 - People more than 30 m away move in every second frame and beyond 80 m in every fourth, which keeps this below 0.2 ms a frame.
 - Everybody is one draw call, their shadows a second, and a soft spot under their feet a third. Bodies are not in the city's shadow map, which is redrawn too seldom for them: their shadows are the bodies themselves laid flat away from the sun.

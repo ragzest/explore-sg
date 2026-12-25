@@ -78,6 +78,21 @@ describe('people', () => {
     expect(Math.max(...seen)).toBeLessThan(2.6);
     expect(crowd.all.filter((w) => w.speed > 0.5).length).toBeGreaterThan(crowd.all.length * 0.4);
   });
+  it('walk round a bicycle that stands on the footpath', () => {
+    const bike = { x: 0, y: 0.2, heading: Math.PI / 2, speed: 0, w: 0.6, l: 1.75 }, paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice());
+    paths.add('0_0', [straight(1, 2, -40, 40, K.PATH, 25)]);
+    const side = new Map<object, number>();
+    let passed = 0, inside = 0;
+    for (let t = 0; t < 120; t += 0.05) {
+      crowd.update(0.05, t, 0, 0, 100, 20, 1, [bike]);
+      for (const w of crowd.all) {
+        if (t > 5 && Math.abs(w.x) < 0.8 && Math.abs(w.y - 0.2) < 0.25) inside++;
+        const s = Math.sign(w.x), was = side.get(w);
+        if (Math.abs(w.x) > 2) { if (was && was !== s) passed++; side.set(w, s); }
+      }
+    }
+    expect(passed).toBeGreaterThan(20); expect(inside).toBeLessThan(5);
+  });
   it('are not driven over at a busy junction, and traffic still flows', () => {
     // Victoria Street and Rochor Road in Bugis
     const x = 2536, y = -6543, net = new Network((p) => p, 1500), paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), names = JSON.parse(readFileSync(new URL('../../data/nav/index.json', root), 'utf8')).names;

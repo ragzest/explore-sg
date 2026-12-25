@@ -226,7 +226,18 @@ export class Crowd {
     for (const w of row) {
       if (!w.moved || w.still) continue;
       this.around(w, w.e); if (w.next) this.around(w, w.next);
-      if (w.e.kind === K.PATH) continue;
+      if (w.e.kind === K.PATH) {
+        // Out of a bicycle that stands on the footpath, by the shortest way. The step aside comes from step()
+        for (const c of this.bikes) {
+          const dx = w.x - c.x, dy = w.y - c.y;
+          if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 3 || Math.abs(dy) > 3) continue;
+          const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, a = c.l / 2 + BODY - Math.abs(f), b = c.w / 2 + BODY - Math.abs(side);
+          if (a <= 0 || b <= 0) continue;
+          const go = Math.min(a, b, 0.12), u = a < b ? (f < 0 ? -go : go) : 0, v = a < b ? 0 : side < 0 ? -go : go;
+          w.x += s * u + k * v; w.y += k * u - s * v; w.pushed = true;
+        }
+        continue;
+      }
       // Around the nearer end of a car that stands on the crossing
       for (const c of cars) {
         const dx = w.x - c.x, dy = w.y - c.y;
@@ -349,7 +360,7 @@ export class Crowd {
         if (vx > 14 || vx < -14 || vy > 14 || vy < -14) continue;
         const near = Math.hypot(vx, vy);
         const f = vx * hx + vy * hy, side = vx * hy - vy * hx, ahead = -(vx * Math.sin(c.heading) + vy * Math.cos(c.heading)), wide = Math.abs(vx * Math.cos(c.heading) - vy * Math.sin(c.heading));
-        if ((ahead > 0 && ahead < 2 + c.speed * 2.5 && wide < 1.4) || (near < 3 && Math.abs(side) < 1.2)) { lane += (side > 0 ? 1 : -1) * 1.3; if (f > 0 && near < 1.8) want = 0; }
+        if ((ahead > 0 && ahead < 2 + c.speed * 2.5 && wide < 1.4) || (near < 3 && Math.abs(side) < 1.2)) { lane += (side > 0 ? 1 : -1) * 1.3; if (f > 0 && near < 1.8 && Math.abs(c.speed) > 0.4) want = 0; }
       }
       // Not into a car that is passing. Whoever meets one that stands goes around it, see part()
       if (w.e.kind !== K.PATH || over) for (const c of cars) {

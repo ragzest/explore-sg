@@ -66,8 +66,6 @@ export class Travel {
     });
   }
   get active() { return !!this.mode; }
-  /** True while the pause menu is open. */
-  get halted() { return this.menu; }
   /** Where the craft is now. */
   get pose(): Pose & { speed: number } { return this.craft; }
   /** Code of the stop where the craft is waiting. */
@@ -147,7 +145,7 @@ export class Travel {
   }
   /** Keys the interface handles itself: map, photo, routes and changing mode. */
   onAction?: (a: Action) => void;
-  /** Stops the world for the pause menu. */
+  /** Opens the pause menu. The user's vehicle brakes to a stop, and the city goes on around it. */
   setMenu(on: boolean) {
     this.menu = on;
     if (this.input) { this.input.asleep = on; this.input.release(); }
@@ -213,7 +211,7 @@ export class Travel {
     const g = this.guided!, c = this.craft, body = this.mode!.body, i = this.input!;
     if (i.steer && this.course && !g.path.stops.length) { this.follow(null); this.say('You have the wheel'); return; }
     const p = g.path.pose(g.s, body.wheelbase), stop = g.path.stops[g.stop];
-    let want = g.paused ? 0 : p.max * (i.brake ? 0 : i.throttle ? 1.35 : 1);
+    let want = g.paused || this.menu ? 0 : p.max * (i.brake ? 0 : i.throttle ? 1.35 : 1);
     if (stop) want = Math.min(want, Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (stop.s - g.s - 0.3))));
     const end = g.path.route.loop ? Infinity : Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (g.path.length - g.s)));
     want = Math.min(want, end, body.maxSpeed);
@@ -243,9 +241,9 @@ export class Travel {
   update(dt: number) {
     const mode = this.mode, input = this.input, c = this.craft;
     if (!mode || !input || !this.course || !this.model) return;
-    if (this.menu) return;
     this.time += dt;
     input.update(dt, Math.abs(c.speed));
+    if (this.menu) { input.throttle = input.steer = 0; input.brake = c.speed > 0.25 ? 1 : 0; }
     if (this.guided) this.ride(dt);
     else {
       // Short steps, so a slow frame can never carry the craft through a wall
@@ -357,8 +355,8 @@ export class Travel {
 
   // ------------------------------------------------------------ sound
   setSound(on: boolean) { this.muted = !on; if (on) this.play(); else this.silence(); this.push(); }
-  /** For the sounds of the surroundings. Null while the sound is off, in the pause menu, and on the map. */
-  get speaker() { return this.sound && !this.menu ? this.air ?? null : null; }
+  /** For the sounds of the surroundings. Null while the sound is off and on the map. */
+  get speaker() { return this.sound ? this.air ?? null : null; }
   private play() {
     if (this.muted || !this.mode?.sound || this.sound) return;
     try {

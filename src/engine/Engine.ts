@@ -25,7 +25,7 @@ import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
 import { Fleet } from '../travel/fleet';
-import { aboard } from '../travel/modes/boat';
+import { aboard, afloat } from '../travel/modes/boat';
 import { BusStops } from '../travel/stops';
 import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
@@ -249,7 +249,7 @@ export class Engine {
     // Ships and boats can come a little later, and the map works without them
     void Waters.meta(this.url('')).then((m) => {
       if (this.disposed) return;
-      this.fleet = new Fleet(m, (x, y) => this.landAt(x, -y));
+      this.fleet = new Fleet(m, (x, y) => this.landAt(x, -y), afloat);
       this.fleet.root.visible = this.layers.traffic;
       this.scene.add(this.fleet.root);
     }, () => {});
@@ -847,13 +847,13 @@ export class Engine {
     this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
-    this.fleet?.update(this.travel.halted ? 0 : dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
+    this.fleet?.update(dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);
     const now = performance.now();
     let pending = -1;
     if (this.born >= 0 && now > this.nextStream) { this.nextStream = now + 220; pending = this.stream(); }
     if (this.city) {
-      this.city.update(this.camera, this.travel.halted ? 0 : dt, now);
+      this.city.update(this.camera, dt, now);
       const own = this.city.takes('viaducts');
       for (const o of this.viaducts) o.visible = !own;
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
