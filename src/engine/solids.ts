@@ -16,8 +16,8 @@ const HDB = ['#f7f5f0', '#f3eee3', '#f1f1ee', '#f8f6f1', '#f2e8d6', '#eceeec', '
 const CONDO = ['#f5f3ee', '#ebe6dc', '#dfdcd6', '#f7f6f3', '#e3ddd0', '#d3d3d0', '#f0e8da', '#c9ccce'];
 const HOUSES = ['#f4f0e6', '#ede3d0', '#e9e6df', '#f0e0c4', '#dcd6cb', '#f3ece0', '#e5d3bd', '#cfd3d2'];
 const SHOPS = ['#f2d8a0', '#a9d0c4', '#f0b9a0', '#9ec4de', '#f6efdf', '#d5e0b0', '#e7a7a3', '#cdb9dc', '#f4c37d', '#8fbcb0', '#f7e6b5', '#e58f7b'];
-const GLASS = ['#6b93ab', '#54748f', '#8aa5b0', '#48627c', '#a3b4bd', '#5f8a94', '#97958c', '#3f5a78', '#7d9db8', '#b4a58e'];
-const OFFICES = ['#e4e0d8', '#d5d2cc', '#c6c4bf', '#eceae4', '#d9ccba', '#b7b8b8', '#e0d3c1'];
+const GLASS = ['#6b93ab', '#54748f', '#8aa5b0', '#48627c', '#a3b4bd', '#5f8a94', '#97958c', '#3f5a78', '#7d9db8', '#b4a58e', '#5b5f63', '#7a6a58'];
+const OFFICES = ['#e4e0d8', '#c9b7a4', '#c6c4bf', '#eceae4', '#d9c4a8', '#a3a6a8', '#e0d3c1', '#b99a86', '#8f8a84'];
 const SHEDS = ['#d9dcdb', '#c6cdd0', '#e2dfd6', '#b7c4cb', '#cfd3cb', '#dcd3c2'];
 const TONES: string[][] = [
   ['#e8e2d7', '#ddd6ca', '#e4e2dc', '#d9d0c2'], HDB, HDB, HDB, ['#fafaf7', '#f5f3ee', '#eff0f0', '#f6efe5', '#ebeae6'], ['#dcd8cf', '#e6e2d9', '#d2d0ca'], CONDO, CONDO,
@@ -114,19 +114,38 @@ function inset(flat: number[], n: number, d: number) {
   return out;
 }
 
+/**
+ * A number for each solid that neighbours of the same kind share, so the towers of one condominium get one design and one colour.
+ * Nothing on record says which towers belong together: this goes by distance and height. It must give the same answer
+ * for the coarse outlines of the whole island as for the detailed ones, or buildings change as they come closer.
+ */
+export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
+  const out = new Uint8Array(s.b_rings.length), heads = new Map<number, { x: number; y: number; top: number; v: number }[]>();
+  for (const { i, flat, ends } of polygons(s, 'b', scale)) {
+    const { x, y } = boxOf(flat, ends[0]), style = s.b_style?.[i] ?? 0, top = s.b_top[i], home = style === STYLE.CONDO_TOWER || style === STYLE.CONDO_LOW;
+    const reach = home ? 120 : style === STYLE.FACTORY ? 60 : 30;
+    let l = heads.get(style);
+    if (!l) heads.set(style, (l = []));
+    let h = l.find((o) => Math.hypot(o.x - x, o.y - y) < reach && (!home || Math.abs(o.top - top) < 0.25 * o.top));
+    if (!h) l.push((h = { x, y, top, v: hash(`${Math.round((x - dx) / 20)},${Math.round((y - dy) / 20)},${top}`) % 256 }));
+    out[i] = h.v;
+  }
+  return out;
+}
+
 const H = STYLE, isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
  * Turns footprints into buildings. Scene axes: x east, y up, z south, so a footprint (x, north) maps to (x, -north).
  * aInfo = category, year - 1900, storeys, height source. aWall = metres along the wall, height, tint, ground height.
- * aSpan = length of the wall, height where the solid starts. aStyle = style, face, HDB ground floor, seed. aTone = colour, known.
+ * aSpan = length of the wall, height where the solid starts. aStyle = style, face, HDB ground floor or shared design (see kin), seed. aTone = colour, known.
  */
 export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0, lay?: Lay): Solids {
   const cap = detail ? 1 << 17 : 1 << 12;
   const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4)), W = new Buf(new Float32Array(cap * 4));
   const A = new Buf(new Float32Array(cap * 2)), Y = new Buf(new Uint8Array(cap * 4)), T = new Buf(new Uint8Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
   let v = 0;
-  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_style, b_ground, b_roof, b_wall, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy);
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_style, b_ground, b_roof, b_wall, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
   for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     S.push(X.n);
@@ -137,12 +156,12 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     // Neighbouring blocks on one street share a colour scheme, as real precincts do
     const tint = m?.s ? (hash(m.s) % 997) / 997 : spot, seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
-    const tone = b_wall?.[i] ? from565(b_wall[i]) : pickTone(TONE_RGB[style], isHDB(style) ? (tint * 7.3) % 1 : spot);
+    const tone = b_wall?.[i] ? from565(b_wall[i]) : pickTone(TONE_RGB[style], isHDB(style) ? (tint * 7.3) % 1 : ((like[i] * 0.618) % 1));
     const tiles = b_roofc?.[i] ? from565(b_roofc[i]) : pickTone(TILE_RGB, spot);
     let face: number = FACE.SIDE, ink = tone, span = 1;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
       P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);
-      A.push(span, b_base[i] / 10); Y.push(style, face, b_ground?.[i] ?? 0, seed); T.push(ink[0], ink[1], ink[2], 255);
+      A.push(span, b_base[i] / 10); Y.push(style, face, isHDB(style) ? b_ground?.[i] ?? 0 : like[i], seed); T.push(ink[0], ink[1], ink[2], 255);
       return v++;
     };
     /** A flat four-cornered face. Corners run anticlockwise seen from outside, as (east, north, up). */
