@@ -40,7 +40,7 @@ for (const v of views) {
     let calm = 0;
     for (let i = 0; i < 400 && calm < 4; i++) { sg.tick(0.1); await wait(60); calm = i > 60 && !sg.loading.size && !(sg.city?.pending) ? calm + (i % 4 === 0) : 0; }
     r.render = draw;
-    sg.tick(0.01);
+    sg.tick(0.01); sg.tick(0.01); // some parts paint their textures in the first frame that is drawn
     r.info.autoReset = false; r.info.reset(); r.shadowMap.needsUpdate = false;
     r.render(sg.scene, sg.camera);
     const main = { calls: r.info.render.calls, triangles: r.info.render.triangles };
