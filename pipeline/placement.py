@@ -201,6 +201,18 @@ def lots():
 
 # ---------------------------------------------------------------- checks. Each gives geometries and how bad each one is
 
+@cache
+def stops():
+    """Paving and roof of each bus shelter, as src/travel/stops.ts places them."""
+    place = json.loads((PUBLIC / "bus/shelters.json").read_text())
+    rows = [(r[5:8], place[r[0]]) for r in json.loads((PUBLIC / "bus/bus.json").read_text())["stops"] if place[r[0]][0] > 0]
+    x, y, way = np.array([r for r, _ in rows], float).T
+    ahead, left = np.column_stack([np.sin(way), np.cos(way)]), np.column_stack([-np.cos(way), np.sin(way)])
+    mid = np.column_stack([x, y]) + ahead * np.array([[p[1]] for _, p in rows]) + left * np.array([[p[2]] for _, p in rows])
+    long, deep = np.array([[0, 4.4, 7.8, 11.4][p[0]] + 1.5 for _, p in rows]) / 2, np.array([1.9 if len(p) > 3 else 2.8 for _, p in rows]) / 2
+    return shapely.polygons(np.stack([mid + ahead * (a * long)[:, None] + left * (b * deep)[:, None] for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))], 1))
+
+
 def metres_in(line, polys, half=0.):
     """Metres of each line that run through the polygons, or nearer to them than `half`. A negative one forgives the edge."""
     i, j = STRtree(polys).query(line, predicate="dwithin", distance=max(half, 0))
@@ -328,6 +340,7 @@ CHECKS = {
     "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),
     "buses-walls": ("bus routes where a bus would scrape a building, over .5 m", .5, lambda: (buses(), metres_in(buses(), walls(), BUS_HALF - SLACK))),
     "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), asphalt()))),
+    "stops": ("bus shelters that stand on a road or in a building, over .1 m²", .1, lambda: (stops(), np.maximum(overlap(stops(), asphalt()), overlap(stops(), walls())))),
     "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
     "people-water": ("footpaths over open water without a deck, over 3 m", 3, lambda: (footpaths()[0], metres_wet(footpaths()[0]))),
     "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),

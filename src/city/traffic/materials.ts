@@ -10,7 +10,8 @@ const ROLL = `vDo = aDo; vBrake = aLook.w; vSkin = aSkin;
 const PARS = { vertPars: 'attribute vec2 aSkin; varying vec2 vSkin; attribute float aDo; attribute vec4 aLook; attribute vec2 aHub; attribute float aRun; varying float vDo; varying float vBrake;', vert: ROLL, vertEnd: '#ifdef USE_COLOR\nif (aDo > .5 && aDo < 1.5) vColor.rgb = aLook.rgb;\n#endif', fragPars: 'varying vec2 vSkin; uniform sampler2D uSkin, uCode; varying float vDo; varying float vBrake; uniform float uNight, uTime;',
   // Cars wear a skin with their lamps, grilles and gaps, see skins() in car.ts
   frag: /* glsl */ `
-    float does = vDo, sleek = 1., lamp = 0.;
+    float does = vDo, sleek = 1., lamp = 0., cabin = step(8.5, vDo);
+    if (cabin > .5) does = 4.;
     vec4 skin = texture2D(uSkin, vSkin), code = texture2D(uCode, vSkin);
     if (vSkin.x >= 0.) {
       if (code.a < .5) { if (does > 7.5) discard; does = 4.; diffuseColor.rgb = vec3(.0056, .0086, .0116); }
@@ -26,6 +27,7 @@ const skinned = <T extends THREE.Material>(m: T) => {
 /** Lamps and lit signs. A parked vehicle, with a brake value below zero, has them off. */
 const LIGHTS = /* glsl */ `
     float lit = uNight * step(-.5, vBrake);
+    if (cabin > .5) outgoingLight += vec3(1., .86, .6) * lit * .3;
     if (does > 1.5 && does < 2.5) outgoingLight += vec3(1., .95, .82) * lit * 2.4;
     else if (does > 2.5 && does < 3.5) outgoingLight += vec3(1., .06, .03) * (lit * .7 + max(vBrake, 0.) * 1.3);
     else if (does > 5.5 && does < 6.5) outgoingLight += diffuseColor.rgb * step(.5, fract(uTime * 1.6 + (diffuseColor.r > diffuseColor.b ? .5 : 0.))) * 2.2;
