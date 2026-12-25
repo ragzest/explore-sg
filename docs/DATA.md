@@ -50,13 +50,13 @@ All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 
 ## Terrain
 
-`pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level.
+`pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level. The Singapore River, Kallang, Geylang and Rochor waterways are one sheet of water behind the Marina Barrage, so the ground under and beside them is set to 0.5 m.
 
 Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Rail lies on the ground or at a fixed height above it.
 
 ## Flyovers and bridges
 
-Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb lines. **Deck heights are estimates**, because nobody publishes them. `pipeline/decks.py` gives a road 6.2 m over any road it crosses (3.6 m over a path), keeps long viaducts at 6.2 m per mapped level, and brings approaches down at 5.5% on the bridge and 8% on the ground. Only the Benjamin Sheares Bridge has its height set by hand. Pier positions are made up, but kept off the roads below.
+Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb lines. **Deck heights are estimates**, because nobody publishes them. `pipeline/decks.py` gives a road 6.2 m over any road it crosses (3.6 m over a path), keeps long viaducts at 6.2 m per mapped level, leaves 6.2 m over rivers and 10 m over sea that boats use, and brings approaches down at 5.5% on the bridge and 8% on the ground. Only the Benjamin Sheares Bridge has its height set by hand. Pier positions are made up, but kept off the roads below.
 
 ## Bus routes
 
@@ -116,10 +116,10 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r pipeline/requirements.txt
 python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
-python pipeline/terrain.py            # about 25 s, must follow build.py
+python pipeline/waters.py             # about 50 s, must follow build.py
+python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
 python pipeline/bus.py                # about 75 s, independent of the other two
-python pipeline/waters.py             # about 50 s, must follow build.py
 python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars
 python -m pytest pipeline
 ```
