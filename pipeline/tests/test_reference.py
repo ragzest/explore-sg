@@ -19,7 +19,7 @@ STATIONS = [dict(s, name=s["name"].upper()) for s in json.loads((ROOT / "public"
 KNOWN = {
     "station status": set(),
     "station missing": set(),
-    "unfinished tower": {"Skywaters Residences", "Newport Residences", "Zyon Grand"},
+    "unfinished tower": set(),
 }
 # In LTA's list of exits, but trains pass without stopping
 CLOSED = {"MARINA SOUTH"}
@@ -34,8 +34,8 @@ TOWERS = [
     ("Capital Tower", 103.84762, 1.27776, 254, "https://en.wikipedia.org/wiki/Capital_Tower_(Singapore)"),
     ("Guoco Tower", 103.84569, 1.27727, 284, "https://www.skyscrapercenter.com/building/guoco-tower/15186"),
 ]
-# (name, x, y): still being built on 26 December 2026. TOP 2028, end of 2027 and 2030
-UNFINISHED = [("Skywaters Residences", 1531, -9290), ("Newport Residences", 1133, -9591), ("Zyon Grand", -31, -7553)]
+# (name, x, y): still being built on 26 December 2026. TOP 2028, end of 2027, 2030 and later. The city part `sites` draws them
+UNFINISHED = [("Skywaters Residences", 1531, -9290), ("Newport Residences", 1133, -9591), ("Zyon Grand", 66, -7675), ("Promenade Peak", -31, -7553)]
 
 
 def new(kind, wrong):
@@ -110,7 +110,10 @@ def test_towers_have_their_published_height(buildings):
 
 def test_unfinished_towers_are_not_drawn_as_finished(buildings):
     tree, tops = buildings
-    tall = [n for n, x, y in UNFINISHED if tops[tree.query(shapely.Point(x, y), predicate="intersects")].max(initial=0) > 100]
+    sites = np.reshape(json.loads((DEST / "sites" / "manifest.json").read_text())["replaces"], (-1, 2))
+    drawn = tops.copy()
+    drawn[tree.query(shapely.points(sites), predicate="intersects")[1]] = 0      # drawn as a building site instead
+    tall = [n for n, x, y in UNFINISHED if drawn[tree.query(shapely.Point(x, y), predicate="intersects")].max(initial=0) > 100]
     assert not new("unfinished tower", tall)
 
 
