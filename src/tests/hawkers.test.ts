@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Builder } from '../city/build';
-import { TABLE, core, furnish, halls, items, name, overhead, place, shell, surfaces } from '../city/hawkers/hall';
+import { TABLE, YARD, core, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs } from '../city/hawkers/hall';
 import { parseContainer } from '../data/container';
 import { pointInRing } from '../engine/geometry';
 
@@ -10,18 +10,18 @@ const read = (f: string) => { const b = readFileSync(`public/city/hawkers/${f}`)
 const all = halls(read('halls.bin'));
 const build = (i: number, near: boolean) => {
   const h = all[i], s = read(`hall${i}.bin`), list = items(h, s), b = new Builder(...h.mid);
-  surfaces(b, h, s, near); name(b, h, s);
-  for (const t of list) furnish(b, h, t, near);
+  surfaces(b, h, s, near); name(b, h, s); upstairs(b, h);
+  for (const t of list) furnish(b, h, t, near && seen(h, t));
   if (near) overhead(b, h, list.filter((t) => t.kind === TABLE));
   return { size: b.size, list, h };
 };
 
 describe('hawker centres', () => {
-  it('keeps everything inside the hall', () => {
+  it('keeps everything inside the hall, but for tables in the open', () => {
     for (let i = 0; i < all.length; i++) {
       const { list, h } = build(i, false), flat = h.ring.flatMap(([u, v]) => place(h, u, v));
       expect(list.length).toBeGreaterThan(20);
-      for (const t of list) expect(pointInRing(flat, h.ring.length, t.x, t.y)).toBe(true);
+      for (const t of list) expect(pointInRing(flat, h.ring.length, t.x, t.y)).toBe(t.kind !== YARD);
     }
   });
   it('stays within the triangles one hall may use', () => {
