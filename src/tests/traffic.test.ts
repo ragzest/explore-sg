@@ -41,6 +41,15 @@ describe('traffic', () => {
     expect(crossed).toBeGreaterThan(30); expect(ran / crossed).toBeLessThan(0.02);
     expect(moved / seen).toBeGreaterThan(0.35); expect(close / seen).toBeLessThan(0.03);
   });
+  it('stops for somebody on the road', () => {
+    const { flow } = city(), x = 2200, y = -6700;
+    for (let i = 0; i < 200; i++) flow.update(0.08, i * 0.08, x, y, 350, 60);
+    const car = flow.all.filter((v) => v.speed > 5 && v.gap > 60).sort((a, b) => b.speed - a.speed)[0], s = Math.sin(car.heading), c = Math.cos(car.heading);
+    const person = { x: car.x + s * 26, y: car.y + c * 26, heading: car.heading + Math.PI / 2, speed: 0, length: 0.6, afoot: true };
+    let near = Infinity;
+    for (let i = 200; i < 320; i++) { flow.update(0.08, i * 0.08, x, y, 350, 60, [person]); near = Math.min(near, Math.hypot(car.x - person.x, car.y - person.y)); }
+    expect(car.speed).toBeLessThan(0.5); expect(near).toBeGreaterThan(2.2);
+  });
   it('has light models that stand on the road', () => {
     for (const k of Object.keys(MODELS) as (keyof typeof MODELS)[]) {
       const g = model(k), b = g.boundingBox!;

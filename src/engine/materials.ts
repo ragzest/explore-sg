@@ -147,7 +147,10 @@ export function groundMaterial() {
           light += directionalLights[0].color * max(uSunDir.y, 0.) * diffuseColor.rgb * RECIPROCAL_PI;
         #endif
         outgoingLight = mix(outgoingLight, waterTop(mix(outgoingLight, light, .65), gSlope, vWp, distance(cameraPosition, vWp), int(vKind + .5)), gWet);
-      }`,
+      }
+      // Paved ground is lit like the footpaths beside it, parks less, forests not at all
+      int g = int(vKind + .5);
+      outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet * (1. - gWet) * (1. - smoothstep(350., 1600., distance(cameraPosition, vWp))) * (g == 3 || g == 11 ? 0. : g == 2 || g == 4 || g == 12 || g == 17 ? .35 : 1.);`,
     frag: /* glsl */ `
       int k = int(vKind + .5);
       if (uAreaShow[k] < .5) discard;

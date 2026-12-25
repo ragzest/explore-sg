@@ -96,7 +96,8 @@ def signals():
 
 
 def main():
-    ps = [p for p in pieces() if p["cls"] <= 6 and not p["tunnel"]]
+    every = [p for p in pieces() if p["cls"] <= 6]
+    ps, tunnels = [p for p in every if not p["tunnel"]], Near([p for p in every if p["tunnel"]])
     main_roads, any_road = Near([p for p in ps if p["cls"] <= 5]), Near(ps)
     decks = Near([dict(geom=shapely.LineString(xy), oneway=p["oneway"], half=p["width"] / 2 + 3) for p, xy, lift in raised() if p["bridge"] or p["level"] > 0])
     half = np.array([r["half"] for r in decks.rows])
@@ -110,6 +111,13 @@ def main():
         if way is not None:
             on &= np.abs((along * way).sum(1)) > 0.8
         return on & ~low
+
+    width = np.array([p["width"] / 2 for p in any_road.rows])
+
+    def below(xy):
+        """True for things in a tunnel, away from any road one can see."""
+        row, d = any_road(xy, 30)[:2]
+        return (tunnels(xy, 14)[0] >= 0) & ((row < 0) | (d > width[row] + 6))
 
     out = {}
     # Lamp posts lean over the nearest road; one between two carriageways has an arm for each
@@ -145,6 +153,8 @@ def main():
     code = np.array([int(r["TYP_NAM"]) if str(r["TYP_NAM"]).isdigit() else 0 for r in rows])
     keep = (code > 0) & ~np.isin(code, list(SKIP_SIGN))
     xy, code, bearing = shapely.get_coordinates(g)[keep], code[keep], field(rows, "BEARG_NUM")[keep]
+    keep = ~below(xy)
+    xy, code, bearing = xy[keep], code[keep], bearing[keep]
     face = unit(bearing - np.where(np.isin(code, list(QUARTER_SIGN)), 90, 0))
     post = groups(xy, 0.5)
     order = np.lexsort([code, post])
@@ -168,7 +178,7 @@ def main():
     keep = np.isin(text, list(WORDS))
     xy, text = shapely.get_coordinates(g)[keep], text[keep]
     row, _, way, foot = any_road(xy, 20)
-    keep = row >= 0
+    keep = (row >= 0) & ~below(xy)
     xy, text, row, way, foot = (a[keep] for a in (xy, text, row, way, foot))
     way = lefthand(any_road.rows, row, way, foot, xy)
     text = np.where(np.char.startswith(text, "LOOK"), "LOOK", text)

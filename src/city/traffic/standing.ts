@@ -7,3 +7,6 @@ export interface Standing { name: keyof typeof MODELS; x: number; y: number; /**
 export const standing = new Map<string, Standing[]>();
 export const changes = { count: 0 };
 export const touch = () => { changes.count++; };
+
+/** People who are on the road right now, crossing it for example, by whatever key the part that owns them likes. Traffic brakes for them. Leave out those on the pavement. */
+export const afoot = new Map<string, { x: number; y: number }[]>();
