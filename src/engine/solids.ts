@@ -46,7 +46,7 @@ const DECK = 3.25;        // underside of the first floor over a void deck
 const TURN = 0.3;         // walls bending less than this read as one curved wall
 
 /** Where each solid stands: ground level for its walls, and the lowest ground its foundation must reach. */
-function footing(s: Sections, scale: number, lay: Lay | undefined, pick?: (i: number) => boolean, dx = 0, dy = 0) {
+export function footing(s: Sections, scale: number, lay: Lay | undefined, pick?: (i: number) => boolean, dx = 0, dy = 0) {
   const n = s.b_rings.length, level = new Float32Array(n), low = new Float32Array(n);
   if (!lay) return { level, low };
   // Parts of one building share a level, so towers stay on their podium
@@ -114,6 +114,11 @@ export function inset(flat: number[], n: number, d: number) {
   return out;
 }
 
+/** The style a solid is drawn in. A tower that is part of a mall is not itself a mall: it has offices, rooms or flats. */
+export const styleOf = (s: Sections, i: number): number => { const st = s.b_style?.[i] ?? 0; return st === STYLE.MALL && s.b_top[i] > 450 ? STYLE.OFFICE_GLASS : st; };
+/** Styles that choose between the designs in facades-city.ts. */
+const SHARED: number[] = [STYLE.CONDO_TOWER, STYLE.CONDO_LOW, STYLE.OFFICE_GLASS, STYLE.OFFICE_GRID, STYLE.MALL, STYLE.FACTORY];
+
 /**
  * A number for each solid that neighbours of the same kind share, so the towers of one condominium get one design and one colour.
  * Nothing on record says which towers belong together: this goes by distance and height. It must give the same answer
@@ -122,8 +127,10 @@ export function inset(flat: number[], n: number, d: number) {
 export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
   const out = new Uint8Array(s.b_rings.length), heads = new Map<number, { x: number; y: number; top: number; v: number }[]>();
   for (const { i, flat, ends } of polygons(s, 'b', scale)) {
-    const { x, y } = boxOf(flat, ends[0]), style = s.b_style?.[i] ?? 0, top = s.b_top[i], home = style === STYLE.CONDO_TOWER || style === STYLE.CONDO_LOW;
+    const { x, y } = boxOf(flat, ends[0]), style = styleOf(s, i), top = s.b_top[i], home = style === STYLE.CONDO_TOWER || style === STYLE.CONDO_LOW;
     const reach = home ? 120 : style === STYLE.FACTORY ? 60 : 30;
+    // Everything else picks its own colour: a row of shophouses changes from door to door
+    if (!SHARED.includes(style)) { out[i] = hash(`${Math.round((x - dx) / 3)},${Math.round((y - dy) / 3)},${top}`) % 256; continue; }
     let l = heads.get(style);
     if (!l) heads.set(style, (l = []));
     let h = l.find((o) => Math.hypot(o.x - x, o.y - y) < reach && (!home || Math.abs(o.top - top) < 0.25 * o.top));
@@ -133,35 +140,42 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
   return out;
 }
 
+/** Colour of a private building's walls: mapped if there is one, or picked for its whole estate. */
+export const wallTone = (s: Sections, i: number, shared: number) => {
+  if (s.b_wall?.[i]) return from565(s.b_wall[i]);
+  const l = TONE_RGB[styleOf(s, i)];
+  return l[Math.floor(((shared * 0.618) % 1) * l.length * 0.9999)];
+};
+
 const H = STYLE, isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
  * Turns footprints into buildings. Scene axes: x east, y up, z south, so a footprint (x, north) maps to (x, -north).
  * aInfo = category, year - 1900, storeys, height source. aWall = metres along the wall, height, tint, ground height.
- * aSpan = length of the wall, height where the solid starts. aStyle = style, face, HDB ground floor or shared design (see kin), seed. aTone = colour, known.
+ * aSpan = length of the wall, height where the solid starts. aStyle = style, face, shared design (see kin) or, for other styles, what the ground floor is, seed. aTone = colour, known.
  */
 export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0, lay?: Lay): Solids {
   const cap = detail ? 1 << 17 : 1 << 12;
   const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4)), W = new Buf(new Float32Array(cap * 4));
   const A = new Buf(new Float32Array(cap * 2)), Y = new Buf(new Uint8Array(cap * 4)), T = new Buf(new Uint8Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
   let v = 0;
-  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_style, b_ground, b_roof, b_wall, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_wall, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
   for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     S.push(X.n);
     if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
-    const land = level[i], height = b_top[i] / 10, top = land + height, cat = b_cat[i], style = b_style?.[i] ?? 0, n = ends[0];
+    const land = level[i], height = b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
     const m = b_id ? meta[b_id[i]] : undefined, spot = (Math.abs(flat[0] * 12.9898 + flat[1] * 78.233) * 43.7585) % 1;
     // Neighbouring blocks on one street share a colour scheme, as real precincts do
     const tint = m?.s ? (hash(m.s) % 997) / 997 : spot, seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
-    const tone = b_wall?.[i] ? from565(b_wall[i]) : pickTone(TONE_RGB[style], isHDB(style) ? (tint * 7.3) % 1 : ((like[i] * 0.618) % 1));
+    const tone = !b_wall?.[i] && isHDB(style) ? pickTone(TONE_RGB[style], (tint * 7.3) % 1) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? from565(b_roofc[i]) : pickTone(TILE_RGB, spot);
     let face: number = FACE.SIDE, ink = tone, span = 1;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
       P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);
-      A.push(span, b_base[i] / 10); Y.push(style, face, isHDB(style) ? b_ground?.[i] ?? 0 : like[i], seed); T.push(ink[0], ink[1], ink[2], 255);
+      A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : b_ground?.[i] ?? 0, seed); T.push(ink[0], ink[1], ink[2], 255);
       return v++;
     };
     /** A flat four-cornered face. Corners run anticlockwise seen from outside, as (east, north, up). */
@@ -230,6 +244,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       }
       from = end;
     }
+    // The underside of a part that starts in mid-air, such as the head of a control tower
+    if (detail && b_base[i] > 30) { ink = tone; face = FACE.SOFFIT; cap3(flat, holes, foot, false); }
     if (open) {
       ink = tone; face = FACE.SOFFIT;
       cap3(flat, holes, base, false);

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { approach, calls, fade, field, hours, mix, side } from '../city/sounds/mix';
+import { approach, calls, fade, field, hours, loudest, mix, side } from '../city/sounds/mix';
 import { parseContainer } from '../data/container';
 
 const map = parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL('../../public/city/sounds/map.bin', import.meta.url)))).buffer as ArrayBuffer), at = field(map);
@@ -32,6 +32,11 @@ describe('sounds of the surroundings', () => {
     expect(fade(5, 10, 100)).toBeGreaterThan(0.99);
     expect(fade(50, 10, 100)).toBeLessThan(0.2);
     expect(fade(100, 10, 100)).toBe(0);
+  });
+  it('hear only trains that move above ground', () => {
+    const t = { x: 30, y: 0, up: 9, speed: 18, underground: false };
+    expect(loudest([{ ...t, x: 200 }, t], 0, 0)!.level).toBeGreaterThan(0.5);
+    expect(loudest([{ ...t, underground: true }, { ...t, speed: 0 }, { ...t, x: 900 }], 0, 0)).toBeNull();
   });
   it('let planes pass only near a runway and its approach', () => {
     const r = map.runways as Int32Array, all = Array.from({ length: r.length / 4 }, (_, i) => r.subarray(i * 4, i * 4 + 4));

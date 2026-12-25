@@ -18,6 +18,7 @@
 | [URA Master Plan 2025](https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view): land use, conserved buildings, landed housing areas, monuments | What an untagged building is, and which are shophouses | Singapore Open Data Licence | Same |
 | [HDB resale flat prices](https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view), 1990 to date | Flat model of each block (New Generation, Model A, Maisonette and so on) | Same | Same |
 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
+| LTA road surveys: kerbs, lane and arrow markings, lamp posts, traffic lights, signs, guard rails | Street surfaces and everything beside the road, listed in [STREETS.md](STREETS.md) | Singapore Open Data Licence | Public API, no key |
 | City parts (station exits and so on) | One note each in [docs/city](city), sources in `public/city/<id>/manifest.json` | See each | See each |
 | [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
@@ -51,7 +52,7 @@ All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 
 ## Terrain
 
-`pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and reservoirs are made level. The Singapore River, Kallang, Geylang and Rochor waterways are one sheet of water behind the Marina Barrage, so the ground under and beside them is set to 0.5 m.
+`pipeline/terrain.py` finds the smoothest surface that passes through the official contours. Copernicus fills in the rest, but it measures treetops and roofs, so it counts for little under forest or buildings, and forest is lowered by 7 m. Ground between two contours is then held between their heights, and lakes are laid flat: every pond, quarry lake and reservoir over 2,000 m² gets one level, which is an estimate from the low part of its surface. The banks beside it follow on the 60 m grid, so quarry cliffs come out as steep slopes. About one lake in five still tilts by up to 7 m at an edge, where it shares a grid cell with the sea or with another lake across a dam. The Singapore River, Kallang, Geylang and Rochor waterways are one sheet of water behind the Marina Barrage, so the ground under and beside them is set to 0.5 m.
 
 Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect errors of a few metres elsewhere, and more where low ground is densely built. Cuttings, embankments and anything narrower than 60 m are smoothed away. Rail lies on the ground or at a fixed height above it.
 
@@ -80,7 +81,7 @@ A building's type comes from its OSM tag first. Without one, the zone it stands 
 
 `pipeline/styles.py` then picks one of 21 facade styles from the records: HDB generation from flat model and completion year, shophouse from URA's conserved buildings, and so on. A style changes how a building is drawn, never its outline or height. OSM wall and roof colours are used where mapped (about 2,700 walls and 17,400 roofs); other colours are invented.
 
-Condominiums, offices, hotels, malls and factories each have five wall designs, in `src/engine/facades-city.ts`. **Which one a building gets is made up**: no open dataset records it. Neighbouring towers of similar height are treated as one estate and share a design (`kin()` in `src/engine/solids.ts`).
+Condominiums, offices, hotels, malls and factories each have five wall designs, in `src/engine/facades-city.ts`. **Which one a building gets is made up**: no open dataset records it. Neighbouring towers of similar height are treated as one estate and share a design (`kin()` in `src/engine/solids.ts`). Wall materials, rain stains, window grilles, doors, shutters and wall lamps are made up too.
 
 Public roads that run through a building are left open: the building starts 5.5 m above them.
 
@@ -135,7 +136,7 @@ python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/tours.py              # about 10 s, must follow nav.py: guided routes
-for f in pipeline/city/*.py; do python $f; done   # city parts, independent of the rest
+for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
 python -m pytest pipeline
 ```
 

@@ -8,10 +8,15 @@ export const mat = (color: string, extra: THREE.MeshLambertMaterialParameters = 
 export const M = {
   white: mat('#f7f4ec'), stone: mat('#e2dbcd'), glass: mat('#a9d3dc', { emissive: '#ffcf87', emissiveIntensity: 0 }),
   dark: mat('#5b6670'), green: mat('#8fc276'), wood: mat('#c99f6b'), pool: mat('#56cfe0', { emissive: '#3fb8d0', emissiveIntensity: 0.25 }),
-  steel: mat('#cfd6da'), trunk: mat('#8c5a86', { emissive: '#c04fd8', emissiveIntensity: 0 }), canopy: mat('#a5679d', { emissive: '#e070ff', emissiveIntensity: 0 }),
+  steel: mat('#cfd6da'), trunk: mat('#8c5a86', { emissive: '#c04fd8', emissiveIntensity: 0 }), canopy: mat('#94587f', { emissive: '#e070ff', emissiveIntensity: 0 }),
   paint: new THREE.MeshLambertMaterial({ vertexColors: true }),
   rooms: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc983', emissiveIntensity: 0 }), palm: mat('#5f8f45', { side: THREE.DoubleSide }), spray: mat('#eaf6fa', { transparent: true, opacity: 0.72, emissive: '#9fc3d0', emissiveIntensity: 0.3 }),
   flood: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#fff0d2', emissiveIntensity: 0 }),
+  path: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffd070', emissiveIntensity: 0 }), veil: mat('#a9d3dc', { transparent: true, opacity: 0.42, depthWrite: false, emissive: '#ffcf87', emissiveIntensity: 0 }),
+  vault: mat('#9cc6d1', { transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, emissive: '#ffcf87', emissiveIntensity: 0 }),
+  shade: mat('#c3b596', { side: THREE.DoubleSide }), dusk: mat('#6f8e97', { emissive: '#ffc06a', emissiveIntensity: 0 }), pillow: mat('#cfe3ea', { side: THREE.DoubleSide, emissive: '#e8f2ff', emissiveIntensity: 0 }),
+  petal: mat('#fbf9f4', { side: THREE.DoubleSide, emissive: '#fff0d2', emissiveIntensity: 0 }), skylight: mat('#7fa6b4', { side: THREE.DoubleSide, emissive: '#ffd9a0', emissiveIntensity: 0 }),
+  twig: new THREE.LineBasicMaterial({ color: '#8d5a80' }), cable: new THREE.LineBasicMaterial({ color: '#eef3f4', transparent: true, opacity: 0.6 }),
   gold: mat('#d8b365', { emissive: '#ffb84a', emissiveIntensity: 0 }), rib: new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }),
 };
 
@@ -59,15 +64,6 @@ export function loft(ring: Ring, steps: number[][], flat = false): THREE.BufferG
   return g;
 }
 export const dome = (h: number, n = 9, squash = 0.5) => Array.from({ length: n }, (_, i) => { const a = (i / n) * (Math.PI / 2); return [Math.sin(a) * h, Math.cos(a) ** squash]; });
-
-export function ribs(ring: Ring, steps: number[][], every = 1): THREE.LineSegments {
-  const [cx, cz] = middle(ring), p: number[] = [];
-  const at = (s: number[], [x, z]: [number, number]) => [cx + (x - cx) * s[1] * 1.004, s[0] + 0.2, cz + (z - cz) * s[1] * 1.004];
-  for (let i = 0; i < ring.length; i += every) for (let k = 0; k + 1 < steps.length; k++) p.push(...at(steps[k], ring[i]), ...at(steps[k + 1], ring[i]));
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-  return new THREE.LineSegments(g, M.rib);
-}
 
 export const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; };
 /** Footprint rings arrive either way round; lofts need them clockwise in x/z so normals face out. */

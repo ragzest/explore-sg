@@ -1,7 +1,8 @@
 import type { Sections } from '../../data/schema';
 import { surroundings } from '../../travel/sounds';
+import { live } from '../live';
 import type { City, Open, Spot } from '../types';
-import { approach, calls, fade, field, hours, mix, side, type Around, type Loop } from './mix';
+import { approach, calls, fade, field, hours, loudest, mix, side, type Around, type Loop } from './mix';
 
 /** Kinds of place in the data, as in pipeline/city/sounds.py. */
 const HAWKER = 0, CROSSING = 1, SITE = 2, FOUNTAIN = 3, ROOST = 4;
@@ -135,12 +136,15 @@ const open: Open = (city) => {
 
     const closest = new Map<number, { s: Spot; d: number }>();
     for (const list of near.values()) for (const p of list) { const d = Math.hypot(p.x - x, p.y - y); if (d < REACH && d < (closest.get(p.kind)?.d ?? Infinity)) closest.set(p.kind, { s: p, d }); }
-    if (!s.places && [HAWKER, SITE, FOUNTAIN, ROOST].some((k) => closest.has(k))) { s.places = true; file('places.bin').then((b) => { if (!s.dead) s.add(b); }, () => { s.places = false; }); }
+    // The train that is loudest here. Those in tunnels and at platforms are not heard
+    const train = live.trains ? loudest(live.trains(), x, y) : null;
+    if (!s.places && (train || [HAWKER, SITE, FOUNTAIN, ROOST].some((k) => closest.has(k)))) { s.places = true; file('places.bin').then((b) => { if (!s.dead) s.add(b); }, () => { s.places = false; }); }
     for (const [name, o] of Object.entries(SPOTS)) {
       const c = closest.get(o.kind), l = c ? o.when(night) * fade(c.d, o.near, o.far) : 0;
       // Close by, a hawker centre is all around you
       s.loop(name, l, c ? side(Math.atan2(c.s.x - x, c.s.y - y), face) * Math.min(1, c.d / o.near) : 0, 700 + 12000 * (c ? fade(c.d, o.near, o.far) : 0));
     }
+    s.loop('train', train ? 0.6 * train.level : 0, train ? side(Math.atan2(train.x - x, train.y - y), face) : 0, 900 + 9000 * (train?.level ?? 0));
     const c = closest.get(CROSSING);
     // LTA switches these off from 9 pm to 7 am
     s.crossing(c?.s, c && night < 0.9 ? 0.09 * fade(c.d, 12, 90) : 0, c ? side(Math.atan2(c.s.x - x, c.s.y - y), face) : 0, time);
