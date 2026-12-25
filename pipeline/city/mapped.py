@@ -67,12 +67,17 @@ def _outlines(tile):
     return out
 
 
+@lru_cache(None)
+def _around(tx, ty):
+    near = [o for dx in (-1, 0, 1) for dy in (-1, 0, 1) for o in _outlines((tx + dx, ty + dy))]
+    return near, shapely.STRtree(near)
+
+
 def drawn(shape, reach=0):
     """Outlines of the buildings on the base map that touch a shape. Empty outside Singapore."""
-    tx, ty = (int(np.floor(v / TILE_M)) for v in (shape.centroid.x, shape.centroid.y))
-    near = [o for dx in (-1, 0, 1) for dy in (-1, 0, 1) for o in _outlines((tx + dx, ty + dy))]
-    area = shape.buffer(reach) if reach else shape
-    return [near[i] for i in shapely.STRtree(near).query(area, predicate="intersects")] if near else []
+    c = shape.centroid
+    near, tree = _around(int(np.floor(c.x / TILE_M)), int(np.floor(c.y / TILE_M)))
+    return [near[i] for i in tree.query(shape.buffer(reach) if reach else shape, predicate="intersects")]
 
 
 def roads(classes=tuple(HALF_WIDTH)):

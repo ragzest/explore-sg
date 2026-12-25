@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { F, NetworkCourse, network } from '../network';
-import { bar, beam, box, glow, mesh, paint, span } from '../parts';
+import { bar, beam, box, gloss, glow, grain, loft, mesh, mudguard, paint, span, tube } from '../parts';
 import { scooterSound } from '../sounds';
 import { tours } from '../tours';
 import type { Model, TravelMode } from '../types';
@@ -11,38 +11,51 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const HANDS = { x: 0.23, y: 1.13, z: 0.17 };
 
 function wheel() {
-  const g = new THREE.Group();
-  g.add(mesh(new THREE.TorusGeometry(R - 0.03, 0.03, 10, 28).rotateY(Math.PI / 2), paint('#15171a')), mesh(new THREE.CylinderGeometry(R - 0.045, R - 0.045, 0.05, 20).rotateZ(Math.PI / 2), paint('#454c52', { shininess: 70 })));
-  for (let i = 0; i < 3; i++) { const a = (i * Math.PI) / 3; g.add(bar(V(0, Math.cos(a) * 0.07, Math.sin(a) * 0.07), V(0, -Math.cos(a) * 0.07, -Math.sin(a) * 0.07), 0.009, paint('#9aa2a8'))); }
+  const g = new THREE.Group(), alloy = gloss('#6d757b', 0.25);
+  const tyre = new THREE.LatheGeometry([[0.075, -0.022], [0.09, -0.03], [R - 0.012, -0.026], [R - 0.003, -0.015], [R, 0], [R - 0.003, 0.015], [R - 0.012, 0.026], [0.09, 0.03], [0.075, 0.022]].map(([r, y]) => new THREE.Vector2(r, y)), 40).rotateZ(Math.PI / 2);
+  g.add(mesh(tyre, paint('#15171a', { side: THREE.DoubleSide })), mesh(new THREE.TorusGeometry(0.077, 0.006, 8, 32).rotateY(Math.PI / 2), alloy, 0.022), mesh(new THREE.TorusGeometry(0.077, 0.006, 8, 32).rotateY(Math.PI / 2), alloy, -0.022), mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.062, 24).rotateZ(Math.PI / 2), alloy));
+  for (let i = 0; i < 5; i++) { const a = (i * Math.PI * 2) / 5; g.add(bar(V(0, Math.cos(a) * 0.03, Math.sin(a) * 0.03), V(0, Math.cos(a) * 0.078, Math.sin(a) * 0.078), 0.013, alloy, 0.009)); }
   return g;
 }
 
 /** Front wheel, white stem and handlebar: everything that turns when steering. */
 function front(lime: THREE.Material) {
-  const g = new THREE.Group(), white = paint('#eef0ee', { shininess: 70 }), dark = paint('#1d2023'), w = wheel();
+  const g = new THREE.Group(), white = gloss('#eceeec', 0.08), dark = paint('#1d2023', { shininess: 45 }), rubber = grain('#1b1d1f', 14, 3), metal = gloss('#30353a', 0.15), w = wheel();
   w.position.y = R;
-  g.add(w, box(0.1, 0.035, 0.24, lime, 0, R * 2 + 0.03, 0.01), bar(V(0, 0.26, 0.02), V(0, 1.08, 0.14), 0.036, white, 0.03));
-  for (const s of [1, -1]) g.add(box(0.018, 0.17, 0.045, dark, s * 0.05, R + 0.06, 0), bar(V(s * 0.05, HANDS.y - 0.02, HANDS.z - 0.02), V(s * 0.29, HANDS.y - 0.02, HANDS.z), 0.014, dark), bar(V(s * 0.17, HANDS.y - 0.02, HANDS.z - 0.01), V(s * 0.3, HANDS.y - 0.02, HANDS.z), 0.02, dark));
-  const display = mesh(new RoundedBoxGeometry(0.1, 0.035, 0.09, 3, 0.012), dark, 0, 1.12, 0.14, 0.35);
-  g.add(display, mesh(new THREE.PlaneGeometry(0.06, 0.04).rotateX(-Math.PI / 2 + 0.35), glow('#b8f05a'), 0, 1.139, 0.147), mesh(new THREE.CircleGeometry(0.026, 16), glow('#fff6dc'), 0, 1.03, 0.09, 0, Math.PI));
+  const guard = mudguard(R + 0.016, 0.085, -1.15, 1.0, lime);
+  guard.position.y = R;
+  // The stem is a flattened tube that narrows towards the top
+  const stem = [[0.22, -0.01, 0.036, 0.052], [0.3, 0.004, 0.034, 0.05], [0.6, 0.053, 0.027, 0.038], [0.95, 0.112, 0.024, 0.03], [1.06, 0.13, 0.024, 0.028]].map(([y, z, rx, rz]) => Array.from({ length: 18 }, (_, i) => { const a = (-i / 18) * Math.PI * 2; return [Math.cos(a) * rx, y, z + Math.sin(a) * rz] as [number, number, number]; }));
+  g.add(w, guard, loft(stem, white, { closed: true }), mesh(new THREE.CylinderGeometry(0.04, 0.043, 0.05, 20), metal, 0, 0.33, 0.012, 0.16));
+  for (const s of [1, -1]) {
+    g.add(bar(V(s * 0.05, R, 0), V(s * 0.05, 0.25, -0.004), 0.013, metal), mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.016, 12).rotateZ(Math.PI / 2), metal, s * 0.064, R, 0), box(0.11, 0.024, 0.045, metal, 0, 0.258, -0.004));
+    g.add(tube([[0, HANDS.y - 0.015, HANDS.z - 0.03], [s * 0.12, HANDS.y - 0.012, HANDS.z - 0.028], [s * 0.2, HANDS.y, HANDS.z - 0.008], [s * 0.31, HANDS.y, HANDS.z + 0.012]], 0.0125, metal), bar(V(s * 0.175, HANDS.y, HANDS.z - 0.012), V(s * 0.305, HANDS.y, HANDS.z + 0.011), 0.0175, rubber), mesh(new THREE.CylinderGeometry(0.0205, 0.0205, 0.01, 16).rotateZ(Math.PI / 2), dark, s * 0.31, HANDS.y, HANDS.z + 0.012));
+    g.add(tube([[s * 0.15, HANDS.y - 0.01, HANDS.z - 0.04], [s * 0.2, HANDS.y - 0.016, HANDS.z - 0.062], [s * 0.28, HANDS.y - 0.02, HANDS.z - 0.05]], 0.0055, metal), tube([[s * 0.15, HANDS.y - 0.01, HANDS.z - 0.045], [s * 0.1, HANDS.y - 0.03, HANDS.z - 0.1], [s * 0.03, HANDS.y - 0.14, HANDS.z - 0.095], [s * 0.012, 0.8, 0.045]], 0.004, dark));
+  }
+  const display = mesh(new RoundedBoxGeometry(0.095, 0.03, 0.105, 4, 0.013), dark, 0, 1.13, 0.142, 0.35);
+  g.add(display, mesh(new THREE.PlaneGeometry(0.062, 0.05).rotateX(-Math.PI / 2 + 0.35), glow('#b8f05a'), 0, 1.1475, 0.147), mesh(new THREE.CylinderGeometry(0.031, 0.026, 0.05, 20).rotateX(Math.PI / 2), dark, 0, 1.03, 0.085), mesh(new THREE.CircleGeometry(0.026, 20), glow('#fff6dc'), 0, 1.03, 0.059, 0, Math.PI));
+  g.add(mesh(new THREE.SphereGeometry(0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), gloss('#c9ced2', 0.4), -0.125, HANDS.y, HANDS.z - 0.028));
   return { g, w };
 }
 
 function model(): Model {
-  const root = new THREE.Group(), lime = paint('#8fd41f', { shininess: 60 }), dark = paint('#1d2023'), mat = paint('#2c2f32');
+  const root = new THREE.Group(), lime = gloss('#8bd016', 0.07), dark = paint('#1d2023', { shininess: 45 }), mat = grain('#26292b', 26, 5);
   const skin = paint('#b98260'), jacket = paint('#73745a'), jeans = paint('#2f5c93'), shoe = paint('#2b2c2e'), sole = paint('#d9d8d2');
   const deck = () => {
-    const g = new THREE.Group();
-    g.add(mesh(new RoundedBoxGeometry(0.19, 0.055, 0.74, 3, 0.025), lime, 0, DECK - 0.035, 0.02), mesh(new RoundedBoxGeometry(0.155, 0.02, 0.68, 2, 0.008), mat, 0, DECK - 0.009, 0.02), bar(V(0, DECK - 0.03, -0.32), V(0, 0.29, -AXLE + 0.025), 0.034, lime));
+    const g = new THREE.Group(), plan = (y: number, w: number, z0: number, z1: number) => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * Math.PI * 2, k = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p; return [k(Math.sin(a), 0.35) * w, y, (z0 + z1) / 2 + (k(Math.cos(a), 0.3) * (z1 - z0)) / 2] as [number, number, number]; });
+    g.add(loft([plan(DECK - 0.075, 0.07, -0.3, 0.33), plan(DECK - 0.06, 0.09, -0.34, 0.37), plan(DECK - 0.02, 0.098, -0.36, 0.385), plan(DECK - 0.008, 0.092, -0.352, 0.378)], lime, { closed: true }), loft([plan(DECK - 0.01, 0.08, -0.34, 0.365), plan(DECK, 0.077, -0.335, 0.36)], mat, { closed: true }));
+    g.add(tube([[0, DECK - 0.04, -0.3], [0, DECK - 0.02, -0.39], [0, 0.26, -0.462], [0, 0.34, -0.485]], 0.031, lime), bar(V(-0.09, DECK - 0.05, 0.16), V(-0.12, 0.05, 0.27), 0.008, dark));
     return g;
   };
   root.add(deck());
   const back = wheel(); back.position.set(0, R, AXLE); root.add(back);
-  // Rear mudguard: a strip bent over the wheel, with the tail light on it
-  for (let i = 0; i < 6; i++) { const a = -0.75 + i * 0.36; root.add(box(0.105, 0.016, 0.062, lime, 0, R + Math.cos(a) * 0.15, AXLE + Math.sin(a) * 0.15)); root.children.at(-1)!.rotation.x = a; }
-  const tail = glow('#c8261a');
-  root.add(box(0.075, 0.035, 0.02, dark, 0, R + 0.1, AXLE + 0.15), box(0.06, 0.024, 0.024, tail, 0, R + 0.1, AXLE + 0.153));
-  for (const s of [1, -1]) root.add(bar(V(s * 0.065, R, AXLE), V(s * 0.075, DECK - 0.03, 0.36), 0.016, dark));
+  const guard = mudguard(R + 0.022, 0.108, -1.0, 1.55, lime); guard.position.set(0, R, AXLE); root.add(guard);
+  const tail = glow('#c8261a'), chrome = gloss('#8d9499', 0.3);
+  // Tail light in a black frame on the slope of the mudguard
+  const lamp = new THREE.Group();
+  lamp.add(mesh(new RoundedBoxGeometry(0.076, 0.046, 0.02, 3, 0.008), dark), mesh(new RoundedBoxGeometry(0.06, 0.03, 0.012, 3, 0.005), tail, 0, 0, 0.008), box(0.06, 0.003, 0.002, dark, 0, 0, 0.0145));
+  lamp.position.set(0, R + Math.cos(0.95) * 0.163, AXLE + Math.sin(0.95) * 0.163); lamp.rotation.x = -Math.PI / 2 + 0.95 + 0.12; root.add(lamp);
+  for (const s of [1, -1]) root.add(tube([[s * 0.068, R, AXLE + 0.01], [s * 0.072, R + 0.004, AXLE - 0.08], [s * 0.08, DECK - 0.03, 0.34]], 0.013, dark), mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.014, 6).rotateZ(Math.PI / 2), chrome, s * 0.083, R, AXLE), mesh(new RoundedBoxGeometry(0.012, 0.05, 0.075, 2, 0.005), dark, s * 0.072, R + 0.012, AXLE));
   const fork = front(lime); fork.g.position.z = -AXLE; root.add(fork.g);
 
   // Rider, standing with the left foot on the deck and the right one free to push

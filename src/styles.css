@@ -227,3 +227,5 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 .bus footer { display: flex; border-top: 1px solid var(--line); } .bus footer button { flex: 1; padding: 11px 8px; font-weight: 600; font-size: 14px; } .bus footer button:hover:enabled { background: var(--tint); } .bus footer button:disabled { opacity: 0.45; }
 @media (max-width: 720px) { .bus { top: 114px; left: 12px; right: 12px; width: auto; max-height: 42vh; z-index: 4; } }
 @media (max-height: 620px) { .bus { width: 262px; } }
+/* The stop list reaches down to the key hints. The pause menu has every key. */
+.trip:has(.bus:not(.small)) .keys-hint { display: none; }

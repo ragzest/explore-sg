@@ -13,7 +13,7 @@ export const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y
 
 /** A round bar between two points. */
 export function bar(a: THREE.Vector3Like, b: THREE.Vector3Like, r: number, m: THREE.Material, r2 = r) {
-  const o = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, 1, 8), m);
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, 1, r > 0.012 ? 16 : 8), m);
   span(o, a, b);
   return o;
 }
@@ -62,4 +62,73 @@ export function beam(width: number, length: number, colour = '#ffe6b0') {
   const o = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: colour, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -60, blending: THREE.AdditiveBlending, opacity: 0 }));
   o.renderOrder = 1; o.position.set(0, 0.07, -length / 2);
   return o;
+}
+
+/** Smooth skin over a row of rings that all have the same number of points. `closed` joins each ring end to end, `caps` fills the two ends. */
+export function loft(rings: [number, number, number][][], m: THREE.Material, { closed = false, caps = true } = {}) {
+  const n = rings[0].length, pos = rings.flat(2), at: number[] = [], span = closed ? n : n - 1;
+  for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < span; i++) {
+    const a = r * n + i, b = r * n + ((i + 1) % n);
+    at.push(a, b, a + n, b, b + n, a + n);
+  }
+  if (caps) for (const [r, flip] of [[0, true], [rings.length - 1, false]] as const) {
+    // The caps have points of their own, so the edge around them stays crisp
+    const from = pos.length / 3, mid = rings[r].reduce((s, p) => [s[0] + p[0] / n, s[1] + p[1] / n, s[2] + p[2] / n], [0, 0, 0]);
+    pos.push(...rings[r].flat(), ...mid);
+    for (let i = 0; i < n; i++) { const a = from + i, b = from + ((i + 1) % n), c = from + n; if (flip) at.push(b, a, c); else at.push(a, b, c); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(at); g.computeVertexNormals();
+  return new THREE.Mesh(g, m);
+}
+
+let sky: THREE.Texture | undefined;
+/** A painted sky and skyline for paint and glass to reflect. */
+export function reflection() {
+  if (sky) return sky;
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const x = c.getContext('2d')!, g = x.createLinearGradient(0, 0, 0, 256);
+  for (const [t, colour] of [[0, '#5f9fd4'], [0.36, '#b9dcee'], [0.49, '#f3f8f8'], [0.5, '#7d8a84'], [0.6, '#565c5c'], [1, '#33383a']] as const) g.addColorStop(t, colour);
+  x.fillStyle = g; x.fillRect(0, 0, 512, 256);
+  // Buildings and trees along the horizon
+  for (let i = 0, u = 0; u < 512; i++) { const w = 9 + ((i * 37) % 23), h = 6 + ((i * 53) % 29); x.fillStyle = ['#8d9aa3', '#5e7a56', '#a7aeb0', '#6c7c88'][i % 4]; x.fillRect(u, 128 - h, w, h + 2); u += w + ((i * 17) % 9); }
+  sky = new THREE.CanvasTexture(c);
+  sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace;
+  return sky;
+}
+
+/** Paint that reflects the painted sky a little, for metal and lacquer. */
+export const gloss = (color: string, reflectivity = 0.12) => paint(color, { shininess: 100, specular: '#777777', envMap: reflection(), combine: THREE.MixOperation, reflectivity });
+
+/** A tube through some points: cables, bent bars. */
+export const tube = (points: [number, number, number][], r: number, m: THREE.Material, steps = 24) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), steps, r, r > 0.008 ? 12 : 6), m);
+
+/** A strip bent round a wheel, from angle `a` to `b`, measured from straight up towards the back. */
+export function mudguard(r: number, w: number, a: number, b: number, m: THREE.Material, thick = 0.006) {
+  const rings: [number, number, number][][] = [];
+  for (let i = 0; i <= 20; i++) {
+    const t = a + ((b - a) * i) / 20, end = Math.min(1, 0.55 + Math.min(i, 20 - i) * 0.15);
+    // Rounded over the top, with the edges turned down past the tyre
+    const at = (x: number, d: number): [number, number, number] => [x * w * end, Math.cos(t) * (r + d), Math.sin(t) * (r + d)];
+    rings.push([at(-0.5, -0.03), at(-0.47, 0), at(-0.3, 0.016), at(0, 0.021), at(0.3, 0.016), at(0.47, 0), at(0.5, -0.03), at(0.46, -0.03), at(0.28, 0.016 - thick), at(0, 0.021 - thick), at(-0.28, 0.016 - thick), at(-0.46, -0.03)]);
+  }
+  return loft(rings, m, { closed: true });
+}
+
+/** Fine speckle that reads as grip tape, asphalt grit or woven cloth. */
+export function grain(color: string, spread = 22, repeat = 6) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!, img = x.createImageData(128, 128), base = new THREE.Color(color).getHex(THREE.SRGBColorSpace);
+  let seed = 11;
+  for (let i = 0; i < img.data.length; i += 4) {
+    seed = (seed * 16807) % 2147483647;
+    const v = (seed / 2147483647 - 0.5) * spread;
+    img.data[i] = ((base >> 16) & 255) + v; img.data[i + 1] = ((base >> 8) & 255) + v; img.data[i + 2] = (base & 255) + v; img.data[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  return new THREE.MeshPhongMaterial({ map: t, shininess: 6, specular: '#111111' });
 }

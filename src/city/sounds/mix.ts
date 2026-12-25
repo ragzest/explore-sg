@@ -1,4 +1,5 @@
 import type { Sections } from '../../data/schema';
+import type { LiveTrain } from '../live';
 
 export const FIELDS = ['traffic', 'sea', 'water', 'forest', 'garden', 'marsh', 'homes', 'shops', 'works'] as const;
 /** How much of everything there is at a spot, each 0 to 1. Traffic runs from 35 to 85 dB(A). */
@@ -64,4 +65,15 @@ export function approach(x: number, y: number, r: ArrayLike<number>) {
   if (out > 11000 || beside > 2500) return null;
   // Three degrees is the usual slope of an approach
   return { along: out, beside, height: 15 + out * Math.tan((3 * Math.PI) / 180), distance: Math.hypot(beside, 15 + out * Math.tan((3 * Math.PI) / 180)), track: Math.atan2(ux, uy) };
+}
+
+/** The moving train above ground that is loudest at a spot, or null when none is near. Wheels on rails get louder with speed. */
+export function loudest(trains: readonly LiveTrain[], x: number, y: number) {
+  let best: { x: number; y: number; level: number } | null = null;
+  for (const t of trains) {
+    if (t.underground || t.speed < 1) continue;
+    const level = fade(Math.hypot(t.x - x, t.y - y, t.up), 22, 380) * Math.min(1, t.speed / 18) ** 1.5;
+    if (level > (best?.level ?? 0.01)) best = { x: t.x, y: t.y, level };
+  }
+  return best;
 }
