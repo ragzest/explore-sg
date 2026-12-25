@@ -11,6 +11,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Cleaning, matching, tiling | `pipeline/build.py`, rules in `heights.py`, settings in `config.py` |
 | Terrain | `pipeline/terrain.py`, then `src/engine/terrain.ts` |
 | Flyovers and bridges | `pipeline/roads.py`, `pipeline/decks.py`, then `src/engine/decks.ts` |
+| Street surfaces | `pipeline/streets.py`, `textures.py`, then `src/engine/streets.ts`, `street-layer.ts`; see [STREETS.md](STREETS.md) |
+| Lamps, lights, signs | `pipeline/roadside.py`, then `src/engine/roadside.ts`, `roadside-layer.ts`; see [STREETS.md](STREETS.md) |
 | Navigable water and boat routes | `pipeline/waters.py`, then `src/data/waters.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |

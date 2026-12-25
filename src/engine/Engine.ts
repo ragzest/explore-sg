@@ -12,6 +12,7 @@ import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMat
 import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
+import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
 import { Fleet } from '../travel/fleet';
@@ -19,7 +20,7 @@ import { aboard } from '../travel/modes/boat';
 import { BusStops } from '../travel/stops';
 import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
-import type { Job, OverviewData, TileData } from './worker';
+import type { Job, OverviewData, StreetTile, TileData } from './worker';
 
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
@@ -61,6 +62,7 @@ export class Engine {
   private failed = new Set<number>();
   private layers: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
   private roadMeshes: THREE.Object3D[] = [];
+  private streets?: StreetLayer;
   private rail = new THREE.Group();
   private borders = new THREE.Group();
   private fleet?: Fleet;
@@ -143,7 +145,7 @@ export class Engine {
     if (!opts.still) this.renderer.setAnimationLoop(() => this.tick());
   }
 
-  private run<T>(job: Omit<Extract<Job, { type: 'overview' }>, 'id'> | Omit<Extract<Job, { type: 'tile' }>, 'id'>): Promise<T> {
+  private run<T>(job: Omit<Extract<Job, { type: 'overview' }>, 'id'> | Omit<Extract<Job, { url: string; x: number }>, 'id'>): Promise<T> {
     const id = ++this.jobId;
     return new Promise<T>((ok, fail) => { this.jobs.set(id, { ok: ok as never, fail }); this.worker.postMessage({ ...job, id }); });
   }
@@ -203,6 +205,9 @@ export class Engine {
       this.scene.add(m);
       this.far.push(m);
     });
+    this.streets = new StreetLayer({ load: (url, x, y) => this.run<StreetTile>({ type: 'streets', url, x, y }), url: (p) => this.url(p), shape: geometry, size: this.index.tileSize }, this.lite ? 4 : 8);
+    this.streets.show(this.layers.roads);
+    this.scene.add(this.streets.root);
     this.buildRail(o);
     this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
@@ -413,7 +418,9 @@ export class Engine {
     // Keep a few spare tiles so small moves do not reload, but free the rest
     const spare = [...this.tiles].filter(([i]) => !wanted.includes(i) && i !== this.highlight?.userData.tile).sort((a, b) => b[1].used - a[1].used);
     for (const [i] of spare.slice(dist < 14000 ? 6 : 0)) this.dropTile(i);
-    return wanted.filter((i) => !this.tiles.has(i) && !this.failed.has(i)).length;
+    const t = this.travel.active ? this.camera.position : this.controls.target;
+    const streets = this.streets?.stream(t.x, -t.z, dist < 3200 && this.mode !== 'data' ? THREE.MathUtils.clamp(dist * 0.8, 700, 1800) : 0) ?? 0;
+    return streets + wanted.filter((i) => !this.tiles.has(i) && !this.failed.has(i)).length;
   }
 
   // ------------------------------------------------------------ picking
@@ -582,6 +589,7 @@ export class Engine {
     for (const k of [5, 8]) area[k] = L.water ? 1 : 0;
     U.uTraffic.value = L.traffic && !this.travel.active ? 1 : 0;
     for (const m of this.roadMeshes) m.visible = L.roads;
+    this.streets?.show(L.roads);
     for (const t of this.tiles.values()) {
       if (t.trees) t.trees.visible = L.green;
       for (const o of t.group.children) { if (o.userData.road) o.visible = L.roads; if (o.userData.number) o.visible = L.hdb; }
@@ -598,12 +606,12 @@ export class Engine {
     const k = 1 - Math.exp(-dt * 4.2), s = this.sky, to = this.skyTo;
     if (this.settle > 0) {
       this.settle = Math.max(0, this.settle - dt * 0.5);
-      const P = PALETTES[this.mode];
+      const mode = this.travel.active && this.mode === 'mini' ? 'real' : this.mode, P = PALETTES[mode]; // the miniature is for looking down on
       U.uCat.value.forEach((c, i) => c.lerp(P.cat[i], k));
       U.uAreaCol.value.forEach((c, i) => c.lerp(P.area[i], k));
       U.uRoadCol.value.forEach((c, i) => c.lerp(P.road[i], k));
       U.uData.value += (this.dataTo - U.uData.value) * k;
-      U.uGlass.value += ((this.mode === 'real' ? 1 : 0) - U.uGlass.value) * k;
+      U.uGlass.value += ((mode === 'real' ? 1 : 0) - U.uGlass.value) * k;
       this.lift += ((this.travel.active ? 1 : LIFT[this.mode]) - this.lift) * k; // true proportions at street level
       s.sun.lerp(to.sun, k); s.top.lerp(to.top, k); s.horizon.lerp(to.horizon, k); s.ground.lerp(to.ground, k); s.dir.lerp(to.dir, k).normalize();
       s.sunPower += (to.sunPower - s.sunPower) * k; s.ambient += (to.ambient - s.ambient) * k; s.night += (to.night - s.night) * k; s.exposure += (to.exposure - s.exposure) * k;
@@ -705,6 +713,7 @@ export class Engine {
     const h = this.renderer.domElement.height / this.renderer.getPixelRatio();
     U.uPx.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / h;
 
+    U.uStreet.value = (this.mode === 'real' || trip ? 1 : 1 - THREE.MathUtils.smoothstep(dist, 500, 1500)) * (1 - U.uData.value);
     // Lines read as an overlay from afar, and tuck behind buildings up close
     // The coloured line is a map sign. At street level only the viaducts are there to see
     if (this.railLine) { (this.railLine.material as THREE.Material).depthTest = dist < 9000; this.railLine.visible = !this.travel.active; }

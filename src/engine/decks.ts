@@ -42,9 +42,15 @@ export class Decks {
    * leave out roads that cross above, and the mapped level of the road (at least 1 on a bridge) to tell a viaduct
    * from the road that runs along beneath it: level 0 only finds the embankments that lead up to a bridge.
    */
-  at(x: number, y: number, dx = 0, dy = 0, level?: number): number {
+  at(x: number, y: number, dx = 0, dy = 0, level?: number): number { return this.find(x, y, dx, dy, level)?.h ?? 0; }
+  /** Height of the deck surface above the sea, or null when no deck is there. A deck is level from side to side. */
+  top(x: number, y: number, dx: number, dy: number, level: number | undefined, land: Lay): number | null {
+    const f = this.find(x, y, dx, dy, level);
+    return f && f.h + land(f.x, f.y);
+  }
+  private find(x: number, y: number, dx: number, dy: number, level?: number) {
     const l = Math.hypot(dx, dy) || 1;
-    let best = 0, score = Infinity;
+    let best: { h: number; x: number; y: number } | null = null, score = Infinity;
     const x0 = Math.floor((x - 40) / CELL), x1 = Math.floor((x + 40) / CELL), y0 = Math.floor((y - 40) / CELL), y1 = Math.floor((y + 40) / CELL);
     for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) for (const k of this.grid.get((i + 512) * 1024 + j + 512) ?? []) {
       if (level !== undefined && (level > 0) !== (this.open[k] === 1)) continue;
@@ -54,7 +60,7 @@ export class Decks {
       if ((dx || dy) && Math.abs((dx * ex + dy * ey) / (l * e)) < 0.8) continue;
       const t = Math.min(1, Math.max(0, along / e)), h = this.lift[k] * (1 - t) + this.lift[k + 1] * t;
       const s = Math.abs(off) + Math.max(0, -along, along - e) + (level ? Math.abs(h - 6.2 * level) : 0);
-      if (s < score) { score = s; best = h; }
+      if (s < score) { score = s; best = { h, x: ax + ex * t, y: ay + ey * t }; }
     }
     return best;
   }
