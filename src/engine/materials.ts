@@ -7,6 +7,8 @@ const clone = (v: THREE.Vector3[]) => v.map((x) => x.clone());
 /** One uniform block shared by every material. The engine eases these to change mode or time of day. */
 const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
 blank.needsUpdate = true;
+const even = new THREE.DataTexture(new Uint8Array([128, 128, 90, 128]), 1, 1);
+even.needsUpdate = true;
 
 export const U = {
   uTime: { value: 0 },
@@ -47,9 +49,18 @@ export const U = {
   uCover: { value: blank as THREE.Texture },
   /** Fallen leaves, in colour. Also set by `cover`. */
   uLitter: { value: blank as THREE.Texture },
+  /** Tree crowns from above, painted by `cover`: slope east and south, depth of the gaps, and a steady random number per crown. */
+  uCrowns: { value: even as THREE.Texture },
 };
 
 /** Grass, trees and soil from pipeline/city/cover.py. p is x and z in scene metres. */
+const CANOPY = /* glsl */ `uniform sampler2D uCrowns;
+// A closed forest from above: crowns about ten metres wide, lit from the sun's side, with dark gaps between them. 1 is the plain colour
+vec3 canopy(vec2 p, vec2 sun){
+  vec4 c = texture2D(uCrowns, p / 160.);
+  float patchy = vnoise(p * .018) * .6 + vnoise(p * .0052) * .4;
+  return (1.12 - .95 * c.b - .55 * dot(c.rg * 2. - 1., sun)) * (.72 + .5 * c.a) * (.72 + .56 * patchy) * mix(vec3(.86, .97, .9), vec3(1.22, 1.08, .8), c.a);
+}`;
 const LITTER = /* glsl */ `uniform sampler2D uLitter;
 // Fallen leaves with thin grass coming through. Two scales, so the scan does not show as tiles
 vec3 forestFloor(vec2 p, float away){
@@ -156,7 +167,7 @@ export function groundMaterial() {
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
     vertEnd: NEARER,
     vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER} ${COVER} ${LITTER}`,
+    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER} ${COVER} ${CANOPY} ${LITTER}`,
     normal: 'if (gWet > .99) slope = vec2(0.);',
     fragEnd: /* glsl */ `
       if (gWet > 0.) {
@@ -197,6 +208,8 @@ export function groundMaterial() {
         // Greenery brightens towards the hilltops, so high ground reads even with the sun behind it
         if (g > .1) col *= mix(vec3(1.), vec3(1.16, 1.10, .88), smoothstep(25., 150., terra(vGround).x) * (1. - uData));
         float close = uStreet * (1. - smoothstep(350., 1600., dist));
+        float wood = (k == 3 || k == 11 ? 1. : grown.g) * uGlass * (1. - uData) * (1. - close);
+        if (wood > 0.) col = mix(col, uAreaCol[3] * vec3(.62, .68, .60) * canopy(vWp.xz, normalize(uSunDir.xz + 1e-4)), wood);
         if (close > 0.) {
           vec2 p = vec2(vGround.x, -vGround.y);
           vec3 real;
@@ -312,8 +325,10 @@ const TREE_VERT = /* glsl */ `
   vShade = clamp(dot(normalize(vec3(-land.y, 1., -land.z)), uSunDir) / max(uSunDir.y, .2), .35, 1.35);`;
 export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ flatShading: true }), 'tree', {
   vertPars: TREE_PARS, vert: TREE_VERT,
-  fragPars: 'varying float vT, vShade; uniform vec3 uAreaCol[18]; uniform float uData;',
-  frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData)) * mix(1., vShade, .75);`,
+  fragPars: 'varying float vT, vShade; uniform vec3 uAreaCol[18]; uniform float uData, uGlass;',
+  // Pink trees belong to the miniature. In the realistic view crowns are as dark as the forest around them
+  frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData) * (1. - uGlass)) * mix(1., vShade, .75);
+    diffuseColor.rgb = mix(uAreaCol[3] * vec3(.62, .68, .60) * (.75 + .6 * vT) * mix(1., vShade, .5), diffuseColor.rgb, max(1. - uGlass, uData));`,
 });
 export const treeDepth = () => patch(new THREE.MeshDepthMaterial(), 'treeDepth', { vertPars: TREE_PARS, vert: TREE_VERT });
 
