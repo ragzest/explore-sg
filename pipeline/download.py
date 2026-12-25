@@ -38,6 +38,7 @@ GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_proper
        "lta_lamp.geojson": "d_ca109de3e83efdd9a10bc5f3dda70a98",
        "lta_sign.geojson": "d_bbf0132c7290d6838f82003972d933d5",
        "lta_word.geojson": "d_dfd0b6e8d5e82643d8278690e576a523",
+       "hdb_carparks.geojson": "d_7e8ecc485c30c0f22eb323f02b9075f1",
        "lta_guardrail.geojson": "d_b4d95c3f6955fa8ddbd81682049512e2"}   # URA
 
 # Copernicus GLO-30 surface heights, one file per degree of longitude

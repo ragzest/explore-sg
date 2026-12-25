@@ -43,7 +43,7 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
     return lists[t].length ? extrude(cut(split[t], 1, cutsNear(ox, oy, job.tileSize)), 1, false, [], undefined, ox, oy, (x, y) => land.at(x + ox, y + oy)) : null;
   });
   const surface = land.surface();
-  return { ground: groundMesh, groundChunks: chunks(groundMesh, 6000), surfaceChunks: chunks(surface, 6000), roads, deck: body, deckChunks: chunks(body, 3000), deckTop: top, deckTopChunks: chunks(top, 3000), surface, rail: ribbons(rail, FOLLOW), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
+  return { ground: groundMesh, groundChunks: chunks(groundMesh, 6000), surfaceChunks: chunks(surface, 6000), roads, roadChunks: chunks(roads, 12000), deck: body, deckChunks: chunks(body, 3000), deckTop: top, deckTopChunks: chunks(top, 3000), surface, rail: ribbons(rail, FOLLOW), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
 }
 
 function splitByTile(s: Sections, n: number): Sections[] {
@@ -84,7 +84,7 @@ async function streets({ url, x, y }: Extract<Job, { url: string; x: number }>) 
   const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y);
   // Squares of half a kilometre, so what is out of view or too fine to see from there is skipped
   const cut = (m: Mesh) => ({ mesh: m, parts: m.index.length ? chunks(m, 500) : [] });
-  return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
+  return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), detail: cut(d.detail), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
 }
 
 export type OverviewData = Awaited<ReturnType<typeof overview>>;
