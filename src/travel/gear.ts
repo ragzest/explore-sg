@@ -28,7 +28,7 @@ export function helmet(r = 0.088, shell = '#f3f3ee') {
     c.copy(white).lerp(black, smooth(0.25, 0.75, vent)); c.toArray(col, i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.computeVertexNormals();
-  const skin = gloss('#ffffff', 0.05); skin.vertexColors = true; skin.side = THREE.DoubleSide;
+  const skin = gloss('#ffffff'); skin.vertexColors = true; skin.side = THREE.DoubleSide;
   g.add(new THREE.Mesh(geo, skin));
   // Dark rim that follows the lower edge
   const rim: P3[] = [], last = pos.count - 97;

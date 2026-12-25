@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { F, NetworkCourse, network } from '../network';
-import { bar, beam, box, fuse, gloss, glow, grain, loft, mesh, mudguard, paint, tube } from '../parts';
+import { bar, beam, box, fuse, gloss, glow, grain, loft, mesh, metal as alloyed, mudguard, paint, tube } from '../parts';
 import { ride } from '../rider';
 import { scooterSound } from '../sounds';
 import { tours } from '../tours';
@@ -12,7 +12,7 @@ const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const HANDS = { x: 0.23, y: 1.13, z: 0.17 };
 
 function wheel() {
-  const g = new THREE.Group(), alloy = gloss('#6d757b', 0.25);
+  const g = new THREE.Group(), alloy = alloyed('#6d757b');
   const tyre = new THREE.LatheGeometry([[0.075, -0.022], [0.09, -0.03], [R - 0.012, -0.026], [R - 0.003, -0.015], [R, 0], [R - 0.003, 0.015], [R - 0.012, 0.026], [0.09, 0.03], [0.075, 0.022]].map(([r, y]) => new THREE.Vector2(r, y)), 40).rotateZ(Math.PI / 2);
   g.add(mesh(tyre, paint('#15171a', { side: THREE.DoubleSide })), mesh(new THREE.TorusGeometry(0.077, 0.006, 8, 32).rotateY(Math.PI / 2), alloy, 0.022), mesh(new THREE.TorusGeometry(0.077, 0.006, 8, 32).rotateY(Math.PI / 2), alloy, -0.022), mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.062, 24).rotateZ(Math.PI / 2), alloy));
   for (let i = 0; i < 5; i++) { const a = (i * Math.PI * 2) / 5; g.add(bar(V(0, Math.cos(a) * 0.03, Math.sin(a) * 0.03), V(0, Math.cos(a) * 0.078, Math.sin(a) * 0.078), 0.013, alloy, 0.009)); }
@@ -21,7 +21,7 @@ function wheel() {
 
 /** Front wheel, white stem and handlebar: everything that turns when steering. */
 function front(lime: THREE.Material) {
-  const g = new THREE.Group(), steer = new THREE.Group(), white = gloss('#eceeec', 0.08), dark = paint('#1d2023', { shininess: 45 }), rubber = grain('#1b1d1f', 14, 3), metal = gloss('#30353a', 0.15), w = wheel();
+  const g = new THREE.Group(), steer = new THREE.Group(), white = gloss('#eceeec'), dark = paint('#1d2023', { shininess: 45 }), rubber = grain('#1b1d1f', 14, 3), metal = alloyed('#30353a'), w = wheel();
   w.position.y = R;
   const guard = mudguard(R + 0.016, 0.085, -1.15, 1.0, lime);
   guard.position.y = R;
@@ -36,12 +36,12 @@ function front(lime: THREE.Material) {
   }
   const display = mesh(new RoundedBoxGeometry(0.095, 0.03, 0.105, 4, 0.013), dark, 0, 1.13, 0.142, 0.35);
   steer.add(display, mesh(new THREE.PlaneGeometry(0.062, 0.05).rotateX(-Math.PI / 2 + 0.35), glow('#b8f05a'), 0, 1.1475, 0.147), mesh(new THREE.CylinderGeometry(0.031, 0.026, 0.05, 20).rotateX(Math.PI / 2), dark, 0, 1.03, 0.085), mesh(new THREE.CircleGeometry(0.026, 20), glow('#fff6dc'), 0, 1.03, 0.059, 0, Math.PI));
-  steer.add(mesh(new THREE.SphereGeometry(0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), gloss('#c9ced2', 0.4), -0.125, HANDS.y, HANDS.z - 0.028));
+  steer.add(mesh(new THREE.SphereGeometry(0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), alloyed('#c9ced2'), -0.125, HANDS.y, HANDS.z - 0.028));
   return { g, w, steer };
 }
 
 function model(): Model {
-  const root = new THREE.Group(), fixed = new THREE.Group(), lime = gloss('#8bd016', 0.07), dark = paint('#1d2023', { shininess: 45 }), mat = grain('#26292b', 26, 5);
+  const root = new THREE.Group(), fixed = new THREE.Group(), lime = gloss('#8bd016'), dark = paint('#1d2023', { shininess: 45 }), mat = grain('#26292b', 26, 5);
   const deck = () => {
     const g = new THREE.Group(), plan = (y: number, w: number, z0: number, z1: number) => Array.from({ length: 36 }, (_, i) => { const a = (i / 36) * Math.PI * 2, k = (v: number, p: number) => Math.sign(v) * Math.abs(v) ** p; return [k(Math.sin(a), 0.35) * w, y, (z0 + z1) / 2 + (k(Math.cos(a), 0.3) * (z1 - z0)) / 2] as [number, number, number]; });
     g.add(loft([plan(DECK - 0.075, 0.07, -0.3, 0.33), plan(DECK - 0.06, 0.09, -0.34, 0.37), plan(DECK - 0.02, 0.098, -0.36, 0.385), plan(DECK - 0.008, 0.092, -0.352, 0.378)], lime, { closed: true }), loft([plan(DECK - 0.01, 0.08, -0.34, 0.365), plan(DECK, 0.077, -0.335, 0.36)], mat, { closed: true }));
@@ -51,7 +51,7 @@ function model(): Model {
   fixed.add(deck()); root.add(fixed);
   const back = wheel(); back.position.set(0, R, AXLE); root.add(back);
   const guard = mudguard(R + 0.022, 0.108, -1.0, 1.55, lime); guard.position.set(0, R, AXLE); fixed.add(guard);
-  const tail = glow('#c8261a'), chrome = gloss('#8d9499', 0.3);
+  const tail = glow('#c8261a'), chrome = alloyed('#8d9499');
   // Tail light in a black frame on the slope of the mudguard
   const lamp = new THREE.Group();
   lamp.add(mesh(new RoundedBoxGeometry(0.076, 0.046, 0.02, 3, 0.008), dark), box(0.06, 0.003, 0.002, dark, 0, 0, 0.0145));
