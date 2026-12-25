@@ -184,7 +184,7 @@ def main():
         "traffic", "Moving traffic", at[:, :2], heading=at[:, 2] % (2 * np.pi), extra={f"lanes_{k}.bin": f for k, f in zip(keys, files)},
         sources=sources + [dict(name="Overture Maps transportation", publisher="OpenStreetMap contributors, Overture Maps Foundation", url="https://docs.overturemaps.org/attribution/", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])],
         measured="the lanes, the directions, the speed limits that are signed, and where the stop lines and traffic lights are",
-        estimated="every vehicle and where it goes, how busy a road is, when the lights change, and lanes on small roads without markings",
+        estimated="every vehicle, its colours and where it goes, the mix of vehicles, how busy a road is, when the lights change, and lanes on small roads without markings",
         checks=[dict(name=n, lat=lat, lon=lon, within=60, url=f"https://www.openstreetmap.org/#map=18/{lat}/{lon}") for n, lat, lon in JUNCTIONS])
 
 
