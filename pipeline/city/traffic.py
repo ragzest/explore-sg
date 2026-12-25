@@ -16,6 +16,7 @@ from config import OUT, OVERTURE_RELEASE, TILE_M
 from container import unpack
 from decks import kerbs, stations
 from download import GOV
+from lots import LOTS, outlines
 from roads import geojson
 from roadside import signals
 
@@ -50,12 +51,13 @@ def across(xy, tree, kinds):
 
 def lanes(xy, half, oneway):
     """Offsets of the lanes that run with the line and against it, left of the line positive."""
-    seen = {}
+    seen, room = {}, []
     for row in across(xy, lanes.tree, lanes.kinds):
-        kerb = [o for o, k in row if k == 2]
+        kerb = [o for o, k in row if k >= 2]
         lo = max([o for o in kerb if o < -1], default=-half - 1)
         hi = min([o for o in kerb if o > 1], default=half + 1)
-        marks = sorted({round(o, 1) for o, k in row if lo < o < hi and k != 2} | {lo, hi})
+        marks = sorted({round(o, 1) for o, k in row if lo < o < hi and k < 2} | {lo, hi})
+        room.append((lo, hi, any(k == 3 for _, k in row)))
         # Close pairs are one double line, or a line beside a kerb
         edges = [marks[0]]
         for m in marks[1:]:
@@ -72,6 +74,14 @@ def lanes(xy, half, oneway):
         if ahead and (oneway or back):
             seen.setdefault((len(ahead), len(back)), []).append(ahead + back)
     if not seen:
+        lined = [(lo, hi) for lo, hi, lots in room if lots]
+        if len(lined) > .3 * len(room):
+            # Unmarked, with parking along it: what is left between the lots and the far kerb
+            lo, hi = np.median(lined, axis=0)
+            if oneway:
+                n = max(1, round((hi - lo) / 3.6))
+                return [hi - (i + .5) * (hi - lo) / n for i in range(n)], [], False
+            return [lo + .74 * (hi - lo)], [lo + .26 * (hi - lo)], False
         if oneway:
             n = max(1, round(2 * half / 3.4))
             return [half - (i + 0.5) * 2 * half / n for i in range(n)], [], False
@@ -165,8 +175,10 @@ def main():
     code = code[row]
     along = np.isin(code, list(DIVIDERS))
     edge = np.concatenate(kerbs())
-    lanes.tree = STRtree(np.concatenate([g[along], edge]))
-    lanes.kinds = np.r_[np.isin(code[along], list(MIDDLE)).astype(int), np.full(len(edge), 2)]
+    # Traffic keeps out of the parking lots along the road, as if they were kerbs
+    lots = shapely.get_exterior_ring(outlines()[0])
+    lanes.tree = STRtree(np.concatenate([g[along], edge, lots]))
+    lanes.kinds = np.r_[np.isin(code[along], list(MIDDLE)).astype(int), np.full(len(edge), 2), np.full(len(lots), 3)]
     # LTA draws stop lines as J, but at many junctions as another solid line, or only the dots of the crossing
     cross = np.isin(code, list(RANK)) & (shapely.length(g) < 30) & (shapely.length(g) > 2)
     cut.stops, cut.rank = STRtree(g[cross]), np.array([RANK[c] for c in code[cross]])
@@ -180,6 +192,7 @@ def main():
     print(f"lanes measured on {sum(known) / sum(km):.0%} of {sum(km) / 1000:.0f} km")
     at = np.array([s for part in spots for s in part])
     sources = [open_data(name, "Land Transport Authority", GOV[f], data_gov(GOV[f], f)[1]) for f, name in USED.items()]
+    sources.append(open_data("URA Parking Lot", "Urban Redevelopment Authority", LOTS, data_gov(LOTS, "ura_lots.geojson")[1]))
     publish(
         "traffic", "Moving traffic", at[:, :2], heading=at[:, 2] % (2 * np.pi), extra={f"lanes_{k}.bin": f for k, f in zip(keys, files)},
         sources=sources + [dict(name="Overture Maps transportation", publisher="OpenStreetMap contributors, Overture Maps Foundation", url="https://docs.overturemaps.org/attribution/", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])],

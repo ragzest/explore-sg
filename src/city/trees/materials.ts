@@ -19,9 +19,9 @@ float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583
 const RAISE = /* glsl */ `vec4 foot = instanceMatrix[3]; foot.y += terra(foot.xz).x * uLift;`;
 
 /** Leaves and wood of a tree drawn in full. `far` is 0 for the nearest ring and 1 for the one after it. */
-export function near(sheet: THREE.Texture, far: 0 | 1) {
+export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5]) {
   const ring = { value: new THREE.Vector2() };
-  const m = patch(new THREE.MeshLambertMaterial({ map: sheet, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true }), `tree-near-${far}`, {
+  const m = patch(new THREE.MeshLambertMaterial({ map: sheet, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true }), `tree-near-${far}-${clear}`, {
     vertPars: 'attribute float aLeaf; uniform float uTime; uniform vec3 uEye; varying float vLeaf, vAway; varying vec3 vAt;',
     vert: /* glsl */ `
       ${RAISE}
@@ -39,7 +39,7 @@ export function near(sheet: THREE.Texture, far: 0 | 1) {
       if (vLeaf > .5) {
         // Leaves right in front of the camera give way, so that no crown ever hides the road
         vec2 bit = floor(vMapUv * 72.);
-        if (fract(sin(dot(bit + floor(vAt.xz * .4), vec2(12.9898, 78.233))) * 43758.5453) > smoothstep(3.5, 8.5, distance(cameraPosition, vAt))) discard;
+        if (fract(sin(dot(bit + floor(vAt.xz * .4), vec2(12.9898, 78.233))) * 43758.5453) > smoothstep(${clear[0].toFixed(1)}, ${clear[1].toFixed(1)}, distance(cameraPosition, vAt))) discard;
         vec2 px = vMapUv * 1024.; float lod = .5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))));
         diffuseColor.a *= 1. + max(0., lod) * .22;
       } else diffuseColor.a = 1.;

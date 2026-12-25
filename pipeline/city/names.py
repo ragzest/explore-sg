@@ -13,7 +13,7 @@ import shapely.ops
 from shapely import STRtree
 from shapely.geometry import Polygon
 
-from common import publish, scene
+from common import DEST, publish, scene
 from config import ROOT, TILE_M
 from container import unpack
 
@@ -69,6 +69,7 @@ def clean(name):
 
 def main():
     at, solids, found = ground(), [], []
+    gone = STRtree(shapely.points(np.reshape(json.loads((DEST / "sites" / "manifest.json").read_text())["replaces"], (-1, 2))))   # still being built
     for i, (tx, ty, *_) in enumerate(json.loads((DATA / "index.json").read_text())["tiles"]):
         _, s = unpack((DATA / "tiles" / f"{i}.bin").read_bytes())
         meta = json.loads((DATA / "tiles" / f"{i}.json").read_text())
@@ -81,6 +82,8 @@ def main():
             land = max(np.concatenate(heights).mean(), max(h.max() for h in heights) + 1.5 - max(p[2] for p in parts))
             solids += [(Polygon(r), base, top + land) for r, base, top, _ in parts]
             name = clean(meta[b].get("n"))
+            if any(len(gone.query(Polygon(r), predicate="intersects")) for r, *_ in parts):
+                continue
             if name and parts[0][3] in (CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL):
                 found.append((name, parts, land))
     tree = STRtree([s[0] for s in solids])

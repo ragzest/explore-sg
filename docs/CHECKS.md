@@ -20,7 +20,9 @@ All registers come from data.gov.sg under the Singapore Open Data Licence. Their
 
 `KNOWN` in the test lists what is wrong today, so that nothing new slips in. Take a line out when it is fixed.
 
-- **Drawn finished, but still being built:** Skywaters Residences (305 m, 2028), Newport Residences (end of 2027), Zyon Grand (2030).
+None at the moment.
+
+Fixed since: Skywaters Residences, Newport Residences, Zyon Grand and Promenade Peak are still being built and were drawn finished. The part [sites](city/sites.md) now draws them, and every other mapped construction site, as unfinished.
 
 ## Not checked, because no open register exists
 

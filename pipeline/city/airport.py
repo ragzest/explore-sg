@@ -11,6 +11,7 @@ import shapely
 from shapely import Point, Polygon, STRtree
 
 from common import publish
+from flights import flights
 from mapped import OSM, TILE_M, _outlines, layer
 
 # Aircraft: length, span, sill height of the front doors, distance from the nose to the first and second door.
@@ -126,6 +127,10 @@ def surfaces(air, aprons, base, changi, seletar, leads, lounges):
     runways = shapely.union_all([shapely.LineString(c).buffer(w / 2 + 7.5, cap_style="flat") for c, w, _ in strips])
     lanes = [(r["shape"], seletar.intersects(r["shape"])) for r in air if r["class"] in ("taxiway", "taxilane") and r["shape"].geom_type == "LineString"
              and not tag(r, "disused:aeroway") and not tag(r, "construction:aeroway") and (changi.intersects(r["shape"]) or seletar.intersects(r["shape"]))]
+    loops = flights([g for g, _ in lanes], strips)
+    f = np.vstack([t for t, *_ in loops])
+    fly = {"f_xy": ("i4", np.rint(f[:, :2] * 20).ravel()), "f_z": ("u2", np.rint(f[:, 2] * 20).clip(0)), "f_dir": ("u2", np.rint(f[:, 3] / (2 * np.pi) * 65536).astype(int) % 65536),
+           "f_pitch": ("u1", np.rint(f[:, 4] * 10).clip(0)), "f_n": ("u2", [len(t) for t, *_ in loops]), "f_count": ("u1", [n for _, n, _ in loops]), "f_start": ("u2", [s for *_, s in loops])}
     centres = shapely.union_all([g for g, _ in lanes]).difference(base)
     body = shapely.union_all([g.buffer(7.5 if small else 11.5) for g, small in lanes]).difference(base)
     edge = shapely.union_all([g.buffer(11 if small else 19) for g, small in lanes]).difference(base)
@@ -208,7 +213,7 @@ def surfaces(air, aprons, base, changi, seletar, leads, lounges):
     m = np.array(lamps)
     print("surfaces", len(ground), "lines", len(lines), "lamps", len(m), "runways", [r for *_, r in strips])
     code = [[int(v[:2]), " LCR".index(v[2:3] or " ")] for *_, r in strips for v in (r.split("/")[0].strip(), r.split("/")[1].strip())]
-    return {"g_xy": ("i4", np.rint(np.concatenate(rings) * 10).ravel()), "g_n": ("u2", [len(r) for r in rings]), "g_rings": ("u1", [1 + len(q.interiors) for _, q in ground]),
+    return fly, {"g_xy": ("i4", np.rint(np.concatenate(rings) * 10).ravel()), "g_n": ("u2", [len(r) for r in rings]), "g_rings": ("u1", [1 + len(q.interiors) for _, q in ground]),
             "g_kind": ("u1", [k for k, _ in ground]), "l_xy": ("i4", np.rint(np.concatenate([c for _, c in lines]) * 20).ravel()), "l_n": ("u2", [len(c) for _, c in lines]),
             "l_kind": ("u1", [k for k, _ in lines]), "r_xy": ("i4", np.rint(np.concatenate([c for c, *_ in strips]) * 20).ravel()),
             "r_width": ("u1", [w for _, w, _ in strips]), "r_code": ("u1", np.ravel(code)),
@@ -362,9 +367,10 @@ def main():
     print({names[k]: int((a[:, 3] == k).sum()) for k in np.unique(a[:, 3]).astype(int)}, "stands", stands, "bridges", len(tunnels), "outlines removed", len(gone))
     pts = np.array([q for t, _ in tunnels for q in t])
     bridges = {"b_xy": ("i4", np.rint(pts[:, :2] * 20).ravel()), "b_z": ("u1", np.rint(pts[:, 2] * 20)), "b_n": ("u1", [len(t) for t, _ in tunnels])}
+    fly, field = surfaces(air, aprons, base, changi, seletar, leads, lounges)
     publish(
         "airport", "Airports", a[:, :2], heading=a[:, 2], kind=a[:, 3].astype(int), items={"p_tone": ("u1", np.rint(a[:, 4] * 255))},
-        extra={"bridges.bin": bridges, "field.bin": surfaces(air, aprons, base, changi, seletar, leads, lounges)}, sources=[OSM], replaces=gone,
+        extra={"bridges.bin": bridges, "field.bin": field, "flights.bin": fly}, sources=[OSM], replaces=gone,
         measured="stands, gates, aprons, runways and taxiways, and most jet bridges at Changi",
         estimated="which aircraft are parked, taxiing or flying and their colours, all ground vehicles, where the mapped stands end the exact parking spots, "
                   "and the painted lines and lights, which follow the international standard",
