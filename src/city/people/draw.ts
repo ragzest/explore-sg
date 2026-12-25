@@ -30,7 +30,7 @@ function body(uniforms: Record<string, THREE.IUniform>) {
     vertPars: `varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin;`,
     vert: /* glsl */ `transformed = (pose * vec4(position, 1.)).xyz;
       vec4 up = who(2), down = who(3);
-      if (aPart > 4.5 && wB.w < .5) transformed = vec3(0., .9, 0.);
+      if (aPart > 5.5 ? down.w < .5 : aPart > 4.5 && wB.w < .5) transformed = vec3(0., .9, 0.);
       vTint = vec4(aPart > .5 && aPart < 1.5 ? up.rgb : aPart > 1.5 && aPart < 2.5 ? down.rgb : aPart > 2.5 && aPart < 3.5 ? vec3(up.w) : vec3(1.), aNear);
       vSkin = aPart > 2.5 && aPart < 3.5 ? 1. : 0.;
       vRgb = pow(aRgb, vec3(2.2)); vAt = uv;`,
@@ -79,7 +79,7 @@ const spot = () => patch(new THREE.MeshBasicMaterial({ transparent: true, depthW
 export interface Pose { /** Two rows of the pose texture within the person, and how far between them. */ a: number; b: number; f: number }
 
 /** One person, ready to be put in the shared buffers. */
-interface Made { q: ReturnType<typeof slices>; made: THREE.BufferGeometry[]; low: THREE.BufferGeometry; data: Float32Array; stride: number }
+interface Made { q: ReturnType<typeof slices>; made: THREE.BufferGeometry[]; low: THREE.BufferGeometry; data: Float32Array; stride: number; running: number }
 /** Lets the browser draw a frame before going on. */
 const rest = () => new Promise<void>((done) => setTimeout(done, 0));
 
@@ -87,7 +87,7 @@ const rest = () => new Promise<void>((done) => setTimeout(done, 0));
 export class Bodies {
   readonly root = new THREE.Group();
   /** Metres walked in a stride of two steps, by model. */
-  readonly stride: number[] = [];
+  readonly stride: number[] = []; /** And at a run. */ readonly running: number[] = [];
   private main: THREE.BatchedMesh; private flat: THREE.BatchedMesh; private spots: THREE.InstancedMesh;
   private ids: number[][] = []; private low: number[] = [];
   private who: Float32Array; private table: THREE.DataTexture; private shown = 0;
@@ -102,9 +102,9 @@ export class Bodies {
       for (let i = 0; i < q.length / LEVELS; i++) {
         const levels = q.slice(i * LEVELS, i * LEVELS + LEVELS), made: THREE.BufferGeometry[] = [];
         await rest();
-        const { data, stride } = bake(jointsOf(s, i));
+        const { data, stride, running } = bake(jointsOf(s, i));
         for (const [level, l] of levels.entries()) { await rest(); made.push(geometry(s, l, all.length, level)); }
-        all.push({ q: levels, made, low: ordered(made[3]), data, stride });
+        all.push({ q: levels, made, low: ordered(made[3]), data, stride, running });
       }
     }
     await rest();
@@ -114,7 +114,7 @@ export class Bodies {
     let v = 0, t = 0, v3 = 0, t3 = 0;
     for (const { q } of all) { for (const l of q) { v += l.corners; t += l.indices; } v3 += q[3].indices; t3 += q[3].indices; }
     const pose = new Float32Array(all.length * ROWS * WIDTH * 4);
-    all.forEach((b, n) => { pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); });
+    all.forEach((b, n) => { pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); this.running.push(b.running); });
     const data = (a: Float32Array, w: number, h: number) => { const x = new THREE.DataTexture(a, w, h, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; return x; };
     this.who = new Float32Array(most * TEXELS * 4); this.table = data(this.who, TEXELS, most);
     const uniforms = { uPose: { value: data(pose, WIDTH, all.length * ROWS) }, uWho: { value: this.table }, uPicture: { value: map } };
@@ -131,9 +131,9 @@ export class Bodies {
   }
 
   /** Puts person `n` somewhere. `mix` goes from pose `one` (0) to `two` (1). */
-  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, top: THREE.Color, bottom: THREE.Color, skin: number) {
+  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, bag: boolean, top: THREE.Color, bottom: THREE.Color, skin: number) {
     const o = n * TEXELS * 4, r = model * ROWS;
-    this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, 0], o);
+    this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, bag ? 1 : 0], o);
     this.m4.compose(this.p.set(x, up, -y), this.q.setFromAxisAngle(this.up, -heading), this.k.setScalar(tall));
     if (this.main.getGeometryIdAt(n) !== this.ids[model][level]) this.main.setGeometryIdAt(n, this.ids[model][level]);
     if (this.flat.getGeometryIdAt(n) !== this.low[model]) this.flat.setGeometryIdAt(n, this.low[model]);
