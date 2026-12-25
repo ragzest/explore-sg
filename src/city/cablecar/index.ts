@@ -3,10 +3,10 @@ import { Pile, resample, strut, v } from '../../engine/landmark-kit';
 import { lifted, U } from '../../engine/materials';
 import { inset } from '../../engine/solids';
 import type { Open } from '../types';
-import { loop, type P3 } from './path';
+import { aboard, HALF, HANG, readLines, type Loop, type P3 } from './path';
 
 /** Both lines of the Singapore Cable Car. Everything is measured from the sea, because the cable does not follow the ground. */
-const HALF = 2.9, HANG = 3.4, NEAR = 6000, ORBS = 7;
+const NEAR = 6000, ORBS = 7;
 const STEEL = '#c9d0d3', WHITE = '#f3f3ef', DARK = '#39454c';
 const paint = lifted(new THREE.MeshLambertMaterial({ vertexColors: true })), depth = lifted(new THREE.MeshDepthMaterial());
 const wire = lifted(new THREE.LineBasicMaterial({ color: '#4b555b' }));
@@ -50,16 +50,13 @@ function station(p: Pile, x: number, z: number, turn: number, foot: number, top:
 
 const open: Open = async (city) => {
   const s = await city.load('lines.bin'), root = new THREE.Group(), frame = new Pile(), wires: number[] = [], lit: THREE.MeshLambertMaterial[] = [];
-  const runs: { path: ReturnType<typeof loop>; speed: number; sets: { mesh: THREE.InstancedMesh; seats: number[] }[] }[] = [];
-  let k = 0;
-  for (let l = 0; l < s.l_n.length; l++) {
-    const n = s.l_n[l], points: P3[] = Array.from({ length: n }, (_, i) => [s.l_xyz[(k + i) * 3], s.l_xyz[(k + i) * 3 + 1], s.l_xyz[(k + i) * 3 + 2]]);
-    points.forEach(([x, y, z], i) => {
-      const a = points[Math.max(0, i - 1)], b = points[Math.min(n - 1, i + 1)], turn = Math.atan2(b[0] - a[0], b[1] - a[1]), foot = s.l_ground[k + i] - 2;
-      (s.l_kind[k + i] ? tower : station)(frame, x, -y, turn, foot, z);
+  const runs: { path: Loop; speed: number; sets: { mesh: THREE.InstancedMesh; seats: number[] }[] }[] = [];
+  readLines(s).forEach(({ supports, stations, ground, path, cabins: all, speed }, l) => {
+    supports.forEach(([x, y, z], i) => {
+      const a = supports[Math.max(0, i - 1)], b = supports[Math.min(supports.length - 1, i + 1)], turn = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      (stations.includes(i) ? station : tower)(frame, x, -y, turn, ground[i] - 2, z);
     });
-    k += n;
-    const path = loop(points, HALF), all = s.l_cabins[l], seats = Array.from({ length: all }, (_, i) => (i / all) * path.length);
+    const seats = Array.from({ length: all }, (_, i) => (i / all) * path.length);
     for (const side of path.sides) for (let i = 1; i < side.length; i++) for (const p of [side[i - 1], side[i]]) wires.push(p[0], p[2], -p[1]);
     // Seven SkyOrb cabins joined the Mount Faber Line in 2024
     const special = (i: number) => l === 0 && i % Math.ceil(all / ORBS) === 4, make = (g: THREE.BufferGeometry, list: number[]) => {
@@ -69,8 +66,8 @@ const open: Open = async (city) => {
     };
     const sets = [make(cabin(l ? '#e8a33a' : '#d8433b'), seats.filter((_, i) => !special(i)))];
     if (!l) sets.push(make(orb(), seats.filter((_, i) => special(i))));
-    runs.push({ path, speed: s.l_speed[l], sets });
-  }
+    runs.push({ path, speed, sets });
+  });
   // The mountain-top station building, on its mapped outline: two glazed floors under broad terraces
   const n = s.peak.length / 2, out = Array.from(s.peak), back = inset(out, n, 1.4), low = s.l_ground[0], floor = s.l_xyz[2] - HANG - 1, half = (low + floor) / 2;
   const slab = (flat: number[], from: number, to: number) => {
@@ -84,11 +81,11 @@ const open: Open = async (city) => {
   solid.frustumCulled = lines.frustumCulled = false; // the shader stretches them, so their bounds are not known here
   root.add(solid, lines);
 
-  const [cx, cy] = [s.l_xyz[6], s.l_xyz[7]], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), at = new THREE.Vector3(), a: P3 = [0, 0, 0], b: P3 = [0, 0, 0];
+  const [cx, cy] = [s.l_xyz[6], s.l_xyz[7]], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), none = new THREE.Vector3(), at = new THREE.Vector3(), a: P3 = [0, 0, 0], b: P3 = [0, 0, 0];
   return {
     root,
     tick(_, time) {
-      const near = Math.hypot(city.eye.x - cx, city.eye.z + cy, city.eye.y) < NEAR * (city.lite ? 0.6 : 1), lift = U.uLift.value;
+      const near = Math.hypot(city.eye.x - cx, city.eye.z + cy, city.eye.y) < NEAR * (city.lite ? 0.6 : 1), lift = U.uLift.value, riding = performance.now() - aboard.at < 500;
       for (const x of lit) x.emissiveIntensity = city.night * 0.55;
       lines.visible = near;
       for (const { path, speed, sets } of runs) for (const { mesh, seats } of sets) {
@@ -96,7 +93,7 @@ const open: Open = async (city) => {
         if (!near) continue;
         seats.forEach((d, i) => {
           path.at(d + time * speed, a); path.at(d + time * speed + 1.5, b);
-          mesh.setMatrixAt(i, m.compose(at.set(a[0], a[2] * lift, -a[1]), q.setFromAxisAngle(up, Math.PI - Math.atan2(b[0] - a[0], b[1] - a[1])), one));
+          mesh.setMatrixAt(i, m.compose(at.set(a[0], a[2] * lift, -a[1]), q.setFromAxisAngle(up, Math.PI - Math.atan2(b[0] - a[0], b[1] - a[1])), riding && Math.hypot(a[0] - aboard.x, a[1] - aboard.y) < 9 ? none : one));
         });
         mesh.instanceMatrix.needsUpdate = true;
       }

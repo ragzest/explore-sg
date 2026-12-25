@@ -51,5 +51,5 @@ export class Input {
   release() { this.held.clear(); this.pads.clear(); }
   dispose() { this.off.forEach((f) => f()); }
 }
-const ACTIONS: Record<string, Action> = { KeyC: 'view', KeyV: 'view', KeyB: 'horn', KeyH: 'horn', KeyP: 'hold', Escape: 'menu', KeyM: 'map', KeyT: 'turn', KeyR: 'reset', KeyF: 'photo', KeyG: 'routes', KeyN: 'sound', Digit1: 'mode1', Digit2: 'mode2', Digit3: 'mode3', Digit4: 'mode4' };
+const ACTIONS: Record<string, Action> = { KeyC: 'view', KeyV: 'view', KeyB: 'horn', KeyH: 'horn', KeyP: 'hold', Escape: 'menu', KeyM: 'map', KeyT: 'turn', KeyR: 'reset', KeyF: 'photo', KeyG: 'routes', KeyN: 'sound', Digit1: 'mode1', Digit2: 'mode2', Digit3: 'mode3', Digit4: 'mode4', Digit5: 'mode5', Digit6: 'mode6' };
 const KEYS: Record<string, string> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ShiftLeft: 'sprint', ShiftRight: 'sprint' };
