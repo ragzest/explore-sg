@@ -14,6 +14,10 @@ const UNIT = 0.025;
 /** One hall as its outline and place, enough to draw it from afar. */
 export interface Hall {
   ref: number; mid: P; angle: number; ring: P[]; top: number; ridge: number[]; stalls: number; slabs: number;
+  /** Outlines of courtyards, clockwise. */
+  yards: P[][];
+  /** Floors on record, and how many of the upper ones are open galleries. The first of those serve food, the rest are car parks. */
+  storeys: number; open: number; dine: number;
   /** A number from 0 to 1 that is this hall's own. */
   seed: number;
   /** The highest ground under it, and how far the land falls from there, in metres. Filled in when the ground is known. */
@@ -25,11 +29,12 @@ export interface Item { kind: number; x: number; y: number; face: number; seed: 
 const hash = (x: number, y: number) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
 
 export function halls(s: Sections): Hall[] {
-  let k = 0;
+  let k = 0, y = 0, c = 0;
   return Array.from(s.n, (n, ref) => {
     const mid: P = [s.mid[ref * 2], s.mid[ref * 2 + 1]], angle = s.ang[ref];
     const ring = Array.from({ length: n }, (): P => [s.xy[k * 2] * UNIT, s.xy[k++ * 2 + 1] * UNIT]);
-    return { ref, mid, angle, ring, top: s.top[ref] / 10, ridge: [0, 1, 2, 3].map((i) => s.ridge[ref * 4 + i] * UNIT), stalls: s.cooked[ref], slabs: s.wet[ref], seed: hash(Math.round(mid[0]), Math.round(mid[1])), foot: mid, fall: 0 };
+    const yards = Array.from({ length: s.yards[ref] }, () => Array.from({ length: s.yard_n[y++] }, (): P => [s.yard_xy[c * 2] * UNIT, s.yard_xy[c++ * 2 + 1] * UNIT]));
+    return { ref, mid, angle, ring, yards, storeys: s.storeys[ref], open: s.open[ref], dine: s.dine[ref], top: s.top[ref] / 10, ridge: [0, 1, 2, 3].map((i) => s.ridge[ref * 4 + i] * UNIT), stalls: s.cooked[ref], slabs: s.wet[ref], seed: hash(Math.round(mid[0]), Math.round(mid[1])), foot: mid, fall: 0 };
   });
 }
 /** From the hall's own axes to scene metres. */
@@ -46,7 +51,7 @@ export const items = (h: Hall, s: Sections): Item[] => Array.from(s.kind, (kind,
  * the floor follows the land, which falls by a metre or two under some halls, so there the roof hangs a little lower.
  */
 export function heights(h: Hall) {
-  const two = h.top > 7.6, clear = Math.max(2.95, (two ? 3.7 : h.top - 1.6) - Math.min(0.8, h.fall / 2));
+  const two = h.storeys > 1, clear = Math.max(2.95, (two ? Math.min(3.7, h.top - 4) : h.top - 1.6) - Math.min(0.8, h.fall / 2));
   return { two, clear, band: clear + (two ? 0.8 : 1), top: two ? h.top - 0.5 : clear + 1 };
 }
 export const FLOOR = 0.12;
@@ -64,26 +69,90 @@ export const TABLETOPS = ['#d9d4c6', '#c8553d', '#e2c14d', '#6fa08c', '#b9c7cc',
 
 type V3 = [number, number, number];
 
+/** The outline and the courtyards, in scene metres. */
+const outlines = (h: Hall) => [h.ring, ...h.yards].map((ring) => ring.map(([u, v]) => place(h, u, v)));
+const PARAPET = 1.05, BEAM = 0.55, AISLE = 2.6;
+
+/** The edge of an open upper floor, between its parapet and the beam above: ceiling and the dark behind the aisle. */
+function gallery(b: Builder, h: Hall, ring: P[], z0: number, z1: number) {
+  const n = ring.length, back = inset(ring.flat(), n, AISLE);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, p = ring[i], q = ring[j], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (l < 0.05) continue;
+    const a: P = [back[i * 2], back[i * 2 + 1]], c: P = [back[j * 2], back[j * 2 + 1]], o: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0];
+    b.paint('#f2f1ec', 0.6); b.quad([...p, z1], [...q, z1], [...c, z1], [...a, z1], [0, 0, -1]);
+    b.paint('#4a4844', 0.3); b.quad([...a, z0], [...c, z0], [...c, z1], [...a, z1], o);
+  }
+}
+
+/** What an open upper floor has when somebody comes closer: a floor, columns, a rail, the inside of the parapet, and lit stalls behind the aisle. */
+export function upstairs(b: Builder, h: Hall) {
+  const [, wall] = look(h), { band, top } = heights(h), high = (top - band) / Math.max(1, h.storeys - 1), turn = Math.PI / 2 - h.angle;
+  b.at(...h.foot);
+  for (let floor = 0; floor < h.open; floor++) for (const ring of outlines(h)) {
+    const n = ring.length, back = inset(ring.flat(), n, AISLE), z0 = band + floor * high, z1 = z0 + high - BEAM;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, p = ring[i], q = ring[j], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < 1) continue;
+      const o: P = [(q[1] - p[1]) / l, (p[0] - q[0]) / l], steps = Math.max(1, Math.round(l / 6.4)), on = (f: number, d: number): P => [p[0] + (q[0] - p[0]) * f - o[0] * d, p[1] + (q[1] - p[1]) * f - o[1] * d];
+      b.paint(wall, 0.12); b.quad([...p, z0], [...q, z0], [...q, z0 + PARAPET], [...p, z0 + PARAPET], [-o[0], -o[1], 0]);
+      b.paint('#8d9698', 0.2); b.box(...on(0.5, 0.1), Math.atan2(o[0], o[1]), l, 0.05, z0 + PARAPET + 0.1, z0 + PARAPET + 0.15);
+      b.paint(wall, 0.12);
+      if (l > 3) for (let k = 0; k < steps; k++) b.box(...on(k / steps, 0.3), turn, 0.34, 0.34, z0, z1);
+      b.paint('#a7a297', 0.15); b.quad([...p, z0 + FLOOR], [...q, z0 + FLOOR], [back[j * 2], back[j * 2 + 1], z0 + FLOOR], [back[i * 2], back[i * 2 + 1], z0 + FLOOR], [0, 0, 1]);
+      if (floor >= h.dine) continue;
+      const a: P = [back[i * 2] + o[0] * 0.06, back[i * 2 + 1] + o[1] * 0.06], c: P = [back[j * 2] + o[0] * 0.06, back[j * 2 + 1] + o[1] * 0.06], light = z1 - 0.05;
+      b.paint('#efe9da', 0.75); b.quad([...a, z0], [...c, z0], [...c, z1], [...a, z1], [...o, 0]);
+      stalls(b, h, a, c, z0 + FLOOR, i * 3 + floor * 5, 2.9);
+      // Strip lights over the aisle
+      b.paint('#fdfcf4', 1.8);
+      if (l > 5) for (let k = 0; k < steps; k++) b.box(...on((k + 0.5) / steps, 1.3), Math.atan2(o[0], o[1]), 1.3, 0.12, light - 0.06, light, true);
+    }
+  }
+}
+
+/** Is it close enough to the edge to see the small things on it? Nobody can ride into a hall. */
+export const seen = (h: Hall, t: Item) => outlines(h).some((ring) => ring.some((p, i) => {
+  const q = ring[(i + 1) % ring.length], dx = q[0] - p[0], dy = q[1] - p[1], f = Math.min(1, Math.max(0, ((t.x - p[0]) * dx + (t.y - p[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p[0] + dx * f - t.x, p[1] + dy * f - t.y) < 18;
+}));
+
+/** A hint of lit stalls along a wall from p to q, each `wide` metres. */
+function stalls(b: Builder, h: Hall, p: P, q: P, floor: number, turn: number, wide: number) {
+  const l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.round(l / wide));
+  if (l < 1) return;
+  const o: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * f + o[0] * 0.1, p[1] + (q[1] - p[1]) * f + o[1] * 0.1, z];
+  for (let k = 0; k < m; k++) {
+    b.paint(wide > 5 ? '#6d6a64' : '#ffffff', 0.8); b.quad(at(k / m, floor), at((k + 1) / m, floor), at((k + 1) / m, floor + 1.9), at(k / m, floor + 1.9), o, part('kitchen', k + turn + h.ref), true);
+    b.paint(wide > 5 ? '#8a8782' : '#ffffff', 1); b.quad(at(k / m, floor + 1.9), at((k + 1) / m, floor + 1.9), at((k + 1) / m, floor + 2.6), at(k / m, floor + 2.6), o, part('sign', k * 7 + turn * 5 + h.ref * 3), true);
+  }
+}
+
 /** Roof, fascia and whatever stands on the roof. Seen from everywhere. */
 export function shell(b: Builder, h: Hall) {
-  const [fascia, wall, tiles] = look(h), { two, clear, band, top } = heights(h), ring = h.ring.map(([u, v]) => place(h, u, v)), flat = ring.flat();
-  ring.forEach((p, i) => {
+  const [fascia, wall, tiles] = look(h), { two, clear, band, top } = heights(h), rings = outlines(h), high = (top - band) / Math.max(1, h.storeys - 1);
+  for (const ring of rings) ring.forEach((p, i) => {
     const q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0];
     if (l < 0.05) return;
     const side = (z0: number, z1: number) => b.quad([...p, z0], [...q, z0], [...q, z1], [...p, z1], n);
     b.paint(fascia, 0.12); side(clear + 0.18, band);
     b.paint(wall, 0.12); side(clear, clear + 0.18);
     if (!two) return;
-    b.paint(wall, 0.04); side(band, top);
-    // Windows of the upper floor
-    for (let k = 0, m = Math.floor(l / 5.5); k < m; k++) {
-      const at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * (k + f) / m + n[0] * 0.03, p[1] + (q[1] - p[1]) * (k + f) / m + n[1] * 0.03, z];
-      b.paint('#33434a', 0.5); b.quad(at(0.14, band + 0.9), at(0.86, band + 0.9), at(0.86, top - 0.8), at(0.14, top - 0.8), n);
-      b.paint('#e9ebe8', 0.1); b.quad(at(0.49, band + 0.9), at(0.51, band + 0.9), at(0.51, top - 0.8), at(0.49, top - 0.8), n);
+    for (let floor = 0; floor < h.storeys - 1; floor++) {
+      const z0 = band + floor * high, z1 = z0 + high, at = (f: number, z: number, m = 1, k = 0): V3 => [p[0] + (q[0] - p[0]) * (k + f) / m + n[0] * 0.03, p[1] + (q[1] - p[1]) * (k + f) / m + n[1] * 0.03, z];
+      if (floor < h.open) { b.paint(wall, 0.12); side(z0, z0 + PARAPET); b.paint(fascia, 0.12); side(z1 - BEAM, z1); continue; }
+      b.paint(wall, 0.04); side(z0, z1);
+      // Windows of a closed floor
+      for (let k = 0, m = Math.floor(l / 5.5); k < m; k++) {
+        b.paint('#33434a', 0.5); b.quad(at(0.14, z0 + 0.9, m, k), at(0.86, z0 + 0.9, m, k), at(0.86, z1 - 0.8, m, k), at(0.14, z1 - 0.8, m, k), n);
+        b.paint('#e9ebe8', 0.1); b.quad(at(0.49, z0 + 0.9, m, k), at(0.51, z0 + 0.9, m, k), at(0.51, z1 - 0.8, m, k), at(0.49, z1 - 0.8, m, k), n);
+      }
     }
   });
+  for (let floor = 0; floor < h.open; floor++) for (const ring of rings) gallery(b, h, ring, band + floor * high, band + (floor + 1) * high - BEAM);
   b.paint(tiles);
-  for (let k = 0, t = earcut(flat); k < t.length; k += 3) b.tri([...ring[t[k]], top], [...ring[t[k + 1]], top], [...ring[t[k + 2]], top], [0, 0, 1]);
+  const all = rings.flat();
+  for (let k = 0, t = earcut(all.flat(), rings.slice(1).map((_, i) => rings.slice(0, i + 1).reduce((n, r) => n + r.length, 0))); k < t.length; k += 3) b.tri([...all[t[k]], top], [...all[t[k + 1]], top], [...all[t[k + 2]], top], [0, 0, 1]);
   const [u, v, L, w] = h.ridge;
   if (!L) return;
   // The raised strip: louvres under a low double pitch
@@ -102,15 +171,14 @@ export function shell(b: Builder, h: Hall) {
 
 /** Dark walls inside, with a hint of lit stalls. Stands in for everything in the hall when it is too far off to see. */
 export function core(b: Builder, h: Hall) {
-  const flat = inset(h.ring.flat(), h.ring.length, 1.8), { clear } = heights(h), n = h.ring.length;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n, p = place(h, flat[i * 2], flat[i * 2 + 1]), q = place(h, flat[j * 2], flat[j * 2 + 1]), l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.round(l / 14));
-    if (l < 1) continue;
-    const o: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * f + o[0] * 0.1, p[1] + (q[1] - p[1]) * f + o[1] * 0.1, z];
-    b.paint('#4a4844', 0.3); b.quad(...([[0, -2], [1, -2], [1, clear], [0, clear]].map(([f, z]) => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, z]) as [V3, V3, V3, V3]), o);
-    for (let k = 0; k < m; k++) {
-      b.paint('#6d6a64', 0.8); b.quad(at(k / m, 0), at((k + 1) / m, 0), at((k + 1) / m, 1.9), at(k / m, 1.9), o, part('kitchen', k + h.ref), true);
-      b.paint('#8a8782', 1); b.quad(at(k / m, 1.9), at((k + 1) / m, 1.9), at((k + 1) / m, 2.6), at(k / m, 2.6), o, part('sign', k * 7 + h.ref * 3), true);
+  const { clear } = heights(h);
+  for (const ring of [h.ring, ...h.yards]) {
+    const n = ring.length, flat = inset(ring.flat(), n, 1.8);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, p = place(h, flat[i * 2], flat[i * 2 + 1]), q = place(h, flat[j * 2], flat[j * 2 + 1]), l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l < 1) continue;
+      b.paint('#4a4844', 0.3); b.quad([...p, -2], [...q, -2], [...q, clear], [...p, clear], [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0]);
+      stalls(b, h, p, q, 0, 0, 16);
     }
   }
 }
@@ -129,8 +197,7 @@ export function surfaces(b: Builder, h: Hall, s: Sections, near: boolean) {
   }
   // The step up to the floor
   b.paint('#9b978d');
-  const ring = h.ring.map(([u, v]) => place(h, u, v));
-  ring.forEach((p, i) => {
+  for (const ring of outlines(h)) ring.forEach((p, i) => {
     const q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.ceil(l / 6)), at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, z];
     if (l > 0.05) for (let k = 0; k < m; k++) b.quad(at(k / m, 0), at((k + 1) / m, 0), at((k + 1) / m, FLOOR), at(k / m, FLOOR), [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], undefined, true);
   });

@@ -4,7 +4,7 @@ import type { Sections } from '../../data/schema';
 import { Builder } from '../build';
 import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
-import { COOKED, FLOOR, TABLE, core, diners, furnish, halls, items, name, overhead, place, shell, surfaces, type Hall, type Item } from './hall';
+import { COOKED, FLOOR, TABLE, core, diners, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
 import { skin } from './skin';
 
 /** Hawker centres and wet markets: open halls in place of the mapped buildings. */
@@ -81,9 +81,9 @@ const open: Open = async (city) => {
         const h = all[ref], { file, items: list } = await contents(h), near = !lod;
         since = performance.now();
         b.at(...h.foot);
-        surfaces(b, h, file, near); name(b, h, file);
+        surfaces(b, h, file, near); name(b, h, file); upstairs(b, h);
         await breathe();
-        for (let i = 0; i < list.length; i++) { furnish(b, h, list[i], near); if (i % 8 === 7) await breathe(); }
+        for (let i = 0; i < list.length; i++) { furnish(b, h, list[i], near && seen(h, list[i])); if (i % 8 === 7) await breathe(); }
         if (near) overhead(b, h, list.filter((t) => t.kind === TABLE));
         await breathe();
       }
