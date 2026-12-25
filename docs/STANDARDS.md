@@ -63,13 +63,13 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 | --- | --- | --- |
 | Triangles in any street view | see below; otherwise 150,000 | 4.5 million |
 | Draw calls in any street view | 30 | 550 |
-| Shader programs in a ride, shadow variants included | 4 | 120 |
+| Shader programs in a ride, shadow variants included | 4 | 130 |
 | Meshes per block | 3 | |
 | Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
-On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **There is no room for more today:** new detail has to replace something, or save as much as it costs. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
+On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **New detail** reuses a material that is there and adds at most 5 draw calls and 100,000 triangles to any street view. More than that has to replace something. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
 
 How a street view is shared out, at the most:
 
@@ -113,6 +113,7 @@ Nothing passes through anything, and nothing stands where it cannot. One list se
 
 - **Who gives way.** Red lights and zebra crossings first, then whoever is behind. Two movers must never touch: slow down early instead of stopping dead. When a mover is stuck for 10 seconds, it may fade out where the camera does not look. It never jumps.
 - **Ground.** Everything rests on the ground or on a deck at its own level. Something wide on a slope sinks its lowest corner in, it does not float.
+- **Measuring movers.** `node tools/ride-audit.mjs --list` runs traffic and people in eight neighbourhoods without drawing, counts who leaves the road, enters a building or overlaps, and names the worst spots. It takes half a minute and runs on every pull request. When you fix something, lower its limit there.
 - Checks between movers look only at neighbours within about 60 m of each other and only near the camera, and cost less than 1 ms a frame in total.
 
 ## Assets

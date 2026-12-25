@@ -134,7 +134,7 @@ function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, c
     [state.sound ? 'Sound off' : 'Sound on', 'N', () => t.setSound(!state.sound)],
   ];
   const keys: [string[], string][] = [
-    ...(mode.fixed ? [[['P'], 'wait here'], [['G'], 'other lines']] as [string[], string][] : [[['W', '↑'], 'go'], [['A', 'D', '←', '→'], 'steer'], [['S', 'Space'], 'brake, then back up']] as [string[], string][]), ...(mode.body.sprint ? [[['Shift'], 'go faster'] as [string[], string]] : []),
+    ...(mode.fixed ? [[['P'], 'wait here'], [['G'], 'other lines']] as [string[], string][] : [[['W', '↑'], 'go'], [['A', 'D', '←', '→'], 'steer'], [['S', 'Space'], 'brake, then back up']] as [string[], string][]), ...(mode.body.sprint ? [[['Shift'], 'go faster, or past a red light'] as [string[], string]] : mode.id === 'car' ? [[['Shift'], 'go past a red light'] as [string[], string]] : []),
     [['drag'], 'look around'], [['scroll'], 'closer or further'], ...(mode.sound ? [[['B'], mode.horn ?? 'horn'] as [string[], string]] : []), ...(mode.fixed ? [] : [[['T'], 'turn round'] as [string[], string]]), [MODES.map((_, i) => String(i + 1)), MODES.map((m) => m.name.toLowerCase()).join(', ')],
   ];
   return (
