@@ -42,11 +42,11 @@ export function loadWater(url: string) {
 }
 
 /**
- * Look of the water. Needs HASH, and uTime, uSky, uSunDir, uNight, uData, uGlass, uStreet, uAreaCol and uLift.
+ * Look of the water. Needs HASH, SURFACE (for uStreet), and uTime, uSky, uSunDir, uNight, uData, uGlass and uAreaCol.
  * waterBody() is what is seen through the surface, waterTop() adds what the surface reflects.
  */
 export const WATER = /* glsl */ `
-uniform sampler2D uShore, uRipple; uniform float uStreet;
+uniform sampler2D uShore, uRipple;
 // p is x and z in scene metres. z grows southwards
 vec2 shoreUv(vec2 p){ return vec2((p.x + ${-SHORE[0]}.) / ${SHORE[2]}., 1. - (p.y + ${SHORE[1]}.) / ${SHORE[3]}.); }
 vec3 shoreAt(vec2 p){

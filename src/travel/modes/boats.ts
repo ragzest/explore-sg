@@ -57,7 +57,7 @@ function builder() {
   const add = (g: THREE.BufferGeometry | THREE.BufferGeometry[], m: THREE.MeshLambertMaterial) => {
     const one = Array.isArray(g) ? mergeGeometries(g.map((q) => { const n = q.index ? q.toNonIndexed() : q; if (!n.getAttribute('uv')) n.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n.getAttribute('position').count * 2), 2)); return n; }))! : g;
     const o = new THREE.Mesh(one, m);
-    o.castShadow = o.receiveShadow = true;
+    o.receiveShadow = true; // the soft shade under every craft stands in for a shadow, because the shadow map is only redrawn every dozen metres
     root.add(o);
     return o;
   };

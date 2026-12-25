@@ -7,7 +7,7 @@ OTHER, HDB_HOME, HDB_CARPARK, HDB_OTHER, CONDO, LANDED, OFFICE, RETAIL, INDUSTRI
     EDUCATION, CIVIC, TRANSPORT, SHELTER, HOTEL = range(14)
 
 # Where a height came from. Best first, except satellite, which ranks between storeys and neighbours
-SRC_HDB, SRC_OSM_HEIGHT, SRC_OSM_LEVELS, SRC_NEIGHBOURS, SRC_TYPE, SRC_SATELLITE = range(6)
+SRC_HDB, SRC_OSM_HEIGHT, SRC_OSM_LEVELS, SRC_NEIGHBOURS, SRC_TYPE, SRC_SATELLITE, SRC_PUBLISHED = range(7)
 
 # Storeys used only when no height, level count or similar neighbour is known
 DEFAULT_LEVELS = {OTHER: 2, HDB_HOME: 12, HDB_CARPARK: 5, HDB_OTHER: 2, CONDO: 8, LANDED: 2,

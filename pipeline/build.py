@@ -335,7 +335,7 @@ def satellite_heights(geoms):
 
 def build_buildings(land, landuse):
     t, g = load("building", ["id", "names", "sources", "height", "num_floors", "class", "subtype", "facade_color",
-                             "facade_material", "roof_shape", "roof_color", "roof_material",
+                             "facade_material", "roof_shape", "roof_height", "roof_color", "roof_material",
                              "is_underground", "has_parts", "geometry"])
     prepared = land.buffer(60)
     shapely.prepare(prepared)
@@ -434,7 +434,7 @@ def build_buildings(land, landuse):
     need &= seen < H.MIN_HEIGHT_M
     near = neighbour_levels(xy, cats, np.where(keep, known, 0), need)
     parts, pg = load("building_part", ["building_id", "height", "min_height", "num_floors",
-                                       "min_floor", "is_underground", "geometry"])
+                                       "min_floor", "is_underground", "roof_shape", "roof_height", "roof_color", "geometry"])
     by_parent = collections.defaultdict(list)
     for r, p in zip(parts.to_pylist(), pg):
         if not r["is_underground"] and (r["height"] or r["num_floors"]):
@@ -450,6 +450,9 @@ def build_buildings(land, landuse):
     for i in np.flatnonzero(keep):
         r, h = rows[i], hdb.get(i)
         height, levels, src = H.choose_height(cats[i], h and h["levels"], r["height"], r["num_floors"], near.get(i), seen[i])
+        if src >= H.SRC_NEIGHBOURS and area[i] < 300:   # kiosks and lift shafts borrow a tower's height otherwise
+            height = min(height, 3 + math.sqrt(area[i]))
+            levels = min(levels, max(1, round(height / 3.3)))
         src_count[["hdb", "osm_height", "osm_levels", "neighbours", "type_default", "satellite"][src]] += 1
         cat_count[int(cats[i])] += 1
         name = name_of(r["names"])
@@ -457,10 +460,11 @@ def build_buildings(land, landuse):
         ps = by_parent.get(r["id"], [])
         if ps:
             for p, geom in ps:
-                top = p["height"] or H.height_from_levels(cats[i], p["num_floors"])
+                whole = r["height"] if geom.area > .9 * area[i] else 0
+                top = p["height"] or whole or H.height_from_levels(cats[i], p["num_floors"])
                 base = p["min_height"] or (p["min_floor"] or 0) * 3.3
                 if top - base > 0.5:
-                    solids.append((geom, max(base, 0), min(top, 320)))
+                    solids += roofed(geom, max(base, 0), min(top, 320), p["roof_shape"], p["roof_height"], p["roof_color"])
             covered = shapely.union_all([s[0] for s in solids]).area / area[i] if solids else 0
             own = height
             if solids:
@@ -469,9 +473,9 @@ def build_buildings(land, landuse):
                 src = min(src, H.SRC_OSM_LEVELS) if src > H.SRC_OSM_LEVELS else src
             if covered < 0.7:
                 # Parts are usually towers on a podium: the outline keeps its own, lower height
-                solids.append((g[i], 0, min(own, height) if r["num_floors"] or r["height"] else min(own, height, 12)))
+                solids.append((g[i], 0, min(own, height) if r["num_floors"] or r["height"] else min(own, height, 12), 0, 0))
         else:
-            solids = [(g[i], 0, height)]
+            solids = roofed(g[i], 0, height, r["roof_shape"], r.get("roof_height"), r["roof_color"])
         if h:
             style = S.hdb_style(cats[i], levels, h["year"], h["model"])
         else:
@@ -482,13 +486,24 @@ def build_buildings(land, landuse):
         out.append(dict(style=style, wall=S.rgb565(r["facade_color"]), roofc=S.rgb565(r["roof_color"]), roof=roof,
                         ground=h["ground"] if h else 0, ref=ref[i], name=name, xy=xy[i], area=area[i], cat=int(cats[i]), solids=solids,
                         height=height, levels=int(levels), src=src, hdb=h))
-    marks, hide = build_landmarks(rows[:first], g[:first])
+    marks, hide = build_landmarks(rows[:first], g[:first], {b["ref"]: b for b in out})
     out = [b for b in out if b["ref"] not in hide]
     report["buildings_kept"] = len(out)
     report["height_sources"] = dict(src_count)
     report["styles"] = {str(k): v for k, v in sorted(style_count.items())}
     report["categories"] = {str(k): v for k, v in sorted(cat_count.items())}
     return out, marks
+
+
+def roofed(g, base, top, shape, rise, colour):
+    """Split a mapped dome, onion or spire off its walls. A solid is (footprint, base, top, roof id, roof colour)."""
+    kind, tint = S.SHAPED.get(shape, 0), S.rgb565(colour)
+    if not kind:
+        return [(g, base, top, 0, tint)]
+    wide = math.sqrt(g.area / math.pi)
+    rise = min(rise or wide * {S.DOME: .8, S.ONION: 2.2, S.SPIRE: 1.2}[kind], top - base)
+    eave = top - rise
+    return ([(g, base, eave, 1, tint)] if eave - base > .5 else []) + [(g, eave, top, kind, tint)]
 
 
 PASSAGE_M = 5.5   # clear height where a public road runs under a building
@@ -498,22 +513,27 @@ def open_passages(buildings, roads):
     """Lift buildings off the public roads that run through them: link bridges, canopies, blocks over a street."""
     public = [(g, w) for cls, w, _, g, _ in roads if cls <= 5]
     tree = STRtree([g for g, _ in public])
+    strips = [g.buffer(w / 2, cap_style="flat") for g, w in public]
+    lanes = STRtree(strips)
     opened = 0
     for b in buildings:
         out = []
-        for g, base, top in b["solids"]:
+        for g, base, top, *look in b["solids"]:
             hit = tree.query(g, predicate="crosses") if base < 3.5 else []
-            if not len(hit):
-                out.append((g, base, top))
+            # Bits of footbridge can stand inside a carriageway without touching its centre line
+            inside = not len(hit) and base < 3.5 and g.area < 150 and any(
+                g.intersection(strips[i]).area > .5 * g.area for i in lanes.query(g, predicate="intersects"))
+            if not len(hit) and not inside:
+                out.append((g, base, top, *look))
                 continue
             opened += 1
-            if top < PASSAGE_M + 1.5:
-                out.append((g, 5, max(top, 6)))
+            if top < PASSAGE_M + 1.5 or inside:
+                out.append((g, 5, max(top, 6), *look))
                 b["height"] = max(b["height"], 6)
                 continue
             lower = g.difference(shapely.union_all([public[i][0].buffer(public[i][1] / 2 + 1.5) for i in hit]))
-            out += [(p, base, PASSAGE_M) for p in polygons(lower) if p.area > 3]
-            out.append((g, PASSAGE_M, top))
+            out += [(p, base, PASSAGE_M, *look) for p in polygons(lower) if p.area > 3]
+            out.append((g, PASSAGE_M, top, *look))
         b["solids"] = out
     report["buildings_over_roads"] = opened
 
@@ -784,28 +804,55 @@ def build_trees(items, buildings, roads, land_t, land_g):
 
 
 # ---------------------------------------------------------------- output
-def build_landmarks(t_rows, geoms):
-    """Real footprints and positions for the hand-made landmark models."""
+def build_landmarks(t_rows, geoms, built):
+    """Real footprints and positions for the hand-made landmark models.
+
+    An entry with "keep" leaves its buildings standing, with its "look" laid over theirs, and the model only adds to them.
+    """
     spec = json.loads((ROOT / "pipeline" / "landmarks.json").read_text())
     geo = {(r["sources"][0]["record_id"] or "").split("@")[0]: (g, r["height"]) for r, g in zip(t_rows, geoms)}
+    t, lines = load("segment", ["names", "geometry"])
+    streets, wanted = collections.defaultdict(list), {m["street"] for m in spec if "street" in m}
+    for n, g in zip(t["names"].to_pylist(), lines):
+        if n and name_of(n) in wanted:
+            streets[name_of(n)].append(g)
     out, hide = [], set()
     for m in spec:
-        refs = m.get("replaces", []) + m.get("trees", [])
+        refs = m.get("replaces", []) + m.get("trees", []) + m.get("keep", [])
         found = [(r, *geo[r]) for r in refs if r in geo]
         missing = set(refs) - geo.keys()
         if missing:
             print("landmark footprints missing:", m["id"], sorted(missing))
-        hide |= set(refs) | set(m.get("parts_of", []))
+        hide |= (set(refs) - set(m.get("keep", []))) | set(m.get("parts_of", []))
+        kept = [built[r] for r in m.get("keep", []) if r in built]
+        for b in kept:
+            look = m.get("look", {})
+            b.update({k: S.rgb565(v) if k in ("wall", "roofc") else getattr(S, v) if isinstance(v, str) else v for k, v in look.items() if k in LOOK_TYPES})
+            if "height" in look:   # a published height beats an estimate
+                b["solids"] = [(g, base, look["height"] if top == b["height"] else top, *rest) for g, base, top, *rest in b["solids"]]
+                b["height"], b["src"] = look["height"], H.SRC_PUBLISHED
+            for x, y, foot, top, colour in m.get("domes", []):   # a mapped drum that is really a dome
+                b["solids"] = [(g, foot, top, S.DOME, S.rgb565(colour)) if s[1] == top and g.centroid.distance(shapely.Point(x, y)) < 3 else (g, *s)
+                               for g, *s in b["solids"]]
         if "at" in m:
             c = project(shapely.points([m["at"]]))[0]
         else:
             c = shapely.union_all([f[1] for f in found]).centroid
-        o = dict(id=m["id"], name=m["name"], note=m["note"], height=m["height"], x=round(c.x, 1), y=round(c.y, 1), shapes=[])
-        for _, g, h in found:
+        height = m.get("height") or round(max(b["height"] for b in kept))
+        o = dict(id=m["id"], name=m["name"], note=m["note"], height=height, x=round(c.x, 1), y=round(c.y, 1), shapes=[])
+        for r, g, h in found:
             ring = np.round(np.asarray(max(polygons(g.simplify(.3)), key=lambda p: p.area).exterior.coords)[:-1], 1)
-            o["shapes"].append(dict(h=h or 0, ring=ring.ravel().tolist()))
+            o["shapes"].append(dict(h=round(built[r]["height"], 1) if r in built and "keep" in m else h or 0, ring=ring.ravel().tolist()))
+        if "keep" in m:
+            o["kept"] = 1
         if "path" in m:   # scene metres, traced from the OSM bridge way
             o["path"] = m["path"]
+        if "front" in m:
+            o["front"] = m["front"]
+        elif "street" in m:   # which way the front faces, as a unit vector (east, north)
+            near = shapely.shortest_line(c, shapely.union_all(streets[m["street"]]))
+            d = np.diff(shapely.get_coordinates(near), axis=0)[0]
+            o["front"] = np.round(d / np.hypot(*d), 3).tolist()
         out.append(o)
     return out, hide
 
@@ -827,6 +874,10 @@ def info(b, i):
 
 # How each solid looks: style and roof ids from styles.py, colours as RGB565 with 0 for unknown
 LOOK_TYPES = dict(style="u1", ground="u1", roof="u1", wall="u2", roofc="u2")
+
+
+def look_of(b, roof, tint):
+    return {k: b[k] for k in LOOK_TYPES} | {k: v for k, v in dict(roof=roof, roofc=tint).items() if v}
 
 
 def main():
@@ -884,10 +935,10 @@ def main():
         for b in sorted(d["buildings"], key=lambda b: -b["height"]):
             n0 = len(bs.nrings)
             year = b["hdb"]["year"] if b["hdb"] else 0
-            for g, base, top in b["solids"]:
+            for g, base, top, roof, tint in b["solids"]:
                 for p in polygons(g.simplify(0.25)):
                     bs.add(rings_of(p), id=kept, base=round(base * 10), top=round(top * 10), cat=b["cat"],
-                           year=max(year - 1900, 0), levels=min(b["levels"], 255), src=b["src"], **{k: b[k] for k in LOOK_TYPES})
+                           year=max(year - 1900, 0), levels=min(b["levels"], 255), src=b["src"], **look_of(b, roof, tint))
             if len(bs.nrings) == n0:
                 continue
             meta.append(info(b, kept))
@@ -895,12 +946,12 @@ def main():
             if b["hdb"] and len(hit):
                 area_stats[names[hit[0]]].append((b["cat"] == H.HDB_HOME, b["hdb"]["units"], year, b["levels"]))
             if b["height"] > 13 or b["area"] > 700:
-                for g, base, top in b["solids"]:
+                for g, base, top, roof, tint in b["solids"]:
                     for p in polygons(g.simplify(1.6)):
                         if p.area > 40:
                             ov_b.add(rings_of(p, 80)[:1 if p.area < 3000 else 9], tile=tid, base=round(base * 10),
                                      top=round(top * 10), cat=b["cat"], year=max(year - 1900, 0),
-                                     levels=min(b["levels"], 255), src=b["src"], **{k: b[k] for k in LOOK_TYPES})
+                                     levels=min(b["levels"], 255), src=b["src"], **look_of(b, roof, tint))
             x, y = np.rint(b["xy"]).astype(int).tolist()
             if b["hdb"]:
                 h = b["hdb"]
