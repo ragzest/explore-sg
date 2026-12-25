@@ -18,6 +18,8 @@ Rebuild with `python pipeline/city/exits.py`, after `lines.py` and `stations.py`
 
 Signs show the exit's letter or number in black on yellow, with the station's name and codes. They carry no logos.
 
+`Space` then checks every post against the buildings that the app draws. 18 posts, most of them at stations on viaducts, stood inside one and moved to the nearest free spot outside. 52 exits are still on asphalt, mostly on traffic islands that the street data draws as road.
+
 ## Gaps
 
 - The glass, the roof and the way the stairs run are the same everywhere. Older entrances, such as those of 1987, look different in reality.

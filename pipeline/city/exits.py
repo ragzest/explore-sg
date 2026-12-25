@@ -15,6 +15,7 @@ from common import DEST, data_gov, open_data, publish, scene
 from config import OUT, OVERTURE_RELEASE, RAW
 from container import unpack
 from mapped import drawn
+from space import Space
 from roads import pieces, project
 
 DATASET = "d_b39d3a0871985372d7e1637193335da5"
@@ -149,6 +150,23 @@ def main():
             signs.append((p, near, -1, 0))
             tally["sign at a station on a viaduct" if elevated else "sign, no room for a shelter"] += 1
 
+    replaced = [q.coords[0] for q in (shapes[k].representative_point() for k in dict.fromkeys(replaces)) if drawn(q)]     # a few outlines were left out of the base map
+    # Signs on their own that still stand inside a building, as the app draws it, go to the nearest place outside
+    space = Space()
+    others = [json.loads(p.read_text()).get("replaces", []) for p in DEST.glob("*/manifest.json") if p.parent.name != "exits"]
+    space.gone = shapely.points(np.vstack([np.reshape(replaced, (-1, 2)), *(np.reshape(v, (-1, 2)) for v in others)]))
+    turn = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    ways = np.column_stack([np.sin(turn), np.cos(turn)])
+    for i in np.flatnonzero(space.built([s[0] for s in signs], .2)):
+        if signs[i][2] >= 0:
+            continue
+        for far in np.arange(.5, 60, .5):
+            q = signs[i][0] + ways * far
+            ok = np.flatnonzero(~space.built(q, .6) & ~space.road(q, .3))
+            if len(ok):
+                signs[i] = (q[ok[0]], ways[ok[0]], -1, 0)
+                tally["of these, moved out of a building"] += 1
+                break
     at, out = np.array([s[0] for s in signs]), np.array([s[1] for s in signs])
     ref = np.array([s[2] for s in signs])
     first = {}
@@ -165,8 +183,7 @@ def main():
             "e_n": ("u1", [len(g) for g in rings]), "e_xy": ("i4", np.rint(np.concatenate(rings) * 100).ravel()),
             "o_ring": ("u2", ref[ref >= 0]), "o_xy": ("i4", np.rint(at[ref >= 0] * 100).ravel()), "o_out": ("i2", np.rint(out[ref >= 0] * 1e4).ravel()),
             "o_half": ("u1", np.rint(np.array([s[3] for s in signs])[ref >= 0] * 10)), "text": ("u1", np.frombuffer(text.encode(), "u1"))}},
-        # A few outlines were left out of the base map
-        replaces=[q.coords[0] for q in (shapes[k].representative_point() for k in dict.fromkeys(replaces)) if drawn(q)],
+        replaces=replaced,
         sources=[open_data("LTA MRT Station Exit", "Land Transport Authority", DATASET, date),
                  dict(name=f"Overture Maps {OVERTURE_RELEASE}: outlines of station entrances from OpenStreetMap", publisher="Overture Maps Foundation and OpenStreetMap contributors",
                       url="https://docs.overturemaps.org/guides/", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10], credit="© OpenStreetMap contributors")],
