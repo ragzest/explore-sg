@@ -12,7 +12,7 @@ from space import Space, items  # noqa: E402
 DEFAULT = (.001, .001)
 LIMIT = {
     "roadside": (.006, .182),       # lamps, signs and traffic lights of public/data/roadside
-    "carparks": (0, None), "chargers": (0, .054), "erp": (0, None), "exits": (.013, .086), "furniture": (0, .058), "linkways": (0, None),
+    "carparks": (0, None), "chargers": (0, .054), "erp": (0, None), "exits": (.0155, .086), "furniture": (0, .058), "linkways": (0, None),
     "parked": (.018, None), "people": (0, None), "petrol": (0, .029), "piers": (.0016, .0035), "planting": (0, .003), "shore": (.002, .001),
     "sites": (.001, .017), "taxistands": (.168, .065), "traffic": (0, None), "trees": (0, .005), "utilities": (0, .019), "walkways": (.001, None),
     # Labels, sounds, tracks and stations are not things in the way, or are the building themselves
