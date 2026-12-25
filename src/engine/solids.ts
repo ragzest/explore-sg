@@ -102,7 +102,7 @@ export function boxOf(flat: number[], n: number) {
 }
 
 /** The outline moved inwards by `d`, with sharp corners kept from shooting off. */
-function inset(flat: number[], n: number, d: number) {
+export function inset(flat: number[], n: number, d: number) {
   const out: number[] = [];
   for (let j = 0; j < n; j++) {
     const p = (j + n - 1) % n, q = (j + 1) % n;
