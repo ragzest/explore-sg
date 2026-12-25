@@ -124,7 +124,7 @@ def lanes():
         # Every lane has its distance from the middle of the road at k even steps
         row = np.repeat(np.cumsum(many * k) - many * k, many) + (np.arange(many.sum()) - np.repeat(np.cumsum(many) - many, many)) * np.repeat(k, many)
         of = np.repeat(np.arange(len(n)), many)
-        use = ((s["e_flags"][of] & BRIDGE) == 0) & (s["e_level"][of] == 5) & (s["e_cls"][of] <= 6) & (long[of] > 1)
+        use = ~below(road, s["e_flags"])[of] & ((s["e_flags"][of] & BRIDGE) == 0) & (s["e_level"][of] == 5) & (s["e_cls"][of] <= 6) & (long[of] > 1)
         row, of = row[use], of[use]
         own = np.repeat(np.arange(len(of)), points[of])
         at = first[of][own] + np.arange(len(own)) - np.repeat(np.cumsum(points[of]) - points[of], points[of])
@@ -295,16 +295,24 @@ def blocking():
 
 
 @cache
-def buried():
-    """Which roads of network() run in a tunnel as drawn, or on the ramp to one, for most of their length."""
-    line, flags, cls, *_ = network()
+def tubes():
+    """The tunnels as drawn."""
     s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
-    n = s["l_n"].astype(int)
-    tube = STRtree(shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, n)[s["l_cover"] > 0], 1.5, quad_segs=2))
+    return STRtree(shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, s["l_n"].astype(int))[s["l_cover"] > 0], 1.5, quad_segs=2))
+
+
+def below(line, flags):
+    """Which of these roads run in a tunnel, or on the ramp to one, for most of their length."""
     at = shapely.line_interpolate_point(np.repeat(line, 5), np.tile([.1, .3, .5, .7, .9], len(line)), normalized=True)
     under = np.zeros(len(at), bool)
-    under[tube.query(at, predicate="intersects")[0]] = True
+    under[tubes().query(at, predicate="intersects")[0]] = True
     return (under.reshape(-1, 5).sum(1) > 2) & ((flags & CAR) > 0) & ((flags & BRIDGE) == 0)
+
+
+@cache
+def buried():
+    line, flags, *_ = network()
+    return below(line, flags)
 
 
 def roads(car):
@@ -320,7 +328,7 @@ def streets():
 
 def ground_paths():
     line, flags, *_ = network()
-    return line[(flags & BRIDGE) == 0]
+    return line[((flags & BRIDGE) == 0) & ~buried()]
 
 
 def adrift():
