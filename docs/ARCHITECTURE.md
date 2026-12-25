@@ -10,6 +10,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Download | `pipeline/download.py` |
 | Cleaning, matching, tiling | `pipeline/build.py`, rules in `heights.py`, settings in `config.py` |
 | Terrain | `pipeline/terrain.py`, then `src/engine/terrain.ts` |
+| Navigable water and boat routes | `pipeline/waters.py`, then `src/data/waters.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts`, run in `worker.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
