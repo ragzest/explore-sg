@@ -7,6 +7,7 @@ import { buildRoadside } from '../engine/roadside';
 import { RED, signal } from '../engine/signals';
 import { STREET, buildStreets } from '../engine/streets';
 import { Terrain } from '../engine/terrain';
+import { readLanes } from '../city/traffic/lanes';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
 const bin = (f: string) => { const b = gunzipSync(read(f)); return parseContainer(new Uint8Array(b).buffer as ArrayBuffer); };
@@ -49,6 +50,32 @@ describe('street surfaces', () => {
     expect(Math.max(...above(d.kerbs.position).slice(0, 60000))).toBeLessThan(0.4);
     const high = above(d.deckMarks.position);
     expect(high.filter((h) => h > 1).length / high.length).toBeGreaterThan(0.6);
+  });
+});
+
+describe('wear', () => {
+  const lanes = readLanes(parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL('../../public/city/traffic/lanes_1_-5.bin', import.meta.url)))).buffer as ArrayBuffer));
+  const used = buildStreets(bin('streets/1_-5.bin'), land, decks, ox, oy, { nav: bin('nav/1_-5.bin'), lanes });
+  it('lies on the lanes, close to the ground, for few triangles', () => {
+    const { position: P, aRoad: M, index } = used.detail;
+    let on = 0, all = 0;
+    for (let i = 0; i < M.length / 4; i++) {
+      if (M[i * 4 + 3] !== 6) continue;
+      expect(Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2]))).toBeLessThan(0.6);
+      if (i % 40 === 0) { all++; if (kindAt(P[i * 3] + ox, oy - P[i * 3 + 2]) === STREET.ROAD) on++; }
+    }
+    expect(all).toBeGreaterThan(50); expect(on / all).toBeGreaterThan(0.85);
+    expect((index.length - d.detail.index.length) / 3).toBeLessThan(40000);
+  });
+});
+
+describe('arrows on a bridge ramp', () => {
+  it('lie on the ramp and not on the bridge that crosses above it', () => {
+    // Esplanade Drive, at the foot of the bridge
+    const x = 2296.2, y = -8134.5, m = buildStreets(bin('streets/1_-6.bin'), land, decks, 2250, -8250).deckMarks.position, ramp = decks.top(x, y, -0.24, -0.97, 0, (a, b) => land.at(a, b))!;
+    const near = Array.from({ length: m.length / 3 }, (_, i) => i * 3).filter((i) => Math.hypot(m[i] + 2250 - x, -m[i + 2] - 8250 - y) < 1);
+    expect(near.length).toBeGreaterThan(3);
+    for (const i of near) expect(Math.abs(m[i + 1] - ramp)).toBeLessThan(0.3);
   });
 });
 
