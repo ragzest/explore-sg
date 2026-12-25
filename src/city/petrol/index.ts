@@ -1,46 +1,14 @@
 import earcut from 'earcut';
-import * as THREE from 'three';
-import { Builder, built, type Uv } from '../build';
+import { Builder } from '../build';
+import { BRANDS, CELL, PLAIN, sheet } from '../sheet';
 import type { Sections } from '../../data/schema';
 import type { Open } from '../types';
 
 /** Petrol stations: the mapped canopy raised on columns, with pumps, a price sign and a forecourt. */
 const UNDER = 4.9, TOP = 5.95, UNIT = 0.025;
-/** Name, fascia, stripe, lettering, pump. In the order of BRANDS in pipeline/city/petrol.py. Plain names, no logos. */
-const BRANDS = [
-  ['Shell', '#f6c800', '#d8201c', '#d8201c', '#f6c800'],
-  ['Esso', '#f4f5f6', '#1447a4', '#d6202a', '#1447a4'],
-  ['Caltex', '#0b7f86', '#e23b32', '#ffffff', '#0b7f86'],
-  ['SPC', '#f4f5f6', '#d7261e', '#1d4f9f', '#d7261e'],
-  ['Sinopec', '#d9261c', '#f4f5f6', '#ffffff', '#d9261c'],
-  ['Cnergy', '#1f8f4e', '#f4f5f6', '#ffffff', '#1f8f4e'],
-] as const;
-
-/** Six rows of names, then the list of fuels beside them. The bottom left pixel stays white. */
-const W = 512, ROW = 64, H = 512;
-function lettering() {
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const x = c.getContext('2d')!;
-  x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-  x.textAlign = 'center'; x.textBaseline = 'middle';
-  BRANDS.forEach(([name, back, , ink], i) => {
-    x.fillStyle = back; x.fillRect(0, i * ROW, 256, ROW);
-    x.fillStyle = ink; x.font = '800 50px "Bricolage Grotesque Variable", Arial, sans-serif'; x.fillText(name, 128, i * ROW + 35, 240);
-  });
-  x.fillStyle = '#20262b'; x.fillRect(256, 0, 256, 6 * ROW);
-  x.fillStyle = '#ffe9b0'; x.font = '700 58px "Bricolage Grotesque Variable", Arial, sans-serif';
-  ['92', '95', '98', 'Diesel'].forEach((t, i) => x.fillText(t, 384, 48 + i * 96, 230));
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
-}
-const nameOf = (i: number): Uv => [2 / W, 1 - ((i + 1) * ROW - 2) / H, 254 / W, 1 - (i * ROW + 2) / H];
-const FUELS: Uv = [258 / W, 1 - (6 * ROW - 2) / H, 510 / W, 1 - 2 / H];
 
 const open: Open = async (city) => {
-  const [s] = await Promise.all([city.load('sites.bin'), document.fonts?.load('800 50px "Bricolage Grotesque Variable"').catch(() => [])]);
-  const material = built(lettering());
+  const [s, material] = await Promise.all([city.load('sites.bin'), sheet()]);
   const start = (n: ArrayLike<number>, each: number) => { const o = [0]; for (let i = 0; i < n.length; i++) o.push(o[i] + n[i] * each); return o; };
   const cAt = start(s.c_n, 1), uAt = start(s.u_n, 1), fAt = start(s.f_n, 3);
 
@@ -49,7 +17,7 @@ const open: Open = async (city) => {
     block(spots, tile, lod) {
       const b = new Builder(spots[0].x, spots[0].y);
       for (const spot of spots) {
-        const i = tile.p_ref[spot.i], [, fascia, stripe, , pump] = BRANDS[spot.kind], name = nameOf(spot.kind);
+        const i = tile.p_ref[spot.i], [, fascia, stripe, , pump] = BRANDS[spot.kind], name = CELL.brand(spot.kind);
         const point = (a: Sections[string], k: number): [number, number] => [spot.x + a[k * 2] * UNIT, spot.y + a[k * 2 + 1] * UNIT];
         const face = spot.heading, along = face + Math.PI / 2;
         const ring = Array.from({ length: s.c_n[i] }, (_, k) => point(s.c_xy, cAt[i] + k)), flat = ring.flat();
@@ -69,25 +37,50 @@ const open: Open = async (city) => {
         for (let k = 0; k < caps.length; k += 3) {
           const [p, q, r] = [ring[caps[k]], ring[caps[k + 1]], ring[caps[k + 2]]];
           b.paint('#c9ccca'); b.tri([...p, TOP - 0.15], [...q, TOP - 0.15], [...r, TOP - 0.15], [0, 0, 1]);
-          b.paint('#f3f3ee', 0.95); b.tri([...p, UNDER], [...q, UNDER], [...r, UNDER], [0, 0, -1]);
+          b.paint('#f3f3ee', 0.62); b.tri([...p, UNDER], [...q, UNDER], [...r, UNDER], [0, 0, -1]);
         }
         // ---- pumps, each island with a column that holds the canopy
-        const n = s.u_n[i];
+        const n = s.u_n[i], side = [Math.sin(along), Math.cos(along)], out = [Math.sin(face), Math.cos(face)];
         for (let k = 0; k < n; k++) {
-          const [x, y] = point(s.u_xy, uAt[i] + k), side = [Math.sin(along), Math.cos(along)];
+          const [x, y] = point(s.u_xy, uAt[i] + k), go = (l: number, f: number): [number, number] => [x + side[0] * l + out[0] * f, y + side[1] * l + out[1] * f];
           b.at(spot.x, spot.y).paint('#e8e9e6', 0.25); b.post(x, y, face, 0.42, 0.42, UNDER);
           if (lod) continue;
+          // Lamps set into the canopy, two on each side of the island
+          b.paint('#fffdf4', -1.2);
+          for (const l of [-1.7, 1.7]) for (const f of [-2, 2]) { const [u, v] = go(l, f), q = (a: number, c: number): [number, number, number] => [u + side[0] * a + out[0] * c, v + side[1] * a + out[1] * c, UNDER - 0.02]; b.quad(q(-0.45, -0.45), q(0.45, -0.45), q(0.45, 0.45), q(-0.45, 0.45), [0, 0, -1]); }
           b.at(x, y).paint('#b9b7b0'); b.box(x, y, face, 5, 1.15, 0, 0.2);
+          b.paint('#e9b31c'); for (const o of [0, Math.PI]) b.panel(x, y, face + o, 0.58, 5, 0.1, 0.2, PLAIN);
+          b.paint(stripe, 0.2); b.box(x, y, face, 0.48, 0.48, 0.2, 1.3);
+          // Pump number on the column, an extinguisher, and a bucket with a squeegee
+          b.paint('#f4f5f3', 0.4); for (const o of [0, Math.PI]) b.panel(x, y, face + o, 0.25, 0.4, 2.3, 2.7, PLAIN);
+          b.paint(stripe, 0.4); for (const o of [0, Math.PI]) for (let j = 0; j <= Math.min(k, 7) % 4; j++) b.panel(x + side[0] * (j - 1) * 0.09, y + side[1] * (j - 1) * 0.09, face + o, 0.26, 0.05, 2.38, 2.62, PLAIN);
+          if (k % 2 === 0) { const [u, v] = go(0.42, 0.2); b.paint('#c8281e'); b.box(u, v, face, 0.17, 0.17, 0.2, 0.75); b.paint('#1d2225'); b.box(u, v, face, 0.07, 0.07, 0.75, 0.86); }
+          else { const [u, v] = go(-0.44, -0.2); b.paint('#2f6fb0'); b.box(u, v, face, 0.26, 0.26, 0.2, 0.5); b.paint('#d8dcda'); b.box(u, v, face, 0.03, 0.03, 0.5, 0.95); }
           for (const e of [-1.35, 1.35]) {
-            const px = x + side[0] * e, py = y + side[1] * e;
-            b.paint('#eceeee', 0.2); b.box(px, py, face, 1.05, 0.62, 0.2, 1.5);
-            b.paint(pump, 0.5); b.box(px, py, face, 1.05, 0.66, 1.5, 2.05);
+            const [px, py] = go(e, 0);
+            b.paint('#d9dcdb', 0.2); b.box(px, py, face, 1.05, 0.62, 0.2, 2.05);
+            b.paint(pump, 0.5); b.box(px, py, face, 1.09, 0.68, 2.05, 2.36, true);
             for (const o of [0, Math.PI]) {
-              b.paint('#1d2529', 0); b.panel(px, py, face + o, 0.325, 0.7, 1.02, 1.42, [0.001, 0.001, 0.001, 0.001]);
-              for (const h of [-0.3, -0.1, 0.1, 0.3]) { const d = o ? -0.36 : 0.36; b.paint(h < 0 ? '#2d8c4a' : '#22282b'); b.box(px + side[0] * h + Math.sin(face) * d, py + side[1] * h + Math.cos(face) * d, face, 0.08, 0.1, 0.6, 0.95); }
+              const w = o ? -1 : 1;
+              b.paint('#ffffff', 0.35); b.panel(px, py, face + o, 0.32, 1.01, 0.22, 2.05, CELL.pump);
+              // Nozzles in their holsters, each with a hose that hangs in a loop
+              for (let h = 0; h < 4; h++) {
+                const l = (h - 1.5) * 0.226 * -w, [u, v] = go(e + l, w * 0.4);
+                b.paint(['#2d8c4a', '#d9a21f', '#b9322a', '#22282b'][h]); b.box(u, v, face, 0.07, 0.14, 0.72, 0.9, true);
+                b.paint('#15191b');
+                let last: [number, number, number] | null = null;
+                for (let t = 0; t <= 4; t++) {
+                  const c = t / 4, [hx, hy] = go(e + l * (1 + c * 0.3), w * (0.44 + Math.sin(c * Math.PI) * 0.12 - c * 0.08)), at: [number, number, number] = [hx, hy, 0.78 - Math.sin(c * Math.PI * 0.72) * 0.36 + c * 1.05];
+                  if (last) { const g = last, r = [side[0] * 0.018, side[1] * 0.018]; b.quad([g[0] - r[0], g[1] - r[1], g[2]], [g[0] + r[0], g[1] + r[1], g[2]], [at[0] + r[0], at[1] + r[1], at[2]], [at[0] - r[0], at[1] - r[1], at[2]], [out[0] * w, out[1] * w, 0]); }
+                  last = at;
+                }
+              }
             }
           }
-          for (const e of [-2.3, 2.3]) { b.paint('#e9b31c'); b.box(x + side[0] * e, y + side[1] * e, face, 0.14, 0.14, 0.2, 1); }
+          // Hoops that keep cars off the pumps
+          for (const e of [-2.3, 2.3]) { b.paint('#e9b31c'); for (const f of [-0.4, 0.4]) { const [u, v] = go(e, f); b.box(u, v, face, 0.1, 0.1, 0.2, 0.95); } const [u, v] = go(e, 0); b.box(u, v, face, 0.1, 0.9, 0.86, 0.96, true); }
+          // Joints in the concrete, and a grating along the lane
+          for (const f of [-2.4, 2.4]) for (let l = -4; l < 4; l += 2) { const w = f > 0 ? 0.12 : 0.02; b.paint(f > 0 ? '#4b4f50' : '#77766f'); b.quad([...go(l, f - w), 0.085], [...go(l + 2, f - w), 0.085], [...go(l + 2, f + w), 0.085], [...go(l, f + w), 0.085], [0, 0, 1], undefined, true); }
         }
         // ---- price sign, across the traffic
         if (s.g_dir[i]) {
@@ -95,14 +88,25 @@ const open: Open = async (city) => {
           b.at(x, y).paint(stripe, 0.2); b.box(x, y, along, 1.5, 0.36, 0, 5.4);
           b.paint(fascia, 0.4); b.box(x, y, along, 1.54, 0.4, 4.5, 5.45, true);
           b.paint('#ffffff', 0.9);
-          for (const o of [0, Math.PI]) { b.panel(x, y, along + o, 0.22, 1.44, 4.8, 5.16, name); b.panel(x, y, along + o, 0.2, 1.24, 2, 4.3, FUELS); }
+          for (const o of [0, Math.PI]) { b.panel(x, y, along + o, 0.22, 1.44, 4.8, 5.16, name); b.panel(x, y, along + o, 0.2, 1.24, 2, 4.3, CELL.fuels); }
         }
-        // ---- shop at the back
+        // ---- shop at the back: lit shelves behind glass, and what stands outside such shops
         if (s.h_dir[i]) {
-          const [x, y] = point(s.h_xy, i), v = [Math.sin(face), Math.cos(face)];
+          const [x, y] = point(s.h_xy, i), v = [Math.sin(face), Math.cos(face)], u = [v[1], -v[0]], go = (r: number, f: number): [number, number] => [x + u[0] * r + v[0] * f, y + u[1] * r + v[1] * f];
           b.at(x, y).paint('#e6e5df'); b.box(x, y, face, 13, 6, 0, 3.7);
-          b.paint('#7fa3ad', 0.9); b.panel(x, y, face, 3.02, 11.6, 0.3, 2.7, [0.001, 0.001, 0.001, 0.001]);
-          b.paint(fascia, 0.6); b.box(x + v[0] * 3, y + v[1] * 3, face, 13, 0.3, 2.9, 3.6, true);
+          b.paint('#ffffff', lod ? 0.9 : -0.45); b.panel(x, y, face, 3.02, 11.6, 0.12, 2.9, CELL.shop);
+          b.paint(fascia, 0.6); b.box(...go(0, 3.4), face, 13.2, 1.1, 2.95, 3.65, true);
+          b.paint('#ffffff', 0.8); b.panel(...go(0, 3.4), face, 0.57, 2.6, 3, 3.6, name);
+          if (!lod) {
+            b.paint(stripe, 0.4); b.panel(...go(0, 3.4), face, 0.56, 13.2, 2.95, 3.03, PLAIN);
+            b.paint('#c9cbc6'); b.box(...go(3.5, -1), face, 1.6, 1, 3.7, 4.6); b.box(...go(1.2, -1.2), face, 1, 0.8, 3.7, 4.4); b.paint('#50585b'); b.panel(...go(3.5, -1), face, 0.51, 1.3, 3.85, 4.45, PLAIN);
+            b.paint('#a9aca8'); for (const o of [Math.PI / 2, -Math.PI / 2]) b.panel(x, y, face + o, 6.53, 0.12, 0, 3.7, PLAIN);
+            // Ice chest, gas bottles in a cage, air for tyres
+            b.paint('#eef2f3'); b.box(...go(-4.6, 3.55), face, 1.5, 0.75, 0.08, 1.02); b.paint('#3f8fbf', 0.2); b.panel(...go(-4.6, 3.55), face, 0.385, 1.2, 0.3, 0.8, PLAIN);
+            for (let k = 0; k < 4; k++) { b.paint(k % 2 ? '#8f979a' : '#c8372d'); b.box(...go(4.1 + k * 0.42, 3.45), face, 0.32, 0.32, 0.08, 0.82); }
+            b.paint('#6c7579'); for (let k = 0; k <= 4; k++) b.box(...go(3.88 + k * 0.42, 3.68), face, 0.03, 0.03, 0.05, 1.05); for (const z of [0.35, 1.05]) b.box(...go(4.72, 3.68), face, 1.72, 0.03, z, z + 0.03);
+            b.paint('#d8392e', 0.3); b.box(...go(6.1, 3.7), face, 0.45, 0.35, 0, 1.45); b.paint('#f4f5f3', 0.3); b.panel(...go(6.1, 3.7), face, 0.185, 0.32, 0.95, 1.3, PLAIN);
+          }
         }
         // ---- forecourt: concrete that follows the ground
         b.paint('#a3a29c', 0.34);

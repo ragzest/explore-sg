@@ -1,5 +1,6 @@
-import { Builder, built } from '../build';
-import { beam, on, spanOf, type Span } from '../span';
+import { Builder, type Uv } from '../build';
+import { CELL, PLAIN, sheet } from '../sheet';
+import { beam, on, spanOf, strip, type Span } from '../span';
 import type { Open } from '../types';
 
 /** Overhead bridges, footbridges and boardwalks, with their stairs, roofs, piers and lift towers. Kinds are set in walkways.py. */
@@ -25,18 +26,24 @@ function railing(b: Builder, s: Span, off: number, near: boolean) {
 function planter(b: Builder, s: Span, side: number, wide: number, near: boolean) {
   const a = side * (wide / 2), c = side * (wide / 2 + 0.42), lo = Math.min(a, c), hi = Math.max(a, c);
   b.paint(CONCRETE); beam(b, s, lo, hi, 0.35, 0.85);
-  const n = Math.max(1, Math.round((s.half * 2) / (near ? 0.9 : 3)));
+  const long = s.half * 2, n = Math.max(1, Math.round(long / (near ? 0.75 : 3))), mid = (lo + hi) / 2 + side * 0.06;
+  if (near) b.paint('#ffffff');
+  // The crest rises and falls along the path, and the outer side hangs over the trough
+  const crest = (k: number) => { const q = on(s, k / n, mid, 0), r = hash(Math.round(q[0] * 4), Math.round(q[1] * 4)); return { top: 1.02 + r * 0.4, out: 0.3 + r * 0.2, low: 0.62 - r * 0.45 }; };
+  const nx = -s.dir[1] * side, ny = s.dir[0] * side;
   for (let k = 0; k < n; k++) {
-    const t = (k + 0.5) / n, q = on(s, t, (lo + hi) / 2 + side * 0.08, 0), r = hash(q[0], q[1]), half = s.half / n, w = 0.32 + r * 0.14, up = 1.05 + r * 0.35, low = 0.35 + hash(q[1], q[0]) * 0.3;
-    const at = (d: number, o: number, z: number) => [q[0] + s.dir[0] * d - s.dir[1] * o, q[1] + s.dir[1] * d + s.dir[0] * o, q[2] + z] as [number, number, number];
-    // A leaning clump: a ridge with two long faces and two ends
-    for (const o of [-1, 1]) {
-      const bloom = hash(q[0] + o, q[1]) > 0.58;
-      b.paint((bloom ? BLOOM : LEAF)[Math.floor(r * 2.99)]);
-      b.quad(at(-half * 1.15, o * w, low + 0.25), at(half * 1.15, o * w, low + 0.25), at(half * 0.7, 0, up), at(-half * 0.7, 0, up), [-s.dir[1] * o, s.dir[0] * o, 0.6], undefined, true);
-      b.paint(LEAF[Math.floor(r * 2.99)]);
-      if (near) b.quad(at(-half, o * w * 0.6, low - 0.1), at(half, o * w * 0.6, low - 0.1), at(half * 1.15, o * w, low + 0.25), at(-half * 1.15, o * w, low + 0.25), [-s.dir[1] * o, s.dir[0] * o, -0.4], undefined, true);
-      if (near) b.tri(at(o * half * 1.15, -w, low + 0.25), at(o * half * 1.15, w, low + 0.25), at(o * half * 0.7, 0, up), [s.dir[0] * o, s.dir[1] * o, 0.4], undefined, true);
+    const p = crest(k), q = crest(k + 1), t0 = k / n, t1 = (k + 1) / n, c = on(s, (k + 0.5) / n, mid, 0), r = hash(c[0], c[1]), u = r * 0.6, cut = (v: Uv): Uv => [v[0] + (v[2] - v[0]) * u, v[1], v[0] + (v[2] - v[0]) * (u + 0.4), v[3]];
+    const blooms = hash(Math.floor(c[0] / 3), Math.floor(c[1] / 3)) > 0.4, face = near ? cut(blooms ? CELL.blooms : CELL.leaves) : PLAIN, back = near ? cut(CELL.leaves) : PLAIN;
+    if (!near) b.paint((blooms ? BLOOM : LEAF)[Math.floor(r * 2.99)]);
+    b.quad(on(s, t0, mid + side * p.out, p.low + 0.3), on(s, t1, mid + side * q.out, q.low + 0.3), on(s, t1, mid, q.top), on(s, t0, mid, p.top), [nx, ny, 0.7], face, true);
+    if (!near) b.paint(LEAF[Math.floor(r * 2.99)]);
+    b.quad(on(s, t0, mid - side * 0.26, 0.85), on(s, t1, mid - side * 0.26, 0.85), on(s, t1, mid, q.top), on(s, t0, mid, p.top), [-nx, -ny, 0.7], back, true);
+    if (!near) continue;
+    b.quad(on(s, t0, mid + side * (p.out - 0.05), p.low), on(s, t1, mid + side * (q.out - 0.05), q.low), on(s, t1, mid + side * q.out, q.low + 0.3), on(s, t0, mid + side * p.out, p.low + 0.3), [nx, ny, -0.1], face, true);
+    // Sprays that break the outline: narrow leaves pointing up and out
+    for (let i = 0; i < 9; i++) {
+      const a = hash(c[0] + i * 1.7, c[1]), d = hash(c[1], c[0] + i * 2.3), t = (k + a) / n, o = mid + side * (d * 0.5 - 0.1), z = 1.12 - Math.max(0, d - 0.2) * 1.05, w = 0.1 / long, up = 0.12 + a * 0.2;
+      b.tri(on(s, t - w, o, z), on(s, t + w, o + side * 0.05, z), on(s, t + (a - 0.5) * 3 * w, o + side * (0.06 + d * 0.16), z + up * (1 - d * 0.9)), [nx * 0.8, ny * 0.8, 0.6], [[face[0], face[1]], [face[2], face[1]], [face[0], face[3]]], true);
     }
   }
 }
@@ -46,8 +53,10 @@ function roof(b: Builder, s: Span, wide: number, near: boolean) {
   b.paint(ROOFING);
   for (const o of [-1, 1]) b.quad(q(0, o * w, z), q(1, o * w, z), q(1, 0, z + 0.3), q(0, 0, z + 0.3), [-s.dir[1] * o * 0.2, s.dir[0] * o * 0.2, 1], undefined, true);
   beam(b, s, -w, w, z - 0.14, z, { top: false, under: false });
-  b.paint(SOFFIT, 0.7); b.quad(q(0, -w, z - 0.14), q(1, -w, z - 0.14), q(1, w, z - 0.14), q(0, w, z - 0.14), [0, 0, -1], undefined, true);
+  b.paint(SOFFIT, 0.5); b.quad(q(0, -w, z - 0.14), q(1, -w, z - 0.14), q(1, w, z - 0.14), q(0, w, z - 0.14), [0, 0, -1], undefined, true);
   if (!near) return;
+  const m = Math.max(1, Math.round((s.half * 2) / 6));
+  b.paint('#f6f5ec', 1.8); for (let k = 0; k < m; k++) { const [x, y, up] = on(s, (k + 0.5) / m, 0, z); b.at(x, y); b.box(x, y, Math.atan2(s.dir[0], s.dir[1]), 0.14, 1.2, up - 0.22, up - 0.145, true); }
   const n = Math.max(1, Math.round((s.half * 2) / 4));
   b.paint(STEEL);
   for (let k = 0; k < n; k++) for (const o of [-1, 1]) {
@@ -56,10 +65,10 @@ function roof(b: Builder, s: Span, wide: number, near: boolean) {
   }
 }
 
-const open: Open = () => {
-  const material = built();
+const open: Open = async () => {
+  const material = await sheet();
   return {
-    rings: [220, 900],
+    rings: [220, 700],
     block(spots, tile, lod) {
       const b = new Builder(spots[0].x, spots[0].y), near = lod === 0;
       for (const spot of spots) {
@@ -73,8 +82,8 @@ const open: Open = () => {
           b.at(x, y).paint('#d6d3ca'); b.box(x, y, heading, 2.7, 2.7, 0, z + 3.3);
           b.paint('#9aa09f'); b.box(x, y, heading, 3.1, 3.1, z + 3.3, z + 3.5, true);
           b.paint('#54707b', 0.7);
-          for (const o of [0, Math.PI]) { b.panel(x, y, heading + o, 1.36, 1.5, 0.05, 2.2, [0.001, 0.001, 0.001, 0.001]); b.panel(x, y, heading + o, 1.36, 1.5, z + 0.05, z + 2.2, [0.001, 0.001, 0.001, 0.001]); }
-          for (const o of [Math.PI / 2, -Math.PI / 2]) b.panel(x, y, heading + o, 1.36, 1.1, 0.6, z + 2.6, [0.001, 0.001, 0.001, 0.001]);
+          for (const o of [0, Math.PI]) { b.paint('#ffffff', 0.5); b.panel(x, y, heading + o, 1.36, 1.2, 0.05, 2.3, CELL.lift); b.panel(x, y, heading + o, 1.36, 1.2, z + 0.05, z + 2.3, CELL.lift); }
+          for (const o of [Math.PI / 2, -Math.PI / 2]) { b.paint('#54707b', 0.7); b.panel(x, y, heading + o, 1.36, 1.7, 0.6, z + 2.6, [0.001, 0.001, 0.001, 0.001]); if (near) { b.paint('#c3c8c7'); for (let v = 0.6; v <= z + 2.6; v += 1) b.panel(x, y, heading + o, 1.38, 1.74, v - 0.03, v + 0.03, [0.001, 0.001, 0.001, 0.001]); b.panel(x, y, heading + o, 1.38, 0.06, 0.6, z + 2.6, [0.001, 0.001, 0.001, 0.001]); } }
           continue;
         }
         const s = spanOf(spot, tile), w = tile.p_w[spot.i] / 10, h = w / 2, high = Math.max(s.za, s.zb) > 2;
@@ -85,9 +94,10 @@ const open: Open = () => {
             // One tread and one riser; the lower side of a riser faces down the flight
             const up = s.zb > s.za, a = k / n, c = (k + 1) / n, za = on(s, a, 0, 0)[2], zc = on(s, c, 0, 0)[2], top = Math.max(za, zc), low = Math.min(za, zc), e = up ? a : c;
             const p = (t: number, o: number, v: number): [number, number, number] => { const q = on(s, t, o, 0); return [q[0], q[1], v]; };
-            b.quad(p(a, -h, top), p(c, -h, top), p(c, h, top), p(a, h, top), [0, 0, 1], undefined, true);
-            b.quad(p(e, -h, low), p(e, h, low), p(e, h, top), p(e, -h, top), [up ? -s.dir[0] : s.dir[0], up ? -s.dir[1] : s.dir[1], 0], undefined, true);
+            b.paint(CONCRETE); b.quad(p(a, -h, top), p(c, -h, top), p(c, h, top), p(a, h, top), [0, 0, 1], undefined, true);
+            b.paint('#aaa69c'); b.quad(p(e, -h, low), p(e, h, low), p(e, h, top), p(e, -h, top), [up ? -s.dir[0] : s.dir[0], up ? -s.dir[1] : s.dir[1], 0], undefined, true);
           }
+          b.paint(CONCRETE);
           // A sloping slab carries the steps, and stops at the ground
           const down = (t: number, o: number) => { const q = on(s, t, o, -0.32); return [q[0], q[1], Math.max(0.01, q[2])] as [number, number, number]; }, edge = (t: number, o: number) => on(s, t, o, 0.14);
           for (const o of [-1, 1]) b.quad(down(0, o * h), down(1, o * h), edge(1, o * h), edge(0, o * h), [-s.dir[1] * o, s.dir[0] * o, 0], undefined, true);
@@ -95,7 +105,8 @@ const open: Open = () => {
           if (n === 1) beam(b, s, -h, h, 0, 0.08, { under: false, walls: false });
         } else {
           const low = Math.max(s.za, s.zb) < 1, thick = low ? 0.25 : 0.5;
-          b.paint(low ? TIMBER : DECK); beam(b, s, -h, h, -0.02, 0, { under: false, walls: false });
+          b.paint(low ? '#c9b49a' : '#c3bbad');
+          if (near) strip(b, s, -h, h, 0, low ? CELL.timber : CELL.floor, 8); else { b.paint(low ? TIMBER : DECK); beam(b, s, -h, h, -0.02, 0, { under: false, walls: false }); }
           b.paint(CONCRETE);
           const under = (t: number, o: number) => { const q = on(s, t, o, -thick); return [q[0], q[1], Math.max(0.01, q[2])] as [number, number, number]; };
           for (const o of [-1, 1]) b.quad(under(0, o * h), under(1, o * h), on(s, 1, o * h, 0), on(s, 0, o * h, 0), [-s.dir[1] * o, s.dir[0] * o, 0], undefined, true);
