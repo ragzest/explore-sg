@@ -78,6 +78,11 @@ const spot = () => patch(new THREE.MeshBasicMaterial({ transparent: true, depthW
 
 export interface Pose { /** Two rows of the pose texture within the person, and how far between them. */ a: number; b: number; f: number }
 
+/** One person, ready to be put in the shared buffers. */
+interface Made { q: ReturnType<typeof slices>; made: THREE.BufferGeometry[]; low: THREE.BufferGeometry; data: Float32Array; stride: number }
+/** Lets the browser draw a frame before going on. */
+const rest = () => new Promise<void>((done) => setTimeout(done, 0));
+
 /** Everybody in one draw call, their shadows in a second and a soft spot under their feet in a third. */
 export class Bodies {
   readonly root = new THREE.Group();
@@ -90,23 +95,31 @@ export class Bodies {
 
   static async load(files: Promise<Sections>[], sheet: Promise<Sections>, most: number) {
     const [map, ...casts] = await Promise.all([sheet.then(picture), ...files]);
-    return new Bodies(casts, map, most);
+    // One level of one person at a time with room for frames in between, so that the picture never freezes
+    const all: Made[] = [];
+    for (const s of casts) {
+      const q = slices(s);
+      for (let i = 0; i < q.length / LEVELS; i++) {
+        const levels = q.slice(i * LEVELS, i * LEVELS + LEVELS), made: THREE.BufferGeometry[] = [];
+        await rest();
+        const { data, stride } = bake(jointsOf(s, i));
+        for (const [level, l] of levels.entries()) { await rest(); made.push(geometry(s, l, all.length, level)); }
+        all.push({ q: levels, made, low: ordered(made[3]), data, stride });
+      }
+    }
+    await rest();
+    return new Bodies(all, map, most);
   }
-  constructor(casts: Sections[], map: THREE.Texture, most: number) {
+  constructor(all: Made[], map: THREE.Texture, most: number) {
     let v = 0, t = 0, v3 = 0, t3 = 0;
-    const all = casts.flatMap((s) => { const q = slices(s); return Array.from({ length: q.length / LEVELS }, (_, i) => ({ s, i, q: q.slice(i * LEVELS, i * LEVELS + LEVELS) })); });
     for (const { q } of all) { for (const l of q) { v += l.corners; t += l.indices; } v3 += q[3].indices; t3 += q[3].indices; }
     const pose = new Float32Array(all.length * ROWS * WIDTH * 4);
-    all.forEach(({ s, i }, n) => { const b = bake(jointsOf(s, i)); pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); });
+    all.forEach((b, n) => { pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); });
     const data = (a: Float32Array, w: number, h: number) => { const x = new THREE.DataTexture(a, w, h, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; return x; };
     this.who = new Float32Array(most * TEXELS * 4); this.table = data(this.who, TEXELS, most);
     const uniforms = { uPose: { value: data(pose, WIDTH, all.length * ROWS) }, uWho: { value: this.table }, uPicture: { value: map } };
     this.main = new THREE.BatchedMesh(most, v, t, body(uniforms)); this.flat = new THREE.BatchedMesh(most, v3, t3, shade(uniforms));
-    all.forEach(({ s, q }, n) => {
-      const made = q.map((l, level) => geometry(s, l, n, level));
-      this.ids.push(made.map((g) => this.main.addGeometry(g))); this.low.push(this.flat.addGeometry(ordered(made[3])));
-      made.forEach((g) => g.dispose());
-    });
+    for (const { made, low } of all) { this.ids.push(made.map((g) => this.main.addGeometry(g))); this.low.push(this.flat.addGeometry(low)); }
     this.spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), spot(), most);
     for (const m of [this.main, this.flat]) { for (let i = 0; i < most; i++) { m.addInstance(m === this.main ? this.ids[0][0] : this.low[0]); m.setVisibleAt(i, false); } m.sortObjects = false; m.frustumCulled = false; }
     // A body can reach out of the shape it was modelled in, and its shadow lies beside it
