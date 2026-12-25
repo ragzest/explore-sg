@@ -4,10 +4,11 @@ import { skin } from '../hawkers/skin';
 import type { Open } from '../types';
 import { PAVED, front, pave, type Front } from './front';
 
-/** Awnings, goods, coffee shop tables and raised steps in front of the shops under HDB blocks. */
+/** Awnings, goods, coffee shop tables and raised steps in front of the shops under HDB blocks, and signs and blinds on shophouses. */
 const STEP = 5;                    // milliseconds of work before the next frame may come in between
 const SIZE = 1500;                 // metres of a tile
-const CEILING = 3.6;               // height of an HDB ground floor in facades.ts
+const CEILING = [3.6, 3.6, 3.8];   // height of the ground floor in facades.ts, by s.deck: 2 is a shophouse
+const ABOVE = [1.15, 1.15, 0.75];  // how much of that is above the opening
 
 const open: Open = async (city) => {
   const [s, material] = await Promise.all([city.load('blocks.bin'), skin()]);
@@ -19,7 +20,7 @@ const open: Open = async (city) => {
     if (v === undefined) {
       let sum = 0, max = -Infinity;
       for (let k = from[i]; k < from[i + 1]; k++) { const g = city.ground(s.at[i * 2] + s.xy[k * 2] / 10, s.at[i * 2 + 1] + s.xy[k * 2 + 1] / 10) / (U.uLift.value || 1); sum += g; max = Math.max(max, g); }
-      v = Math.max(sum / s.n[i], max + 1.5 - s.top[i] / 10, s.deck[i] ? max - 0.3 : -Infinity);
+      v = Math.max(sum / s.n[i], max + 1.5 - s.top[i] / 10, s.deck[i] === 1 ? max - 0.3 : -Infinity);
       level.set(i, v);
     }
     return v;
@@ -44,7 +45,7 @@ const open: Open = async (city) => {
       for (const p of spots) {
         const i = p.i, ref = tile.p_ref[i], top = s.top[ref] / 10;
         const f: Front = { x: p.x, y: p.y, heading: p.heading, kind: p.kind, slot: tile.p_slot[i], own: (tile.p_own[i] + 0.5) / 101, wide: tile.p_wide[i] / 20, wall: tile.p_wall[i],
-          floor: floorOf(ref) - city.ground(p.x, p.y) / (U.uLift.value || 1), opening: Math.min(CEILING, Math.max(top - 1, 2.6)) - 1.15 };
+          floor: floorOf(ref) - city.ground(p.x, p.y) / (U.uLift.value || 1), opening: Math.min(CEILING[s.deck[ref]], Math.max(top - 1, 2.6)) - ABOVE[s.deck[ref]] };
         solids.push(...front(b, f, !lod));
         await breathe();
       }
