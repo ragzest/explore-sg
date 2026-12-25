@@ -52,6 +52,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 
+**Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
+
 ## Level of detail
 
 - Far: one overview file with about 60,000 larger buildings, simplified and split per tile for culling.
