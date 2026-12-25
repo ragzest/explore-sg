@@ -20,6 +20,24 @@ function wheel() {
 }
 
 /** Front wheel, white stem and handlebar: everything that turns when steering. */
+/** The display between the hands: speed, and a bar that fills up towards the top speed. Drawn again only when the number changes. */
+function dial() {
+  const c = document.createElement('canvas'), x = c.getContext('2d')!, map = new THREE.CanvasTexture(c);
+  c.width = 160; c.height = 128;
+  map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+  let shown = -1;
+  const show = (kmh: number) => {
+    if (kmh === shown) return;
+    shown = kmh;
+    x.fillStyle = '#0c1210'; x.fillRect(0, 0, 160, 128);
+    x.fillStyle = '#d8ff9a'; x.textAlign = 'center'; x.font = '700 84px "Bricolage Grotesque Variable", Arial, sans-serif'; x.fillText(String(kmh), 80, 78);
+    x.font = '600 20px "Bricolage Grotesque Variable", Arial, sans-serif'; x.fillText('km/h', 80, 101);
+    x.fillStyle = '#26352a'; x.fillRect(16, 110, 128, 8); x.fillStyle = '#8bd016'; x.fillRect(16, 110, 128 * Math.min(1, kmh / 25), 8);
+    map.needsUpdate = true;
+  };
+  show(0);
+  return { face: new THREE.MeshBasicMaterial({ map, toneMapped: false }), show };
+}
 function front(lime: THREE.Material) {
   const g = new THREE.Group(), steer = new THREE.Group(), white = gloss('#eceeec'), dark = paint('#1d2023', { shininess: 45 }), rubber = grain('#1b1d1f', 14, 3), metal = alloyed('#30353a'), w = wheel();
   w.position.y = R;
@@ -34,10 +52,10 @@ function front(lime: THREE.Material) {
     steer.add(tube([[0, HANDS.y - 0.015, HANDS.z - 0.03], [s * 0.12, HANDS.y - 0.012, HANDS.z - 0.028], [s * 0.2, HANDS.y, HANDS.z - 0.008], [s * 0.31, HANDS.y, HANDS.z + 0.012]], 0.0125, metal), bar(V(s * 0.175, HANDS.y, HANDS.z - 0.012), V(s * 0.305, HANDS.y, HANDS.z + 0.011), 0.0175, rubber), mesh(new THREE.CylinderGeometry(0.0205, 0.0205, 0.01, 16).rotateZ(Math.PI / 2), dark, s * 0.31, HANDS.y, HANDS.z + 0.012));
     steer.add(tube([[s * 0.15, HANDS.y - 0.01, HANDS.z - 0.04], [s * 0.2, HANDS.y - 0.016, HANDS.z - 0.062], [s * 0.28, HANDS.y - 0.02, HANDS.z - 0.05]], 0.0055, metal), tube([[s * 0.15, HANDS.y - 0.01, HANDS.z - 0.045], [s * 0.1, HANDS.y - 0.03, HANDS.z - 0.1], [s * 0.03, HANDS.y - 0.14, HANDS.z - 0.095], [s * 0.012, 0.8, 0.045]], 0.004, dark));
   }
-  const display = mesh(new RoundedBoxGeometry(0.095, 0.03, 0.105, 4, 0.013), dark, 0, 1.13, 0.142, 0.35);
-  steer.add(display, mesh(new THREE.PlaneGeometry(0.062, 0.05).rotateX(-Math.PI / 2 + 0.35), glow('#b8f05a'), 0, 1.1475, 0.147), mesh(new THREE.CylinderGeometry(0.031, 0.026, 0.05, 20).rotateX(Math.PI / 2), dark, 0, 1.03, 0.085), mesh(new THREE.CircleGeometry(0.026, 20), glow('#fff6dc'), 0, 1.03, 0.059, 0, Math.PI));
+  const { face, show } = dial(), display = mesh(new RoundedBoxGeometry(0.095, 0.03, 0.105, 4, 0.013), dark, 0, 1.13, 0.142, 0.35);
+  steer.add(display, mesh(new THREE.PlaneGeometry(0.062, 0.05).rotateX(-Math.PI / 2 + 0.35), face, 0, 1.1475, 0.147), mesh(new THREE.CylinderGeometry(0.031, 0.026, 0.05, 20).rotateX(Math.PI / 2), dark, 0, 1.03, 0.085), mesh(new THREE.CircleGeometry(0.026, 20), glow('#fff6dc'), 0, 1.03, 0.059, 0, Math.PI));
   steer.add(mesh(new THREE.SphereGeometry(0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), alloyed('#c9ced2'), -0.125, HANDS.y, HANDS.z - 0.028));
-  return { g, w, steer };
+  return { g, w, steer, show, screen: face };
 }
 
 function model(): Model {
@@ -60,7 +78,7 @@ function model(): Model {
   for (const s of [1, -1]) fixed.add(tube([[s * 0.068, R, AXLE + 0.01], [s * 0.072, R + 0.004, AXLE - 0.08], [s * 0.08, DECK - 0.03, 0.34]], 0.013, dark), mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.014, 6).rotateZ(Math.PI / 2), chrome, s * 0.083, R, AXLE), mesh(new RoundedBoxGeometry(0.012, 0.05, 0.075, 2, 0.005), dark, s * 0.072, R + 0.012, AXLE));
   const fork = front(lime); fork.g.position.z = -AXLE; root.add(fork.g);
 
-  fuse(fixed); fuse(back); fuse(fork.w); fuse(fork.steer);
+  fuse(fixed); fuse(back); fuse(fork.w); fuse(fork.steer, [fork.screen]);
   const light = beam(3.2, 10, '#fff1cf'); light.position.z -= 0.6; root.add(light);
   const rider = ride(root);
 
@@ -71,6 +89,7 @@ function model(): Model {
     update(m, dt) {
       const v = Math.abs(m.speed), soft = Math.min(1, dt * 5);
       fork.w.rotation.x = back.rotation.x = -m.distance / R;
+      fork.show(Math.round(v * 3.6));
       fork.g.rotation.y = -m.steer * 1.3;
       tail.color.set(m.braking ? '#ff3b26' : '#c8261a');
       (light.material as THREE.MeshBasicMaterial).opacity = 0.45 * m.night;
