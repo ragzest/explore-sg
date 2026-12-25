@@ -1,5 +1,8 @@
 {
   "name": "explore-sg",
+  "description": "Explore Singapore in 3D: fly over the whole island, or travel through it by bicycle, scooter, car, bus, boat or cable car. Built from open data.",
+  "homepage": "https://explore-sg-five.vercel.app",
+  "repository": "github:ragzest/explore-sg",
   "private": true,
   "version": "0.1.0",
   "type": "module",
