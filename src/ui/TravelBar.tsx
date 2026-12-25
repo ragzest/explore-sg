@@ -1,35 +1,90 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Engine } from '../engine/Engine';
+import { clock } from '../engine/hours';
 import { MODES } from '../travel/modes';
 import type { Route, TravelMode, TravelState } from '../travel/types';
 import { Icon } from './icons';
 
-/** Ways to travel. Always in the same place, so changing craft on the move is one click. */
+/** Ways to travel. On the map they start a trip; during one they change craft on the spot. */
 export function TravelSwitch({ current, busy, start }: { current: string; busy: boolean; start(m: TravelMode): void }) {
   return (
     <nav className="panel ways" aria-label="Travel through Singapore" aria-busy={busy}>
-      {MODES.map((m) => <button key={m.id} aria-pressed={current === m.id} onClick={() => start(m)}><Icon name={m.icon} size={22} /><span>{m.name}</span></button>)}
+      {MODES.map((m, i) => <button key={m.id} aria-pressed={current === m.id} aria-label={m.name} title={current ? `${m.name} (${i + 1})` : m.name} onClick={(e) => { e.currentTarget.blur(); start(m); }}><Icon name={m.icon} size={22} /><span>{m.name}</span></button>)}
     </nav>
   );
 }
 
 const min = (m: number, speed: number) => { const s = m / speed; return s < 90 ? 'about a minute' : `about ${Math.round(s / 60)} min`; };
 const len = (p: ArrayLike<number>) => { let d = 0; for (let i = 2; i < p.length; i += 2) d += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return d; };
+const far = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(1)} km`);
 
-export function TravelHud({ state, engine }: { state: TravelState; engine: Engine }) {
-  const t = engine.travel, mode = MODES.find((m) => m.id === state.mode), [open, setOpen] = useState(false), [routes, setRoutes] = useState<Route[] | null>(null), [help, setHelp] = useState(true);
-  const coarse = matchMedia('(pointer: coarse)').matches;
-  useEffect(() => { setOpen(false); setRoutes(null); setHelp(true); const h = setTimeout(() => setHelp(false), 9000); return () => clearTimeout(h); }, [state.mode]);
+function MiniMap({ engine, night }: { engine: Engine; night: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let id = 0, next = 0;
+    const draw = (now: number) => {
+      id = requestAnimationFrame(draw);
+      if (now < next || !ref.current) return;
+      next = now + 66;
+      const t = engine.travel;
+      t.where.draw(ref.current, 124, t.pose, t.mode && t.mode.body.maxSpeed > 12 ? 300 : 210, night);
+    };
+    id = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(id);
+  }, [engine, night]);
+  return <canvas ref={ref} className="mini-map" aria-hidden />;
+}
+
+const Key = ({ k }: { k: string }) => <kbd className="key">{k}</kbd>;
+
+export interface HudProps {
+  state: TravelState; engine: Engine; hour: number; setHour(h: number): void; start(m: TravelMode): void; leave(): void;
+  /** Extra items for the pause menu, such as the style switch. */
+  children?: React.ReactNode;
+}
+
+export function TravelHud({ state, engine, hour, setHour, start, leave, children }: HudProps) {
+  const t = engine.travel, mode = MODES.find((m) => m.id === state.mode), [open, setOpen] = useState(false), [routes, setRoutes] = useState<Route[] | null>(null), [help, setHelp] = useState(0);
+  const coarse = matchMedia('(pointer: coarse)').matches, night = hour < 6 || hour > 19.6;
+  useEffect(() => { setOpen(false); setRoutes(null); }, [state.mode]);
   useEffect(() => { if (open && !routes && mode) t.routes(mode).then(setRoutes).catch(() => setRoutes([])); }, [open, routes, mode, t]);
+  // Hints: first how to move, then what else there is
+  useEffect(() => { setHelp(0); const a = setTimeout(() => setHelp(1), 9000), b = setTimeout(() => setHelp(2), 20000); return () => { clearTimeout(a); clearTimeout(b); }; }, [state.mode]);
+  const photo = useCallback(async () => {
+    const b = await engine.photo();
+    if (!b) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = `explore-sg-${(state.name ?? 'singapore').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.jpg`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    t.say('Photo saved');
+  }, [engine, state.name, t]);
+  useEffect(() => {
+    t.onAction = (a) => {
+      if (a === 'map') leave();
+      else if (a === 'photo') void photo();
+      else if (a === 'routes') { if (mode?.routes) setOpen((o) => !o); }
+      else if (a.startsWith('mode')) { const m = MODES[+a.slice(4) - 1]; if (m) start(m); }
+    };
+  }, [t, leave, photo, start, mode]);
   if (!mode) return null;
-  const r = state.route, kmh = Math.round(state.speed * 3.6);
+  const r = state.route, kmh = Math.round(state.speed * 3.6), over = state.limit && state.mode === 'car' && state.speed > state.limit * 1.08;
   const hold = (k: string) => ({
     onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); t.pad(k, true); },
     onPointerUp: () => t.pad(k, false), onPointerCancel: () => t.pad(k, false), onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   });
-  const message = state.warning ?? (state.note || (r ? (r.waiting ? `At ${r.next}` : r.next ? `Next: ${r.next}${r.nextIn !== undefined ? `, ${r.nextIn < 950 ? `${Math.max(10, Math.round(r.nextIn / 10) * 10)} m` : `${(r.nextIn / 1000).toFixed(1)} km`}` : ''}` : r.progress > 0.999 ? 'You have arrived' : '') : help && !coarse ? 'Arrow keys or WASD to move, drag to look around' : ''));
+  const message = state.warning ?? (state.note || (r ? (r.waiting ? `At ${r.next}` : r.next ? `Next: ${r.next}${r.nextIn !== undefined ? `, ${far(r.nextIn)}` : ''}` : r.progress > 0.999 ? 'You have arrived' : '') : ''));
+  const tool = (icon: string, label: string, key: string, act: () => void, on?: boolean) => <button className="tool" aria-label={label} aria-pressed={on} title={`${label} (${key})`} onClick={(e) => { e.currentTarget.blur(); act(); }}><Icon name={icon} /></button>;
+  if (state.paused) return <PauseMenu {...{ state, engine, mode, hour, setHour, leave, photo, children }} routes={mode.routes ? () => { t.setMenu(false); setOpen(true); } : undefined} />;
   return (
-    <>
+    <div className="ride">
+      <div className="place">
+        <MiniMap engine={engine} night={night} />
+        <div>
+          <strong>{state.name ?? mode.name}</strong>
+          <span>{[state.cross && `at ${state.cross}`, state.area].filter(Boolean).join(', ')}</span>
+          {r && <span className="on-route">{r.name}<i className="bar"><i style={{ width: `${r.progress * 100}%` }} /></i></span>}
+        </div>
+      </div>
       {open && (
         <section className="panel pop trips" aria-label="Guided routes">
           <h3>{mode.name} routes</h3>
@@ -41,28 +96,62 @@ export function TravelHud({ state, engine }: { state: TravelState; engine: Engin
         </section>
       )}
       {message && <p className={`panel say ${state.warning ? 'warn' : ''}`} role="status">{message}</p>}
-      <section className="panel hud" aria-label={`${mode.name} controls`}>
-        <div className="speed"><b>{kmh}</b><small>km/h</small></div>
-        <div className="where">
-          <strong>{state.name ?? mode.name}</strong>
-          <small>{r ? r.name : state.limit ? `${state.limitGuess ? 'Typical limit' : 'Limit'} ${Math.round(state.limit * 3.6)} km/h` : 'Free exploration'}</small>
-          {r && <i className="bar"><i style={{ width: `${r.progress * 100}%` }} /></i>}
-        </div>
-        <div className="acts">
-          {r ? <button className="tool" aria-label={r.paused ? 'Continue' : 'Pause'} title={r.paused ? 'Continue (P)' : 'Pause (P)'} onClick={() => t.pause()}><Icon name={r.paused ? 'play' : 'pause'} /></button>
-            : <button className="tool" aria-label="Turn round" title="Turn round (T)" onClick={() => t.turn()}><Icon name="turn" /></button>}
-          {mode.routes && (r ? <button className="text" onClick={() => t.follow(null)}>Explore freely</button> : <button className="text" aria-expanded={open} onClick={() => setOpen(!open)}>Guided routes</button>)}
-          <button className="tool" aria-pressed={state.view === 'first'} aria-label={state.view === 'first' ? 'View from behind' : 'View from the seat'} title={state.view === 'first' ? 'View from behind (C)' : 'View from the seat (C)'} onClick={() => t.setView(state.view === 'first' ? 'third' : 'first')}><Icon name="eye" /></button>
-          <button className="tool" aria-label={state.sound ? 'Turn sound off' : 'Turn sound on'} title={state.sound ? 'Sound off' : 'Sound on'} onClick={() => t.setSound(!state.sound)}><Icon name={state.sound ? 'sound' : 'mute'} /></button>
-          <button className="text leave" title="Back to the map (Esc)" onClick={() => engine.stopTravel()}>Leave</button>
-        </div>
-      </section>
+      <div className="panel tools" role="group" aria-label={`${mode.name} controls`}>
+        {mode.routes && (r ? <button className="text" onClick={() => t.follow(null)}>Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => setOpen(!open)}><Icon name="route" />Routes</button>)}
+        {r && tool(r.paused ? 'play' : 'pause', r.paused ? 'Continue the route' : 'Wait here', 'P', () => t.pause())}
+        {tool('eye', state.view === 'first' ? 'View from behind' : 'View from the seat', 'C', () => t.setView(state.view === 'first' ? 'third' : 'first'), state.view === 'first')}
+        {tool(state.sound ? 'sound' : 'mute', state.sound ? 'Turn sound off' : 'Turn sound on', 'N', () => t.setSound(!state.sound))}
+        {tool('menu', 'Menu', 'Esc', () => t.setMenu(true))}
+      </div>
+      <div className={`speed ${over ? 'over' : ''}`}><b>{kmh}</b> km/h{state.limit ? <small>{state.limitGuess ? 'typical limit' : 'limit'} {Math.round(state.limit * 3.6)}</small> : null}</div>
+      {!coarse && help < 2 && (
+        <p className="keys-hint">{help === 0
+          ? <><Key k="W" /> go <Key k="A" /><Key k="D" /> steer <Key k="S" /> brake <Key k="drag" /> look around</>
+          : <><Key k="C" /> your own eyes {mode.sound && <><Key k="B" /> {mode.id === 'bicycle' ? 'bell' : 'horn'} </>}<Key k="T" /> turn round <Key k="Esc" /> menu</>}</p>
+      )}
       {coarse && (
         <div className="pads">
           <div><button className="panel" aria-label="Steer left" {...hold('left')}><Icon name="left" size={26} /></button><button className="panel" aria-label="Steer right" {...hold('right')}><Icon name="right" size={26} /></button></div>
           <div><button className="panel" aria-label="Brake" {...hold('down')}><Icon name="down" size={26} /></button><button className="panel" aria-label="Go" {...hold('up')}><Icon name="up" size={26} /></button></div>
         </div>
       )}
-    </>
+    </div>
+  );
+}
+
+function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, children }: Pick<HudProps, 'state' | 'engine' | 'hour' | 'setHour' | 'leave' | 'children'> & { mode: TravelMode; photo(): void; routes?: () => void }) {
+  const t = engine.travel, go = useRef<HTMLButtonElement>(null), back = (f?: () => void) => () => { t.setMenu(false); f?.(); };
+  useEffect(() => { go.current?.focus({ preventScroll: true }); }, []);
+  const verb = ({ bicycle: 'Ride on', car: 'Drive on', bus: 'Ride on', boat: 'Sail on' } as Record<string, string>)[mode.id] ?? 'Carry on';
+  const items: [string, string, () => void][] = [
+    ['Back to the map', 'M', leave],
+    ...(routes ? [['Guided routes', 'G', routes] as [string, string, () => void]] : []),
+    [state.view === 'first' ? 'View from behind' : 'Look through your own eyes', 'C', back(() => t.setView(state.view === 'first' ? 'third' : 'first'))],
+    ['Take a photo', 'F', back(photo)],
+    ...(state.route ? [] : [[mode.id === 'boat' ? 'Back to open water' : 'Back on the road', 'R', back(() => t.reset())] as [string, string, () => void]]),
+    [state.sound ? 'Sound off' : 'Sound on', 'N', () => t.setSound(!state.sound)],
+  ];
+  const keys: [string[], string][] = [
+    [['W', '↑'], 'go'], [['A', 'D', '←', '→'], 'steer'], [['S', 'Space'], 'brake, then back up'], ...(mode.body.sprint ? [[['Shift'], 'go faster'] as [string[], string]] : []),
+    [['drag'], 'look around'], [['scroll'], 'closer or further'], ...(mode.sound ? [[['B'], mode.id === 'bicycle' ? 'bell' : 'horn'] as [string[], string]] : []), [['T'], 'turn round'], [MODES.map((_, i) => String(i + 1)), MODES.map((m) => m.name.toLowerCase()).join(', ')],
+  ];
+  return (
+    <div className="pause" role="dialog" aria-modal="true" aria-label="Paused">
+      <div className="pause-in">
+        <section>
+          <h2>Taking a breather.</h2>
+          <p className="at">{[state.name, state.area].filter(Boolean).join(', ')}</p>
+          <p className="on"><button ref={go} className="primary" onClick={back()}>{verb}</button><span>Esc</span></p>
+          <ul>{items.map(([name, key, act]) => <li key={name}><button onClick={act}>{name}<span>{key}</span></button></li>)}</ul>
+          <button className="quiet" onClick={() => { leave(); dispatchEvent(new Event('explore-sg:title')); }}>Title screen</button>
+        </section>
+        <section>
+          <label className="hours"><span><b>Time of day</b>{clock(hour)}</span>
+            <input type="range" min={0} max={23.9} step={0.1} value={hour} aria-valuetext={clock(hour)} onChange={(e) => setHour(+e.target.value)} /></label>
+          {children}
+          <dl className="controls">{keys.map(([k, what]) => <div key={what}><dt>{k.map((x) => <Key key={x} k={x} />)}</dt><dd>{what}</dd></div>)}</dl>
+        </section>
+      </div>
+    </div>
   );
 }

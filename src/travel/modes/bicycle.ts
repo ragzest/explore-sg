@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { F, NetworkCourse, network } from '../network';
 import { bar, beam, box, glow, mesh, paint, span } from '../parts';
 import { cycleSound } from '../sounds';
@@ -51,7 +52,11 @@ function model(): Model {
   rider.add(mesh(new THREE.SphereGeometry(0.15, 14, 10), shorts, 0, 0.95, 0.2), mesh(new THREE.SphereGeometry(0.17, 14, 10), shirt, 0, 1.4, -0.06));
   rider.add(bar(chest, V(0, 1.56, -0.12), 0.055, skin), mesh(new THREE.SphereGeometry(0.108, 18, 14), skin, 0, 1.65, -0.14));
   const helmet = mesh(new THREE.SphereGeometry(0.13, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), paint('#f4f4ef', { shininess: 60 }), 0, 1.68, -0.135, -0.12); helmet.scale.z = 1.18; rider.add(helmet);
-  rider.add(box(0.27, 0.34, 0.15, paint('#33414a'), 0, 1.26, 0.13));
+  const pack = new THREE.Group(), cloth = paint('#2f4a63');
+  pack.position.set(0, 1.27, 0.2); pack.rotation.x = -0.5;
+  pack.add(mesh(new RoundedBoxGeometry(0.28, 0.4, 0.16, 3, 0.05), cloth), mesh(new RoundedBoxGeometry(0.21, 0.16, 0.06, 3, 0.025), paint('#3f5f7c'), 0, -0.07, 0.09), box(0.06, 0.02, 0.01, glow('#f0c14b'), 0, 0.07, 0.083));
+  for (const s of [1, -1]) pack.add(bar(V(s * 0.1, 0.19, -0.05), V(s * 0.13, 0.12, -0.24), 0.018, cloth));
+  rider.add(pack, mesh(new THREE.SphereGeometry(0.112, 16, 12, 0, Math.PI * 2, Math.PI * 0.3, Math.PI * 0.38), paint('#241a15'), 0, 1.652, -0.128));
   const limb = (r: number, m: THREE.Material, r2 = r) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, 1, 10), m); rider.add(o); return o; };
   const legs = [1, -1].map((s) => ({ s, thigh: limb(0.085, shorts, 0.06), shin: limb(0.058, skin, 0.042), knee: rider.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), skin)).children.at(-1)! }));
   const arms = [1, -1].map((s) => ({ s, upper: limb(0.05, shirt, 0.042), lower: limb(0.04, skin, 0.032), hand: rider.add(mesh(new THREE.SphereGeometry(0.042, 10, 8), skin)).children.at(-1)! }));
@@ -102,8 +107,8 @@ function model(): Model {
 
 export const bicycle: TravelMode = {
   id: 'bicycle', name: 'Bicycle', icon: 'bicycle', nowhere: 'No path near there, so you start at Marina Bay',
-  body: { length: 1.75, width: 0.6, wheelbase: 1.06, maxSpeed: 7.5, maxReverse: 1.2, accel: 1.8, brake: 4.5, coast: 0.45, grip: 3.6, steer: 0.62, steerTime: 0.4, lean: 0.075 },
-  eyes: { back: 4.6, up: 2.1, ahead: 4.5, eye: [0, 1.62, 0.3], tilt: 0.27 },
+  body: { length: 1.75, width: 0.6, wheelbase: 1.06, maxSpeed: 7.5, maxReverse: 1.2, accel: 1.8, brake: 4.5, coast: 0.45, grip: 3.6, steer: 0.62, steerTime: 0.4, lean: 0.075, sprint: 1.4 },
+  eyes: { back: 3.7, up: 2.05, ahead: 5, eye: [0, 1.62, 0.3], tilt: 0.27 },
   home: { x: 2560, y: -8170, heading: 1 },
   course: (ctx) => new NetworkCourse(network(ctx), F.BIKE, { oneWay: false, prefer: (e) => (e.flags & F.CYCLE ? -25 : 0) }),
   model,
