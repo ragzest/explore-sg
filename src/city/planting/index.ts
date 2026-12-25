@@ -67,8 +67,8 @@ function pit() {
   return mergeGeometries(parts)!;
 }
 
-const open: Open = () => {
-  const leaf = near(leafSheet(), 0, [1.2, 2.6]);
+const open: Open = async ({ lite }) => {
+  const leaf = near(await leafSheet(lite), 0, [1.2, 2.6]);
   leaf.userData.ring.value.set(1e6, 1e6); // no second ring: these are gone before they would need one
   const plants = [bush([[CELL.BROAD, 0.6], [CELL.LIGHT, 0.4]], 19, 0.8, 5), hedge(), bush([[CELL.LIGHT, 0.45], [CELL.PINK, 0.55]], 19, 0.75, 9), fern()];
   const square = pit(), ground = grounded(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));

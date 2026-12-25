@@ -413,7 +413,9 @@ def main():
                  credit="Source imagery © 2016 Vantor"),
             open_data("Heritage Trees", "National Parks Board", "d_644ff187b6d14d6316f47284a4a6c81f", tree_date),
             open_data("Coastal and Marine Habitat Map 2018", "National Parks Board", "d_18bcfe0a1b8c77f9b4493cef72ffd717", coast),
-            dict(name="OpenStreetMap trees, through Overture Maps", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])],
+            dict(name="OpenStreetMap trees, through Overture Maps", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10]),
+            dict(name="Bark Brown 02 (trunks)", publisher="Poly Haven", url="https://polyhaven.com/a/bark_brown_02", licence="CC0 1.0", date="2018-12-21", credit="Rob Tuytel"),
+            dict(name="Palm Tree Bark (palm trunks)", publisher="Poly Haven", url="https://polyhaven.com/a/palm_tree_bark", licence="CC0 1.0", date="2021-12-09", credit="Dimitrios Savva, Rico Cilliers")],
         checks=[dict(name=n, lat=lat, lon=lon, within=60, url=f"https://www.openstreetmap.org/#map=18/{lat}/{lon}") for n, lat, lon in CHECKS])
 
 

@@ -76,7 +76,8 @@ def main():
     out = publish(
         "cover", "Ground cover", [],
         sources=[dict(name="WorldCover 10 m 2021 v200", publisher="European Space Agency", url="https://esa-worldcover.org/en", licence="CC BY 4.0", date="2021-12-31",
-                      credit="© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium")],
+                      credit="© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium"),
+                 dict(name="Forest Leaves 03 (forest floor)", publisher="Poly Haven", url="https://polyhaven.com/a/forest_leaves_03", licence="CC0 1.0", date="2021-11-11", credit="Rob Tuytel, Dimitrios Savva")],
         measured="Where grass, trees, bare soil and built-up ground lie, from Sentinel satellite pictures of 2021, in 10 m cells averaged to 20 m.",
         estimated="What lies under street trees, taken from the open ground around them. The look of the grass and soil. Edges are soft, because the cells are 20 m wide. Land changed since 2021 is not shown.",
         checks=[])

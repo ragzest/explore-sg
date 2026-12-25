@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
-/** One 1024 px sheet, 4 by 4 pictures, painted once in code. The order is used by species.ts. */
+/** One sheet of 4 by 4 pictures, painted once in code, apart from the scanned bark. The order is used by species.ts. */
 export const CELL = { FINE: 0, BROAD: 1, GLOSSY: 2, DROOP: 3, YELLOW: 4, PINK: 5, FROND: 6, NEEDLE: 7, MANGROVE: 8, FOREST: 9, BARK: 10, LIGHT: 11, RINGS: 12 } as const;
-const N = 1024, S = N / 4;
+const S = 256; // the unit the pictures are painted in, whatever the size of the sheet
 
 const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 export { random };
@@ -70,42 +70,21 @@ function needles(c: CanvasRenderingContext2D, r: () => number) {
     c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(b) * l, y + Math.sin(b) * l * 0.9); c.stroke();
   }
 }
-/** Neutral grey, coloured per species. It repeats from left to right and from top to bottom. */
-function bark(c: CanvasRenderingContext2D, r: () => number) {
-  c.fillStyle = '#c4c4c4'; c.fillRect(0, 0, S, S);
-  // Every mark is drawn again past each edge, so that no seam shows
-  const mark = (x: number, y: number, draw: (x: number, y: number) => void) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) draw(x + dx, y + dy); };
-  for (let i = 0; i < 260; i++) { const v = 150 + 100 * r(), w = 8 + 26 * r(), h = 14 + 44 * r(); mark(r() * S, r() * S, (x, y) => { c.fillStyle = `rgba(${v},${v},${v * 0.97},.2)`; c.beginPath(); c.ellipse(x, y, w, h, 0, 0, 7); c.fill(); }); }
-  // Fissures: a dark crack with a lit edge beside it
-  for (let i = 0; i < 150; i++) {
-    const l = 26 + 60 * r(), a = (r() - 0.5) * 12, b = (r() - 0.5) * 12, w = 1.4 + 3 * r();
-    mark(r() * S, r() * S, (x, y) => {
-      for (const [dx, colour, k] of [[1.6, 'rgba(236,232,224,.5)', 0.8], [0, 'rgba(58,52,46,.62)', 1]] as [number, string, number][]) {
-        c.strokeStyle = colour; c.lineWidth = w * k; c.lineCap = 'round';
-        c.beginPath(); c.moveTo(x + dx, y); c.bezierCurveTo(x + dx + a, y + l / 3, x + dx + b, y + (2 * l) / 3, x + dx + a * 0.4, y + l); c.stroke();
-      }
-    });
-  }
-  for (let i = 0; i < 46; i++) { const w = 3 + 10 * r(), h = 3 + 8 * r(); mark(r() * S, r() * S, (x, y) => { c.fillStyle = r() < 0.5 ? 'rgba(214,226,200,.4)' : 'rgba(120,138,98,.3)'; c.beginPath(); c.ellipse(x, y, w, h, 0, 0, 7); c.fill(); }); } // lichen
-}
-/** A palm trunk, ringed where old leaves fell. */
-function rings(c: CanvasRenderingContext2D, r: () => number) {
-  c.fillStyle = '#cfccc4'; c.fillRect(0, 0, S, S);
-  for (let i = 0; i < 500; i++) { const v = 120 + 120 * r(); c.fillStyle = `rgba(${v},${v},${v},.22)`; c.fillRect(r() * S, r() * S, 1 + 2 * r(), 8 + 22 * r()); }
-  for (let k = 0; k < 8; k++) { const y = (k + 0.5) * (S / 8); c.fillStyle = 'rgba(70,62,52,.5)'; c.fillRect(0, y, S, 4); c.fillStyle = 'rgba(245,242,232,.4)'; c.fillRect(0, y + 4, S, 3); }
-}
-
-let made: THREE.Texture | undefined;
-/** Shared by everything that grows. */
-export const leafSheet = () => (made ??= paint());
-function paint() {
-  const c = document.createElement('canvas');
-  c.width = c.height = N;
-  const g = c.getContext('2d')!;
+let made: Promise<THREE.Texture> | undefined;
+/** Shared by everything that grows. `lite` halves its size for phones and slow computers. */
+export const leafSheet = (lite = false) => (made ??= new THREE.ImageLoader().loadAsync(new URL('./bark.webp', import.meta.url).href).catch(() => null).then((scans) => paint(scans, lite ? 1 : 2)));
+function paint(scans: HTMLImageElement | null, sharp: number) {
+  const c = document.createElement('canvas'), N = (c.width = c.height = 4 * S * sharp), g = c.getContext('2d')!;
+  g.scale(sharp, sharp);
   for (let k = 0; k < 16; k++) {
     g.save(); g.beginPath(); g.rect((k % 4) * S, Math.floor(k / 4) * S, S, S); g.clip(); g.translate((k % 4) * S, Math.floor(k / 4) * S);
     const r = random(k * 977 + 5);
-    if (SPRAYS[k]) spray(g, SPRAYS[k], r); else if (k === CELL.FROND) frond(g, r); else if (k === CELL.NEEDLE) needles(g, r); else if (k === CELL.BARK) bark(g, r); else if (k === CELL.RINGS) rings(g, r);
+    if (SPRAYS[k]) spray(g, SPRAYS[k], r); else if (k === CELL.FROND) frond(g, r); else if (k === CELL.NEEDLE) needles(g, r);
+    else if (k === CELL.BARK || k === CELL.RINGS) {
+      // Neutral grey, coloured per species. Plain grey if the scans did not arrive
+      g.fillStyle = '#b0b0b0'; g.fillRect(0, 0, S, S);
+      if (scans) g.drawImage(scans, k === CELL.RINGS ? scans.width / 2 : 0, 0, scans.width / 2, scans.height, 0, 0, S, S);
+    }
     g.restore();
   }
   // Give clear pixels the colour of leaves, or smaller mip levels get pale edges
