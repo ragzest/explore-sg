@@ -35,6 +35,8 @@ export class Travel {
   private camYaw = 0; private pitch = 0; private roll = 0; private height = 0; private room = Infinity; private nextRoom = 0;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number } | null = null;
   private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number } | null = null;
+  /** The course knows which road the guided trip is on. */
+  private tracked = false;
   private note = ''; private noteFor = 0;
   private loading = false; private token = 0;
   private nextState = 0; private nextPrepare = 0;
@@ -162,6 +164,7 @@ export class Travel {
       this.guided = null;
       // Hand over with the same position and speed, on the course the craft is allowed on
       const { x, y, heading } = this.craft;
+      if (this.tracked) { this.push(); return; }
       void this.course?.place(x, y, heading).then((p) => { if (p && !this.guided && Math.hypot(p.x - this.craft.x, p.y - this.craft.y) > 12 && this.craft.speed < 0.5) this.jump(p); });
       this.push();
       return;
@@ -171,6 +174,7 @@ export class Travel {
     if (!here || from || board >= 0) { this.blendFrom(2.4); this.jump(p); }
     this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0 };
     if (this.guided.stop < 0) this.guided.stop = path.stops.length;
+    this.tracked = false;
     this.push();
   }
   pause(on = !this.guided?.paused) { if (this.guided) { this.guided.paused = on; this.push(); } }
@@ -206,6 +210,7 @@ export class Travel {
     c.side += (c.speed * turn - c.side) * k;
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
     c.x = q.x; c.y = q.y; c.heading = q.heading;
+    this.tracked = this.course?.track?.(q, q.level) ?? false;
     this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined, limitGuess: g.path.route.limitGuess };
   }
 
@@ -234,6 +239,8 @@ export class Travel {
     const front = g ? g.path.surface(g.s + half, this.host) : this.surface(c.x + s * half, c.y + o * half), back = g ? g.path.surface(g.s - half, this.host) : this.surface(c.x - s * half, c.y - o * half);
     const right = g ? 0 : this.surface(c.x + o * b.width, c.y - s * b.width), left = g ? 0 : this.surface(c.x - o * b.width, c.y + s * b.width);
     const k = 1 - Math.exp(-dt * 9), y = (front + back) / 2;
+    // A big step means the road under us has just loaded, so the camera goes along with it
+    if (Math.abs(y - this.height) > 6 && !this.blend) this.host.camera.position.y += y - this.height;
     this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (1 - Math.exp(-dt * 16));
     this.pitch += (Math.atan2(front - back, b.wheelbase) - this.pitch) * k;
     this.roll += (Math.atan2(left - right, b.width * 2) * (b.lean > 0 ? 0 : 1) + THREE.MathUtils.clamp(c.side * b.lean, -0.5, 0.5) - this.roll) * k;

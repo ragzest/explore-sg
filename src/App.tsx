@@ -31,7 +31,7 @@ export default function App() {
   const [index, setIndex] = useState<Index | null>(null), [ready, setReady] = useState(false), [error, setError] = useState('');
   const [search, setSearch] = useState<SearchIndex | null>(null), searching = useRef(false);
   const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>('day'), [hour, setHour] = useState(HOURS.day), [kind, setKind] = useState<DataKind>('year');
-  const [layers, setLayers] = useState(START), [pop, setPop] = useState<'' | 'layers' | 'places'>(''), [about, setAbout] = useState(false);
+  const [layers, setLayers] = useState(START), [hidden, setHidden] = useState<string[]>([]), [pop, setPop] = useState<'' | 'layers' | 'places'>(''), [about, setAbout] = useState(false);
   const [sel, setSel] = useState<Selection | null>(null), [status, setStatus] = useState<Status | null>(null), [hint, setHint] = useState(true);
   const [landing, setLanding] = useState(OPENING), [sky, setSky] = useState<Time>(skyNow), picked = useRef(false);
   const [trip, setTrip] = useState<TravelState | null>(null), tripRef = useRef<TravelState | null>(null);
@@ -66,7 +66,7 @@ export default function App() {
         building: (b) => { engine.current?.focusArea(null); setSel(b ? { type: 'building', b } : null); setHint(false); },
         label: (k, i) => goLabel(ix, k, i),
         status: setStatus, travel: setTrip,
-      }, { still, base: DATA });
+      }, { still, base: DATA, city: `${import.meta.env.BASE_URL}${__CITY__}/` });
       engine.current = e;
       if (still) (window as unknown as { sg: Engine }).sg = e;
       setIndex(ix);
@@ -195,7 +195,7 @@ export default function App() {
         </TravelHud>
       )}
       {trip?.mode === 'bus' && !trip.paused && index && engine.current && <BusPanel state={trip} engine={engine.current} index={index} base={DATA} />}
-      {pop === 'layers' && <LayersPanel on={layers} toggle={(l) => { const on = !layers[l]; setLayers({ ...layers, [l]: on }); engine.current?.setLayer(l, on); }} />}
+      {pop === 'layers' && <LayersPanel parts={engine.current?.city?.list.map((l) => l.m) ?? []} hidden={hidden} part={(id) => { const on = hidden.includes(id); setHidden(on ? hidden.filter((h) => h !== id) : [...hidden, id]); engine.current?.city?.show(id, on); }} on={layers} toggle={(l) => { const on = !layers[l]; setLayers({ ...layers, [l]: on }); engine.current?.setLayer(l, on); }} />}
       {pop === 'places' && index && <PlacesPanel index={index} pick={(i) => { goArea(index, i); setHint(false); if (innerWidth < 720) setPop(''); }} />}
       {mode === 'data' && !pop && <DataLegend kind={kind} setKind={(k) => { setKind(k); engine.current?.setData(k); }} />}
 
@@ -218,7 +218,7 @@ export default function App() {
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
         <button onClick={() => setAbout(true)}>About the data</button>
       </footer>
-      {about && index && <About index={index} close={() => setAbout(false)} />}
+      {about && index && <About index={index} parts={engine.current?.city?.list.map((l) => l.m) ?? []} close={() => setAbout(false)} />}
       {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
     </main>
     {landing && <Landing ready={ready} failed={!!error} time={sky} setTime={(t) => { picked.current = true; setSky(t); }} onEnter={enter} onGone={gone} />}

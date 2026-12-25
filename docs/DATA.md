@@ -18,6 +18,7 @@
 | [URA Master Plan 2025](https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view): land use, conserved buildings, landed housing areas, monuments | What an untagged building is, and which are shophouses | Singapore Open Data Licence | Same |
 | [HDB resale flat prices](https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view), 1990 to date | Flat model of each block (New Generation, Model A, Maisonette and so on) | Same | Same |
 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
+| City parts (station exits and so on) | One note each in [docs/city](city), sources in `public/city/<id>/manifest.json` | See each | See each |
 | [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
@@ -101,11 +102,13 @@ The browser gets a grid of distances to the nearest obstacle, always rounded dow
 
 ## Roads and paths to travel on
 
-`pipeline/nav.py` turns the OSM roads and paths in Overture into a network: 8,100 km open to cars and 14,700 km open to bicycles. It keeps one-way streets, access rules and names.
+`pipeline/nav.py` turns the OSM roads and paths in Overture into a network: 8,700 km open to cars and 14,600 km open to bicycles. It keeps one-way streets, access rules and names.
 
 - About a quarter of the pieces have a mapped speed limit. The app calls the rest a typical limit, which is a guess from the road class.
-- Tunnels are left out. Bicycles are kept off expressways.
-- The network is cut within 0.65 m of a building outline, so a road that really passes under a building ends there for now.
+- Tunnels longer than 800 m are left out. Shorter underpasses stay, so that roads connect, but they are drawn on the surface. Bicycles are kept off expressways.
+- The network is cut within 0.65 m of a building outline (1.2 m on service roads for cars), so a road that really passes under a building ends there for now. Small low outlines, under 150 m² and 8 m tall, do not close a public road: they stand where a footbridge or covered walkway crosses.
+
+`pipeline/tours.py` plans the guided routes over that network. `pipeline/tours.json` lists the places each one goes through, which are our choice. The way between them follows mapped roads, one-way streets included, and mapped paths.
 
 ## Coordinates
 
@@ -122,7 +125,9 @@ python pipeline/waters.py             # about 60 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
 python pipeline/bus.py                # about 75 s, independent of the other two
-python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars
+python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
+python pipeline/tours.py              # about 10 s, must follow nav.py: guided routes
+for f in pipeline/city/*.py; do python $f; done   # city parts, independent of the rest
 python -m pytest pipeline
 ```
 
