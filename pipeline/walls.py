@@ -1,55 +1,48 @@
-"""Paints the wall textures in public/textures. Usage: python pipeline/walls.py
+"""Makes the wall textures in public/textures. Usage: python pipeline/walls.py
 
-Made from noise like the street textures, so there is nothing to license. Each is grey, where 128 changes nothing:
-src/engine/walls.ts adds the colour and reads the slopes as relief.
+Render and brick are scans of real walls from Poly Haven (CC0). Granite is made from noise. Each picture holds three
+things, so that a wall costs one texture read: red and green are the slope along and up the wall, blue is how light the
+wall is, where half changes nothing. src/engine/walls.ts adds the colour.
 """
+import json
+import urllib.request
+
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 import textures
-from textures import noise, tiled
+from config import RAW
+from textures import noise
 
-N = textures.N = 512
-rng = textures.rng
+N = 512
+AGENT = {"User-Agent": "Mozilla/5.0 (map data pipeline)"}
 
 
-def save(name, grey):
+def save(name, slope, light):
+    """slope: along and up, from -1 to 1. light: 0 to 1, with .5 as the average."""
     path = textures.OUT / f"{name}.webp"
-    Image.fromarray(np.clip(grey, 0, 255).astype(np.uint8)).save(path, quality=80, method=6)
+    out = np.dstack([slope * .5 + .5, light]).clip(0, 1) * 255
+    Image.fromarray(out.astype(np.uint8)).save(path, quality=82, method=6)
     print(name, path.stat().st_size // 1000, "KB")
 
 
-def plaster():
-    """Painted cement render, 3 m across: trowel marks, pits, hairline cracks and repairs."""
-    img = Image.new("L", (N, N), 128)
-    d = ImageDraw.Draw(img)
-    for _ in range(9):
-        at = np.array([rng.uniform(0, N), rng.uniform(0, N)])
-        a, line = rng.uniform(0, 2 * np.pi), []
-        for _ in range(int(rng.uniform(8, 26))):
-            line.append(tuple(at))
-            a += rng.normal(0, .5)
-            at = at + 6 * np.array([np.cos(a), np.sin(a)])
-        tiled(d, line, 92, 1)
-    out = np.asarray(img.filter(ImageFilter.GaussianBlur(.5)), float)
-    pits = noise(2.2, n=N)
-    out = out + 7 * noise(1.3, n=N) + 4 * noise(9, 1.3, n=N) + 2.5 * noise(60, 1.5, n=N)
-    out[pits < -2.3] -= 26
-    save("plaster", out)
-
-
-def brick():
-    """Facing brick in stretcher bond, 2.4 m across and 32 courses high."""
-    rows, cols = 32, 10
-    yy, xx = np.mgrid[:N, :N]
-    ch, cw = N / rows, N / cols
-    row = (yy / ch).astype(int)
-    x = (xx + (row % 2) * cw / 2) % N
-    col = (x / cw).astype(int) % cols
-    gap = np.minimum(np.minimum(x % cw, cw - x % cw), np.minimum(yy % ch, ch - yy % ch))
-    out = 124 + rng.normal(0, 17, (rows, cols))[row, col] + 9 * noise(1.4, n=N) + 5 * noise(8, 1.3, n=N)
-    joint = np.exp(-((gap / 1.35) ** 2))
-    save("brick", out * (1 - joint) + (186 + 6 * noise(1.5, n=N)) * joint)
+def scan(name, asset, contrast):
+    """A photographed wall: its normal map, and its brightness without the slow changes that would show as a pattern."""
+    folder = RAW / "polyhaven"
+    folder.mkdir(parents=True, exist_ok=True)
+    maps = {}
+    for kind in ("Diffuse", "nor_gl"):
+        path = folder / f"{asset}_{kind}.jpg"
+        if not path.exists():
+            def get(url):
+                return urllib.request.urlopen(urllib.request.Request(url, headers=AGENT), timeout=60).read()
+            path.write_bytes(get(json.loads(get(f"https://api.polyhaven.com/files/{asset}"))[kind]["1k"]["jpg"]["url"]))
+        maps[kind] = Image.open(path)
+    grey = np.asarray(maps["Diffuse"].convert("L"), float) / 255
+    f = np.fft.fft2(grey)
+    y, x = np.meshgrid(*(np.fft.fftfreq(n) * n for n in grey.shape), indexing="ij")
+    slow = np.fft.ifft2(f * np.exp(-(x ** 2 + y ** 2) / 8)).real
+    save(name, np.asarray(maps["nor_gl"].convert("RGB"), float)[..., :2] / 127.5 - 1, .5 + (grey / slow - 1) * contrast)
 
 
 def granite():
@@ -59,9 +52,11 @@ def granite():
     out[a > .9] += 26
     out[b > 1.15] -= 38
     out[c > 1.7] -= 22
-    save("granite", np.asarray(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(.6)), float))
+    out = np.asarray(Image.fromarray(np.clip(out, 0, 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(.6)), float) / 255
+    save("granite", np.dstack([np.roll(out, 1, 1) - np.roll(out, -1, 1), np.roll(out, -1, 0) - np.roll(out, 1, 0)]) * .6, out)
 
 
 if __name__ == "__main__":
-    for paint in (plaster, brick, granite):
-        paint()
+    scan("plaster", "painted_plaster_wall", .8)
+    scan("brick", "factory_brick", .6)
+    granite()

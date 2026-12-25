@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { section } from '../city/rail/track';
+import * as THREE from 'three';
+import { buildTrack, detail, section } from '../city/rail/track';
 import { timetable } from '../city/rail/trains';
 import { parseContainer } from '../data/container';
 
@@ -55,5 +56,14 @@ describe('rail', () => {
     const top = (s: ReturnType<typeof section>) => Math.max(...s.flatMap((f) => [f[1], f[3]]));
     expect(top(section(2.9, 2.2, 10, 1 | 4))).toBeGreaterThan(0.9);
     expect(top(section(2.2, 2.2, 10, 4))).toBeLessThan(0);
+  });
+  it('draws less than two thirds of the track that is far away', () => {
+    let near = 0, far = 0;
+    for (const m of buildTrack(bin('track.bin'), new THREE.MeshBasicMaterial()).children as THREE.Mesh[]) {
+      const g = m.geometry, all = g.index!.count;
+      detail(m, true); near += g.drawRange.count; expect(g.drawRange.start + g.drawRange.count).toBe(all);
+      detail(m, false); far += g.drawRange.count; expect(g.drawRange.start).toBe(0); expect(g.drawRange.count).toBeLessThanOrEqual(all);
+    }
+    expect(far / near).toBeLessThan(0.66);
   });
 });

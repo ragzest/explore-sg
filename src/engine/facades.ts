@@ -142,6 +142,9 @@ const FRAG = /* glsl */ `
     // Which of the five designs in facades-city.ts
     float va = floor(vStyle.z / 51.2);
     if (cityStyle(st)) cityBays(st, cat, va, top, bw, fh, gh);
+    // No type on record and low: a kiosk, shelter, toilet or pump house rather than two floors of offices
+    bool hut = st == 0 && top < 8.6;
+    if (hut) fh = top;
     if (gh > top - 1.) gh = max(top - 1., 2.6);
     bool ground_ = y < gh;
     bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || (hdb && below > .5) || (st == 12 && cat != 13 && top < 32. && seed > .35) || (st == 6 && cat != 4));
@@ -149,7 +152,7 @@ const FRAG = /* glsl */ `
     float bays = max(1., floor(L / bw + .5)), w = L / bays, h = ground_ ? gh : fh;
     vec2 id = vec2(min(floor(u / w), bays - 1.), ground_ ? -1. : floor((y - gh) / fh)), p = vec2(u - id.x * w, ground_ ? y : y - gh - id.y * fh);
     float r = h21(id + seed * 311.), rc = h21(vec2(id.x, seed * 77.)), roomTop = top - (hdb || st == 5 ? 1.1 : .9);
-    bool fits = ground_ ? y > start : gh + (id.y + 1.) * fh < roomTop + .35 && gh + id.y * fh > start - .1;
+    bool fits = hut || (ground_ ? y > start : gh + (id.y + 1.) * fh < roomTop + .35 && gh + id.y * fh > start - .1);
 
     // ---------------- the opening in this bay
     vec4 box = vec4(0.); float depth = .15; int kind = 0;
@@ -188,6 +191,7 @@ const FRAG = /* glsl */ `
     else if (st == 16) { bool c = seed > .3 && mod(floor(dot(vWorldN.xz, vec2(3., 5.))), 2.) < 1.; kind = c ? CORRIDOR : WINDOW; box = c ? vec4(.2, 1.05, w - .2, 3.05) : vec4(.3, .95, w - .3, 2.7); depth = c ? 1.9 : .2; }
     else if (st == 17) { kind = WINDOW; box = vec4(w * .27, .5, w * .73, 3.2); depth = .3; }
     else if (st == 18) { kind = WINDOW; box = vec4(w * .15, .9, w * .85, 2.4); }
+    else if (hut) hutBay(seed, id, p, w, top, ink, px, kind, box, depth, wall);
     else if (st == 19 || st == 20) kind = 0;
     else { kind = WINDOW; box = vec4(w * .2, .9, w * .8, 2.3); }
     if (!fits || (L < 1.4 && kind != CURTAIN && kind != CORRIDOR)) kind = 0;
@@ -235,7 +239,11 @@ const FRAG = /* glsl */ `
         view = mix(view, mix(wall * .5, skyIn(reflect(V, vWorldN)), .3), span_ * .7); gGlow *= 1. - span_;
         view = mix(view, vec3(.55, .58, .60), clamp(pan + line(p.y, .9, .03, px) + line(p.y, 0., .05, px), 0., 1.) * .75);
       } else {
-        vec3 q; int face = enter(p, box, depth, q);
+        vec3 q; int face = enter(p, box, depth, q); float next = 0.;
+        // The five-foot way runs on past the pillars, in front of the neighbours
+        if (kind == SHOP && st == 10 && (face == 1 || face == 2) && q.z > .42 && q.y < 2.7) {
+          face = enter(p, box + vec4(-6. * w, 0., 6. * w, 0.), depth, q); next = floor(q.x / w);
+        }
         sun = sunny(q, box);
         ao = mix(1., .55, clamp(q.z / 1.4, 0., 1.));
         view = face == 3 ? mix(wall, vec3(.6), .4) : wall * .92;
@@ -279,8 +287,8 @@ const FRAG = /* glsl */ `
             bars = max(bars, max(line(q.y, 2.6, .04, px), line(q.y, box.w, .06, px)));
             view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f; view = mix(view, vec3(.16), bars); gGlow *= 1. - bars;
           } else if (kind == SHOP) {
-            vec2 g = q.xy; vec4 in_ = vec4(.0, .0, w, box.w); ao = 1.; sun *= .25;
-            float hs = h21(vec2(id.x, seed * 53. + 3.));
+            vec2 g = q.xy - vec2(next * w, 0.); vec4 in_ = vec4(.0, .0, w, box.w); ao = 1.; sun *= .25;
+            float hs = h21(vec2(id.x + next, seed * 53. + 3.));
             view = interior(g, in_, hs, TRADE[int(floor(hs * (st == 13 ? 15.99 : 31.99))) + (st == 13 ? 32 : 0)]);
             vec3 lampShop = view * mix(.55, 1.05, uNight); gGlow += lampShop; view *= .25;
             // Glass front: frames, a door, reflections
@@ -294,7 +302,7 @@ const FRAG = /* glsl */ `
             view = mix(view, metal, bars); gGlow *= 1. - bars; view = mix(view, vec3(.75, .6, .35), handle);
             if (st == 10 && fract(hs * 23.) < .2) { view = shut(g, fract(hs * 61.), px); gGlow = keepGlow; sun = sunny(q, box); ao = .8; }
           }
-        } else if (kind == SHOP && st == 10) { view = face == 3 ? mix(vec3(.55, .30, .24), vec3(.62, .58, .5), step(.5, fract(floor(q.x / .3) * .5 + floor(q.z / .3) * .5))) : wall * .8; gGlow += vec3(1., .8, .5) * view * .25 * uNight; }
+        } else if (kind == SHOP && st == 10) { view = face == 3 ? mix(vec3(.55, .30, .24), vec3(.62, .58, .5), step(.5, fract(floor(q.x / .3) * .5 + floor(q.z / .3) * .5))) : face < 3 ? pillar(q, wall, seed, px) : wall * .8; gGlow += vec3(1., .8, .5) * view * .25 * uNight; }
         if (kind == DECK) { view *= face == 4 ? .5 : 1.; }
         gGlow += vec3(1., .93, .78) * view * lampOn * (kind == DECK ? .35 : .75) * (face == 4 ? 1.4 : 1.);
         // Glass balustrade on private balconies
