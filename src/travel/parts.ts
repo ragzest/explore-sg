@@ -59,7 +59,7 @@ export function beam(width: number, length: number, colour = '#ffe6b0') {
     img.data.set([255, 255, 255, v * 255], (j * 64 + i) * 4);
   }
   x.putImageData(img, 0, 0);
-  const o = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: colour, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-  o.renderOrder = 1; o.position.set(0, 0.04, -length / 2);
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: colour, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -60, blending: THREE.AdditiveBlending, opacity: 0 }));
+  o.renderOrder = 1; o.position.set(0, 0.07, -length / 2);
   return o;
 }

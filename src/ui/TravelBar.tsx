@@ -97,7 +97,7 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
       )}
       {message && <p className={`panel say ${state.warning ? 'warn' : ''}`} role="status">{message}</p>}
       <div className="panel tools" role="group" aria-label={`${mode.name} controls`}>
-        {mode.routes && (r ? <button className="text" onClick={() => t.follow(null)}>Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => setOpen(!open)}><Icon name="route" />Routes</button>)}
+        {mode.routes && (r && !mode.fixed ? <button className="text" title="Leave the route" aria-label="Explore freely" onClick={() => t.follow(null)}><Icon name="close" />Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => setOpen(!open)}><Icon name="route" />Routes</button>)}
         {r && tool(r.paused ? 'play' : 'pause', r.paused ? 'Continue the route' : 'Wait here', 'P', () => t.pause())}
         {tool('eye', state.view === 'first' ? 'View from behind' : 'View from the seat', 'C', () => t.setView(state.view === 'first' ? 'third' : 'first'), state.view === 'first')}
         {tool(state.sound ? 'sound' : 'mute', state.sound ? 'Turn sound off' : 'Turn sound on', 'N', () => t.setSound(!state.sound))}
@@ -105,11 +105,13 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
       </div>
       <div className={`speed ${over ? 'over' : ''}`}><b>{kmh}</b> km/h{state.limit ? <small>{state.limitGuess ? 'typical limit' : 'limit'} {Math.round(state.limit * 3.6)}</small> : null}</div>
       {!coarse && help < 2 && (
-        <p className="keys-hint">{help === 0
+        <p className="keys-hint">{help === 0 && mode.fixed
+          ? <><Key k="drag" /> look around <Key k="C" /> your own eyes <Key k="P" /> wait here <Key k="G" /> other lines</>
+          : help === 0
           ? <><Key k="W" /> go <Key k="A" /><Key k="D" /> steer <Key k="S" /> brake <Key k="drag" /> look around</>
-          : <><Key k="C" /> your own eyes {mode.sound && <><Key k="B" /> {mode.id === 'bicycle' ? 'bell' : 'horn'} </>}<Key k="T" /> turn round <Key k="Esc" /> menu</>}</p>
+          : <><Key k="C" /> your own eyes {mode.sound && <><Key k="B" /> {mode.horn ?? 'horn'} </>}{!mode.fixed && <><Key k="T" /> turn round </>}<Key k="Esc" /> menu</>}</p>
       )}
-      {coarse && (
+      {coarse && !mode.fixed && (
         <div className="pads">
           <div><button className="panel" aria-label="Steer left" {...hold('left')}><Icon name="left" size={26} /></button><button className="panel" aria-label="Steer right" {...hold('right')}><Icon name="right" size={26} /></button></div>
           <div><button className="panel" aria-label="Brake" {...hold('down')}><Icon name="down" size={26} /></button><button className="panel" aria-label="Go" {...hold('up')}><Icon name="up" size={26} /></button></div>
@@ -122,7 +124,7 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
 function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, children }: Pick<HudProps, 'state' | 'engine' | 'hour' | 'setHour' | 'leave' | 'children'> & { mode: TravelMode; photo(): void; routes?: () => void }) {
   const t = engine.travel, go = useRef<HTMLButtonElement>(null), back = (f?: () => void) => () => { t.setMenu(false); f?.(); };
   useEffect(() => { go.current?.focus({ preventScroll: true }); }, []);
-  const verb = ({ bicycle: 'Ride on', car: 'Drive on', bus: 'Ride on', boat: 'Sail on' } as Record<string, string>)[mode.id] ?? 'Carry on';
+  const verb = ({ bicycle: 'Ride on', scooter: 'Ride on', car: 'Drive on', bus: 'Ride on', boat: 'Sail on', cablecar: 'Ride on' } as Record<string, string>)[mode.id] ?? 'Carry on';
   const items: [string, string, () => void][] = [
     ['Back to the map', 'M', leave],
     ...(routes ? [['Guided routes', 'G', routes] as [string, string, () => void]] : []),
@@ -132,8 +134,8 @@ function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, c
     [state.sound ? 'Sound off' : 'Sound on', 'N', () => t.setSound(!state.sound)],
   ];
   const keys: [string[], string][] = [
-    [['W', '↑'], 'go'], [['A', 'D', '←', '→'], 'steer'], [['S', 'Space'], 'brake, then back up'], ...(mode.body.sprint ? [[['Shift'], 'go faster'] as [string[], string]] : []),
-    [['drag'], 'look around'], [['scroll'], 'closer or further'], ...(mode.sound ? [[['B'], mode.id === 'bicycle' ? 'bell' : 'horn'] as [string[], string]] : []), [['T'], 'turn round'], [MODES.map((_, i) => String(i + 1)), MODES.map((m) => m.name.toLowerCase()).join(', ')],
+    ...(mode.fixed ? [[['P'], 'wait here'], [['G'], 'other lines']] as [string[], string][] : [[['W', '↑'], 'go'], [['A', 'D', '←', '→'], 'steer'], [['S', 'Space'], 'brake, then back up']] as [string[], string][]), ...(mode.body.sprint ? [[['Shift'], 'go faster'] as [string[], string]] : []),
+    [['drag'], 'look around'], [['scroll'], 'closer or further'], ...(mode.sound ? [[['B'], mode.horn ?? 'horn'] as [string[], string]] : []), ...(mode.fixed ? [] : [[['T'], 'turn round'] as [string[], string]]), [MODES.map((_, i) => String(i + 1)), MODES.map((m) => m.name.toLowerCase()).join(', ')],
   ];
   return (
     <div className="pause" role="dialog" aria-modal="true" aria-label="Paused">

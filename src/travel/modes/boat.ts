@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Waters, type BoatKind } from '../../data/waters';
+import { between, others } from '../fleet';
 import { wrap } from '../path';
 import { hiss, noise, outdoors } from '../sounds';
 import type { Context, Course, Eyes, Model, Motion, Move, Pose, Route, Sound, TravelMode } from '../types';
@@ -25,6 +26,9 @@ function board(w: Waters, area: number, x: number, y: number) {
   now.kind = w.meta.areas[area].id === 'sea' && x > 13000 && x < 19500 && y > 2500 && y < 6500 ? 'bumboat' : w.meta.areas[area].boat;
   Object.assign(eyes, KIND[now.kind].eyes);
 }
+
+/** Size of the boat the user is in. */
+export const aboard = () => HULLS[now.kind];
 
 /** Two crossing swells, in metres. Small behind the barrage and in reservoirs, larger at sea. */
 export function swell(x: number, y: number, t: number, size: number) {
@@ -66,6 +70,12 @@ export class WaterCourse implements Course {
     const w = ready;
     if (!w) return { x: from.x, y: from.y, hit: 0 };
     const p = w.settle(now.area, from, to, HULLS[now.kind]), name = w.name(now.area, p.x, p.y);
+    // Never through another boat. Moving apart is always allowed, so nobody gets stuck
+    const me = { x: p.x, y: p.y, heading: to.heading }, hull = HULLS[now.kind];
+    for (const o of others) {
+      const gap = between(me, hull, o, o.hull);
+      if (gap < 0 && gap < between(from, hull, o, o.hull)) return { x: from.x, y: from.y, hit: Math.max(0.01, Math.hypot(from.x - to.x, from.y - to.y)), along: o.heading, name, warning: 'Another boat, keep clear' };
+    }
     if (!p.bank) { this.near = ''; return { x: p.x, y: p.y, hit: 0, name }; }
     const left = Math.atan2(p.bank.y, -p.bank.x), along = Math.cos(left - to.heading) > 0 ? left : wrap(left + Math.PI);
     // Look past the hull for the reason, because the map keeps a boat's width away from it

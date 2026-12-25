@@ -15,11 +15,13 @@ export function hiss(a: AudioContext, out: AudioNode, type: BiquadFilterType, fr
   n.connect(f).connect(g).connect(out); n.start();
   return { set(gain: number, frequency = freq) { g.gain.setTargetAtTime(gain, a.currentTime, 0.1); f.frequency.setTargetAtTime(frequency, a.currentTime, 0.1); }, stop() { n.stop(); } };
 }
-/** Birds by day, crickets by night. */
+/** Set while src/city plays the real surroundings, so birds are not heard twice. */
+export const surroundings = { on: false };
+/** Birds by day, crickets by night. A stand-in for when the surroundings are not playing. */
 export function outdoors(a: AudioContext, out: AudioNode) {
   let next = a.currentTime + 2;
   return (m: Motion) => {
-    if (a.currentTime < next || a.state !== 'running') return;
+    if (surroundings.on || a.currentTime < next || a.state !== 'running') return;
     const night = m.night > 0.5, t = a.currentTime + 0.05, g = a.createGain(), o = a.createOscillator(), pan = a.createStereoPanner();
     pan.pan.value = Math.random() * 1.6 - 0.8; o.type = 'sine';
     o.connect(g).connect(pan).connect(out); g.gain.value = 0;
@@ -80,5 +82,23 @@ export function cycleSound(a: AudioContext, out: AudioNode): Sound {
     },
     horn() { for (const [d, f] of [[0, 2350], [0.13, 2350]]) for (const k of [1, 2.76]) tone(a, out, 'sine', f * k, a.currentTime + d, 0.9, 0.09 / k, true); },
     stop() { wind.stop(); tyres.stop(); },
+  };
+}
+
+/** The whine of a small electric motor over the sounds of a bicycle. */
+export function scooterSound(a: AudioContext, out: AudioNode): Sound {
+  const ride = cycleSound(a, out), o = a.createOscillator(), o2 = a.createOscillator(), g = a.createGain(), g2 = a.createGain();
+  o.type = 'triangle'; o2.type = 'sine'; g.gain.value = g2.gain.value = 0;
+  o.connect(g).connect(out); o2.connect(g2).connect(out); o.start(); o2.start();
+  return {
+    update(m) {
+      const v = Math.abs(m.speed), t = a.currentTime, on = Math.min(1, v / 1.5);
+      // The motor never freewheels, so the ticking of a bicycle is left out
+      ride.update({ ...m, throttle: 1 });
+      o.frequency.setTargetAtTime(120 + v * 62, t, 0.08); o2.frequency.setTargetAtTime(480 + v * 190, t, 0.08);
+      g.gain.setTargetAtTime(on * (0.012 + 0.026 * m.throttle), t, 0.1); g2.gain.setTargetAtTime(on * (0.002 + 0.006 * m.throttle), t, 0.1);
+    },
+    horn: () => ride.horn?.(),
+    stop() { ride.stop(); o.stop(); o2.stop(); },
   };
 }

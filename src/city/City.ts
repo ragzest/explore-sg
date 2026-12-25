@@ -3,6 +3,7 @@ import { loadContainer } from '../data/container';
 import type { Index, Sections } from '../data/schema';
 import { U } from '../engine/materials';
 import { TILE, unpack, wanted } from './blocks';
+import type { Context, Pose } from '../travel/types';
 import type { City, Manifest, Open, Part, Spot, Stock } from './types';
 
 /** Every folder here with an index.ts is a part. Nothing else has to be edited to add one. */
@@ -11,7 +12,7 @@ const REACH = [900];
 
 interface Block { object: THREE.Object3D | null; lod: number }
 interface Live { m: Manifest; on: boolean; root: THREE.Group; part?: Part; failed?: boolean; has: Set<string>; tiles: Map<string, Promise<{ s: Sections; blocks: Map<string, Spot[]> }>>; blocks: Map<string, Block>; busy: Set<string>; settled: boolean }
-interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; night(): number; redraw(): void }
+interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void }
 
 /** Fetches what each part says about itself. A part that is broken is left out, and the city goes on without it. */
 export async function manifests(base = '/city/'): Promise<Manifest[]> {
@@ -31,6 +32,8 @@ export class Parts {
   private lift = 0;
   private next = 0;
   private eye = new THREE.Vector3();
+  private look = new THREE.Vector3();
+  private facing = 0;
   private dead = false;
 
   constructor(private h: Host, list: Manifest[], private base = '/city/') {
@@ -40,10 +43,11 @@ export class Parts {
 
   private async open(l: Live) {
     try {
-      const h = this.h, url = (p: string) => new URL(`${this.base}${l.m.id}/${p}`, location.href).href, eye = this.eye;
+      const h = this.h, facing = () => this.facing, url = (p: string) => new URL(`${this.base}${l.m.id}/${p}`, location.href).href, eye = this.eye;
       const city: City = {
         index: h.index, lite: h.lite, eye, url, load: (p) => loadContainer(url(p)), ground: h.ground,
-        get riding() { return h.riding(); }, get night() { return h.night(); },
+        roads: h.roads, get focus() { return h.focus(); }, get rider() { return h.rider(); },
+        get riding() { return h.riding(); }, get night() { return h.night(); }, get facing() { return facing(); }, get speaker() { return h.speaker(); },
         stand: (o, x, y) => { this.standing.set(o, [x, y]); o.position.set(x, h.ground(x, y), -y); return o; },
       };
       const part = await (await CODE[`./${l.m.id}/index.ts`]()).default(city);
@@ -98,6 +102,8 @@ export class Parts {
 
   update(camera: THREE.Camera, dt: number, now: number) {
     const lift = U.uLift.value, eye = this.eye.copy(camera.position);
+    camera.getWorldDirection(this.look);
+    this.facing = Math.atan2(this.look.x, -this.look.z);
     if (lift !== this.lift) { this.lift = lift; for (const [o, [x, y]] of this.standing) o.position.y = this.h.ground(x, y); }
     U.uEye.value.copy(eye);
     for (const l of this.list) if (l.on && !l.failed && l.part?.tick) try { l.part.tick(dt, U.uTime.value); } catch (e) { this.fail(l, e); }

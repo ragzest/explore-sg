@@ -103,6 +103,9 @@ export interface Model {
 }
 export interface Sound { update(m: Motion): void; horn?(): void; stop(): void }
 
+/** Where sound goes. The same object for as long as the page has one AudioContext. */
+export interface Speaker { readonly audio: AudioContext; readonly out: AudioNode }
+
 export type View = 'third' | 'first';
 export interface Eyes {
   /** Third person: metres behind, metres up, and how far ahead of the craft to look. */
@@ -127,6 +130,10 @@ export interface TravelMode {
   id: string; name: string;
   /** Key in src/ui/icons.tsx. */
   icon: string;
+  /** What B sounds, for the key hints. 'horn' when left out. */
+  horn?: string;
+  /** Always on a route, such as a cable car, so there is no exploring freely. */
+  fixed?: boolean;
   body: Body; eyes: Eyes;
   /** Where to begin when the camera is too far out to mean one place. */
   home: Pose;

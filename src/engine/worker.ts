@@ -3,13 +3,15 @@ import { loadContainer } from '../data/container';
 import type { BuildingMeta, Sections } from '../data/schema';
 import { cut } from '../city/cut';
 import { Decks } from './decks';
+import { buildRoadside } from './roadside';
+import { buildStreets } from './streets';
 import { FOLLOW, Terrain } from './terrain';
-import { chunks, ground, packedLines, polygons, ribbons, type Line } from './geometry';
+import { chunks, ground, packedLines, ribbons, type Mesh } from './geometry';
 import { blockNumbers, extrude } from './solids';
 
-export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile'; url: string; x: number; y: number });
+export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
 
-let terrain: Promise<Terrain>;
+let terrain: Promise<Terrain>, flyovers: Promise<Decks>;
 /** Points inside buildings that a city part draws instead, as x, y pairs in scene metres. */
 let cuts: number[] = [];
 const cutsNear = (x: number, y: number, reach: number) => { const out: number[] = []; for (let i = 0; i < cuts.length; i += 2) if (Math.abs(cuts[i] - x) < reach && Math.abs(cuts[i + 1] - y) < reach) out.push(cuts[i], cuts[i + 1]); return out; };
@@ -26,15 +28,9 @@ const roadLines = (s: Sections, scale: number) =>
 async function overview(job: Extract<Job, { type: 'overview' }>) {
   cuts = job.cuts;
   terrain = loadContainer(job.terrain).then((t) => new Terrain(t));
-  const [s, land, network, deck] = await Promise.all([loadContainer(job.url), terrain, loadContainer(job.roads), loadContainer(job.decks)]);
-  const decks = new Decks(deck), at = (x: number, y: number) => land.at(x, y);
-  const shore: Line[] = [];
-  for (const { i, flat, ends } of polygons(s, 'a', 1)) {
-    if (s.a_kind[i] > 1) continue;
-    const ring = flat.slice(0, ends[0] * 2);
-    ring.push(ring[0], ring[1]);
-    shore.push({ xy: ring, cls: 0, half: 1, closed: true });
-  }
+  flyovers = loadContainer(job.decks).then((d) => new Decks(d));
+  const [s, land, network, decks] = await Promise.all([loadContainer(job.url), terrain, loadContainer(job.roads), flyovers]);
+  const at = (x: number, y: number) => land.at(x, y);
   const groundMesh = ground(s, 1, land), roads = ribbons([...roadLines(network, 1), ...decks.lines()].sort((a, b) => b.cls - a.cls), FOLLOW), { body, top } = decks.build(at);
   const rail = packedLines(s, 'r', 1, (i) => ({ cls: s.r_line[i], half: 1.6, y: s.r_up[i] ? 9.4 : 0 }));
   const lists: number[][] = job.tiles.map(() => []);
@@ -46,7 +42,7 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
     return lists[t].length ? extrude(cut(split[t], 1, cutsNear(ox, oy, job.tileSize)), 1, false, [], undefined, ox, oy, (x, y) => land.at(x + ox, y + oy)) : null;
   });
   const surface = land.surface();
-  return { ground: groundMesh, groundChunks: chunks(groundMesh, 6000), surfaceChunks: chunks(surface, 6000), shore: ribbons(shore), roads, deck: body, deckChunks: chunks(body, 3000), deckTop: top, deckTopChunks: chunks(top, 3000), surface, rail: ribbons(rail, FOLLOW), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
+  return { ground: groundMesh, groundChunks: chunks(groundMesh, 6000), surfaceChunks: chunks(surface, 6000), roads, deck: body, deckChunks: chunks(body, 3000), deckTop: top, deckTopChunks: chunks(top, 3000), surface, rail: ribbons(rail, FOLLOW), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
 }
 
 function splitByTile(s: Sections, n: number): Sections[] {
@@ -70,7 +66,7 @@ function splitByTile(s: Sections, n: number): Sections[] {
   }));
 }
 
-async function tile({ url, x: ox, y: oy }: Extract<Job, { type: 'tile' }>) {
+async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number }>) {
   const [whole, meta, land] = await Promise.all([loadContainer(`${url}.bin`), fetch(`${url}.json`).then((r) => r.json() as Promise<BuildingMeta[]>), terrain]);
   const s = cut(whole, 0.1, cutsNear(ox, oy, 1500).map((v, i) => v - (i % 2 ? oy : ox)));
   const lay = (x: number, y: number) => land.at(x + ox, y + oy);
@@ -82,13 +78,22 @@ async function tile({ url, x: ox, y: oy }: Extract<Job, { type: 'tile' }>) {
   };
 }
 
+async function streets({ url, x, y }: Extract<Job, { url: string; x: number }>) {
+  const [s, r, land, decks] = await Promise.all([loadContainer(url), loadContainer(url.replace('/streets/', '/roadside/')), terrain, flyovers]);
+  const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y);
+  // Squares of half a kilometre, so what is out of view or too fine to see from there is skipped
+  const cut = (m: Mesh) => ({ mesh: m, parts: m.index.length ? chunks(m, 500) : [] });
+  return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
+}
+
 export type OverviewData = Awaited<ReturnType<typeof overview>>;
+export type StreetTile = Awaited<ReturnType<typeof streets>>;
 export type TileData = Awaited<ReturnType<typeof tile>>;
 
 self.onmessage = async (e: MessageEvent<Job>) => {
   const job = e.data;
   try {
-    const data = job.type === 'overview' ? await overview(job) : await tile(job);
+    const data = job.type === 'overview' ? await overview(job) : job.type === 'tile' ? await tile(job) : await streets(job);
     (self as unknown as DedicatedWorkerGlobalScope).postMessage({ id: job.id, data }, buffers(data));
   } catch (err) {
     self.postMessage({ id: job.id, error: String(err) });

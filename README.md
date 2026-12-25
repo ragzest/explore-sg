@@ -1,6 +1,6 @@
 # Explore SG
 
-Singapore as an interactive 3D miniature, in the browser. 245,000 buildings on their real footprints, HDB blocks with their numbers painted on, the MRT network, reservoirs, parks and a dozen hand-made landmarks. Built from open data.
+Singapore as an interactive 3D miniature, in the browser. 245,000 buildings on their real footprints, HDB blocks with their numbers painted on, the MRT network, reservoirs, parks and over thirty landmarks. Built from open data.
 
 ## Run it
 
@@ -26,7 +26,7 @@ Import the repository at [vercel.com/new](https://vercel.com/new). `vercel.json`
 
 Drag to move, scroll to zoom, right-drag to turn, double-click to go closer. Press `/` to search. Click any building for its details.
 
-Pick **Bicycle** or **Car** on the left to travel at street level. Arrow keys or WASD move, `C` changes between the seat and the view from behind, `T` turns round, `H` sounds the bell or horn, `Shift` goes faster on the bicycle, `Esc` opens the menu with the time of day, and `M` goes back to the map.
+Pick **Bicycle**, **Electric scooter** or **Car** on the left to travel at street level. Arrow keys or WASD move, `C` changes between the seat and the view from behind, `T` turns round, `B` sounds the bell or horn, `Shift` goes faster on the bicycle, `Esc` opens the menu with the time of day, and `M` goes back to the map. **Cable car** is a ride rather than a drive: it follows the real Mount Faber and Sentosa lines, and `G` changes line.
 
 ## More
 

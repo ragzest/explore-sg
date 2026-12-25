@@ -17,7 +17,7 @@ import shapely.geometry
 from rasterio.transform import from_origin
 
 from build import build_land, load, name_of, project
-from config import BOAT_AREAS, BOAT_PLACES, BOAT_PROHIBITED, BOAT_ROUTES, OUT, RAW
+from config import BOAT_ANCHORAGES, BOAT_AREAS, BOAT_PLACES, BOAT_PROHIBITED, BOAT_ROUTES, BOAT_SHIPS, OUT, RAW
 from container import pack, unpack
 
 STEP = 0.5          # metres per unit of stored clearance
@@ -83,7 +83,7 @@ class Sources:
 
 
 # Why a boat has to stop. Keep in step with WHY in src/data/waters.ts
-SOLID, TOO_SHALLOW, PROHIBITED, BORDER = 1, 2, 3, 4
+SOLID, TOO_SHALLOW, PROHIBITED, BORDER, SHIP = 1, 2, 3, 4, 5
 
 
 def coarse_labels(g, n, shapes):
@@ -242,8 +242,74 @@ def smooth(grid, p, room, step):
     return p
 
 
+def hull_of(s):
+    """Outline of a ship at anchor, as a rounded bar."""
+    half, beam = BOAT_SHIPS[s["kind"]]
+    d = np.array([np.sin(s["heading"]), np.cos(s["heading"])]) * (half - beam) * s["size"]
+    at = np.array([s["x"], s["y"]])
+    return shapely.LineString([at - d, at + d]).buffer(beam * s["size"])
+
+
+def anchor(g, ferries):
+    """Ships at anchor, spread over the anchorages in deep, open water and away from every ferry line. They all lie to the
+    tide, which runs along the strait. The anchorages are real, the ships are not."""
+    r, out, lanes = np.random.default_rng(65), [], union([q for _, q in ferries]).buffer(120)
+    shapely.prepare(lanes)
+    for code, name, lon, lat, radius, count, kinds in BOAT_ANCHORAGES:
+        (cx, cy), = shapely.get_coordinates(project(np.array([shapely.Point(lon, lat)])))
+        placed = 0
+        for _ in range(4000):
+            if placed == count:
+                break
+            a, d = r.uniform(0, 2 * np.pi), radius * np.sqrt(r.uniform())
+            s = dict(kind=str(r.choice(kinds)), x=round(cx + d * np.sin(a)), y=round(cy + d * np.cos(a)),
+                     heading=round(float(1.22 + r.normal(0, .07)), 3), size=round(float(r.uniform(.8, 1.08)), 2))
+            hull = hull_of(s)
+            if any(np.hypot(s["x"] - o["x"], s["y"] - o["y"]) < 330 + 60 * (o["kind"] != "bunker") for o in out) or lanes.intersects(hull):
+                continue
+            if g.at(resample(shapely.get_coordinates(hull.exterior), 20)).min() < 60:
+                continue
+            out.append(s)
+            placed += 1
+        print(code, name, placed, "ships", flush=True)
+    return out
+
+
+def lane(g, route):
+    """The round trip that other boats sail along a guided route. They keep to starboard, so they pass each other and the
+    traveller port to port, and they turn back where the water gets too narrow for that."""
+    beam, off = (1.9, 5.5) if route["boat"] == "bumboat" else (2.8, 14)
+    p = resample(np.array(route["line"], float).reshape(-1, 2) / 2, 6)
+    t = ndi.gaussian_filter1d(np.gradient(p, axis=0), 2, axis=0)
+    t /= np.hypot(*t.T)[:, None]
+    right, out = np.column_stack([t[:, 1], -t[:, 0]]), np.zeros(len(p))
+    for d in np.arange(beam, off + .1, .3):   # as far to the side as the water allows both ways
+        fits = np.minimum(g.at(p + right * d), g.at(p - right * d)) >= beam + .3
+        out[fits & (out > d - .5) | fits & (d == beam)] = d
+    label, n = ndi.label(out > 0)
+    run = label == max(range(1, n + 1), key=lambda k: (label == k).sum())
+    p, right = p[run], right[run]
+    out = out[run]
+    closed = np.hypot(*(p[0] - p[-1])) < 60
+    for _ in range(40):                       # draw in the bends that cut a corner
+        d = ndi.minimum_filter1d(out, 9)[:, None]
+        sides = [p + right * d] if closed else [p + right * d, p - right * d]
+        bad = np.zeros(len(p), bool)
+        for q in sides:
+            for f in np.arange(0, 1, .15):
+                bad[:-1] |= g.at(q[:-1] * (1 - f) + q[1:] * f) < beam + .2
+        if not bad.any():
+            break
+        out[ndi.binary_dilation(bad, iterations=5)] *= .85
+    line = sides[0] if closed else np.vstack([sides[0], sides[1][::-1]])
+    line = np.vstack([line, line[:1]])
+    if g.at(resample(line, 1)).min() < beam:
+        raise RuntimeError(f"lane {route['id']} leaves the water")
+    return dict(id=route["id"], boat=route["boat"], line=np.rint(line * 10).astype(int).ravel().tolist())
+
+
 def build_grids(src):
-    grids, areas, sections = {}, [], {}
+    grids, areas, sections, ships = {}, [], {}, []
     for a in BOAT_AREAS:
         box = a["box"]
         frame = shapely.box(*box)
@@ -262,6 +328,11 @@ def build_grids(src):
                 water = water.buffer(.5).intersection(src.activity.buffer(40))
             blocked, why = [src.built.intersection(frame)], []
         g = Grid(box, a["cell"]).fill(water, blocked, a["seeds"])
+        if a["id"] == "sea":
+            ships = anchor(g, src.ferries)
+            hulls = [hull_of(s) for s in ships]
+            g.fill(water, blocked + hulls, a["seeds"])
+            why.append((SHIP, union(hulls).buffer(60)))
         km2 = round(float((g.m > 0).sum()) * a["cell"] ** 2 / 1e6, 2)
         grids[a["id"]] = g
         units = np.rint(g.m / STEP).astype(int)
@@ -274,7 +345,7 @@ def build_grids(src):
         areas.append(dict(id=a["id"], name=a["name"], boat=a["boat"], x0=g.x0, y1=g.y1, cell=g.cell, w=g.w, h=g.h, km2=km2, names=names))
         print(a["id"], g.w, g.h, km2, "km2", flush=True)
 
-    return grids, areas, sections
+    return grids, areas, sections, ships
 
 
 def plan(src, grids):
@@ -315,9 +386,10 @@ def plan(src, grids):
 
 def main():
     src = Sources()
-    grids, areas, sections = build_grids(src)
+    grids, areas, sections, ships = build_grids(src)
     places, routes = plan(src, grids)
-    (OUT / "waters.json").write_text(json.dumps(dict(step=STEP, areas=areas, places=places, routes=routes), separators=(",", ":")))
+    lanes = [lane(grids[r["area"]], r) for r in routes if r["id"] != "raffles"]
+    (OUT / "waters.json").write_text(json.dumps(dict(step=STEP, areas=areas, places=places, routes=routes, ships=ships, lanes=lanes), separators=(",", ":")))
     (OUT / "waters.bin").write_bytes(pack(sections))
     print("waters.bin", (OUT / "waters.bin").stat().st_size // 1000, "KB")
 

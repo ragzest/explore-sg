@@ -30,7 +30,15 @@ GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_proper
        "resale_2017.csv": "d_8b84c4ee58e3cfc0ece0d773c8ca6abc",
        "national_map_polygon.geojson": "d_29f066d67df3eae91df8a42f443863c8",
        "coastal_habitat.geojson": "d_18bcfe0a1b8c77f9b4493cef72ffd717",      # NParks, 2018 survey
-       "activity_waterbody.geojson": "d_d9d92f27221a3572202e0c167488e1f8"}   # URA
+       "activity_waterbody.geojson": "d_d9d92f27221a3572202e0c167488e1f8",
+       "lta_lane.geojson": "d_fa71cc0c433275f4d2b0133358cc4fbf",
+       "lta_arrow.geojson": "d_2771fb949ceea676dd3eecade3830c5b",
+       "lta_signal.geojson": "d_44cc2bba6131f9057fb92f367eba69ed",
+       "lta_cycling.geojson": "d_8f468b25193f64be8a16fa7d8f60f553",
+       "lta_lamp.geojson": "d_ca109de3e83efdd9a10bc5f3dda70a98",
+       "lta_sign.geojson": "d_bbf0132c7290d6838f82003972d933d5",
+       "lta_word.geojson": "d_dfd0b6e8d5e82643d8278690e576a523",
+       "lta_guardrail.geojson": "d_b4d95c3f6955fa8ddbd81682049512e2"}   # URA
 
 # Copernicus GLO-30 surface heights, one file per degree of longitude
 DEM_URL = "https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"

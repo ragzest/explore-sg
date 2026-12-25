@@ -8,7 +8,7 @@ export const HDB_CATS = [1, 2, 3];
 /** How each height was derived. Index 0 to 2 come from records, the rest are estimates. */
 export const HEIGHT_SOURCES = [
   'From HDB storey count', 'Mapped in OpenStreetMap', 'From mapped storey count',
-  'Estimated from similar buildings nearby', 'Estimated from building type', 'Estimated from satellite images, 2023',
+  'Estimated from similar buildings nearby', 'Estimated from building type', 'Estimated from satellite images, 2023', 'Published figure for this building',
 ] as const;
 
 /** Which facade and roof a building gets. Ids shared with pipeline/styles.py. */
@@ -32,7 +32,7 @@ export const lineOfCode = (code: string) => CODE_LINE[code.slice(0, 2)] ?? (/^S\
 export interface BuildingMeta { n?: string; o?: string; b?: string; s?: string; y?: number; u?: number; p?: string; /** commonest HDB flat model in resale records */ f?: string }
 export interface Area { name: string; x: number; y: number; km2: number; blocks: number; homes: number; year: number; outline: number[] }
 export interface Station { name: string; codes: string[]; x: number; y: number; open: boolean }
-export interface Landmark { id: string; name: string; note: string; height: number; x: number; y: number; shapes: { h: number; ring: number[] }[]; path?: [number, number][] }
+export interface Landmark { id: string; name: string; note: string; height: number; x: number; y: number; shapes: { h: number; ring: number[] }[]; /** The real building still stands in the tiles. */ kept?: 1; /** Unit vector (east, north) to the street the front faces. */ front?: [number, number]; path?: [number, number][] }
 export interface Index {
   tileSize: number; origin: [number, number]; tiles: [number, number, number, number][]; areas: Area[]; stations: Station[];
   landmarks: Landmark[]; buildings: number; built: string; overture: string; hdb: string;

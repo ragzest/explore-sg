@@ -11,11 +11,13 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Cleaning, matching, tiling | `pipeline/build.py`, rules in `heights.py`, settings in `config.py` |
 | Terrain | `pipeline/terrain.py`, then `src/engine/terrain.ts` |
 | Flyovers and bridges | `pipeline/roads.py`, `pipeline/decks.py`, then `src/engine/decks.ts` |
+| Street surfaces | `pipeline/streets.py`, `textures.py`, then `src/engine/streets.ts`, `street-layer.ts`; see [STREETS.md](STREETS.md) |
+| Lamps, lights, signs | `pipeline/roadside.py`, then `src/engine/roadside.ts`, `roadside-layer.ts`; see [STREETS.md](STREETS.md) |
 | Navigable water and boat routes | `pipeline/waters.py`, then `src/data/waters.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
 | Building facades | `src/engine/facades.ts`, shop signs in `signs.ts` |
-| Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
+| Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `monuments.ts`, `landmark-kit.ts`, `labels.ts` |
 | City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
 | Interface | `src/App.tsx`, `src/ui/` |
@@ -54,6 +56,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 
 **Boats are held by distance, not by outlines.** `Waters` stores metres of clear water on a grid, and never overstates it. `WaterCourse` checks five points along the hull and pushes any that touch back into open water, so a boat slides along a bank. The middle of the boat always keeps half a beam of water around it. The waters a boat starts in decide which of the three boats it is.
+
+**Other vessels are one draw call per kind.** `Fleet` draws ships at anchor and small boats as instances, on the map and on trips, under the Moving traffic layer. `Sailing` moves the boats without graphics: they give way to the traveller, and `WaterCourse` stops the traveller from passing through them.
 
 **Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
 

@@ -7,7 +7,7 @@ import { SearchIndex, normalise } from '../data/search';
 import { toLatLon } from '../data/svy21';
 import { Decks } from '../engine/decks';
 import { dense, ground, packedLines, ribbons } from '../engine/geometry';
-import { blockNumbers, extrude, runs } from '../engine/solids';
+import { blockNumbers, extrude, kin, runs } from '../engine/solids';
 import { Terrain } from '../engine/terrain';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
@@ -157,5 +157,17 @@ describe('published assets', () => {
       const n = m.position.length / 3;
       expect(m.index.every((v) => v < n)).toBe(true);
     }
+  });
+});
+
+describe('shared designs', () => {
+  // Two towers 60 m apart and one 400 m away, as squares of 20 m
+  const at = (x: number) => [x, 0, x + 200, 0, x + 200, 200, x, 200];
+  const s = (dx: number) => ({ b_xy: Int16Array.from([...at(dx), ...at(dx + 600), ...at(dx + 4000)]), b_n: [4, 4, 4], b_rings: [1, 1, 1], b_top: [900, 900, 900], b_style: [6, 6, 6] }) as never;
+  it('gives towers of one estate the same design, and the same answer in any frame', () => {
+    const a = kin(s(0), 0.1);
+    expect(a[0]).toBe(a[1]);
+    expect(a[2]).not.toBe(a[0]);
+    expect([...kin(s(5000), 0.1, 500, 0)]).toEqual([...a]);
   });
 });

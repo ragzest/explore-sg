@@ -191,7 +191,7 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 .controls div { display: grid; grid-template-columns: 158px 1fr; align-items: center; padding: 5px 0; } .controls dt { display: flex; gap: 5px; } .controls dd { margin: 0; font-size: 16.5px; font-weight: 600; }
 .goto { margin-top: 24px; } .goto b { font-size: 17px; font-weight: 700; } .pause .goto .search { display: block; position: relative; top: 0; left: 0; transform: none; width: 100%; margin-top: 10px; color: var(--ink); } .goto .hits { position: absolute; left: 0; right: 0; z-index: 2; background: var(--paper); } .goto kbd { display: none; }
 @keyframes fade { from { opacity: 0; } }
-@media (max-width: 1150px) { .keys-hint { bottom: 92px; } }
+@media (max-width: 1700px) { .keys-hint { bottom: 92px; } }
 @media (max-width: 720px) {
   .ways { top: auto; bottom: 72px; transform: none; display: flex; padding: 4px; left: 50%; translate: -50% 0; } .ways button { width: 56px; padding: 6px 2px 4px; font-size: 11.5px; }
   .hint { bottom: 146px; } .pop, .legend { bottom: 142px; } .card { bottom: 142px; }
@@ -202,6 +202,8 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
   .say { bottom: 156px; max-width: calc(100vw - 190px); white-space: normal; text-align: center; } .pads { bottom: 74px; inset-inline: 12px; } .trip .trips { bottom: 74px; }
   .pause-in { grid-template-columns: 1fr; padding: 28px 22px; } .controls { display: none; }
 }
+
+@media (max-width: 400px) { .trip .ways button { width: 30px; } .tools .tool { width: 29px; } .tools .text { padding: 0 4px; } .trip .ways svg, .tools svg { width: 18px; } .trip .ways, .tools { padding: 4px 3px; } }
 
 /* Bus service panel */
 .bus { left: var(--gap); top: 164px; width: 292px; z-index: 2; display: flex; flex-direction: column; max-height: min(500px, calc(100vh - 244px)); overflow: hidden; }
