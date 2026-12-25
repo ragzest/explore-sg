@@ -229,6 +229,11 @@ const FRAG = /* glsl */ `
       float o = max(line(p.y, 0., .16, px), line(p.y, 2.95, .06, px)); wall = mix(wall, trim, o * .8); wall *= 1. - .3 * mid * line(p.y, -.0 + h - .24, .05, px);
       wall = mix(wall, trim, max(1. - smoothstep(.2, .2 + px, p.x), smoothstep(w - .2 - px, w - .2, p.x)) * .7);
     }
+    if (st == 17 && vStyle.z > .5 && kind == WINDOW) { // painted shutters, in a rainbow along the wall
+      float leaf = (band(p.x, w * .05, box.x - .04, px) + band(p.x, box.z + .04, w * .95, px)) * band(p.y, box.y, box.w, px);
+      vec3 hue = .42 + .28 * cos(6.283 * (id.x * .045 + id.y * .13 + vec3(0., .33, .67)));
+      wall = mix(wall, hue * (.7 + .3 * mix(1., fract(p.y / .12), fine)), leaf * ink);
+    }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
     // ---------------- what is seen through the opening

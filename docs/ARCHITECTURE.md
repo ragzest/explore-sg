@@ -17,7 +17,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
 | Building facades | `src/engine/facades.ts`, shop signs in `signs.ts` |
-| Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
+| Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `monuments.ts`, `landmark-kit.ts`, `labels.ts` |
 | City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
 | Interface | `src/App.tsx`, `src/ui/` |

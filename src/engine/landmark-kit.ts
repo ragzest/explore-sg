@@ -1,0 +1,125 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Landmark } from '../data/schema';
+import { boxOf } from './solids';
+
+/** Shared materials and shape helpers for the hand-made landmark models. */
+export const mat = (color: string, extra: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
+export const M = {
+  white: mat('#f7f4ec'), stone: mat('#e2dbcd'), glass: mat('#a9d3dc', { emissive: '#ffcf87', emissiveIntensity: 0 }),
+  dark: mat('#5b6670'), green: mat('#8fc276'), wood: mat('#c99f6b'), pool: mat('#56cfe0', { emissive: '#3fb8d0', emissiveIntensity: 0.25 }),
+  steel: mat('#cfd6da'), trunk: mat('#8c5a86', { emissive: '#c04fd8', emissiveIntensity: 0 }), canopy: mat('#a5679d', { emissive: '#e070ff', emissiveIntensity: 0 }),
+  paint: new THREE.MeshLambertMaterial({ vertexColors: true }),
+  gold: mat('#d8b365', { emissive: '#ffb84a', emissiveIntensity: 0 }), rib: new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }),
+};
+
+export type Ring = [number, number][];
+export const localRing = (l: Landmark, i: number): Ring => {
+  const r = l.shapes[i].ring, out: Ring = [];
+  for (let k = 0; k < r.length; k += 2) out.push([r[k] - l.x, -(r[k + 1] - l.y)]);
+  return out;
+};
+export const middle = (r: Ring): [number, number] => {
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  return [(x0 + x1) / 2, (z0 + z1) / 2];
+};
+/** Even spacing along a ring, so lofted shells and ribs look regular. */
+export function resample(r: Ring, n: number): Ring {
+  const d = [0];
+  for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; d.push(d[i] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+  const total = d[r.length], out: Ring = [];
+  for (let k = 0, i = 0; k < n; k++) {
+    const t = (k / n) * total;
+    while (d[i + 1] < t) i++;
+    const a = r[i], b = r[(i + 1) % r.length], f = (t - d[i]) / (d[i + 1] - d[i] || 1);
+    out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+  }
+  return out;
+}
+
+/** Stacks scaled copies of a footprint. Each step is [height, scale] or [height, scale, dx, dz]. */
+export function loft(ring: Ring, steps: number[][], flat = false): THREE.BufferGeometry {
+  const [cx, cz] = middle(ring), n = ring.length, p: number[] = [], ix: number[] = [];
+  for (const [y, s, dx = 0, dz = 0] of steps) for (const [x, z] of ring) p.push(cx + (x - cx) * s + dx, y, cz + (z - cz) * s + dz);
+  for (let k = 0; k + 1 < steps.length; k++) for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, a = k * n + i, b = k * n + j, c = a + n, d = b + n;
+    ix.push(a, b, d, a, d, c);
+  }
+  const top = p.length / 3, last = steps[steps.length - 1];
+  p.push(cx + (last[2] ?? 0), last[0], cz + (last[3] ?? 0));
+  for (let i = 0; i < n; i++) ix.push((steps.length - 1) * n + i, (steps.length - 1) * n + ((i + 1) % n), top);
+  let g: THREE.BufferGeometry = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  g.setIndex(ix);
+  if (flat) g = g.toNonIndexed();
+  g.computeVertexNormals();
+  return g;
+}
+export const dome = (h: number, n = 9, squash = 0.5) => Array.from({ length: n }, (_, i) => { const a = (i / n) * (Math.PI / 2); return [Math.sin(a) * h, Math.cos(a) ** squash]; });
+
+export function ribs(ring: Ring, steps: number[][], every = 1): THREE.LineSegments {
+  const [cx, cz] = middle(ring), p: number[] = [];
+  const at = (s: number[], [x, z]: [number, number]) => [cx + (x - cx) * s[1] * 1.004, s[0] + 0.2, cz + (z - cz) * s[1] * 1.004];
+  for (let i = 0; i < ring.length; i += every) for (let k = 0; k + 1 < steps.length; k++) p.push(...at(steps[k], ring[i]), ...at(steps[k + 1], ring[i]));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  return new THREE.LineSegments(g, M.rib);
+}
+
+export const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; };
+/** Footprint rings arrive either way round; lofts need them clockwise in x/z so normals face out. */
+export const oriented = (r: Ring) => {
+  let a = 0;
+  for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; }
+  return a > 0 ? [...r].reverse() : r;
+};
+export function strut(a: THREE.Vector3, b: THREE.Vector3, r: number, sides = 6) {
+  const g = new THREE.CylinderGeometry(r, r, a.distanceTo(b), sides);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+  return g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+}
+export const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+
+/** Collects painted shapes into a single mesh, so a detailed model still costs one draw call. */
+export class Pile {
+  private list: THREE.BufferGeometry[] = [];
+  add(g: THREE.BufferGeometry, color: string) {
+    const q = g.index ? g.toNonIndexed() : g, n = q.attributes.position.count, c = new THREE.Color(color), rgb = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(rgb, i * 3);
+    for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k);
+    if (!q.attributes.normal) q.computeVertexNormals();
+    q.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    this.list.push(q);
+    return this;
+  }
+  /** A box centred on (x, z), standing on y. */
+  box(x: number, y: number, z: number, w: number, h: number, d: number, color: string) { return this.add(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), color); }
+  /** A turned shape: [radius, height] pairs from the bottom up. */
+  lathe(x: number, y: number, z: number, pts: number[][], color: string, sides = 20) { return this.add(new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), sides).translate(x, y, z), color); }
+  /** A row of round columns along x, with a beam on top. */
+  columns(x0: number, x1: number, y: number, z: number, h: number, n: number, r: number, color: string) {
+    for (let i = 0; i < n; i++) {
+      const x = x0 + ((x1 - x0) * (i + 0.5)) / n;
+      this.add(new THREE.CylinderGeometry(r * 0.86, r, h - r, 10).translate(x, y + (h - r) / 2, z), color).box(x, y + h - r, z, r * 2.5, r, r * 2.5, color);
+    }
+    return this.box((x0 + x1) / 2, y + h, z, x1 - x0 + r, r * 2.4, r * 3, color);
+  }
+  /** A gabled prism whose triangle faces z. */
+  gable(x: number, y: number, z: number, w: number, h: number, d: number, color: string) {
+    const s = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, h)]);
+    return this.add(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: false }).translate(x, y, z - d / 2), color);
+  }
+  mesh() { return mesh(mergeGeometries(this.list), M.paint); }
+}
+
+export interface Frame { group: THREE.Group; /** Half the width across the front. */ w: number; /** Half the depth. */ d: number; h: number }
+/** Axes lined up with a building: +z out of its front, +x along it. `front` is a hint (east, north); the nearest side of the outline's box wins. */
+export function frame(l: Landmark, i = 0, front = l.front ?? [0, -1]): Frame {
+  const r = l.shapes[i].ring, b = boxOf(r, r.length / 2), hint = Math.atan2(front[1], front[0]);
+  const turn = Math.round((hint - b.angle) / (Math.PI / 2)), a = b.angle + turn * (Math.PI / 2), group = new THREE.Group();
+  group.position.set(b.x - l.x, 0, -(b.y - l.y));
+  group.rotation.y = a + Math.PI / 2; // (east, north) at angle a is (cos a, -sin a) in x/z
+  return { group, w: turn % 2 ? b.w : b.d, d: turn % 2 ? b.d : b.w, h: l.shapes[i].h };
+}

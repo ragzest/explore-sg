@@ -34,6 +34,12 @@ const from565 = (c: number) => {
   const k = hi - lo > 0.4 ? 0.4 / (hi - lo) : 1, m = Math.min(0.88, Math.max(0.22, mid > 0.45 && hi - lo > 0.5 ? mid - 0.05 : mid));
   return v.map((x) => linear(Math.min(0.95, Math.max(0.1, m + (x - mid) * k))));
 };
+/** Roof ids for solids that are all roof, shared with pipeline/styles.py. */
+const DOME = 7, ONION = 8, SPIRE = 9;
+/** Profiles as [share of the footprint, share of the height]. */
+const DOME_CURVE = [[1, 0], [0.98, 0.2], [0.9, 0.44], [0.76, 0.65], [0.56, 0.83], [0.3, 0.95], [0, 1]];
+const ONION_CURVE = [[0.9, 0], [1.08, 0.1], [1.14, 0.24], [1.06, 0.38], [0.84, 0.52], [0.52, 0.64], [0.24, 0.74], [0.1, 0.82], [0.05, 0.9], [0, 1]];
+const GOLD = parse('#d8a93f');
 const GREY = parse('#c9c7c1');
 
 const DECK = 3.25;        // underside of the first floor over a void deck
@@ -172,6 +178,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       }
     };
 
+    const roofed = b_roof?.[i] ?? 0;
+    if (roofed >= DOME) { bulb(roofed); continue; }
     const b = boxOf(flat, n), tall = height - b_base[i] / 10;
     const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > 15));
     const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
@@ -219,6 +227,17 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
           if ([[cw, cd], [-cw, cd], [cw, -cd], [-cw, -cd], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * ax - h * ay, y + g * ay + h * ax))) box(x, y, cw, cd, b.angle, floor, base, FACE.CORE);
         }
       }
+    }
+
+    /** A solid that is all roof: a dome, an onion dome or a spire, turned from its own footprint. */
+    function bulb(kind: number) {
+      let cx = 0, cy = 0;
+      for (let j = 0; j < n; j++) { cx += flat[j * 2] / n; cy += flat[j * 2 + 1] / n; }
+      const steps = kind === SPIRE ? [[1.04, 0], [0, 1]] : kind === ONION ? ONION_CURVE : DOME_CURVE, rise = top - foot;
+      const every = n > 40 ? 2 : 1, m = Math.floor(n / every), at = (j: number, [r, z]: number[]) => [cx + (flat[(j % m) * every * 2] - cx) * r, cy + (flat[(j % m) * every * 2 + 1] - cy) * r, foot + rise * z];
+      ink = b_roofc?.[i] || kind === SPIRE ? tiles : kind === ONION ? GOLD : tone;
+      face = kind === SPIRE ? FACE.CONCRETE : FACE.CORE;
+      for (let k = 0; k + 1 < steps.length; k++) for (let j = 0; j < m; j++) quad([at(j, steps[k]), at(j + 1, steps[k]), at(j + 1, steps[k + 1]), at(j, steps[k + 1])]);
     }
 
     // ---- roof

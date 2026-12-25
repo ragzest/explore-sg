@@ -1,6 +1,6 @@
 # Explore SG
 
-Singapore as an interactive 3D miniature, in the browser. 245,000 buildings on their real footprints, HDB blocks with their numbers painted on, the MRT network, reservoirs, parks and a dozen hand-made landmarks. Built from open data.
+Singapore as an interactive 3D miniature, in the browser. 245,000 buildings on their real footprints, HDB blocks with their numbers painted on, the MRT network, reservoirs, parks and over thirty landmarks. Built from open data.
 
 ## Run it
 
