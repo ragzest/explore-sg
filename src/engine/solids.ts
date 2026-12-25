@@ -230,6 +230,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       }
       from = end;
     }
+    // The underside of a part that starts in mid-air, such as the head of a control tower
+    if (detail && b_base[i] > 30) { ink = tone; face = FACE.SOFFIT; cap3(flat, holes, foot, false); }
     if (open) {
       ink = tone; face = FACE.SOFFIT;
       cap3(flat, holes, base, false);
