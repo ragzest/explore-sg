@@ -111,6 +111,21 @@ export const HDB = /* glsl */ `
     }
     return v;
   }
+  /** A stair bay seen from outside: a landing and a flight behind vent blocks, concrete fins, or a parapet with a rail, one kind for each block. x is from the middle of the bay. */
+  vec3 stairwell(vec2 p, vec4 box, float floor_, float seed, vec3 wall, float px){
+    float way = mod(floor_, 2.) < .5 ? 1. : -1., rise = p.y - .3 - (way * p.x + .85) * .95, half_ = (box.z - box.x) * .5;
+    // Behind: a wall, the underside of the flight in shadow, its edge, and a tube light
+    vec3 v = vec3(.50, .49, .46) * mix(.55, .85, smoothstep(.3, 2.5, p.y));
+    v = mix(v, vec3(.20, .195, .185), step(abs(rise - .1), .16)); v = mix(v, vec3(.26), step(rise, -.06) * .6);
+    gGlow += vec3(.95, 1., .92) * v * uNight * .55;
+    float k = fract(seed * 31.7), bar;
+    if (k < .4) { vec2 f = abs(fract(vec2(p.x / .22, p.y / .22)) - .5) * .22; bar = 1. - smoothstep(.078, .078 + px, max(f.x, f.y)); bar = 1. - bar; bar = mix(bar, .5, smoothstep(.10, .25, px)); }
+    else if (k < .72) { float f = abs(fract(p.y / .24) - .5) * .24; bar = mix(smoothstep(.062, .062 + px, f), .45, smoothstep(.10, .25, px)); }
+    else { bar = 1. - smoothstep(1.12, 1.12 + px, p.y); bar = max(bar, max(line(p.y, 1.3, .025, px), line(abs(p.x), half_, .04, px))); }
+    vec3 cast_ = mix(wall, vec3(.86, .85, .81), .7);
+    v = mix(v, cast_, bar); gGlow *= 1. - bar;
+    return v;
+  }
   /** Where a precinct puts its accent colour: whole columns of rooms, bands of floors, or frames. The scheme is shared by a street. */
   float hdbAccent(int st, int type, float scheme, float floor_, float home){
     if (scheme < 1.) return type == 1 ? .85 : 0.;

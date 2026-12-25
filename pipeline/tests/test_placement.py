@@ -18,10 +18,10 @@ MOST = {
     "traffic-stale": 0,
     "traffic-walls": 1178,
     "traffic-road": 7745,
-    "buses-walls": 49,
-    "buses-road": 2595,
+    "buses-walls": 110,        # pieces of 4 m on the line the bus drives, not stretches of the middle of the road
+    "buses-road": 8296,        # the same
     "people-walls": 0,
-    "people-water": 372,         # 153 before placement.py knew the reservoirs, the wide rivers and Marina Bay
+    "people-water": 3,
     "people-road": 51,
     "boats": 0,
     "lots-walls": 105,

@@ -26,14 +26,20 @@ from config import OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M
 from container import unpack
 from nav import solids
 from obstacles import CITY, DECK, UNIT, discs, fences, tiles
+from overhead import overhead
+from placement import SLACK, asphalt, metres_in, walls
 from roads import geojson, pieces, project
 from roadside import signals
+from space import polygons as shapes
 from walkways import ponds, roadside
 
 WORK = RAW / "people"
 HAWKER, EXITS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_b39d3a0871985372d7e1637193335da5"
 TOWN = shapely.Point(1500, -8200).buffer(2600)     # as in streets.py: paved from the kerb to the buildings
 PATH, SIGNAL, ZEBRA, PLAIN, SIDE, ROAD = range(6)  # kinds of path. SIDE is the mouth of a side road, ROAD a path where no paving is drawn
+WATER, DITCH = 5, 4                                # a_kind of inland water in the tiles, and metres of it that are a culvert
+MEDIAN = 13                                        # metres between two carriageways: nobody is guessed to walk along that
+ROOM = 2.4                                         # metres under a bridge that somebody needs
 STEP = 10                                          # units per metre in the files
 CLEAR = .5                                         # metres kept free between the middle of a path and a wall
 SQUEEZE = .32                                      # the same on the narrow strips in front of old shophouses
@@ -238,24 +244,74 @@ def cells(shapes, most=200):
 
 
 def waters():
-    """Open water with nothing to walk on: neither a pavement of the street files nor a low deck of the walkways part."""
-    land, over = roadside(), []
+    """Inland water as the app draws it, where there is nothing to walk on: no pavement of the street files, no pier, no low deck of the walkways part."""
+    s = unpack((CITY / "piers" / "decks.bin").read_bytes())[1]
+    over, wet = [roadside(), shapes(s["d_xy"].reshape(-1, 2) / 10, s["d_n"], s["d_rings"], np.zeros(2))], []
     for mid, s in tiles(CITY / "walkways"):
         i = np.flatnonzero(np.maximum(s["p_za"], s["p_zb"]) <= DECK)
         at, v = s["p_xy"].reshape(-1, 2)[i] * UNIT + mid, np.column_stack([s["p_dx"], s["p_dy"]])[i] * UNIT
         over.append(shapely.buffer(shapely.linestrings(np.stack([at - v, at + v], 1)), 1.6))
-    land = cells(np.concatenate([land, *over]))
+    land = cells(shapely.make_valid(np.concatenate(over)))
+    for i, (tx, ty, *_) in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
+        s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())[1]
+        g = shapes(s["a_xy"].reshape(-1, 2) / 10, s["a_n"], s["a_rings"], (np.array([tx, ty]) + .5) * TILE_M)
+        wet.append(shapely.make_valid(g[s["a_kind"] == WATER]))
+    # The tiles leave large bodies of water, such as Marina Bay and the reservoirs, to the overview
+    s = unpack((OUT / "overview.bin").read_bytes())[1]
+    wet.append(shapely.make_valid(shapes(s["a_xy"].reshape(-1, 2), s["a_n"], s["a_rings"], np.zeros(2))[s["a_kind"] == WATER]))
     tree, out = STRtree(land), []
-    for w in cells(ponds()):
+    for w in cells(np.concatenate([*wet, ponds()])):
         near = tree.query(w, predicate="intersects")
         out.append(shapely.difference(w, shapely.union_all(land[near], grid_size=.001)) if len(near) else w)
     out = np.array(out, object)
     return out[shapely.area(out) > .01]
 
 
+def entrances():
+    """The glass houses over the escalators of MRT exits."""
+    s = unpack((CITY / "exits" / "entrances.bin").read_bytes())[1]
+    return shapes(s["e_xy"].reshape(-1, 2) / 100, s["e_n"], np.ones(len(s["e_n"]), int), np.zeros(2))
+
+
+def under_bridges():
+    """The ground below open bridges: where nobody has room to stand, and where no road runs there although the road surface covers it."""
+    s = unpack((OUT / "decks.bin").read_bytes())[1]
+    low, high, at = [], [], 0
+    xy, lift, wide = s["d_xy"].reshape(-1, 2) / 10, s["d_lift"] / 100, np.maximum(s["d_left"], s["d_right"]) / 10 + .5
+    for n, is_open in zip(s["d_n"].astype(int), s["d_open"]):
+        for k in range(at, at + n - 1) if is_open else ():
+            strip = shapely.LineString(xy[k:k + 2]).buffer(wide[k:k + 2].max(), cap_style="flat")
+            (low if lift[k:k + 2].min() < ROOM else high).append(strip)
+        at += n
+    floor = STRtree([p["geom"].buffer(p["width"] / 2 + 1) for p in pieces() if p["cls"] <= 6 and not p["bridge"] and not p["tunnel"] and p["level"] <= 0])
+    high = np.array(high, object)
+    q, hit = floor.query(high, predicate="intersects")
+    for i in np.unique(q):
+        high[i] = shapely.difference(high[i], shapely.union_all(floor.geometries[hit[q == i]]))
+    return cells(low), cells(high[~shapely.is_empty(high)])
+
+
+def without(g, kind, area, keep=0):
+    """The paths outside an area. Stretches in it up to `keep` metres long stay."""
+    inside = collections.defaultdict(list)
+    for a, b in zip(*STRtree(area).query(g, predicate="intersects")):
+        inside[a].append(b)
+    out, kinds = [], []
+    for n, l in enumerate(g):
+        if n in inside:
+            over = shapely.get_parts(shapely.line_merge(shapely.intersection(l, shapely.union_all(area[inside[n]], grid_size=.001))))
+            long = [p for p in over if p.length > keep]
+            l = shapely.difference(l, shapely.buffer(shapely.union_all(long), .02)) if long else l
+        for p in shapely.get_parts(l):
+            if p.geom_type == "LineString" and p.length > .02:
+                out.append(p), kinds.append(kind[n])
+    return np.array(out, object), np.array(kinds)
+
+
 def on_paper(g, kind, road):
     """Nobody walks along a road. Paths are cut where they run onto one: a short way over is the mouth of a side road, the rest goes."""
-    inner = cells(shapely.buffer(road.geometries, -.4))
+    inner, (low, high) = cells(shapely.buffer(road.geometries, -.4)), under_bridges()
+    spare = STRtree(high)
     i = np.flatnonzero(kind == PATH)
     q, hit = STRtree(inner).query(g[i], predicate="intersects")
     on = collections.defaultdict(list)
@@ -267,6 +323,9 @@ def on_paper(g, kind, road):
             out.append(l), k.append(kind[n])
             continue
         zone = shapely.union_all(inner[on[n]], grid_size=.001)
+        above = spare.query(l, predicate="intersects")
+        if len(above):
+            zone = shapely.difference(zone, shapely.union_all(high[above], grid_size=.001))
         for part, new in ((shapely.difference(l, zone), PATH), (shapely.intersection(l, zone), SIDE)):
             for p in shapely.get_parts(part):
                 if p.geom_type != "LineString" or p.length < .02:
@@ -276,19 +335,12 @@ def on_paper(g, kind, road):
                     continue
                 out.append(p), k.append(new if p.length > 1.5 else PATH)
     print(f"{gone / 1000:.0f} km along roads left out", flush=True)
-    # Nor on water, where nothing is drawn to walk on
-    g, k, water = np.array(out, object), np.array(k), waters()
-    q, hit = STRtree(water).query(g, predicate="intersects")
-    wet = collections.defaultdict(list)
-    for a, b in zip(q, hit):
-        wet[a].append(b)
-    dry, kinds = [], []
-    for n, l in enumerate(g):
-        for p in shapely.get_parts(shapely.difference(l, shapely.union_all(water[wet[n]], grid_size=.001))) if n in wet else [l]:
-            if p.geom_type == "LineString" and p.length > .02:
-                dry.append(p), kinds.append(k[n])
-    print(f"{(shapely.length(g).sum() - shapely.length(dry).sum()) / 1000:.1f} km over water left out", flush=True)
-    return np.array(dry, object), np.array(kinds)
+    g, k = np.array(out, object), np.array(k)
+    for area, keep, what in ((low, 0, "under low bridges"), (waters(), DITCH, "over water with nothing to walk on")):
+        was = shapely.length(g).sum()
+        g, k = without(g, k, area, keep)
+        print(f"{(was - shapely.length(g).sum()) / 1000:.1f} km {what} left out", flush=True)
+    return g, k
 
 
 def sideways(line, beside, most, wall, road):
@@ -413,10 +465,36 @@ def onto_paint(g, crossing):
     return out
 
 
+def off_medians(lines, road):
+    """Guessed paths without the parts on a narrow strip between two carriageways, where nobody walks along."""
+    kerb = STRtree(cells(road.geometries))
+    parts, row = [], []
+    for i, l in enumerate(lines):
+        n = max(1, round(l.length / 12))
+        parts += [shapely.ops.substring(l, k / n, (k + 1) / n, normalized=True) for k in range(n)]
+        row += [i] * n
+    parts, row = np.array(parts, object), np.array(row)
+    a, b = (shapely.get_coordinates(shapely.line_interpolate_point(parts, k, normalized=True)) for k in (.4, .6))
+    u = (b - a) / np.maximum(np.hypot(*(b - a).T), 1e-6)[:, None]
+    mid, side, near = (a + b) / 2, np.column_stack([-u[:, 1], u[:, 0]]), []
+    for turn in (1, -1):
+        ray = shapely.linestrings(np.stack([mid, mid + side * turn * MEDIAN], 1))
+        q, hit = kerb.query(ray, predicate="intersects")
+        far = np.full(len(parts), np.inf)
+        np.minimum.at(far, q, shapely.distance(shapely.points(mid)[q], shapely.intersection(ray[q], kerb.geometries[hit])))
+        near.append(far)
+    keep = near[0] + near[1] > MEDIAN
+    print(f"{shapely.length(parts[~keep]).sum() / 1000:.0f} of {shapely.length(parts).sum() / 1000:.0f} km guessed lie on a median", flush=True)
+    group = collections.defaultdict(list)
+    for i in np.flatnonzero(keep):
+        group[row[i]].append(parts[i])
+    return [p for g in group.values() for p in shapely.get_parts(shapely.line_merge(shapely.MultiLineString(g))) if p.length > 3]
+
+
 def walk():
     busy, ex, exits_date, hawker_date = crowd()
     walls, _, _ = solids()
-    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat")])
+    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat"), entrances()])
     wall = STRtree(walls)
     ps = [p for p in pieces() if p["cls"] == 7 and not p["tunnel"] and not p["bridge"] and p["level"] == 0 and p["kind"] != "steps"]
     lines, est, strips, road = [], [], [], []
@@ -439,6 +517,7 @@ def walk():
         for i in np.unique(q):
             out[i] = shapely.difference(g[i], shapely.buffer(shapely.union_all(walls[hit[q == i]]), clear, quad_segs=2))
         return [p for p in shapely.get_parts(out) if p.geom_type == "LineString" and p.length > .3]
+    est, strips = off_medians(est, road), off_medians(strips, road)
     wide = outside(np.concatenate([mapped, np.array(est, object)]))
     # In front of shophouses the kerb is often less than two metres from the pillars. Where no other path is near, people take that strip
     thin = np.array(outside(np.array(strips, object), SQUEEZE), object)
@@ -556,11 +635,11 @@ def tight(line, short=.6):
     start = np.concatenate([[0], np.flatnonzero(np.diff(row)) + 1])
     end = np.concatenate([start[1:], [len(row)]]) - 1
     xy[start], xy[end] = node[lab[ia[keep]]], node[lab[ib[keep]]]
-    line = shapely.simplify(shapely.linestrings(xy, indices=row), .35)
+    line = shapely.simplify(shapely.linestrings(xy, indices=row), .4)
     # Stubs that end after a few steps go: nobody would turn into them
     for _ in range(3):
         _, _, na, nb = ends(line)
-        good = ((na > 1) & (nb > 1)) | (shapely.length(line) > 18)
+        good = ((na > 1) & (nb > 1)) | (shapely.length(line) > 26)
         line, keep = line[good], keep[good]
     return line, keep
 
@@ -585,6 +664,35 @@ def chain(xy):
     return np.array([o[0] for o in out]), [o[1] for o in out]
 
 
+def with_bridges(line, d):
+    """The paths with footbridges and their stairs added, and for each of those its height above the ground at every point."""
+    high, cuts = overhead(line)
+    pieces_, row = [], []
+    for n, l in enumerate(line):
+        if n not in cuts:
+            pieces_.append(l), row.append(n)
+            continue
+        xy = np.array(l.coords)
+        for p in sorted(cuts[n], key=lambda p: l.project(shapely.Point(p))):
+            s = shapely.LineString(xy)
+            t = s.project(shapely.Point(p))
+            if t < .3 or t > s.length - .3:
+                continue
+            a = np.array(shapely.ops.substring(s, 0, t).coords)
+            xy = np.array(shapely.ops.substring(s, t, s.length).coords)
+            a[-1] = xy[0] = p
+            pieces_.append(shapely.LineString(a)), row.append(n)
+        pieces_.append(shapely.LineString(xy)), row.append(n)
+    row = np.array(row)
+    add = np.array([shapely.LineString(np.rint(p[:, :2] * 10) / 10) for p, _ in high], object)
+    side = np.array([w for _, w in high])
+    # As many people as on the path nearest to it
+    like = STRtree(line).nearest(shapely.line_interpolate_point(add, .5, normalized=True))
+    more = dict(kind=np.zeros(len(add), int), group=np.zeros(len(add), int), phase=np.zeros(len(add), int), room=np.minimum(side, .8), left=side, right=side, busy=d["busy"][like])
+    print(f"{shapely.length(add).sum() / 1000:.0f} km of footbridges and stairs, tied to the ground at {sum(map(len, cuts.values()))} points", flush=True)
+    return np.array([*pieces_, *add], object), {k: np.concatenate([d[k][row], more[k]]) for k in more}, [None] * len(pieces_) + [p[:, 2] for p, _ in high]
+
+
 def walk_files(d):
     """walk_x_y.bin: one row per path. Points are tenths of a metre from the one before, and the first of a path is measured from
     the end of the path before it, starting in the middle of the tile. Paths that end on the same point meet there."""
@@ -592,6 +700,14 @@ def walk_files(d):
     d = {k: d[k][paved] for k in ("line", "kind", "group", "phase", "room", "left", "right", "busy")}
     line, keep = tight(d["line"])
     d = {k: d[k][keep] for k in ("kind", "group", "phase", "room", "left", "right", "busy")}
+    # Footbridges are tied to these paths, which are cut where the stairs come down
+    line, d, rise = with_bridges(line, d)
+    # What still ends up in a building, or for the most part on the asphalt
+    long, flat = shapely.length(line), np.array([r is None for r in rise])
+    wrong = metres_in(line, walls(), -SLACK) > .5
+    wrong[flat] |= ((metres_in(line, asphalt(), -SLACK) > np.clip(long / 2, 4, 6)) & (d["kind"] == PATH))[flat]
+    print(f"{wrong.sum()} paths in a building or on the asphalt left out", flush=True)
+    line, d, rise = line[~wrong], {k: d[k][~wrong] for k in d}, [r for r, w in zip(rise, wrong) if not w]
     mid = shapely.get_coordinates(shapely.line_interpolate_point(line, .5, normalized=True))
     tile = np.floor(mid / TILE_M).astype(int)
     out, (spot, radius, soft) = {}, discs()
@@ -602,7 +718,8 @@ def walk_files(d):
     ok = np.hypot(*(spot[q] - foot).T) < np.where(soft[q], d["room"][hit], np.maximum(d["left"][hit], d["right"][hit])) + radius[q] + np.where(soft[q], BODY - .2, BODY - .02)
     block = collections.defaultdict(list)
     for a, b in zip(q[ok], hit[ok]):
-        block[b].append(a)
+        if rise[b] is None:
+            block[b].append(a)
     print(f"{ok.sum()} obstacles beside paths", flush=True)
     for t in np.unique(tile, axis=0):
         i = np.flatnonzero((tile == t).all(1))
@@ -617,6 +734,9 @@ def walk_files(d):
         step = np.concatenate([np.diff(c, axis=0) for c in xy])
         small = np.where(step >= 0, step * 2, -step * 2 - 1).T.ravel()                  # low and high bytes apart pack better
         lit = d["kind"][i] == SIGNAL
+        over = [n for n, k in enumerate(i) if rise[k] is not None]
+        # Tenths of a metre above the ground at every point of these
+        up = [np.clip(np.rint(rise[i[n]][::-1] * 10 if turned[n] else rise[i[n]] * 10), 0, 255) for n in over]
         there, stuck = [], []
         for k, c in zip(i, xy):
             some = np.array(block[k], int)
@@ -628,13 +748,13 @@ def walk_files(d):
             u = b - a
             side = np.sign(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) * np.hypot(*v.T) if len(some) else np.empty(0)
             turn = np.argsort(s, kind="stable")
-            # Tenths of a metre from the one before. An empty one fills a gap that is too long for one byte
+            # Tenths of a metre from the one before, in steps of two. An empty one fills a gap that is too long for one byte
             row, last = [], 0
-            for v, o, w in zip(np.rint(s[turn] * 10).astype(int), side[turn], radius[some][turn]):
-                while v - last > 255:
-                    row.append((255, 0, 0))
-                    last += 255
-                row.append((v - last, np.clip(np.rint(o * 20), -127, 127) + 128, max(1, np.rint(w * 20))))
+            for v, o, w in zip((np.rint(s[turn] * 5) * 2).astype(int), side[turn], radius[some][turn]):
+                while v - last > 254:
+                    row.append((254, 0, 0))
+                    last += 254
+                row.append((v - last, np.clip(np.rint(o * 10) * 2, -126, 126) + 128, max(2, np.rint(w * 10 + .1) * 2)))
                 last = v
             row = row[:255]
             there.append(len(row))
@@ -642,8 +762,9 @@ def walk_files(d):
         stuck = np.array(stuck, int).reshape(-1, 3)
         out[f"walk_{t[0]}_{t[1]}.bin"] = {
             "e_at": ("i2", jump.T.ravel()), "e_step": ("u1", small & 255), "e_more": ("u1", small >> 8), "e_n": ("u1", [len(c) for c in xy]),
-            "e_kind": ("u1", d["kind"][i]), "e_room": ("u1", np.rint(d["room"][i] * 10) * 2), "e_busy": ("u1", np.rint(np.minimum(d["busy"][i] * 5, 255))),
-            "e_left": ("u1", np.floor(np.where(turned, d["right"][i], d["left"][i]) * 20 + .01)), "e_right": ("u1", np.floor(np.where(turned, d["left"][i], d["right"][i]) * 20 + .01)), "e_stand": ("u1", there), "o_step": ("u1", stuck[:, 0]), "o_side": ("u1", stuck[:, 1]), "o_size": ("u1", stuck[:, 2]),
+            "e_kind": ("u1", d["kind"][i]), "e_room": ("u1", np.rint(d["room"][i] * 10) * 2), "e_busy": ("u1", np.minimum(np.rint(1.2 ** np.rint(np.log(np.maximum(d["busy"][i] * 5, 1)) / np.log(1.2))), 255)),
+            "e_left": ("u1", np.floor(np.where(turned, d["right"][i], d["left"][i]) * 10 + .01) * 2), "e_right": ("u1", np.floor(np.where(turned, d["left"][i], d["right"][i]) * 10 + .01) * 2), "e_stand": ("u1", there), "o_step": ("u1", stuck[:, 0]), "o_side": ("u1", stuck[:, 1]), "o_size": ("u1", stuck[:, 2]),
+            "u_edge": ("u2", over), "u_up": ("u1", np.concatenate(up) if up else []),
             "e_light": ("u2", np.column_stack([d["group"][i], d["phase"][i]])[lit].ravel())}
     out["walks.bin"] = {"tile": ("i2", np.unique(tile, axis=0).ravel())}
     return out

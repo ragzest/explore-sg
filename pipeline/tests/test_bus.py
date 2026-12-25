@@ -66,6 +66,16 @@ def test_guide_line_wins_over_the_short_way():
 def test_level_counts_only_the_part_on_the_bridge():
     r = dict(level_rules=[dict(value=2, between=[0.5, 1])], road_flags=[dict(values=["is_bridge"], between=[0.2, 1])])
     assert [bus.level(r, at) for at in (0.1, 0.3, 0.8)] == [0, 1, 2]
+    near = lambda got: [(round(at, 6), up) for at, up in got]
+    assert near(bus.heights(r, 0, 1, 100, True)) == [(0, 0), (20, 1), (50, 2)]
+    assert near(bus.heights(r, .1, .6, 100, False)) == [(0, 2), (10, 1), (40, 0)]
+
+
+def test_a_bridge_of_two_points_stays_a_bridge():
+    pts = np.array([[0, 0], [100, 0], [100, 0], [150, 0], [150, 0], [300, 0]], float)
+    got, _ = bus.pack_shapes([(pts, [(10, "", up) for up in (0, 0, 1, 1, 0, 0)])])
+    assert got["leg_n"][1] == [4]
+    assert got["leg_level"][1] == [0, 0, 1, 0]        # each point has the level of the road that leads to it
 
 
 def test_shapes_round_trip():
