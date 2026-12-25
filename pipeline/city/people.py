@@ -24,6 +24,7 @@ from shapely.strtree import STRtree
 from common import DEST, data_gov, open_data, publish
 from config import OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M
 from container import unpack
+from footing import banked
 from nav import solids
 from obstacles import CITY, DECK, UNIT, discs, fences, tiles
 from overhead import overhead
@@ -506,6 +507,9 @@ def walk():
     road = STRtree(np.array(road, object))
     mapped = np.array([p["geom"] for p in ps], object)
     is_cross = np.array([p["sub"] in ("crosswalk", "cycle_crossing") for p in ps])
+    # A path mapped on top of a canal lies on its bank, where streets.py draws it
+    open_air = ~is_cross & ~np.array([bool(p["covered"]) for p in ps])
+    mapped[open_air] = banked(mapped[open_air])
     mapped = onto_paint(mapped, is_cross)
     mapped = off_road(mapped, is_cross, road, np.array([8. if p["sub"] == "sidewalk" else 3. for p in ps]))
     cross = mapped[is_cross]

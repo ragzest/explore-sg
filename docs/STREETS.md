@@ -38,11 +38,13 @@ Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at
 | What you see | Where it comes from | Measured? |
 | --- | --- | --- |
 | Lamp posts | LTA Lamp Post | Position is measured. Heights (10 m on main roads, 6.5 m elsewhere) and the arm towards the nearest road are estimates |
-| Traffic lights | LTA Traffic Signal Aspect | Position, type and direction are measured. The post that carries an overhead light, and the timing, are made up: `signals.ts` |
-| Road signs | LTA Traffic Sign | Position, type and direction are measured. The artwork is drawn from the sign's description in `sign-atlas.ts` |
+| Traffic lights | LTA Traffic Signal Aspect | Position, type and direction are measured. The post that carries an overhead light, and the timing, are made up: `signals.ts`. Lights at a junction are sorted by the way they face: two phases where two roads cross, three where three do (471 of 3,144 junctions) |
+| Road signs | LTA Traffic Sign | Position, type and direction are measured. The artwork is drawn from the sign's description in `sign-atlas.ts`. Height limits and lane signs over the road hang from the bridge they were surveyed at, or from an arm with an estimated post at the kerb |
 | Street name signs | LTA Traffic Sign | Position is measured. The name is that of the nearest mapped road |
 | Words on the road | LTA Word Marking | Position and text are measured. Letters are 2.4 m long, or shorter where the next word of a phrase follows closely |
-| Guard rails | LTA Guardrail | Line is measured, height is a usual 0.75 m |
+| Guard rails | LTA Guardrail | Line is measured, height is a usual 0.75 m. One counts as standing on a flyover only where most of it runs along that flyover |
+
+Posts that stood on the asphalt or in a building step aside by at most 3.2 m (8 m for overhead lights, 12 m for overhead signs); what finds no room there is left out. `roadside.py` prints how many
 
 LTA records overhead lights and arrow boards a quarter turn from the way they face. That was found by comparing them with the lane arrows nearby.
 

@@ -253,9 +253,15 @@ def main():
 
     _, rails = geojson("lta_guardrail")
     rails = shapely.simplify(shapely.get_parts(rails), 0.05)
-    middle, a, b = (shapely.get_coordinates(shapely.line_interpolate_point(rails, f, normalized=True)) for f in (.5, .45, .55))
-    # A rail runs along its own road, so one that crosses a flyover belongs to the road below
-    out["r"] = dict(xy=middle, up=up(middle, (b - a) / np.maximum(np.hypot(*(b - a).T), 1e-6)[:, None]))
+    middle = shapely.get_coordinates(shapely.line_interpolate_point(rails, 0.5, normalized=True))
+    # A rail runs along its own road, so one that crosses a flyover belongs to the road below. It counts as up there when most of it is
+    xy, of = shapely.get_coordinates(rails, return_index=True)
+    leg = np.diff(xy, axis=0) * (of[1:] == of[:-1])[:, None]
+    size, axis = np.hypot(*leg.T), np.zeros(len(rails), complex)
+    np.add.at(axis, of[1:], size * np.exp(2j * np.arctan2(leg[:, 1], leg[:, 0])))
+    along = np.column_stack([np.cos(np.angle(axis) / 2), np.sin(np.angle(axis) / 2)])
+    on = [up(shapely.get_coordinates(shapely.line_interpolate_point(rails, f, normalized=True)), along) for f in (.1, .3, .5, .7, .9)]
+    out["r"] = dict(xy=middle, up=np.sum(on, 0) > 2)
 
     folder = OUT / "roadside"
     folder.mkdir(exist_ok=True)
