@@ -10,7 +10,7 @@ import { chunks, ground, packedLines, ribbons, type Mesh } from './geometry';
 import { fittings } from './fittings';
 import { blockNumbers, extrude } from './solids';
 
-export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
+export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; rail: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
 
 let terrain: Promise<Terrain>, flyovers: Promise<Decks>;
 /** Points inside buildings that a city part draws instead, as x, y pairs in scene metres. */
@@ -30,10 +30,10 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
   cuts = job.cuts;
   terrain = loadContainer(job.terrain).then((t) => new Terrain(t));
   flyovers = loadContainer(job.decks).then((d) => new Decks(d));
-  const [s, land, network, decks] = await Promise.all([loadContainer(job.url), terrain, loadContainer(job.roads), flyovers]);
+  const [s, land, network, decks, tracks] = await Promise.all([loadContainer(job.url), terrain, loadContainer(job.roads), flyovers, loadContainer(job.rail)]);
   const at = (x: number, y: number) => land.at(x, y);
   const groundMesh = ground(s, 1, land), roads = ribbons([...roadLines(network, 1), ...decks.lines()].sort((a, b) => b.cls - a.cls), FOLLOW), { body, top } = decks.build(at);
-  const rail = packedLines(s, 'r', 1, (i) => ({ cls: s.r_line[i], half: 1.6, y: s.r_up[i] ? 9.4 : 0 }));
+  const rail = packedLines(tracks, 'r', 1, (i) => ({ cls: tracks.r_line[i], half: 1.6, y: tracks.r_up[i] ? 9.4 : 0 }));
   const lists: number[][] = job.tiles.map(() => []);
   for (let i = 0; i < s.b_tile.length; i++) lists[s.b_tile[i]].push(i);
   // One walk per tile would be quadratic, so split the packed rings once
