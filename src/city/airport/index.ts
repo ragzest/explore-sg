@@ -2,40 +2,50 @@ import * as THREE from 'three';
 import type { Sections } from '../../data/schema';
 import { patch, U } from '../../engine/materials';
 import { Builder, built } from '../build';
+import { shiny } from '../kit';
 import type { Open, Spot } from '../types';
-import { PAINT, aircraft, type Plane } from './aircraft';
-import { field } from './field';
+import { PAINT, SHAPES, aircraft, type Plane } from './aircraft';
+import { field, lamps } from './field';
+import { place, type Timetable, timetables } from './flights';
 import { VEHICLES, type Vehicle } from './vehicles';
 
 // Keep in step with pipeline/city/airport.py
 const PLANES: Plane[] = ['narrow', 'wide', 'super', 'freighter', 'prop', 'jet', 'light'], SERVICE: Vehicle[] = ['tug', 'belt', 'dollies', 'catering', 'fuel', 'power', 'stairs', 'loader'], FIRST = 10;
-/** Full models up to here, simple ones beyond. Vehicles stop at their own distance. */
-const NEAR = 320, FAR = 6000, CREW = 900;
+/** Where the detail of aircraft drops, and where vehicles and everything else stop. */
+const NEAR = 150, MIDDLE = 700, FAR = 6000, CREW = 900;
+/** Moving aircraft, in turn around each loop. */
+const MOVING: Plane[][] = [['wide', 'narrow', 'wide', 'super', 'narrow', 'freighter'], ['narrow', 'wide', 'narrow', 'wide'], ['prop']];
 /** Tail colours of the kind seen at Changi. Which one stands where is made up. */
 const TAILS = ['#12284c', '#12284c', '#12284c', '#e8b800', '#e8b800', '#c4122f', '#00645a', '#1f5fa8', '#5b2a7b', '#d9542b', '#0b7a4b', '#7c1f35', '#e9e9e6', '#1c8fc0'].map((c) => new THREE.Color(c));
 const SMALL = ['#1d3557', '#8a1c2b', '#4b5a63', '#b98a2f', '#2e6f8e', '#e6e6e2'].map((c) => new THREE.Color(c));
 
-const metal = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'airport-plane', PAINT);
+const metal = shiny(patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.32, metalness: 0 }), 'airport-plane', PAINT), 0.7);
 const plain = new THREE.MeshLambertMaterial({ vertexColors: true });
 const wall = built();
 
+const LENGTH = PLANES.map((k) => SHAPES[k].length), TALL = PLANES.map((k) => SHAPES[k].fin[1][1]);
+
 /** One model, drawn wherever it is wanted at the moment. */
 class Set {
+  /** Aircraft moved in it since the last frame. */
+  touched = false;
   readonly mesh: THREE.InstancedMesh;
   private tint?: THREE.InstancedBufferAttribute;
   constructor(g: THREE.BufferGeometry, m: THREE.Material, most: number, shadow: boolean, tinted: boolean) {
     this.mesh = new THREE.InstancedMesh(g, m, most);
     if (tinted) g.setAttribute('aTint', (this.tint = new THREE.InstancedBufferAttribute(new Float32Array(most * 3), 3)));
-    this.mesh.count = 0; this.mesh.frustumCulled = false; this.mesh.castShadow = shadow; this.mesh.receiveShadow = true;
+    this.mesh.count = 0; this.mesh.castShadow = shadow; this.mesh.receiveShadow = true;
   }
   clear() { this.mesh.count = 0; }
   add(m: THREE.Matrix4, c?: THREE.Color) {
     const i = this.mesh.count;
     if (i >= this.mesh.instanceMatrix.count) return;
-    this.mesh.setMatrixAt(i, m); this.mesh.count++;
+    this.mesh.setMatrixAt(i, m); this.mesh.count++; this.touched = true;
     if (c && this.tint) this.tint.setXYZ(i, c.r, c.g, c.b);
   }
-  done() { this.mesh.visible = this.mesh.count > 0; this.mesh.instanceMatrix.needsUpdate = true; if (this.tint) this.tint.needsUpdate = true; }
+  done() {
+    this.touched = false;
+    this.mesh.visible = this.mesh.count > 0; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.count) this.mesh.computeBoundingSphere(); if (this.tint) this.tint.needsUpdate = true; }
 }
 
 /** Jet bridges: a fixed arm from the gate to a round tower, then a tunnel that slopes to the aircraft's door. */
@@ -70,41 +80,74 @@ function bridges(s: Sections) {
 }
 
 const open: Open = async (city) => {
-  const root = new THREE.Group(), [arms, ground] = await Promise.all([city.load('bridges.bin').then(bridges), city.load('field.bin').then(field)]);
+  const root = new THREE.Group(), [arms, ground, loops] = await Promise.all([city.load('bridges.bin').then(bridges), city.load('field.bin').then(field), city.load('flights.bin').then(timetables)]);
   root.add(ground.root, arms);
-  const near = PLANES.map((k) => new Set(aircraft(k, true), metal, 40, true, true)), far = PLANES.map((k) => new Set(aircraft(k, false), metal, 120, true, true)), crew = SERVICE.map((k) => new Set(VEHICLES[k], plain, 120, true, false));
-  const sets = [...near, ...far, ...crew];
+  const levels = ([0, 1, 2] as const).map((detail) => PLANES.map((k) => new Set(aircraft(k, detail), metal, [240, 90, 24][detail], true, true)));
+  const crew = SERVICE.map((k) => new Set(VEHICLES[k], plain, 150, true, false)), sets = [...levels.flat(), ...crew];
   root.add(...sets.map((s) => s.mesh));
+
+  // Landing light, beacon and strobe of every moving aircraft
+  const all = loops.reduce((n, l) => n + l.count, 0), bulbs = new THREE.BufferGeometry(), where = new THREE.BufferAttribute(new Float32Array(all * 9), 3), what = new THREE.BufferAttribute(new Float32Array(all * 6), 2);
+  bulbs.setAttribute('position', where); bulbs.setAttribute('aLamp', what);
+  const shine = new THREE.Points(bulbs, lamps);
+  shine.frustumCulled = false; shine.renderOrder = 2;
+  root.add(shine);
 
   /** Spots of each block in the scene. A block that was freed has lost its parent. */
   const shown = new Map<THREE.Object3D, { spots: Spot[]; tones: ArrayLike<number> }>();
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), last = new THREE.Vector3(1e9, 0, 0);
-  let lift = 0, blocks = -1;
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), turn = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), size = new THREE.Vector3(1, 1, 1), last = new THREE.Vector3(1e9, 0, 0);
+  let lift = 0, blocks = -1, still: number[] = [], flying = false;
 
-  const arrange = () => {
+  const draw = (kind: number, x: number, y: number, up: number, heading: number, pitch: number, colour: THREE.Color, scale = 1) => {
+    const d = Math.hypot(x - city.eye.x, y + city.eye.z, up - city.eye.y), k = city.lite ? 0.6 : 1;
+    m.compose(p.set(x, up, -y), q.setFromEuler(turn.set(pitch, -heading, 0)), size.setScalar(scale));
+    levels[d < NEAR * k ? 2 : d < MIDDLE * k ? 1 : 0][kind].add(m, colour);
+  };
+  const parked = () => {
     for (const s of sets) s.clear();
-    const k = city.lite ? 0.6 : 1;
+    const reach = CREW * (city.lite ? 0.6 : 1);
+    size.setScalar(1);
     for (const { spots, tones } of shown.values()) for (const s of spots) {
-      const plane = s.kind < FIRST, d = Math.hypot(s.x - city.eye.x, s.y + city.eye.z, city.eye.y), set = plane ? (d < NEAR * k ? near : far)[s.kind] : crew[s.kind - FIRST];
-      if (!plane && d > CREW * k) continue;
-      const list = s.kind > 3 ? SMALL : TAILS;
-      set.add(m.compose(p.set(s.x, city.ground(s.x, s.y), -s.y), q.setFromAxisAngle(up, -s.heading), one), list[Math.floor((tones[s.i] / 256) * list.length)]);
+      const list = s.kind > 3 ? SMALL : TAILS, up = city.ground(s.x, s.y);
+      if (s.kind < FIRST) draw(s.kind, s.x, s.y, up, s.heading, 0, list[Math.floor((tones[s.i] / 256) * list.length)]);
+      else if (Math.hypot(s.x - city.eye.x, s.y + city.eye.z, up - city.eye.y) < reach) crew[s.kind - FIRST].add(m.compose(p.set(s.x, up, -s.y), q.setFromEuler(turn.set(0, -s.heading, 0)), size));
     }
-    for (const s of sets) s.done();
+    still = sets.map((s) => s.mesh.count);
+  };
+  const moving = (time: number) => {
+    let n = 0;
+    loops.forEach((l: Timetable, j) => {
+      for (let i = 0; i < l.count; i++) {
+        const at = place(l, time, i), kind = PLANES.indexOf(MOVING[j][i % MOVING[j].length]);
+        // In the air the height counts from the runway, not from the ground below
+        const low = city.ground(at.x, at.y), up = low + (city.ground(l.x, l.y) - low) * Math.min(1, at.up / 60) + at.up, near = Math.hypot(at.x - city.eye.x, at.y + city.eye.z) < 11000;
+        if (near) draw(kind, at.x, at.y, up, at.heading, at.pitch, TAILS[(i * 5 + j * 3) % TAILS.length], at.fade);
+        const half = LENGTH[kind] / 2, tall = TALL[kind];
+        for (const [k, forward, height] of [[10, half * 0.8, tall * 0.18], [11, 0, tall * 0.55], [12, -half, tall * 0.4]]) {
+          where.setXYZ(n, at.x + Math.sin(at.heading) * forward, near ? up + height + Math.sin(at.pitch) * forward : -1e5, -(at.y + Math.cos(at.heading) * forward));
+          what.setXY(n++, k, k === 10 ? at.heading : i);
+        }
+      }
+    });
+    where.needsUpdate = what.needsUpdate = true;
   };
 
   return {
     root, rings: [FAR],
     block(spots, tile) { const g = new THREE.Group(); shown.set(g, { spots, tones: tile.p_tone }); return g; },
-    tick() {
+    tick(_, time) {
       for (const g of shown.keys()) if (!g.parent && blocks >= 0) shown.delete(g);
       const eye = city.eye;
       ground.glow.visible = city.night > 0.02;
       for (const o of ground.root.children) if (o.userData.reach) { const b = (o as THREE.Mesh).geometry.boundingSphere!; o.visible = Math.hypot(o.position.x - eye.x, o.position.z - eye.z, eye.y) - b.radius < o.userData.reach; }
       arms.visible = Math.hypot(arms.position.x - eye.x, arms.position.z - eye.z, eye.y) < 5000;
-      if (shown.size === blocks && lift === U.uLift.value && last.distanceToSquared(eye) < 900) return;
-      blocks = shown.size; lift = U.uLift.value; last.copy(eye);
-      arrange();
+      const fly = loops.some((l) => Math.hypot(l.x - eye.x, l.y + eye.z, eye.y) < 14000), changed = shown.size !== blocks || lift !== U.uLift.value || last.distanceToSquared(eye) > 900 || fly !== flying;
+      shine.visible = fly;
+      if (changed) { blocks = shown.size; lift = U.uLift.value; last.copy(eye); flying = fly; parked(); }
+      else if (!fly) return;
+      else sets.forEach((s, i) => { s.mesh.count = still[i]; });
+      if (fly) moving(time);
+      for (const s of sets) if (changed || s.touched) s.done();
     },
   };
 };

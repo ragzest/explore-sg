@@ -5,7 +5,7 @@ import { polygons } from '../../engine/geometry';
 import { NEARER, SURFACE, patch } from '../../engine/materials';
 
 /** The paved ground of an airfield: aprons, taxiways, runways, painted lines and lamps. Drawn in layers over the base map. */
-const CHUNK = 1500;
+const CHUNK = 3000;
 const LAY = 'transformed.y += terra((modelMatrix * vec4(transformed, 1.)).xz).x * uLift;';
 const NIGHT = 'uniform float uNight, uData;';
 
@@ -75,17 +75,19 @@ const paint = patch(new THREE.MeshLambertMaterial({ depthWrite: false, transpare
     diffuseColor = vec4(col, on * pow(vFade, .8) * .92 * (1. - uData));`,
 });
 
-/** 0 runway edge, 1 threshold and end, 2 and 3 centre line, 4 touchdown, 5 approach, 6 taxiway centre, 7 taxiway edge, 8 and 9 glide path */
-const lamps = patch(new THREE.PointsMaterial({ transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }), 'airport-lamps', {
-  vertPars: 'attribute vec2 aLamp; uniform float uPx, uNight; varying vec4 vGlow;',
+/** 0 runway edge, 1 threshold and end, 2 and 3 centre line, 4 touchdown, 5 approach, 6 taxiway centre, 7 taxiway edge, 8 and 9 glide path.
+ * On moving aircraft: 10 landing light, 11 red beacon, 12 white strobe */
+export const lamps = patch(new THREE.PointsMaterial({ transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }), 'airport-lamps', {
+  vertPars: 'attribute vec2 aLamp; uniform float uPx, uNight, uTime; varying vec4 vGlow;',
   vert: /* glsl */ `
-    transformed.y += terra(position.xz).x * uLift + .5;
-    float k = aLamp.x, a = aLamp.y; vec3 to = cameraPosition - transformed; float d = length(to), ahead = dot(vec2(sin(a), -cos(a)), normalize(to.xz));
+    float k = aLamp.x; if (k < 9.5) transformed.y += terra(position.xz).x * uLift + .5;
+    float a = aLamp.y; vec3 to = cameraPosition - transformed; float d = length(to), ahead = dot(vec2(sin(a), -cos(a)), normalize(to.xz));
     // Landing pilots look along the heading, so they stand behind the lamp
     vec3 col = k < .5 ? vec3(1., .93, .8) : k < 1.5 ? (ahead < 0. ? vec3(.05, 1., .35) : vec3(1., .08, .04)) : k < 2.5 ? (ahead > 0. ? vec3(1., .12, .06) : vec3(1., .95, .85)) : k < 5.5 ? vec3(1., .96, .88)
-      : k < 6.5 ? vec3(.06, 1., .4) : k < 7.5 ? vec3(.12, .3, 1.) : k < 8.5 ? vec3(1., .1, .05) : vec3(1.);
-    float size = (k < 1.5 ? 3.2 : k > 7.5 ? 3.5 : k > 5.5 ? 1.7 : 2.4) / max(uPx * d, 1e-5), px = clamp(size, 3., 18.);
-    vGlow = vec4(col, uNight * min(1., .45 + size / px) * (1. - smoothstep(5000., 12000., d)));`,
+      : k < 6.5 ? vec3(.06, 1., .4) : k < 7.5 ? vec3(.12, .3, 1.) : k < 8.5 || (k > 10.5 && k < 11.5) ? vec3(1., .1, .05) : vec3(1.);
+    float beat = fract(uTime * .9 + a * 3.), on = k < 9.5 ? 1. : k < 10.5 ? .15 + .85 * pow(max(ahead, 0.), 6.) : k < 11.5 ? step(beat, .12) : step(abs(beat - .5), .04);
+    float size = (k < 1.5 ? 3.2 : k > 9.5 ? (k < 10.5 ? 7. : 1.8) : k > 7.5 ? 3.5 : k > 5.5 ? 1.7 : 2.4) / max(uPx * d, 1e-5), px = clamp(size, 3., k > 9.5 ? 44. : 18.);
+    vGlow = vec4(col, (k > 10.5 ? mix(.35, 1., uNight) : k > 9.5 ? mix(.45, 1., uNight) : uNight) * on * min(1., .45 + size / px) * (1. - smoothstep(5000., 12000., d)));`,
   vertEnd: NEARER,
   fragPars: 'varying vec4 vGlow;',
   frag: 'float r = length(gl_PointCoord - .5) * 2.; diffuseColor = vec4(vGlow.rgb, vGlow.a * (smoothstep(1., .1, r) + .8 * smoothstep(.45, .2, r)));',
@@ -118,9 +120,10 @@ const place = (g: THREE.BufferGeometry, m: THREE.Material, order: number, cx: nu
 
 export function field(s: Sections) {
   const root = new THREE.Group(), bins = new Map<string, { pos: number[]; kind: number[] }>();
+  // The file lists shoulders before taxiways, so both fit in one mesh and are painted in that order.
   // Aprons lie under the service roads. Taxiways lie over them, because public roads pass below in tunnels
   for (const { i, flat, holes } of polygons(s, 'g', 0.1)) {
-    const kind = s.g_kind[i], key = `${Math.floor(flat[0] / CHUNK)}_${Math.floor(flat[1] / CHUNK)}_${kind}`;
+    const kind = s.g_kind[i], key = `${Math.floor(flat[0] / CHUNK)}_${Math.floor(flat[1] / CHUNK)}_${kind ? 1 : 0}`;
     let b = bins.get(key);
     if (!b) bins.set(key, (b = { pos: [], kind: [] }));
     const [cx, cy] = key.split('_').map((v) => (Number(v) + 0.5) * CHUNK), tri = earcut(flat, holes);
@@ -131,7 +134,7 @@ export function field(s: Sections) {
   }
   for (const [key, b] of bins) {
     const [bx, by, kind] = key.split('_').map(Number);
-    root.add(place(attributes(new THREE.BufferGeometry(), [['position', b.pos, 3], ['aKind', b.kind, 1]]), paved, kind ? -11.95 + kind * 0.01 : -15.5, (bx + 0.5) * CHUNK, (by + 0.5) * CHUNK));
+    root.add(place(attributes(new THREE.BufferGeometry(), [['position', b.pos, 3], ['aKind', b.kind, 1]]), paved, kind ? -11.95 : -15.5, (bx + 0.5) * CHUNK, (by + 0.5) * CHUNK));
   }
 
   const runway = strip(numbers(s.r_code)), n = s.r_width.length;

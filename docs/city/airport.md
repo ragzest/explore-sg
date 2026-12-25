@@ -1,6 +1,6 @@
 # Airports
 
-Changi and Seletar: 217 parked aircraft, 662 ground vehicles, 167 jet bridge tunnels, 4 runways, and the painted lines and lamps.
+Changi and Seletar: 217 parked aircraft, 662 ground vehicles, 167 jet bridge tunnels, 4 runways, 11 moving aircraft, and the painted lines and lamps.
 
 **Source.** OpenStreetMap through Overture's `infrastructure` layer: runways, taxiways, aprons with their stand numbers, gates and jet bridges. Grass comes from its `land_use` layer.
 
@@ -12,6 +12,7 @@ Changi and Seletar: 217 parked aircraft, 662 ground vehicles, 167 jet bridge tun
 
 - Which stands are taken (84% at gates, 50% elsewhere), the aircraft, and their colours. No airline names or logos.
 - Aircraft on aprons without marked stands, such as all of Seletar. They stand in rows.
+- The moving aircraft. At Changi one lands every 165 seconds on each of the two mapped civil runways, always towards the north. It taxis past the terminals to the other runway and takes off again. One small jet does rounds at Seletar. They follow the mapped taxiways, but the timetable, the route choice, the speeds and the 3 degree approach are not from real flights. They never come closer than 200 m to each other. They drive past the stands and do not park.
 - All ground vehicles. They stand where such vehicles work: loading on the right side, fuel under the right wing, tug at the nose.
 - Bridges at gates without a mapped one, the slope of every bridge, and the 5.2 m floor of the lounges.
 - Lines and lamps. They follow the international standard, ICAO Annex 14: a stop line 90 m from the runway centre, runway edge lamps every 60 m, centre lamps every 30 m. The mapped data has none of them.
