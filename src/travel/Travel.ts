@@ -56,7 +56,8 @@ export class Travel {
     const me: Mover = { id: 'me', kind: 'car', x: 0, y: 0, heading: 0, speed: 0, w: 0, l: 0, z0: 0, z1: 0 };
     solids.moving.add((_x, _y, _reach, see) => {
       const m = this.mode, c = this.craft;
-      if (!m || m.fixed) return;
+      // In a tunnel nobody on the street above meets us
+      if (!m || m.fixed || this.height < host.ground(c.x, c.y) - 3) return;
       me.kind = m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
       me.x = c.x; me.y = c.y; me.heading = c.heading; me.speed = c.speed; me.w = m.body.width; me.l = m.body.length;
       me.z0 = Math.max(0, this.height - host.ground(c.x, c.y)); me.z1 = me.z0 + (m.body.tall ?? HEAD);
