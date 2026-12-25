@@ -46,6 +46,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops.
 
+**The bus follows records, not the user.** `busroute.ts` turns an LTA service into a guided `Route`: the middle of each road from `public/bus`, moved into the left lane and towards the kerb at stops. `TravelMode.begin` boards the nearest service at once, and `BusPanel.tsx` is the picker. A route that crosses bridges carries its mapped level at each point, so `Path.surface` can find the right deck. `stops.ts` draws the shelters for every mode. "Drive it yourself" hands the bus to `NetworkCourse`, like a car.
+
 **To add a mode:** write `src/travel/modes/<id>.ts`, add it to the array in `modes/index.ts`, and add an icon. The switcher, cameras, readout, sound button and route list need no changes.
 
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
