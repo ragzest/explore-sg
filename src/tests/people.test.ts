@@ -81,7 +81,7 @@ describe('people', () => {
   it('are not driven over at a busy junction, and traffic still flows', () => {
     // Victoria Street and Rochor Road in Bugis
     const x = 2536, y = -6543, net = new Network((p) => p, 1500), paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), names = JSON.parse(readFileSync(new URL('../../data/nav/index.json', root), 'utf8')).names;
-    const flow = new Traffic(net, { ground: () => 0, deck: () => 0 }, [{ name: 'car', length: 4.5, share: 1, top: 25, least: 6 }], () => Promise.reject(new Error('given below')), dice());
+    const flow = new Traffic(net, { ground: () => 0, deck: () => 0 }, [{ name: 'car', length: 4.5, width: 1.8, share: 1, top: 25, least: 6 }], () => Promise.reject(new Error('given below')), dice());
     for (const i of [0, 1, 2]) for (const j of [-6, -5, -4]) {
       const k = `${i}_${j}`;
       net.add(k, i, j, bin(`../../data/nav/${k}.bin`), names); flow.give(k, readLanes(bin(`../traffic/lanes_${k}.bin`))); paths.add(k, readPaths(bin(`walk_${k}.bin`), i, j));

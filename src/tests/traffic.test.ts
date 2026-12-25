@@ -45,8 +45,10 @@ describe('traffic', () => {
   it('stops for somebody on the road', () => {
     const { flow } = city(), x = 2200, y = -6700;
     for (let i = 0; i < 200; i++) flow.update(0.08, i * 0.08, x, y, 350, 60);
-    const car = flow.all.filter((v) => v.speed > 5 && v.gap > 60).sort((a, b) => b.speed - a.speed)[0], s = Math.sin(car.heading), c = Math.cos(car.heading);
-    const person = { x: car.x + s * 26, y: car.y + c * 26, heading: car.heading + Math.PI / 2, speed: 0, length: 0.6, afoot: true };
+    const car = flow.all.filter((v) => v.speed > 5 && v.gap > 60 && Math.hypot(v.x - x, v.y - y) < 250).sort((a, b) => b.speed - a.speed)[0], P = car.path;
+    let i = 0;
+    while (P[i + 3] < car.s + 26) i += 6; // the first point of its way that is so far ahead
+    const person = { x: P[i], y: P[i + 1], heading: car.heading + Math.PI / 2, speed: 0, length: 0.6, afoot: true };
     let near = Infinity;
     for (let i = 200; i < 320; i++) { flow.update(0.08, i * 0.08, x, y, 350, 60, [person]); near = Math.min(near, Math.hypot(car.x - person.x, car.y - person.y)); }
     expect(car.speed).toBeLessThan(0.5); expect(near).toBeGreaterThan(2.2);

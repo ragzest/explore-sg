@@ -320,10 +320,11 @@ def cut(key):
         name = f"{key}:{i}"
         if len(xy) > 1:
             # Lanes past the middle between this road and the one beside it belong to that one
-            lo, hi = np.median(share(xy, name, s["e_half"][i] / 10, s["e_level"][i]), axis=0)
+            half = float(s["e_half"][i]) / 10
+            lo, hi = np.median(share(xy, name, half, s["e_level"][i]), axis=0)
             many, ahead, back = len(ahead), [o for o in ahead if lo < o < hi], [o for o in back if lo < o < hi]
             if many and not ahead:
-                ahead = [(max(lo, -s["e_half"][i] / 10) + min(hi, s["e_half"][i] / 10)) / 2 if oneway else min(1.5, hi / 2)]
+                ahead = [(max(lo, -half) + min(hi, half)) / 2 if oneway else min(1.5, hi / 2)]
             if not oneway and not back:
                 back = [max(-1.5, lo / 2)]
         if cls <= 5:
