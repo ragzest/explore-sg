@@ -20,4 +20,12 @@ describe('cable car loop', () => {
     expect(p[2]).toBeLessThan(85 - 5);
     expect(p[2]).toBeGreaterThan(85 - 12);
   });
+  it('finds where along the loop a point is', () => {
+    for (let d = 5; d < path.length; d += 37) {
+      const p = [...path.at(d, out)], n = path.nearest(p[0], p[1]);
+      expect(n.off).toBeLessThan(0.1);
+      expect(Math.abs(n.d - d)).toBeLessThan(0.5);
+    }
+    expect(path.nearest(150, 100).off).toBeCloseTo(97, 0);
+  });
 });
