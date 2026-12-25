@@ -25,15 +25,15 @@ from common import DEST, data_gov, open_data, publish
 from config import OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M
 from container import unpack
 from nav import solids
-from obstacles import discs, fences
-from roads import pieces, project
+from obstacles import CITY, DECK, UNIT, discs, fences, tiles
+from roads import geojson, pieces, project
 from roadside import signals
+from walkways import ponds, roadside
 
 WORK = RAW / "people"
 HAWKER, EXITS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_b39d3a0871985372d7e1637193335da5"
 TOWN = shapely.Point(1500, -8200).buffer(2600)     # as in streets.py: paved from the kerb to the buildings
 PATH, SIGNAL, ZEBRA, PLAIN, SIDE, ROAD = range(6)  # kinds of path. SIDE is the mouth of a side road, ROAD a path where no paving is drawn
-WATER = 5                                          # a_kind of inland water in the tiles
 STEP = 10                                          # units per metre in the files
 CLEAR = .5                                         # metres kept free between the middle of a path and a wall
 SQUEEZE = .32                                      # the same on the narrow strips in front of old shophouses
@@ -238,16 +238,19 @@ def cells(shapes, most=200):
 
 
 def waters():
-    """Rivers, canals and ponds as the app draws them."""
-    out = []
-    for i, (tx, ty, *_) in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
-        _, s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())
-        xy = s["a_xy"].reshape(-1, 2) / 10 + (np.array([tx, ty]) + .5) * TILE_M
-        ends, first = np.concatenate([[0], np.cumsum(s["a_n"].astype(int))]), np.concatenate([[0], np.cumsum(s["a_rings"].astype(int))])
-        for k in np.flatnonzero(s["a_kind"] == WATER):
-            r = [xy[ends[j]:ends[j + 1]] for j in range(first[k], first[k + 1])]
-            out.append(shapely.Polygon(r[0], r[1:]))
-    return cells(shapely.buffer(np.array(out, object), 0))
+    """Open water with nothing to walk on: neither a pavement of the street files nor a low deck of the walkways part."""
+    land, over = roadside(), []
+    for mid, s in tiles(CITY / "walkways"):
+        i = np.flatnonzero(np.maximum(s["p_za"], s["p_zb"]) <= DECK)
+        at, v = s["p_xy"].reshape(-1, 2)[i] * UNIT + mid, np.column_stack([s["p_dx"], s["p_dy"]])[i] * UNIT
+        over.append(shapely.buffer(shapely.linestrings(np.stack([at - v, at + v], 1)), 1.6))
+    land = cells(np.concatenate([land, *over]))
+    tree, out = STRtree(land), []
+    for w in cells(ponds()):
+        near = tree.query(w, predicate="intersects")
+        out.append(shapely.difference(w, shapely.union_all(land[near], grid_size=.001)) if len(near) else w)
+    out = np.array(out, object)
+    return out[shapely.area(out) > .01]
 
 
 def on_paper(g, kind, road):
@@ -273,7 +276,7 @@ def on_paper(g, kind, road):
                     continue
                 out.append(p), k.append(new if p.length > 1.5 else PATH)
     print(f"{gone / 1000:.0f} km along roads left out", flush=True)
-    # Nor on water, where no bridge is drawn for them
+    # Nor on water, where nothing is drawn to walk on
     g, k, water = np.array(out, object), np.array(k), waters()
     q, hit = STRtree(water).query(g, predicate="intersects")
     wet = collections.defaultdict(list)
@@ -326,7 +329,6 @@ def crowd():
     sure = np.nan_to_num(np.array(t["confidence"].to_pylist(), float)) > .6
     w = np.array([DRAW.get(c, .1) for c in t["basic_category"].to_pylist()]) * sure
     path, exits_date = data_gov(EXITS, "mrt_exits.geojson")
-    from roads import geojson
     ex = shapely.get_coordinates(geojson("mrt_exits")[1])
     path, hawker_date = data_gov(HAWKER, "hawker_centres.geojson")
     hk = shapely.get_coordinates(shapely.centroid(geojson("hawker_centres")[1]))
@@ -348,6 +350,69 @@ def crowd():
     return busy, ex, exits_date, hawker_date
 
 
+def painted():
+    """Middle line of each crossing between two rows of LTA's dots, which mark where people cross at a traffic light."""
+    rows, g = geojson("lta_lane")
+    g, row = shapely.get_parts(g, return_index=True)
+    g = g[np.array([r["TYP_CD"] for r in rows])[row] == "A4"]
+    g = np.array([p for p in g if p.geom_type == "LineString" and shapely.distance(shapely.get_point(p, 0), shapely.get_point(p, -1)) > 2], object)
+    ends = shapely.get_coordinates(shapely.get_point(np.repeat(g, 2), np.tile([0, -1], len(g)))).reshape(-1, 2, 2)
+    q, hit = STRtree(g).query(g, predicate="dwithin", distance=6)
+    best = {}
+    for i, j in zip(q, hit):
+        if i == j:
+            continue
+        a, b = ends[i], ends[j]
+        size = np.hypot(*(a[1] - a[0]))
+        t = (a[1] - a[0]) / size
+        v = b[1] - b[0]
+        if abs(t @ v) < .94 * np.hypot(*v):
+            continue
+        s = np.sort((b - a[0]) @ t)
+        apart = abs((b.mean(0) - a.mean(0)) @ [-t[1], t[0]])
+        both = min(size, s[1]) - max(0, s[0])
+        if 1.5 < apart < 6 and both > .5 * max(size, s[1] - s[0]) and apart < best.get(i, (9,))[0]:
+            best[i] = apart, j
+    out = []
+    for i, (_, j) in best.items():
+        if i < j or best.get(j, (0, -1))[1] != i:
+            a, b = ends[i], ends[j]
+            b = b if (b[1] - b[0]) @ (a[1] - a[0]) > 0 else b[::-1]
+            out.append((a + b) / 2)
+    return np.array(out)
+
+
+def onto_paint(g, crossing):
+    """Mapped crossings moved between the painted dots beside them. Their ends stay, so that the paths still meet."""
+    mid = painted()
+    way = mid[:, 1] - mid[:, 0]
+    way /= np.hypot(*way.T)[:, None]
+    mid = np.stack([mid[:, 0] - way, mid[:, 1] + way], 1)      # from behind one kerb to behind the other
+    lines = shapely.linestrings(mid)
+    centre = shapely.points(mid.mean(1))
+    tree, out, moved = STRtree(centre), g.copy(), []
+    for i in np.flatnonzero(crossing):
+        a, b = np.array(g[i].coords[0]), np.array(g[i].coords[-1])
+        size = np.hypot(*(b - a))
+        if size < 3:
+            continue
+        t, found = (b - a) / size, []
+        for j in tree.query(g[i], predicate="dwithin", distance=9):
+            at = g[i].project(centre[j])
+            if abs(way[j] @ t) > .85 and 1 < at < g[i].length - 1:
+                found.append((at, mid[j] if way[j] @ t > 0 else mid[j][::-1], centre[j].distance(g[i])))
+        if not found or max(f[2] for f in found) < .8:
+            continue
+        found.sort(key=lambda f: f[0])
+        new = shapely.linestrings(np.concatenate([[a], *(f[1] for f in found), [b]]))
+        if new.length > 1.6 * g[i].length + 2:
+            continue
+        out[i] = new
+        moved.append(max(f[2] for f in found))
+    print(f"{len(lines)} painted crossings, {len(moved)} of {crossing.sum()} mapped ones moved onto them, by {np.median(moved):.1f} m in the middle", flush=True)
+    return out
+
+
 def walk():
     busy, ex, exits_date, hawker_date = crowd()
     walls, _, _ = solids()
@@ -363,6 +428,7 @@ def walk():
     road = STRtree(np.array(road, object))
     mapped = np.array([p["geom"] for p in ps], object)
     is_cross = np.array([p["sub"] in ("crosswalk", "cycle_crossing") for p in ps])
+    mapped = onto_paint(mapped, is_cross)
     mapped = off_road(mapped, is_cross, road, np.array([8. if p["sub"] == "sidewalk" else 3. for p in ps]))
     cross = mapped[is_cross]
     print(f"{shapely.length(mapped).sum() / 1000:.0f} km mapped, {sum(g.length for g in est) / 1000:.0f} km guessed, {len(cross)} crossings", flush=True)
