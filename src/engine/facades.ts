@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { CITY } from './facades-city';
 import { patch } from './materials';
-import { signAtlas } from './signs';
 import { HDB } from './facades-hdb';
 import { WALLS, wallTextures } from './walls';
 
@@ -88,31 +87,42 @@ const FRAG_PARS = /* glsl */ `
   }
   float line(float x, float at, float half_, float w){ return 1. - smoothstep(half_, half_ + w, abs(x - at)); }
 
-  vec3 paint(float h){
-    int i = int(h * 7.99);
-    return i == 0 ? vec3(.52, .05, .05) : i == 1 ? vec3(.03, .20, .11) : i == 2 ? vec3(.03, .08, .24) : i == 3 ? vec3(.90, .88, .82) : i == 4 ? vec3(.86, .55, .08) : i == 5 ? vec3(.03, .27, .30) : i == 6 ? vec3(.05, .05, .055) : vec3(.72, .24, .06);
+  /** Part of the picture of shops from pipeline/shopart.py. band_: 0 signs, 1 backs of shops, 2 goods in front. at runs from 0 to 1, y up, wide is the size of a pixel in it. */
+  vec4 shopArt(float slot, int band_, vec2 at, vec2 wide){
+    vec2 cell = band_ == 0 ? vec2(0., 60.) : band_ == 1 ? vec2(360., 168.) : vec2(1368., 72.);
+    vec2 size = vec2(256., cell.y), rim = min(max(wide, 1. / size) * .6, .2);
+    vec2 px_ = (vec2(mod(slot, 8.), floor(slot / 8.)) + clamp(vec2(at.x, 1. - at.y), rim, 1. - rim)) * size + vec2(0., cell.x);
+    vec2 g = min(wide * size, 12.) / vec2(2048., 1800.);
+    return textureGrad(uSigns, vec2(px_.x / 2048., 1. - px_.y / 1800.), vec2(g.x, 0.), vec2(0., g.y));
   }
-  /** Goods on shelves, seen flat on. */
-  vec3 shelves(vec2 q, float h){
-    vec2 c = vec2(floor(q.x / .22), floor(q.y / .46)), f = vec2(fract(q.x / .22), fract(q.y / .46));
-    vec3 k = paint(h21(vec2(floor(c.x / 3.), c.y) + h * 91.));
-    float tall = .45 + .45 * h21(c + 7.);
-    vec3 col = mix(vec3(.30, .26, .21), mix(vec3(.62, .58, .50), k, .72), step(f.y, tall) * step(.1, f.x) * step(f.x, .92) * step(.08, f.y));
-    return mix(col, vec3(.80, .76, .68), step(f.y, .08));
+  /** What the shop in bay x of a wall sells. Neighbours differ, because every wall steps through the list from its own start. */
+  float tradeOf(int st, float x, float seed, float L){
+    float many = st == 13 ? 16. : 32., from = floor(h21(vec2(seed * 255. + 1.7, floor(L * 7.))) * many), by = 5. + 2. * floor(h21(vec2(floor(L * 3.), seed * 255. + 9.1)) * 5.);
+    return mod(from + x * by, many) + (st == 13 ? 32. : 0.);
   }
-  /** A lit shop behind its window: shelves on three sides, tiled floor, strip lights. */
-  vec3 shop(vec2 p, vec4 box, float h){
-    vec3 q; int face = enter(p, box, 4.5, q);
-    vec3 theme = mix(vec3(.93, .89, .80), paint(fract(h * 7.)), .22), col;
-    if (face == 0) col = h < .45 ? shelves(q.xy, h) : mix(theme * .75, shelves(q.xy, h), step(q.y, 1.2));
-    else if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = vec3(.60, .57, .52) * (.85 + .15 * t.x * t.y); }
-    else if (face == 4) col = mix(vec3(.80), vec3(2.2, 2.1, 1.9), step(.35, fract(q.z / 1.5)) * step(fract(q.z / 1.5), .5) * step(.2, fract(q.x / 1.8)));
-    else col = mix(theme * .8, shelves(q.zy, h + .3), step(q.y, 2.) * step(.4, h));
-    // A counter part of the way in
-    float t = 1.7 / max(rD.z, 1e-3); vec2 at = p + rD.xy * t;
-    float x = (at.x - box.x) / (box.z - box.x);
-    if (at.y < 1.05 && at.y > 0. && x > .12 + .3 * fract(h * 3.) && x < .62 + .3 * fract(h * 3.) && q.z > 1.7) col = mix(theme * vec3(.62, .48, .36), theme, step(.97, at.y)) * .8;
-    return col * mix(1., .62, clamp(q.z / 4.5, 0., 1.));
+  /** Trades that go by their number in shopart.py: open to the street without glass, and with goods along the side walls. */
+  bool openShop(float slot){ return slot < 32. && (2179343265u >> uint(slot) & 1u) == 1u; }
+  bool stocked(float slot){ return ((slot < 32. ? 3063513766u : 21551u) >> uint(mod(slot, 32.)) & 1u) == 1u; }
+  /** A shop w metres wide seen from its front, with goods near the window and a clear way in at door. */
+  vec3 shop(vec2 p, float w, float slot, float h, float door, float px){
+    bool open_ = openShop(slot), stock = stocked(slot);
+    float deep = open_ && !stock ? 3.4 : 4.2 + 2. * fract(h * 17.), n = max(1., floor(w / 5. + .5)), run = w / n, far = length(vWp - cameraPosition);
+    vec3 q; int face = enter(p, vec4(0., 0., w, 3.1), deep, q);
+    float foot = px * (1. + length(q - vec3(p, 0.)) / far);
+    vec3 col;
+    if (face < 3) col = shopArt(slot, 1, vec2(fract(face == 0 ? q.x / run : q.z / 5.), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
+    else if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = vec3(.46, .43, .39) * (.85 + .15 * t.x * t.y); }
+    else { vec2 t = fract(q.xz / vec2(1.8, 1.5)); col = mix(mix(vec3(.55), vec3(2.2, 2.1, 1.9), step(.35, t.y) * step(t.y, .5) * step(.2, t.x)), vec3(.75), smoothstep(.04, .15, foot)); }
+    col *= mix(1., .5, smoothstep(0., 6., q.z));
+    // Racks half way in, then what stands near the window
+    for (int k = 0; k < 2; k++) {
+      float z = k == 0 ? 2.1 : .3; if (k == 0 && !stock) continue;
+      vec2 at = p + rD.xy * z / max(rD.z, 1e-3), t = vec2(at.x / run + (k == 0 ? .37 : 0.), at.y / 1.4);
+      if (z > q.z || t.y < 0. || t.y > 1. || abs(at.x - door) < .8 + .5 * float(1 - k)) continue;
+      vec4 goods = shopArt(slot, 2, vec2(fract(t.x), t.y), px * (1. + z / far) / vec2(run, 1.4));
+      col = mix(col, goods.rgb * (k == 0 ? .7 : .95), goods.a);
+    }
+    return mix(vec3(dot(col, vec3(.3, .6, .1))), col, .74);
   }${CITY}${WALLS}${HDB}`;
 
 const FRAG = /* glsl */ `
@@ -290,19 +300,22 @@ const FRAG = /* glsl */ `
             view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f; view = mix(view, vec3(.16), bars); gGlow *= 1. - bars;
           } else if (kind == SHOP) {
             vec2 g = q.xy - vec2(next * w, 0.); vec4 in_ = vec4(.0, .0, w, box.w); ao = 1.; sun *= .25;
-            float hs = h21(vec2(id.x + next, seed * 53. + 3.));
-            view = interior(g, in_, hs, TRADE[int(floor(hs * (st == 13 ? 15.99 : 31.99))) + (st == 13 ? 32 : 0)]);
-            vec3 lampShop = view * mix(.55, 1.05, uNight); gGlow += lampShop; view *= .25;
-            // Glass front: frames, a door, reflections
-            float door = box.x + (box.z - box.x) * (.2 + .6 * fract(hs * 7.));
-            float bars = max(max(line(g.x, box.x, .05, px), line(g.x, box.z, .05, px)), max(line(g.y, box.y, .1, px), line(g.y, 2.35, .035, px)));
-            bars = max(bars, max(line(abs(g.x - door), .85, .04, px), line(g.x, door, .02, px)) * step(g.y, 2.35));
-            float handle = line(abs(g.x - door), .12, .018, px) * step(.8, g.y) * step(g.y, 1.5);
-            float f = .07 + .7 * pow(1. - abs(dot(V, vWorldN)), 4.);
-            view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f;
-            vec3 metal = mix(vec3(.10), vec3(.42, .27, .15), step(.5, fract(hs * 11.)));
-            view = mix(view, metal, bars); gGlow *= 1. - bars; view = mix(view, vec3(.75, .6, .35), handle);
-            if (st == 10 && fract(hs * 23.) < .2) { view = shut(g, fract(hs * 61.), px); gGlow = keepGlow; sun = sunny(q, box); ao = .8; }
+            float at = id.x + next, slot = tradeOf(st, at, seed, L), hs = h21(vec2(at * 3.7 + slot, seed * 53. + 3.)), door = box.x + (box.z - box.x) * (.2 + .6 * fract(hs * 7.));
+            bool open_ = openShop(slot);
+            view = shop(g, w, slot, hs, door, px);
+            vec3 lampShop = view * mix(.5, 1.05, uNight); gGlow += lampShop; view *= .25;
+            if (!open_) { // Glass front: frames, a door, reflections
+              float bars = max(max(line(g.x, box.x, .05, px), line(g.x, box.z, .05, px)), max(line(g.y, box.y, .1, px), line(g.y, 2.35, .035, px)));
+              bars = max(bars, max(line(abs(g.x - door), .85, .04, px), line(g.x, door, .02, px)) * step(g.y, 2.35));
+              float handle = line(abs(g.x - door), .12, .018, px) * step(.8, g.y) * step(g.y, 1.5);
+              float f = .10 + .7 * pow(1. - abs(dot(V, vWorldN)), 4.);
+              view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f;
+              vec3 metal = mix(vec3(.10), vec3(.42, .27, .15), step(.5, fract(hs * 11.)));
+              view = mix(view, metal, bars); gGlow *= 1. - bars; view = mix(view, vec3(.75, .6, .35), handle);
+            }
+            // Some are shut, more of them after dark, and some have the shutter half way down
+            float rest = fract(hs * 23.), closed = st == 13 ? 0. : .10 + .22 * uNight, hang = rest < closed ? 0. : st != 13 && rest > .9 ? .9 + 9. * (rest - .9) : 9.;
+            if (g.y > hang) { view = shut(g, st == 10 && hang == 0. ? fract(hs * 61.) : .1, px); view = mix(view, vec3(.16), hang > 0. ? line(g.y, hang, .04, px) : 0.); gGlow = keepGlow; sun = sunny(q, box); ao = .8; }
           }
         } else if (kind == SHOP && st == 10) { view = face == 3 ? mix(vec3(.55, .30, .24), vec3(.62, .58, .5), step(.5, fract(floor(q.x / .3) * .5 + floor(q.z / .3) * .5))) : face < 3 ? pillar(q, wall, seed, px) : wall * .8; gGlow += vec3(1., .8, .5) * view * .25 * uNight; }
         if (kind == DECK) { view *= face == 4 ? .5 : 1.; }
@@ -330,14 +343,10 @@ const FRAG = /* glsl */ `
 
     // ---------------- shop signs and awnings sit on the wall above the opening
     if (shops && fits && near > 0.) {
-      float hs = h21(vec2(id.x, seed * 53. + 3.)), lo = st == 10 ? gh - .72 : gh - 1.05, hi = gh - .12;
-      float board = band(p.x, .2, w - .2, px) * band(p.y, lo, hi, px);
-      vec3 back = paint(fract(hs * 5.));
-      vec3 letters = dot(back, vec3(.33)) > .6 ? vec3(.55, .08, .07) : vec3(1., .97, .9);
-      float wide = min(w - .5, (hi - lo) * 7.), slot = floor(hs * (st == 13 ? 15.99 : 31.99)) + (st == 13 ? 32. : 0.);
-      vec2 t = vec2((p.x - w * .5) / wide + .5, (p.y - lo) / (hi - lo));
-      float text = t.x > 0. && t.x < 1. && t.y > 0. && t.y < 1. ? textureGrad(uSigns, vec2((floor(slot / 16.) + t.x) / 3., 1. - (mod(slot, 16.) + 1. - t.y) / 16.), vec2(dFdx(u) / wide / 3., dFdx(y) / 16.), vec2(dFdy(u) / wide / 3., dFdy(y) / 16.)).a : 0.;
-      vec3 face_ = mix(back, letters, text);
+      float lo = st == 10 ? gh - .72 : gh - 1.05, hi = gh - .12;
+      float board = band(p.x, .2, w - .2, px) * band(p.y, lo, hi, px), wide = min(w - .4, (hi - lo) * 5.2);
+      vec2 t = vec2(clamp((p.x - w * .5) / wide + .5, .012, .988), (p.y - lo) / (hi - lo));
+      vec3 face_ = shopArt(tradeOf(st, id.x, seed, L), 0, t, px / vec2(wide, hi - lo)).rgb;
       col = mix(col, face_, board * near); gGlow = mix(gGlow, face_ * (.10 + .75 * uNight), board * near);
       if (board > .5) { gN = vWorldN; gSun = 1.; gAo = 1.; }
       col *= 1. - .45 * near * band(p.y, lo - .18, lo, .02) * (1. - board);
@@ -408,10 +417,10 @@ const FRAG = /* glsl */ `
 
 export function buildingMaterial() {
   const m = patch(new THREE.MeshLambertMaterial(), 'building', { vertPars: VERT_PARS, vert: VERT, vertEnd: CULL, fragPars: FRAG_PARS, frag: FRAG, fragEnd: 'outgoingLight += gGlow;' });
-  const inner = m.onBeforeCompile, signs = { value: signAtlas() }, skins = wallTextures();
+  const inner = m.onBeforeCompile, skins = wallTextures();
   m.onBeforeCompile = (s, r) => {
     inner.call(m, s, r);
-    s.uniforms.uSigns = signs; Object.assign(s.uniforms, skins);
+    Object.assign(s.uniforms, skins);
     s.fragmentShader = s.fragmentShader
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
       .replace('#include <aomap_fragment>', 'reflectedLight.directDiffuse *= gSun; reflectedLight.indirectDiffuse *= gAo;');

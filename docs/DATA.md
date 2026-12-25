@@ -85,6 +85,8 @@ A building's type comes from its OSM tag first. Without one, the zone it stands 
 
 Condominiums, offices, hotels, malls and factories each have five wall designs, in `src/engine/facades-city.ts`. **Which one a building gets is made up**: no open dataset records it. Neighbouring towers of similar height are treated as one estate and share a design (`kin()` in `src/engine/solids.ts`). Wall materials, rain stains, window grilles, doors, shutters and wall lamps are made up too. The render and brick are scans of real walls, though not of walls in Singapore: [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) and [factory_brick](https://polyhaven.com/a/factory_brick) from Poly Haven, CC0 1.0.
 
+Shops at street level have 48 everyday trades, 32 for streets and estates and 16 for malls. `pipeline/shopart.py` paints a sign, the back of the shop and the goods near the window for each. **Which trade is where, which shops are shut and what stands in them is made up**, and no sign belongs to a real shop. Where HDB records shops on the ground floor of a block, that is real.
+
 Low buildings without a type on record, such as kiosks, shelters and pump houses in parks, are drawn as one storey with a rendered, timber or glass front. Which front is made up.
 
 Public roads that run through a building are left open: the building starts 5.5 m above them.
