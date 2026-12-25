@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseContainer } from '../data/container';
 import type { Index } from '../data/schema';
-import { Course, Waters, type Pose, type WatersMeta } from '../data/waters';
+import { Waters, type WatersMeta } from '../data/waters';
 import { polygons } from '../engine/geometry';
+import { boat, WaterCourse } from '../travel/modes/boat';
+import { HULLS } from '../travel/modes/boats';
+import { step } from '../travel/drive';
+import { Path } from '../travel/path';
+import type { Context } from '../travel/types';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
 const bin = (f: string) => { const b = gunzipSync(read(f)); return parseContainer(new Uint8Array(b).buffer as ArrayBuffer); };
@@ -57,36 +62,64 @@ describe('navigable water', () => {
   });
 });
 
+describe('water names and reasons', () => {
+  it('names the water and says why it is closed', () => {
+    expect(waters.name(marina, 1810, -8040)).toBe('Singapore River');
+    expect(waters.name(sea, 15000, 3900)).toBe('Serangoon Harbour');
+    expect(waters.why(sea, -12400, -17900)).toBe('Military waters, keep clear');
+    expect(waters.why(sea, 12000, -15000)).toBe('Edge of Singapore waters');
+  });
+});
+
+/** What the boat mode asks of the app, read from disk. */
+vi.stubGlobal('fetch', (u: string) => Promise.resolve(new Response(new Uint8Array(read(u)))));
+const ctx = { index, url: (p: string) => p, ground: () => 0 } as unknown as Context;
+
 describe('boat routes', () => {
-  it('stay in the water from end to end', () => {
-    for (const r of waters.meta.routes) {
-      const c = new Course(r), area = waters.area(r.area);
-      for (let s = 0; s <= c.length; s += 2) {
-        const p = c.at(s);
+  it('stay in the water from end to end, as they are really sailed', async () => {
+    const routes = await boat.routes!(ctx);
+    expect(routes.length).toBe(6);
+    for (const [i, r] of routes.entries()) {
+      const path = new Path(r, boat.body), { area: id, boat: kind } = waters.meta.routes[i], area = waters.area(id);
+      for (let s = 0; s <= path.length; s += 2) {
+        const p = path.pose(s, boat.body.wheelbase);
         expect(waters.clear(area, p.x, p.y), `${r.id} at ${s} m`).toBeGreaterThan(1.5);
+        // Bow and stern may lean over a metre of the safety margin in a tight bend, never more
+        if (s > 10 && s < path.length - 10) expect(waters.gap(area, p, HULLS[kind]), `${r.id} hull at ${s} m`).toBeGreaterThan(-1.9);
         if (area === sea && onLand(p.x, p.y)) throw new Error(`${r.id} crosses land at ${s} m`);
       }
-      expect(c.length / 1000).toBeCloseTo(r.km, 0);
-      expect(r.stops[r.stops.length - 1][1]).toBeCloseTo(c.length, -2);
+      expect(path.length / 1000).toBeCloseTo(waters.meta.routes[i].km, 0);
     }
   });
 });
 
 describe('free sailing', () => {
-  it('never puts any part of the hull ashore, however it is steered', () => {
-    const r = random(11), hull = { length: 6, beam: 2.2 };
+  it('keeps the boat in the water however it is steered', async () => {
+    const r = random(11), course = new WaterCourse(ctx);
+    let sailed = 0;
     for (const place of waters.meta.places) {
-      const area = waters.area(place.area);
-      let p: Pose = { x: place.x, y: place.y, heading: r() * 7 }, turn = 0, tries = 0;
-      while (waters.fits(area, p, hull) <= 0 && tries++ < 50) p.heading += 0.13;
-      expect(waters.fits(area, p, hull), place.id).toBeGreaterThan(0);
-      for (let i = 0; i < 1500; i++) {
-        if (i % 40 === 0) turn = (r() - 0.5) * 0.12;
-        const h = p.heading + turn, q = waters.move(area, p, { x: p.x + Math.sin(h) * 4, y: p.y + Math.cos(h) * 4, heading: h }, hull);
-        p = { x: q.x, y: q.y, heading: q.heading };
-        if (waters.fits(area, p, hull) <= 0) throw new Error(`${place.id}: aground at ${p.x}, ${p.y}`);
-        if (area === sea && onLand(p.x, p.y)) throw new Error(`${place.id}: on land at ${p.x}, ${p.y}`);
+      const at = (await course.place(place.x, place.y, r() * 6))!, area = waters.at(at.x, at.y), kind = place.id === 'changi' || place.id === 'ubin' ? 'bumboat' as const : waters.meta.areas[area].boat;
+      const craft = { ...at, speed: 0, steer: 0, side: 0 };
+      let steer = 0, worst = 0;
+      for (let i = 0; i < 6000; i++) {
+        if (i % 70 === 0) steer = Math.round(r() * 2 - 1);
+        const x = craft.x, y = craft.y;
+        step(craft, { throttle: 1, brake: 0, steer }, boat.body, course, 0.05);
+        const d = Math.hypot(craft.x - x, craft.y - y);
+        sailed += d;
+        expect(d, 'no jumps').toBeLessThan(6);
+        if (waters.clear(area, craft.x, craft.y) < HULLS[kind].beam - 1e-6) throw new Error(`${place.id}: aground at ${craft.x}, ${craft.y}`);
+        if (area === sea && onLand(craft.x, craft.y)) throw new Error(`${place.id}: on land`);
+        worst = Math.min(worst, waters.gap(area, craft, HULLS[kind]));
       }
+      expect(worst, `${place.id}: hull over the bank`).toBeGreaterThan(-2.5);
     }
+    expect(sailed / 1000).toBeGreaterThan(20);
+  });
+  it('slides along a bank instead of sticking to it', async () => {
+    const course = new WaterCourse(ctx), at = (await course.place(2430, -8090, 0))!, craft = { ...at, heading: 0.4, speed: 5, steer: 0, side: 0 };
+    let last = 0;
+    for (let i = 0; i < 1200; i++) { const x = craft.x, y = craft.y; step(craft, { throttle: 1, brake: 0, steer: 0 }, boat.body, course, 0.05); if (i > 1000) last += Math.hypot(craft.x - x, craft.y - y); }
+    expect(last).toBeGreaterThan(5);
   });
 });

@@ -1,6 +1,7 @@
 import type { TravelMode } from '../types';
 import { bicycle } from './bicycle';
+import { boat } from './boat';
 import { car } from './car';
 
 /** Every way to travel, in the order the switcher shows them. Add a mode here. */
-export const MODES: TravelMode[] = [bicycle, car];
+export const MODES: TravelMode[] = [bicycle, car, boat];
