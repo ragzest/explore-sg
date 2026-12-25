@@ -284,7 +284,7 @@ def doubled():
 def blocking():
     """Buildings that stand in the middle four fifths of a public road at street level. Square metres."""
     line, flags, cls, level, half = network()
-    use = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0)
+    use = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()
     b, _ = base()
     wall = b["geom"][b["base"] < 4]
     way = shapely.buffer(line[use], half[use] * .8, cap_style="flat")
@@ -294,15 +294,28 @@ def blocking():
     return wall, out
 
 
+@cache
+def buried():
+    """Which roads of network() run in a tunnel as drawn, or on the ramp to one, for most of their length."""
+    line, flags, cls, *_ = network()
+    s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
+    n = s["l_n"].astype(int)
+    tube = STRtree(shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, n)[s["l_cover"] > 0], 1.5, quad_segs=2))
+    at = shapely.line_interpolate_point(np.repeat(line, 5), np.tile([.1, .3, .5, .7, .9], len(line)), normalized=True)
+    under = np.zeros(len(at), bool)
+    under[tube.query(at, predicate="intersects")[0]] = True
+    return (under.reshape(-1, 5).sum(1) > 2) & ((flags & CAR) > 0) & ((flags & BRIDGE) == 0)
+
+
 def roads(car):
     line, flags, *_ = network()
-    return line[((flags & CAR) > 0) == car]
+    return line[(((flags & CAR) > 0) == car) & ~buried()]
 
 
 def streets():
     """Public roads at street level."""
     line, flags, cls, level, _ = network()
-    return line[((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0)]
+    return line[((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()]
 
 
 def ground_paths():

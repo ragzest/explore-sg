@@ -1,6 +1,7 @@
 """Build the road and path network that bicycles and cars travel on, in public/data/nav.
 
-Usage: python pipeline/nav.py, after build.py (which clears public/data).
+Usage: python pipeline/nav.py, after build.py (which clears public/data) and streets.py. Then run city/traffic.py,
+city/parked.py and tours.py, which count on the edges written here.
 
 The network is cut wherever it would pass through a building, and each piece carries the width that is
 clear of walls. The app only ever moves a craft within that width, so it cannot enter a building.
@@ -37,7 +38,8 @@ CAR_MODES = {"motor_vehicle", "car", "vehicle"}
 OPEN_BELOW = 35          # decimetres: a solid that starts higher than this can be passed under
 TIGHT = .65              # metres: a path whose middle is closer to a wall than this is closed there
 CAR_FITS = 1.2           # the same for service roads open to cars
-UNDERPASS = 800          # metres of joined-up tunnel that still counts as an underpass
+OFF = 8                  # metres: a road line this close to the surveyed asphalt belongs on it
+EDGE = 1.6               # metres from the middle of a lane to the kerb
 MIN_ISLAND = 2500        # metres of connected network worth being placed on
 
 
@@ -123,6 +125,133 @@ def pieces(line, start, end, tree, walls, near):
     return out, True
 
 
+def asphalt():
+    """The road surface as drawn, from LTA's kerb lines, whole and less a strip along the kerbs where no vehicle's middle
+    can be. In squares of 100 m, because a search in small shapes is quick."""
+    def squares(g):
+        if shapely.is_empty(g):
+            return []
+        x0, y0, x1, y1 = shapely.bounds(g)
+        cells = [shapely.clip_by_rect(g, x, y, x + 100, y + 100) for x in np.arange(x0, x1, 100) for y in np.arange(y0, y1, 100)]
+        return [p for p in shapely.get_parts(cells) if p.geom_type == "Polygon"]
+
+    whole, inner = [], []
+    for f in sorted((OUT / "streets").glob("*.bin")):
+        s, mid = unpack(f.read_bytes())[1], (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M
+        if not len(s["a_n"]):
+            continue
+        xy, ends = s["a_xy"].reshape(-1, 2) / 40 + mid, np.r_[0, np.cumsum(s["a_n"].astype(int))]
+        first = np.r_[0, np.cumsum(s["a_rings"].astype(int))]
+        rings = [xy[a:b] for a, b in zip(ends, ends[1:])]
+        g = shapely.union_all(shapely.make_valid(np.array([shapely.Polygon(rings[a], rings[a + 1:b]) for a, b in zip(first, first[1:])], object)))
+        whole += squares(g)
+        inner += squares(shapely.buffer(g, -EDGE, quad_segs=2))
+    return np.array(whole, object), np.array(inner, object)
+
+
+def below():
+    """Ramps and tunnels as drawn by city/tunnels.py: lines, and which of them have a roof."""
+    f = OUT.parent / "city" / "tunnels" / "roads.bin"
+    if not f.exists():
+        return np.array([], object), np.array([], bool)
+    s = unpack(f.read_bytes())[1]
+    n = s["l_n"].astype(int)
+    return shapely.linestrings(s["l_xy"].reshape(-1, 2) / 10, indices=np.repeat(np.arange(len(n)), n)), s["l_cover"] > 0
+
+
+def drawn(edges):
+    """Tunnels that the app can show. A car in any other would drive through the ground."""
+    lines, _ = below()
+    tree, out = STRtree(shapely.buffer(lines, 1.2, quad_segs=2)), []
+    for e in edges:
+        at = shapely.line_interpolate_point(e[0], np.linspace(0, 1, 12), normalized=True)
+        out.append(not e[9] or len(np.unique(tree.query(at, predicate="intersects")[0])) > 10)
+    return out
+
+
+def along(e, node):
+    """An edge whose ends moved with their junctions, eased back to where it was within 15 m."""
+    c = np.asarray(shapely.segmentize(e[0], 4).coords)[:, :2]
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+    a, b = (np.asarray(node.get(n, (0., 0.))) for n in e[1:3])
+    return shapely.LineString(c + a * np.clip(1 - d / 15, 0, 1)[:, None] + b * np.clip(1 - (d[-1] - d) / 15, 0, 1)[:, None])
+
+
+def settle(edges, stats, walls):
+    """Moves public roads that OpenStreetMap has beside the surveyed carriageway onto it.
+
+    A shift is found for every few metres of road and for every junction, so roads that meet still meet."""
+    whole, inner = asphalt()
+    trees, ramps = (STRtree(whole), STRtree(inner)), STRtree(below()[0])
+    pick = [i for i, e in enumerate(edges) if e[3] <= 5 and e[7] == 0 and e[6] & CAR and not e[6] & BRIDGE and not e[9]]
+    fixed = {n for i, e in enumerate(edges) if e[7] or e[9] or e[6] & BRIDGE for n in e[1:3]}
+
+    def shifts(xy, left):
+        """How far each point has to move. Points that are on the road stay."""
+        p, move = shapely.points(xy), np.zeros((len(xy), 2))
+        on = np.zeros(len(xy), bool)
+        on[trees[0].query(p, predicate="intersects")[0]] = True
+        on[ramps.query(p, predicate="dwithin", distance=1.5)[0]] = True
+        off = np.flatnonzero(~on)
+        q, k = trees[1].query(p[off], predicate="dwithin", distance=OFF + EDGE)
+        ends = shapely.get_coordinates(shapely.get_point(shapely.shortest_line(p[off[q]], inner[k]), 1)) - xy[off[q]]
+        # On a median both carriageways are near. Traffic keeps left, so its own one is to the left of a one-way line
+        cost = np.hypot(*ends.T) + 4 * ((ends * left[off[q]]).sum(1) < 0)
+        # Not through a building, where a road was mapped on the other side of it
+        way = shapely.linestrings(np.stack([xy[off[q]], xy[off[q]] + ends], 1))
+        clear = np.ones(len(q), bool)
+        clear[walls[0].query(way, predicate="dwithin", distance=TIGHT)[0]] = False
+        for j in np.lexsort((-cost, q)):
+            if clear[j]:
+                move[off[q[j]]] = ends[j]
+        return move, off
+
+    points, side, at = [], [], []
+    for i in pick:
+        e = edges[i]
+        c = np.asarray(shapely.segmentize(e[0], 4).coords)[:, :2]
+        t = np.gradient(c, axis=0)
+        t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+        one = 0 if e[6] & FWD and e[6] & BACK else 1 if e[6] & FWD else -1
+        points.append(c)
+        side.append(np.column_stack([-t[:, 1], t[:, 0]]) * one)
+        at += [i] * len(c)
+    move, off = shifts(np.concatenate(points), np.concatenate(side))
+    stats["off_asphalt_points"], stats["moved_points"] = len(off), int((np.hypot(*move.T) > 0).sum())
+    cuts = np.cumsum([len(c) for c in points])[:-1]
+    moves, node = np.split(move, cuts), {}
+    for i, m in zip(pick, moves):
+        for n, v in ((edges[i][1], m[0]), (edges[i][2], m[-1])):
+            if n not in fixed and np.hypot(*v) > np.hypot(*node.get(n, (0, 0))):
+                node[n] = v
+    done = 0
+    for i, c, m in zip(pick, points, moves):
+        e = edges[i]
+        a, b = (np.asarray(node.get(n, (0., 0.))) for n in e[1:3])
+        if not m.any() and not a.any() and not b.any():
+            continue
+        m = m.copy()
+        m[0], m[-1] = a, b
+        # Ease in and out over about 12 m instead of a step to the side
+        for _ in range(4):
+            near = np.vstack([m[:1], m, m[-1:]])
+            soft = (near[:-2] + near[2:]) / 2
+            big = np.hypot(*soft.T) > np.hypot(*m.T)
+            m[1:-1] = np.where(big[1:-1, None], soft[1:-1], m[1:-1])
+        line = shapely.LineString(c + m)
+        if len(walls[0].query(line, predicate="dwithin", distance=TIGHT)):
+            line = along(e, node)
+        e[0] = line
+        done += line.length
+    # Whatever else ends at a junction that moved comes along
+    chosen = set(pick)
+    for i, e in enumerate(edges):
+        if i in chosen or not (e[1] in node or e[2] in node):
+            continue
+        e[0] = along(e, node)
+    stats["settled_km"] = round(done / 1000, 1)
+
+
 def split(e, most, fresh):
     """Cuts an edge into equal pieces no longer than `most` metres."""
     n = math.ceil(e[0].length / most)
@@ -170,7 +299,8 @@ def main():
                     limit, guess = s["max_speed"]["value"], False
             level = next((x["value"] for x in r["level_rules"] or [] if covers(x, a, b)), 0)
             line = shapely.ops.substring(g, a, b, normalized=True) if (a, b) != (0., 1.) else g
-            parts, cut = pieces(line, n0, n1, *(every if cls > 5 else solid), CAR_FITS if car and cls > 5 else TIGHT)
+            under = "is_tunnel" in flags and level < 0
+            parts, cut = ([(line, n0, n1)], False) if under else pieces(line, n0, n1, *(every if cls > 5 else solid), CAR_FITS if car and cls > 5 else TIGHT)
             stats["cut_by_building_" + ("main" if cls < 5 else "minor")] += cut
             if cut and cls < 5:
                 stats["cut_main_m"] += line.length - sum(p[0].length for p in parts)
@@ -185,18 +315,11 @@ def main():
     for e in edges:
         e[1], e[2] = alias.get(e[1], e[1]), alias.get(e[2], e[2])
 
-    # Underpasses keep a road in one piece, so they stay, on the surface. Long tunnels go.
-    group, run = Groups(), collections.Counter()
-    for e in edges:
-        if e[9]:
-            group.join(e[1], e[2])
-    for e in edges:
-        if e[9]:
-            run[group.find(e[1])] += e[0].length
-    long = [e[9] and run[group.find(e[1])] > UNDERPASS for e in edges]
-    stats["tunnel_km"] = sum(e[0].length for e, x in zip(edges, long) if x) / 1000
-    stats["underpass_km"] = sum(e[0].length for e, x in zip(edges, long) if e[9] and not x) / 1000
-    edges = [e[:9] for e, x in zip(edges, long) if not x]
+    shown = drawn(edges)
+    stats["tunnel_not_drawn_km"] = sum(e[0].length for e, x in zip(edges, shown) if not x) / 1000
+    edges = [e for e, x in zip(edges, shown) if x]
+    settle(edges, stats, solid)
+    stats["tunnel_km"] = sum(e[0].length for e in edges if e[9]) / 1000
 
     # Width clear of walls, measured in short pieces so that one tight spot does not narrow a whole road
     lines = np.array([e[0] for e in edges], object)
@@ -206,11 +329,16 @@ def main():
     lines = np.array([e[0] for e in edges], object)
     q, w = tree.query(lines, predicate="dwithin", distance=9)
     public = np.array([e[3] <= 5 for e in edges])
-    q, w = (v[~(public[q] & slight[w])] for v in (q, w))
+    under = np.array([e[9] and e[7] < 0 for e in edges])
+    far = shapely.distance(lines[q], walls[w])
+    count = ~(under[q] | public[q] & slight[w] & (far < 1.2))
     gap = np.full(len(edges), 99.)
-    np.minimum.at(gap, q, shapely.distance(lines[q], walls[w]))
+    np.minimum.at(gap, q[count], far[count])
     for e, d in zip(edges, gap):
-        e[4] = min(e[4] / 2, d - .3)
+        e[4] = max(min(e[4] / 2, d - .3), 0)
+    # A small road that came along with a junction may have been pulled against a wall
+    stats["pulled_into_wall"] = int(sum(d < .3 and not p for d, p in zip(gap, public)))
+    edges = [e for e, d, p in zip(edges, gap, public) if d >= .3 or p]
 
     # Drop scraps that connect to nothing, separately for cars and bicycles
     for bit, label in ((CAR, "car"), (BIKE, "bicycle")):
