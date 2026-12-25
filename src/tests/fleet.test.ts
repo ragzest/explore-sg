@@ -5,6 +5,8 @@ import { parseContainer } from '../data/container';
 import { Waters, type WatersMeta } from '../data/waters';
 import { Sailing, between } from '../travel/fleet';
 import { HULLS } from '../travel/modes/boats';
+import { Path } from '../travel/path';
+import { boat } from '../travel/modes/boat';
 import { SHIPS, buildShip, type ShipKind } from '../travel/ships';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
@@ -54,5 +56,24 @@ describe('other boats', () => {
     const s = new Sailing(meta), b = s.boats[0], [x, y] = b.lane.at(b.s + 80), me = { x, y, heading: b.heading, hull: HULLS.bumboat };
     for (let k = 0; k < 900; k++) { s.update(0.1, me); expect(between(b, b.hull, me, me.hull)).toBeGreaterThan(0); }
     expect(b.speed).toBeLessThan(0.1);
+  });
+  it.each(['river', 'kallang', 'ubin', 'southern', 'hantu', 'raffles'])('never touch a boat on the guided route %s', (id) => {
+    const r = meta.routes.find((q) => q.id === id)!, speed = { river: 4, kallang: 5, ubin: 6 }[id] ?? 11, hull = HULLS[r.boat];
+    const path = new Path({ id, name: id, note: '', points: r.line.map((v) => v / 2), speed }, boat.body);
+    let least = Infinity, where = '';
+    const me = { x: 0, y: 0, heading: 0, hull };
+    for (const late of [0, 40, 90, 150, 230]) { // the others are somewhere else each time
+      const s = new Sailing(meta);
+      for (let t = 0; t < late; t += 0.1) s.update(0.1, null);
+      Object.assign(me, path.pose(0, boat.body.wheelbase)); s.clear(me);
+      for (let d = 0; d < path.length; ) {
+        const p = path.pose(d, boat.body.wheelbase);
+        Object.assign(me, { x: p.x, y: p.y, heading: p.heading });
+        s.update(0.1, me);
+        for (const o of s.boats) if (Math.abs(o.x - me.x) < 60 && Math.abs(o.y - me.y) < 60) { const g = between(me, hull, o, o.hull); if (g < least) { least = g; where = `${Math.round(d)} m, ${o.lane.id}, ${late} s`; } }
+        d += Math.min(p.max, speed) * 0.1;
+      }
+    }
+    expect(least, where).toBeGreaterThan(0);
   });
 });
