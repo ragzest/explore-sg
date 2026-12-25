@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../data/schema';
+import { cloudforest, esplanade, flowerdome, stadium } from '../engine/domes';
 import { flyer } from '../engine/flyer';
 import { supertrees } from '../engine/gardens';
 import { artscience, jewel } from '../engine/icons';
@@ -30,7 +31,7 @@ describe('close-up landmarks', () => {
     expect(triangles).toBeLessThan(20000);
     expect(box.max.y).toBeGreaterThan(8.4); expect(box.max.y).toBeLessThan(8.8);
   });
-  it.each([['flyer', flyer], ['supertrees', supertrees], ['artscience', artscience], ['jewel', jewel], ['mbs', shoppes]] as const)('%s fits the budget', (id, build) => {
+  it.each([['flyer', flyer], ['supertrees', supertrees], ['artscience', artscience], ['jewel', jewel], ['mbs', shoppes], ['flowerdome', flowerdome], ['cloudforest', cloudforest], ['esplanade', esplanade], ['stadium', stadium]] as const)('%s fits the budget', (id, build) => {
     const l = list.find((q) => q.id === id)!, { triangles } = measure((g) => build(l, g));
     expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
   });

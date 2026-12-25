@@ -212,6 +212,17 @@ def raised():
     return out
 
 
+def steady(xy, wide, slope=0.15):
+    """Keeps an edge from jumping to a far kerb where a road opens up: it may only widen gradually."""
+    step = slope * np.hypot(*np.diff(xy, axis=0).T)
+    wide = np.array(wide, float)
+    for i in range(1, len(wide)):
+        wide[i] = min(wide[i], wide[i - 1] + step[i - 1])
+    for i in range(len(wide) - 2, -1, -1):
+        wide[i] = min(wide[i], wide[i + 1] + step[i])
+    return wide
+
+
 def fittings(rows):
     """Which deck edges carry a parapet, and where piers can stand without landing on a road."""
     strips = []
@@ -236,7 +247,12 @@ def fittings(rows):
             q, hit = tree.query(shapely.points(edge), predicate="dwithin", distance=0.6)
             open_ = np.zeros(len(xy), bool)
             open_[q[(owner[hit] != i) & (np.abs(height[hit] - lift[q]) < 1.5)]] = True
-            rail |= np.where(open_ | (lift < 0.8), 0, bit)
+            on = ~(open_ | (lift < (0.8 if p["bridge"] else 1.4)))
+            # A few metres of parapet between two openings would only stand in the way
+            for u, v in zip(*(np.flatnonzero(np.diff(np.r_[0, on.astype(int), 0]) == s) for s in (1, -1))):
+                if v - u < 4 and v - u < len(xy):
+                    on[u:v] = False
+            rail |= np.where(on, bit, 0)
         pier = np.zeros(len(xy), int)
         if p["bridge"] or p["level"] > 0:
             spot = np.arange(len(xy)) % 3 == 1
@@ -263,7 +279,7 @@ def main():
     for p, xy, lift in raised():
         most = p["width"] * 0.75 + 3
         left, right = widths(xy, every, p["width"] * (0.6 if p["link"] else 1), most) if p["cls"] <= 5 else [np.full(len(xy), p["width"] / 2)] * 2
-        rows.append((p, xy, lift, np.clip(left, 1.5, 25), np.clip(right, 1.5, 25)))
+        rows.append((p, xy, lift, steady(xy, np.clip(left, 1.5, 25)), steady(xy, np.clip(right, 1.5, 25))))
     for (p, xy, lift, left, right), (rail, pier) in zip(rows, fittings(rows)):
         s["d_xy"].append(np.rint(xy * 10).astype(int))
         s["d_n"].append(len(xy))
