@@ -13,6 +13,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Flyovers and bridges | `pipeline/roads.py`, `pipeline/decks.py`, then `src/engine/decks.ts` |
 | Street surfaces | `pipeline/streets.py`, `textures.py`, then `src/engine/streets.ts`, `street-layer.ts`; see [STREETS.md](STREETS.md) |
 | Lamps, lights, signs | `pipeline/roadside.py`, then `src/engine/roadside.ts`, `roadside-layer.ts`; see [STREETS.md](STREETS.md) |
+| Coloured MRT lines of the map | `pipeline/lines.py`, `rail.bin`. The track is the city part `rail` |
 | Navigable water and boat routes | `pipeline/waters.py`, then `src/data/waters.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
@@ -29,7 +30,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **Plain three.js instead of React Three Fiber.** The scene is a few hundred streamed buffers with custom shaders, not a component tree. React owns the panels and calls the engine.
 
-**Footprints on the wire, not meshes.** A tile holds quantised outlines and a height per building. The worker extrudes them. The whole country is about 23 MB of files, and a first visit loads about 3.5 MB of it.
+**Footprints on the wire, not meshes.** A tile holds quantised outlines and a height per building. The worker extrudes them. The whole country is about 23 MB of files. With streets, roadside objects, routes and city parts it comes to about 80 MB, all streamed around the camera, and opening the island map loads about 5 MB of it.
 
 **A small binary container instead of 3D Tiles or PMTiles.** Files are gzip, with named typed-array sections. A new dataset is a new section, which older renderers ignore.
 

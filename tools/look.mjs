@@ -33,7 +33,9 @@ for (const v of views) {
   // Step the clock until everything in view has arrived, without waiting for real frames
   const cost = await page.evaluate(async (time) => {
     const sg = window.sg, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), r = sg.renderer, draw = r.render;
-    sg.setTime(time); if (!location.hash.startsWith('#go=') && location.hash) sg.setMode('real');
+    // Through the buttons, so the panels and the miniature blur change too
+    const press = (label) => [...document.querySelectorAll('.dock [role=radio]')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label)?.click();
+    press({ day: 'Day', dusk: 'Dusk', night: 'Night' }[time]); if (!location.hash.startsWith('#go=') && location.hash) press('Realistic');
     r.render = () => {};
     let calm = 0;
     for (let i = 0; i < 400 && calm < 4; i++) { sg.tick(0.1); await wait(60); calm = i > 60 && !sg.loading.size && !(sg.city?.pending) ? calm + (i % 4 === 0) : 0; }
@@ -49,7 +51,7 @@ for (const v of views) {
   await page.screenshot({ path: `${out}/${name}.png` });
   rows.push({ view: v, ...cost, mb: +(bytes / 1e6).toFixed(2), trouble });
   console.log(`${v.padEnd(16)} ${String(cost.calls).padStart(5)} calls ${(cost.triangles / 1e6).toFixed(2).padStart(6)} M triangles ${(bytes / 1e6).toFixed(1).padStart(5)} MB${cost.settled ? '' : '  (still loading)'}${trouble.length ? `  ERRORS: ${trouble.join(' | ').slice(0, 400)}` : ''}`);
-  for (const p of cost.parts) if (p.blocks || p.failed) console.log(`    ${p.id.padEnd(14)} ${p.blocks} blocks ${p.meshes} meshes ${(p.triangles / 1e3).toFixed(0)} k triangles${p.failed ? '  FAILED' : ''}`);
+  for (const p of cost.parts) if (p.blocks || p.triangles || p.failed) console.log(`    ${p.id.padEnd(14)} ${p.blocks} blocks ${p.meshes} meshes ${(p.triangles / 1e3).toFixed(0)} k triangles${p.failed ? '  FAILED' : ''}`);
   await page.close();
 }
 writeFileSync(`${out}/cost.json`, JSON.stringify(rows, null, 1));
