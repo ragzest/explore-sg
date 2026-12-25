@@ -1,5 +1,6 @@
 import earcut from 'earcut';
 import type { Sections } from '../data/schema';
+import { offset, type LaneSet } from '../city/traffic/lanes';
 import type { Decks } from './decks';
 import { Buf, dense, type Lay, type Mesh } from './geometry';
 import type { Terrain } from './terrain';
@@ -34,10 +35,15 @@ const ARROWS = [
   [...AHEAD, ...BEND, ...flip(BEND)], [...AHEAD, ...BEND], [...AHEAD, ...BEND], RIGHT,
 ];
 
+/** The lanes of a tile: its edges as in data/nav, and where traffic drives on them. */
+export interface Used { nav: Sections; lanes: LaneSet[] }
+
 /** Street surfaces of one tile. Everything is relative to the tile centre (ox, oy); heights are metres above the sea. */
-export function buildStreets(s: Sections, land: Terrain, decks: Decks, ox: number, oy: number) {
-  const lay: Lay = (x, y) => land.at(x + ox, y + oy);
-  return { ground: surfaces(s, land, ox, oy), kerbs: kerbs(s, lay), detail: channels(s, lay), ...markings(s, lay, land, decks, ox, oy) };
+export function buildStreets(s: Sections, land: Terrain, decks: Decks, ox: number, oy: number, used?: Used) {
+  const lay: Lay = (x, y) => land.at(x + ox, y + oy), detail = new Marks(), high = new Marks();
+  if (used) wear(used, lay, detail, high, land, decks, ox, oy); // first, so that everything else is drawn over it
+  channels(s, lay, detail);
+  return { ground: surfaces(s, land, ox, oy), kerbs: kerbs(s, lay), detail: detail.done(), ...markings(s, lay, land, decks, ox, oy, high) };
 }
 
 function surfaces(s: Sections, land: Terrain, ox: number, oy: number): Mesh {
@@ -112,8 +118,8 @@ function kerbs(s: Sections, lay: Lay): Mesh {
 }
 
 /** The concrete channel along each kerb, with a grating every so often. Where the gratings really are is not recorded. */
-function channels(s: Sections, lay: Lay): Mesh {
-  const out = new Marks(), WIDE = 0.32, BARS = 9;
+function channels(s: Sections, lay: Lay, out: Marks) {
+  const WIDE = 0.32, BARS = 9;
   let c = 0;
   for (let i = 0; i < s.k_n.length; i++) {
     const raw: number[] = [];
@@ -138,7 +144,36 @@ function channels(s: Sections, lay: Lay): Mesh {
       at += l;
     }
   }
-  return out.done();
+}
+
+/** What traffic leaves on the asphalt: a strip along every lane that the shader fills with tyre tracks, oil, patches and cracks. */
+function wear({ nav, lanes }: Used, lay: Lay, low: Marks, high: Marks, land: Terrain, decks: Decks, ox: number, oy: number) {
+  const CAR = 1, BRIDGE = 16, HALF = 1.5, STEP = 8, at: Lay = (x, y) => land.at(x, y);
+  for (let i = 0, c = 0; i < nav.e_n.length; i++) {
+    const n = nav.e_n[i], p = Float32Array.from(nav.e_xy.subarray(c, (c += n * 2)) as ArrayLike<number>, (v) => v / 10), flags = nav.e_flags[i], level = nav.e_level[i] - 5, set = lanes[i];
+    if (!set || !(flags & CAR) || level < 0) continue;
+    const d = [0], up = level > 0 || (flags & BRIDGE) > 0;
+    for (let k = 1; k < n; k++) d.push(d[k - 1] + Math.hypot(p[k * 2] - p[k * 2 - 2], p[k * 2 + 1] - p[k * 2 - 1]));
+    const long = d[n - 1], m = Math.max(2, Math.ceil(long / STEP) + 1);
+    if (long < 4) continue;
+    for (const way of [1, -1]) for (let l = (way > 0 ? set.ahead : set.back).length - 1; l >= 0; l--) {
+      const xy: number[] = [], z: number[] = [];
+      for (let k = 0, j = 1; k < m; k++) {
+        const s = (long * k) / (m - 1);
+        while (j < n - 1 && d[j] < s) j++;
+        const t = (s - d[j - 1]) / (d[j] - d[j - 1] || 1), dx = p[j * 2] - p[j * 2 - 2], dy = p[j * 2 + 1] - p[j * 2 - 1], q = Math.hypot(dx, dy) || 1, o = offset(set, way, l, way > 0 ? s : long - s, long);
+        xy.push(p[j * 2 - 2] + dx * t - (dy / q) * o, p[j * 2 - 1] + dy * t + (dx / q) * o);
+      }
+      const side = sides(xy);
+      let lost = false;
+      for (let k = 0; k < xy.length; k += 2) for (const e of [HALF, -HALF]) {
+        const x = xy[k] + side[k] * e, y = xy[k + 1] + side[k + 1] * e, a = Math.max(0, k - 2), b = Math.min(xy.length - 2, k + 2);
+        const h = up ? decks.top(xy[k] + ox, xy[k + 1] + oy, xy[b] - xy[a], xy[b + 1] - xy[a + 1], Math.max(1, level), at) : lay(x, y);
+        lost ||= h === null; z.push(h ?? 0);
+      }
+      if (!lost) (up ? high : low).strip(xy, z, side, HALF, (i * 7 + l * 3 + way) % 97, 6);
+    }
+  }
 }
 
 class Marks {
@@ -159,6 +194,19 @@ class Marks {
       this.v += 2;
     }
   }
+  /** A strip with a height for each side, and `code` where a line has its dash. */
+  strip(xy: ArrayLike<number>, z: number[], n: Float32Array, half: number, code: number, tint: number) {
+    for (let i = 0, u = 0; i < xy.length / 2; i++) {
+      if (i) u += Math.hypot(xy[i * 2] - xy[i * 2 - 2], xy[i * 2 + 1] - xy[i * 2 - 1]);
+      for (const side of [1, -1]) {
+        this.P.push(xy[i * 2], z[i * 2 + (side < 0 ? 1 : 0)], -xy[i * 2 + 1]);
+        this.O.push(n[i * 2] * side, -n[i * 2 + 1] * side);
+        this.M.push(u, half * side, code, tint);
+      }
+      if (i) this.X.push(this.v - 2, this.v - 1, this.v, this.v, this.v - 1, this.v + 1);
+      this.v += 2;
+    }
+  }
   /** A shape with fixed corners, such as an arrow. */
   shape(p: number[], z: number[], tint: number) {
     for (let i = 0; i < z.length; i++) { this.P.push(p[i * 2], z[i], -p[i * 2 + 1]); this.O.push(0, 0); this.M.push(0, 1, 0, tint); }
@@ -168,8 +216,8 @@ class Marks {
   done(): Mesh { return { position: this.P.done(), aOff: this.O.done(), aRoad: this.M.done(), index: this.X.done() }; }
 }
 
-function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number, oy: number) {
-  const low = new Marks(), high = new Marks(), at: Lay = (x, y) => land.at(x, y);
+function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number, oy: number, high: Marks) {
+  const low = new Marks(), at: Lay = (x, y) => land.at(x, y);
   const top = (x: number, y: number, dx: number, dy: number) => decks.top(x + ox, y + oy, dx, dy, 1, at) ?? decks.top(x + ox, y + oy, 0, 0, undefined, at);
   let c = 0;
   for (let i = 0; i < s.m_n.length; i++) {

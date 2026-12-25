@@ -13,6 +13,7 @@
 | Height of a kerbstone | 13 cm everywhere | **Estimate** |
 | Grain of asphalt and paving | Scans "Asphalt 01" and "Concrete Pavement" from [Poly Haven](https://polyhaven.com), CC0 | Real surfaces, though not from Singapore |
 | Wear, cracks and patches | Painted from noise by `pipeline/textures.py` | Decoration |
+| Tyre tracks, oil, skid marks, sealed patches and cracks along each lane | Drawn along the lanes that traffic drives in (`wear()` in `streets.ts`, `WORN` in `street-layer.ts`). Nobody publishes the state of the asphalt | Decoration, in lanes that are measured |
 | Kerb channels, drain gratings and manhole covers | No open record. Gratings stand every 18 m along the kerb, covers on a scattered grid | Decoration |
 
 Markings on flyovers are told from those on the road below by their direction, because LTA does not publish the level of a marking.
