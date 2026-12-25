@@ -1,0 +1,142 @@
+import * as THREE from 'three';
+import { loadContainer } from '../data/container';
+import type { Index, Sections } from '../data/schema';
+import { U } from '../engine/materials';
+import { TILE, unpack, wanted } from './blocks';
+import type { City, Manifest, Open, Part, Spot, Stock } from './types';
+
+/** Every folder here with an index.ts is a part. Nothing else has to be edited to add one. */
+const CODE = import.meta.glob<{ default: Open }>('./*/index.ts');
+const REACH = [900];
+
+interface Block { object: THREE.Object3D | null; lod: number }
+interface Live { m: Manifest; on: boolean; root: THREE.Group; part?: Part; failed?: boolean; has: Set<string>; tiles: Map<string, Promise<{ s: Sections; blocks: Map<string, Spot[]> }>>; blocks: Map<string, Block>; busy: Set<string>; settled: boolean }
+interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; night(): number; redraw(): void }
+
+/** Fetches what each part says about itself. A part that is broken is left out, and the city goes on without it. */
+export async function manifests(base = '/city/'): Promise<Manifest[]> {
+  const ids = Object.keys(CODE).map((k) => k.split('/')[1]).sort();
+  const got = await Promise.allSettled(ids.map(async (id) => {
+    const r = await fetch(`${base}${id}/manifest.json`);
+    if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
+    return (await r.json()) as Manifest;
+  }));
+  return got.flatMap((g) => { if (g.status === 'fulfilled') return [g.value]; console.warn('City part left out', g.reason); return []; });
+}
+
+/** Loads the parts, builds and frees their blocks around the camera, and stands models on the ground. */
+export class Parts {
+  readonly list: Live[];
+  private standing = new Map<THREE.Object3D, [number, number]>();
+  private lift = 0;
+  private next = 0;
+  private eye = new THREE.Vector3();
+  private dead = false;
+
+  constructor(private h: Host, list: Manifest[], private base = '/city/') {
+    this.list = list.map((m) => ({ m, on: true, root: new THREE.Group(), has: new Set(m.tiles), tiles: new Map(), blocks: new Map(), busy: new Set(), settled: false }));
+    for (const l of this.list) { l.root.name = l.m.id; h.scene.add(l.root); void this.open(l); }
+  }
+
+  private async open(l: Live) {
+    try {
+      const h = this.h, url = (p: string) => new URL(`${this.base}${l.m.id}/${p}`, location.href).href, eye = this.eye;
+      const city: City = {
+        index: h.index, lite: h.lite, eye, url, load: (p) => loadContainer(url(p)), ground: h.ground,
+        get riding() { return h.riding(); }, get night() { return h.night(); },
+        stand: (o, x, y) => { this.standing.set(o, [x, y]); o.position.set(x, h.ground(x, y), -y); return o; },
+      };
+      const part = await (await CODE[`./${l.m.id}/index.ts`]()).default(city);
+      if (this.dead) return;
+      l.part = part;
+      if (part.root) l.root.add(part.root);
+      this.next = 0; h.redraw();
+    } catch (e) { this.fail(l, e); }
+  }
+  /** One broken part must not take the city down with it. */
+  private fail(l: Live, e: unknown) { console.error(`City part ${l.m.id}`, e); l.failed = true; l.root.visible = false; }
+
+  show(id: string, on: boolean) {
+    for (const l of this.list) if (l.m.id === id) { l.on = on; l.root.visible = on && !l.failed; }
+    this.next = 0; this.h.redraw();
+  }
+  /** Is some part, now loaded and switched on, drawing this instead of the base map? */
+  takes(k: Stock) { return this.list.some((l) => l.on && l.part && !l.failed && l.m.takes?.includes(k)); }
+  private rings(l: Live) { const r = l.part?.rings ?? REACH; return this.h.lite ? r.map((v) => v * 0.6) : r; }
+
+  private tile(l: Live, k: string) {
+    let t = l.tiles.get(k);
+    if (!t) {
+      const [x, y] = k.split('_').map(Number);
+      t = loadContainer(new URL(`${this.base}${l.m.id}/${k}.bin`, location.href).href).then((s) => ({ s, blocks: unpack(s, x, y) }));
+      l.tiles.set(k, t);
+    }
+    return t;
+  }
+  private drop(l: Live, k: string) {
+    const o = l.blocks.get(k)?.object;
+    l.blocks.delete(k);
+    if (!o) return;
+    l.root.remove(o);
+    // Models and materials are shared between blocks and belong to the part. Only what the block made itself is freed
+    o.traverse((c) => { this.standing.delete(c); if (c instanceof THREE.InstancedMesh) c.dispose(); else if (c instanceof THREE.Mesh && c.userData.own) c.geometry.dispose(); });
+  }
+
+  private async build(l: Live, k: string, lod: number) {
+    const [bx, by] = k.split('_').map(Number), t = `${Math.floor(bx * 500 / TILE)}_${Math.floor(by * 500 / TILE)}`;
+    l.busy.add(k);
+    try {
+      const { s, blocks } = await this.tile(l, t);
+      if (this.dead) return;
+      const spots = blocks.get(k), object = spots?.length ? l.part!.block!(spots, s, lod) : null;
+      this.drop(l, k);
+      l.blocks.set(k, { object, lod });
+      if (object) { l.root.add(object); this.h.redraw(); }
+    } catch (e) { this.fail(l, e); }
+    finally { l.busy.delete(k); }
+  }
+
+  update(camera: THREE.Camera, dt: number, now: number) {
+    const lift = U.uLift.value, eye = this.eye.copy(camera.position);
+    if (lift !== this.lift) { this.lift = lift; for (const [o, [x, y]] of this.standing) o.position.y = this.h.ground(x, y); }
+    U.uEye.value.copy(eye);
+    for (const l of this.list) if (l.on && !l.failed && l.part?.tick) try { l.part.tick(dt, U.uTime.value); } catch (e) { this.fail(l, e); }
+    if (now < this.next) return;
+    this.next = now + 200;
+    const x = eye.x, y = -eye.z, up = Math.max(0, eye.y - this.h.ground(x, y));
+    let bare = 0;
+    for (const l of this.list) {
+      if (!l.part?.block || l.failed || !l.on) continue;
+      const rings = this.rings(l), want = wanted(x, y, up, rings).filter((b) => l.has.has(`${Math.floor(b.bx * 500 / TILE)}_${Math.floor(b.by * 500 / TILE)}`));
+      const keys = new Set(want.map((b) => `${b.bx}_${b.by}`));
+      let missing = 0;
+      for (const b of want) {
+        const k = `${b.bx}_${b.by}`, have = l.blocks.get(k);
+        if (!have) missing++;
+        if (have?.lod === b.lod || l.busy.has(k) || l.busy.size >= 2) continue;
+        void this.build(l, k, b.lod);
+      }
+      // Kept a little past its reach, so standing on the edge does not build it over and over
+      const last = rings[rings.length - 1];
+      for (const k of [...l.blocks.keys()]) if (!keys.has(k)) { const [bx, by] = k.split('_').map(Number); if (!wanted(x, y, up, [last * 1.25]).some((b) => b.bx === bx && b.by === by)) this.drop(l, k); }
+      l.settled = !missing;
+      if (l.settled && want.length && l.m.takes?.includes('trees')) bare = Math.max(bare, last);
+    }
+    if (bare !== U.uBare.value) { U.uBare.value = bare; this.h.redraw(); }
+  }
+
+  get pending() { return this.list.filter((l) => l.on && !l.failed && (!l.part || (l.part.block && !l.settled))).length; }
+  /** What each part has in the scene right now. `triangles` is before anything out of view is skipped. */
+  cost() {
+    return this.list.map((l) => {
+      let triangles = 0, meshes = 0;
+      l.root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const g = o.geometry as THREE.BufferGeometry, n = (g.index?.count ?? g.getAttribute('position').count) / 3;
+        meshes++; triangles += n * (o instanceof THREE.InstancedMesh ? o.count : 1);
+      });
+      return { id: l.m.id, failed: !!l.failed, blocks: l.blocks.size, meshes, triangles: Math.round(triangles) };
+    });
+  }
+  dispose() { this.dead = true; }
+}
