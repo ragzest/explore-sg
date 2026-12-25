@@ -61,8 +61,8 @@ def main():
     exits, opened = data_gov(EXITS, "mrt_exits.geojson")
     spot = {f["properties"]["PAGETITLE"]: f["geometry"]["coordinates"][:2] for f in json.loads(places.read_text())["features"]}
     find = lambda word: next(v for k, v in spot.items() if word in k)
-    harbour = np.mean([f["geometry"]["coordinates"][:2] for f in json.loads(exits.read_text())["features"]
-                       if f["geometry"] and "HARBOURFRONT" in f["properties"]["STATION_NA"].upper()], axis=0).tolist()
+    harbour = next(f["geometry"]["coordinates"][:2] for f in json.loads(exits.read_text())["features"]
+                   if f["geometry"] and "HARBOURFRONT" in f["properties"]["STATION_NA"].upper() and f["properties"]["EXIT_CODE"] == "Exit B")
     check = lambda name, c, within, d: dict(name=name, lon=round(c[0], 6), lat=round(c[1], 6), within=within, url=f"https://data.gov.sg/datasets/{d}/view")
     publish(
         "cablecar", "Cable cars", xyz[:, :2], kind=kinds,
@@ -75,7 +75,7 @@ def main():
         measured="the route, towers and stations of both lines, the number of cabins, and the cable's height on the Mount Faber Line",
         estimated="the sag of the cable, heights on the Sentosa Line, and the look of the cabins, towers and stations",
         checks=[check("Mount Faber, by the Singapore Tourism Board", find("Mount Faber"), 100, ATTRACTIONS),
-                check("HarbourFront MRT exits", harbour, 300, EXITS),
+                check("HarbourFront MRT, Exit B", harbour, 300, EXITS),
                 check("S.E.A. Aquarium, near the Sentosa station", find("Aquarium"), 300, ATTRACTIONS)],
         replaces=near, stands="any")
 
