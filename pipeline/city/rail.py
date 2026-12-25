@@ -44,6 +44,18 @@ SERVICES = [
     ("S", 8, 400, ["S1", "S2", "S3", "S4"]),
 ]
 
+# Noise barriers beside elevated MRT track. LTA's releases of 2018 and 2019 name these stations and two stretches in full,
+# but give no positions, so the 450 m to either side of a named station are an estimate
+QUIET, QUIET_FAR, QUIET_GAP = ["NS1", "NS5", "NS8", "NS10", "NS11", "NS16", "NS17", "EW7", "EW23", "EW26", "EW28"], 450, 76
+QUIET_WHOLE = [("NS15", "NS16"), ("EW26", "EW27")]
+
+
+def quiet(xy, at):
+    """Which points of a track have a noise barrier beside them. None do at the platforms."""
+    p, stops = shapely.points(xy), shapely.points(np.array([v[1] for c, v in at.items() if c[:2] in ("NS", "EW", "CG")]))
+    near = [shapely.Point(at[c][1]).buffer(QUIET_FAR) for c in QUIET] + [shapely.LineString([at[a][1], at[b][1]]).buffer(260) for a, b in QUIET_WHOLE]
+    return shapely.intersects(shapely.union_all(near), p) & (shapely.distance(shapely.union_all(stops), p) > QUIET_GAP)
+
 
 def tangents(xy):
     t = np.gradient(xy, axis=0)
@@ -461,6 +473,9 @@ def main():
             print(f"  {name} {way[0]} to {way[-1]}: {np.hypot(*np.diff(xy, axis=0).T).sum() / 1000:.1f} km, {len(marks)} stops")
     routes = {k: np.concatenate([np.asarray(v).ravel() for v in vs]) for k, vs in s.items()}
 
+    for r in runs:
+        if r["p"]["kind"] == "subway" and r["p"]["state"] == "bridge":
+            r["flag"] = r["flag"] + 32 * quiet(r["xy"], at)
     track = {
         "k_n": ("u2", [len(r["c"]) for r in runs]),
         "k_xy": ("i4", np.concatenate([np.rint(r["xy"] * 10).astype(int).ravel() for r in runs])),
