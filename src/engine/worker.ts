@@ -5,6 +5,7 @@ import { cut } from '../city/cut';
 import { Decks } from './decks';
 import { buildRoadside } from './roadside';
 import { buildStreets } from './streets';
+import { readLanes } from '../city/traffic/lanes';
 import { FOLLOW, Terrain } from './terrain';
 import { chunks, ground, packedLines, ribbons, type Mesh } from './geometry';
 import { estate } from './estate';
@@ -83,8 +84,9 @@ async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number
 }
 
 async function streets({ url, x, y }: Extract<Job, { url: string; x: number }>) {
-  const [s, r, land, decks] = await Promise.all([loadContainer(url), loadContainer(url.replace('/streets/', '/roadside/')), terrain, flyovers]);
-  const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y);
+  const key = url.match(/([^/]+)\.bin$/)![1], lanes = Promise.all([loadContainer(url.replace('/streets/', '/nav/')), loadContainer(new URL(`/city/traffic/lanes_${key}.bin`, self.location.origin).href)]).then(([nav, l]) => ({ nav, lanes: readLanes(l) }), () => undefined);
+  const [s, r, land, decks, used] = await Promise.all([loadContainer(url), loadContainer(url.replace('/streets/', '/roadside/')), terrain, flyovers, lanes]);
+  const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y, used);
   // Squares of half a kilometre, so what is out of view or too fine to see from there is skipped
   const cut = (m: Mesh) => ({ mesh: m, parts: m.index.length ? chunks(m, 500) : [] });
   return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), detail: cut(d.detail), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
