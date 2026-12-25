@@ -24,3 +24,8 @@ The deck follows the ground below it at a fixed height, so a long bridge over a 
 **Gaps:** the Helix is a landmark model and the jet bridges at Changi belong to the airport part, so both are left out here. Special shapes such as Henderson Waves and Alexandra Arch are plain decks. LTA publishes how many overhead bridges there are (553 in 2017), but not where, so completeness is not measured. Pieces inside mapped buildings are cut away.
 
 `pipeline/city/spans.py` and `src/city/span.ts` cut lines into short straight spans with mitred corners, for any part made of lines.
+
+**Low decks over water.** Where a mapped path runs over open water and no bridge is recorded, a timber deck lies 10 cm above the water: 204 stretches, 6.1 km. That there is a deck is inferred from the path. It lies this low because riders and walkers follow the ground there. The railing stops where such paths meet.
+
+- Drains and streams that the map knows only as a line do not count. In the tiles they are water too, but the verge or the pavement of a road is usually drawn over them, so a deck would stand on dry land.
+- Paths over water that boats use get no deck, because it would block them: 26 stretches, nearly all in Marina Bay. The script prints them. It reads `public/data/waters.bin`, so run it after `waters.py`.

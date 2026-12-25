@@ -22,11 +22,10 @@ const open: Open = () => {
         b.paint('#e9e8e1', 0.75); b.quad(q(0, -h, UNDER), q(1, -h, UNDER), q(1, h, UNDER), q(0, h, UNDER), [0, 0, -1], undefined, true);
         if (spot.kind) continue; // over a car park lane: no posts, no paving
         b.paint('#aaa59a', 0.3); b.quad(q(0, -1.05, 0.05), q(1, -1.05, 0.05), q(1, 1.05, 0.05), q(0, 1.05, 0.05), [0, 0, 1], undefined, true);
-        const off = tile.p_off[spot.i]; // a bit for each post that would stand on a road, from linkways.py
         const n = Math.max(1, Math.round((s.half * 2) / APART)), turn = Math.atan2(s.dir[0], s.dir[1]);
         for (let k = 0; k < n; k++) {
           b.paint('#b9bfbd');
-          for (const o of [-1, 1]) { if ((off >> (2 * k + (o + 1) / 2)) & 1) continue; const [x, y] = q((k + 0.5) / n, o * (h - 0.32), 0); b.at(x, y); b.box(x, y, turn, 0.13, 0.13, 0, UNDER); }
+          for (const o of [-1, 1]) { const [x, y] = q((k + 0.5) / n, o * (h - 0.32), 0); b.at(x, y); b.box(x, y, turn, 0.13, 0.13, 0, UNDER); }
           const [x, y] = q((k + 0.5) / n, 0, 0);
           b.at(x, y); b.box(x, y, turn, WIDE - 0.4, 0.1, UNDER - 0.16, UNDER, true);
         }

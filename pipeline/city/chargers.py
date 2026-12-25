@@ -8,8 +8,7 @@ import shapely
 from shapely.geometry import Point
 
 from common import ORIGIN_E, ORIGIN_N, _project, data_gov, open_data, publish, scene
-from mapped import HALF_WIDTH, OPEN, OSM, PLACES, drawn, layer, roads, settle
-from space import Space
+from mapped import HALF_WIDTH, OPEN, OSM, PLACES, drawn, layer, roads
 
 LOTS = "d_7e8ecc485c30c0f22eb323f02b9075f1"
 SNAP = 30.0     # metres a places point may lie from the car park line it is moved to
@@ -67,10 +66,6 @@ def main():
         v = np.array(p.coords[0]) - np.array(q.coords[0])
         v = v / (np.hypot(*v) or 1)
         add(Point(np.array(q.coords[0]) + v * .6), q, 1)
-    xy, good = settle([p.coords[0] for p, *_ in found], Space(), road=1.2, wall=.6)
-    print("moved off a road", int((np.hypot(*(xy - [p.coords[0] for p, *_ in found]).T) > 0)[good].sum()), "dropped", int((~good).sum()))
-    found = [(Point(at), h, s) for at, ok, (_, h, s) in zip(xy, good, found) if ok]
-    mapped = sum(s == 0 for *_, s in found)
     # Checked against the other source, or the recorded point itself would prove nothing
     checks = []
     for p, _, source in found:
