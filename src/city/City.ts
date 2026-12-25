@@ -115,18 +115,19 @@ export class Parts {
       if (!l.part?.block || l.failed || !l.on) continue;
       const rings = this.rings(l), want = wanted(x, y, up, rings).filter((b) => l.has.has(`${Math.floor(b.bx * 500 / TILE)}_${Math.floor(b.by * 500 / TILE)}`));
       const keys = new Set(want.map((b) => `${b.bx}_${b.by}`));
-      let missing = 0;
+      let missing = 0, clear = rings[rings.length - 1];
       for (const b of want) {
         const k = `${b.bx}_${b.by}`, have = l.blocks.get(k);
-        if (!have) missing++;
-        if (have?.lod === b.lod || l.busy.has(k) || l.busy.size >= 2) continue;
+        if (!have) { missing++; clear = Math.min(clear, b.d); }
+        if (have?.lod === b.lod || l.busy.has(k) || l.busy.size >= 4) continue;
         void this.build(l, k, b.lod);
       }
       // Kept a little past its reach, so standing on the edge does not build it over and over
       const last = rings[rings.length - 1];
       for (const k of [...l.blocks.keys()]) if (!keys.has(k)) { const [bx, by] = k.split('_').map(Number); if (!wanted(x, y, up, [last * 1.25]).some((b) => b.bx === bx && b.by === by)) this.drop(l, k); }
       l.settled = !missing;
-      if (l.settled && want.length && l.m.takes?.includes('trees')) bare = Math.max(bare, last);
+      // Base trees stay wherever this part has not arrived yet
+      if (want.length && l.m.takes?.includes('trees')) bare = Math.max(bare, clear);
     }
     if (bare !== U.uBare.value) { U.uBare.value = bare; this.h.redraw(); }
   }
