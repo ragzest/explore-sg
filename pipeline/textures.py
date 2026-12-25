@@ -57,13 +57,13 @@ def wear():
     for _ in range(7):    # reinstated trenches and patches
         w, h = rng.uniform(30, 130), rng.uniform(30, 90)
         x, y = rng.uniform(0, N, 2)
-        tone = int(128 + rng.choice([-26, -18, 14]))
+        tone = int(128 + rng.choice([-16, -11, 9]))
         for dx in (-N, 0, N):
             for dy in (-N, 0, N):
-                d.rectangle([x + dx, y + dy, x + dx + w, y + dy + h], fill=tone, outline=tone - 22, width=2)
-    for _ in range(26):   # cracks, some sealed with tar
-        sealed = rng.random() < 0.25
-        tiled(d, wander(rng.uniform(90, 420), 7, 0.38), 62 if sealed else 84, 4 if sealed else 1)
+                d.rectangle([x + dx, y + dy, x + dx + w, y + dy + h], fill=tone, outline=tone - 12, width=2)
+    for _ in range(9):    # a few short cracks, one in five sealed with tar
+        sealed = rng.random() < 0.2
+        tiled(d, wander(rng.uniform(40, 150), 7, 0.16), 100 if sealed else 104, 2 if sealed else 1)
     soft = np.asarray(img.filter(ImageFilter.GaussianBlur(0.6)), float)
     spots = np.zeros((N, N))
     yy, xx = np.mgrid[:N, :N]

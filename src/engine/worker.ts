@@ -84,7 +84,7 @@ async function streets({ url, x, y }: Extract<Job, { url: string; x: number }>) 
   const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y);
   // Squares of half a kilometre, so what is out of view or too fine to see from there is skipped
   const cut = (m: Mesh) => ({ mesh: m, parts: m.index.length ? chunks(m, 500) : [] });
-  return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
+  return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), detail: cut(d.detail), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
 }
 
 export type OverviewData = Awaited<ReturnType<typeof overview>>;

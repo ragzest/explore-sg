@@ -12,6 +12,7 @@
 | Pavements and grass beside roads without a mapped path | Nothing: a usual verge and pavement for that class of road | **Estimate** (`p_kind` 1 and 2 in the files) |
 | Height of a kerbstone | 13 cm everywhere | **Estimate** |
 | Wear, cracks and patches | Painted from noise by `pipeline/textures.py` | Decoration |
+| Kerb channels, drain gratings and manhole covers | No open record. Gratings stand every 18 m along the kerb, covers on a scattered grid | Decoration |
 
 Markings on flyovers are told from those on the road below by their direction, because LTA does not publish the level of a marking.
 
@@ -21,6 +22,8 @@ Everything keeps to the shared scene metres (x east, y north, from SVY21 28000 E
 Paint is widened to about a pixel and faded by the same factor, so far lines do not flicker.
 
 Contains information from LTA datasets accessed on 25 December 2026 from data.gov.sg, made available under the terms of the [Singapore Open Data Licence version 1.0](https://data.gov.sg/open-data-licence). © OpenStreetMap contributors.
+
+Where LTA has lane markings but OpenStreetMap has no road yet, such as the second carriageway of Punggol Central, the surface is grown from the markings (`unmapped()` in `streets.py`). Kerbs and guessed verges are left out inside HDB car parks.
 
 Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at 300 m, signs at 450 m, markings at 900 m and posts at 1 km. Surfaces are cut into 500 m squares so that what is out of view is skipped.
 
