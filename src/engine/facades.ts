@@ -1,0 +1,390 @@
+import * as THREE from 'three';
+import { patch } from './materials';
+import { signAtlas } from './signs';
+
+/**
+ * Buildings are plain walls. The fragment shader gives them depth: each wall is divided into bays, each bay has an
+ * opening, and the view ray is followed into that opening to the glass, corridor, balcony or shop behind it.
+ * Style numbers match STYLE in schema.ts, face numbers match FACE in solids.ts.
+ */
+const CULL = `if (uShow[int(aInfo.x + .5)] < .5) gl_Position = vec4(0., 0., 2., 1.);`;
+
+const VERT_PARS = /* glsl */ `
+  attribute vec4 aInfo, aWall, aStyle, aTone; attribute vec2 aSpan;
+  uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind, uGlass; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[6];
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec3 vMeta; varying float vSpan;
+  vec3 ramp(float t){ t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(uRamp[i], uRamp[i+1], t - float(i)); }`;
+
+const VERT = /* glsl */ `
+  int cat = int(aInfo.x + .5);
+  // The miniature leans on its pastel palette, the realistic view on the building's own colour
+  vec3 c = mix(uCat[cat] * (.93 + .12 * aWall.z), aTone.rgb / 255., mix(.62, 1., uGlass));
+  if (uData > .001) {
+    vec3 none = vec3(.80, .82, .83), d = none;
+    if (uDataKind < .5) { if (aInfo.y > 0.) d = ramp((aInfo.y - 60.) / 60.); }
+    else if (uDataKind < 1.5) d = ramp((aInfo.z - 1.) / 44.);
+    else if (uDataKind < 2.5) d = uTypeCol[cat];
+    else d = uSourceCol[int(aInfo.w + .5)];
+    c = mix(c, d, uData);
+  }
+  vBase = c; vStyle = aStyle; vMeta = vec3(aInfo.x, aInfo.y, aSpan.y); vSpan = aSpan.x;
+  vW = vec4(aWall.x, position.y - aWall.w, aWall.y, aWall.z);
+  vWorldN = normal; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`;
+
+const FRAG_PARS = /* glsl */ `
+  uniform float uNight, uData, uGlass, uLift; uniform vec3 uSky, uAccent[8], uSunDir; uniform sampler2D uSigns;
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec3 vMeta; varying float vSpan;
+  // Results: emitted light, surface normal, direct sun, ambient light
+  vec3 gGlow, gN; float gSun, gAo;
+  // The ray, in wall axes: x along the wall, y up, z into the building. sR is towards the sun.
+  vec3 rD, sR;
+
+  #define WINDOW 1
+  #define CORRIDOR 2
+  #define BALCONY 3
+  #define SHOP 4
+  #define DECK 5
+  #define CURTAIN 6
+  #define ROLLER 7
+  #define LOUVRE 8
+
+  /** Follows the ray from p into a box. Gives the point it meets and which face: 0 back, 1 left, 2 right, 3 floor, 4 ceiling. */
+  int enter(vec2 p, vec4 box, float depth, out vec3 q){
+    float tx = rD.x > 0. ? (box.z - p.x) / max(rD.x, 1e-4) : (box.x - p.x) / min(rD.x, -1e-4);
+    float ty = rD.y > 0. ? (box.w - p.y) / max(rD.y, 1e-4) : (box.y - p.y) / min(rD.y, -1e-4);
+    float tz = depth / max(rD.z, 1e-3), t = min(tz, min(tx, ty));
+    q = vec3(p + rD.xy * t, rD.z * t);
+    return t == tz ? 0 : t == tx ? (rD.x > 0. ? 2 : 1) : (rD.y > 0. ? 4 : 3);
+  }
+  /** Is a point at depth q.z inside an opening reached by the sun? */
+  float sunny(vec3 q, vec4 box){
+    if (sR.z < .02) return 0.;
+    vec2 o = q.xy + sR.xy * q.z / sR.z;
+    float s = .02 + q.z * .03;
+    return smoothstep(box.x - s, box.x + s, o.x) * (1. - smoothstep(box.z - s, box.z + s, o.x)) * smoothstep(box.y - s, box.y + s, o.y) * (1. - smoothstep(box.w - s, box.w + s, o.y));
+  }
+  vec3 skyIn(vec3 r){
+    vec3 up = mix(uSky, uSky * vec3(.42, .62, .92), smoothstep(0., .7, r.y));
+    up += .16 * (1. - uNight) * smoothstep(.45, .8, vnoise(r.xz / max(r.y + .25, .1) * 2.2)) * step(0., r.y);
+    return mix(uSky * vec3(.42, .46, .44), up, smoothstep(-.06, .05, r.y));
+  }
+  /** Glass over a dim room, with curtains in some and lights in others after dark. */
+  vec3 pane(vec2 q, vec4 box, float h, float strength, vec3 T){
+    vec3 V = normalize(vWp - cameraPosition), n = normalize(vWorldN + (h - .5) * .03 * T + vec3(0., (fract(h * 7.) - .5) * .02, 0.));
+    vec3 r = reflect(V, n);
+    float f = strength + (1. - strength) * pow(1. - abs(dot(V, n)), 4.);
+    vec2 g = (q - box.xy) / (box.zw - box.xy);
+    vec3 room = mix(vec3(.035, .042, .048), vec3(.09, .085, .075), g.y);
+    float side = fract(h * 13.), drawn = step(.45, h) * smoothstep(.02, .0, side < .5 ? g.x - .2 - .5 * fract(h * 5.) : .8 - .5 * fract(h * 5.) - g.x);
+    vec3 cloth = mix(vec3(.62, .58, .50), vec3(.45, .50, .52), fract(h * 29.)) * (.75 + .25 * sin(q.x * 38.));
+    room = mix(room, cloth * .55, drawn);
+    float lit = step(.52, fract(h * 17.31));
+    vec3 lamp = mix(vec3(1., .70, .36), vec3(.86, .93, 1.), step(.72, fract(h * 41.)));
+    gGlow += lamp * lit * uNight * (.55 + .5 * g.y) * (1. - .45 * drawn);
+    return mix(room, skyIn(r), f);
+  }
+  float line(float x, float at, float half_, float w){ return 1. - smoothstep(half_, half_ + w, abs(x - at)); }
+
+  vec3 paint(float h){
+    int i = int(h * 7.99);
+    return i == 0 ? vec3(.52, .05, .05) : i == 1 ? vec3(.03, .20, .11) : i == 2 ? vec3(.03, .08, .24) : i == 3 ? vec3(.90, .88, .82) : i == 4 ? vec3(.86, .55, .08) : i == 5 ? vec3(.03, .27, .30) : i == 6 ? vec3(.05, .05, .055) : vec3(.72, .24, .06);
+  }
+  /** Goods on shelves, seen flat on. */
+  vec3 shelves(vec2 q, float h){
+    vec2 c = vec2(floor(q.x / .22), floor(q.y / .46)), f = vec2(fract(q.x / .22), fract(q.y / .46));
+    vec3 k = paint(h21(vec2(floor(c.x / 3.), c.y) + h * 91.));
+    float tall = .45 + .45 * h21(c + 7.);
+    vec3 col = mix(vec3(.30, .26, .21), mix(vec3(.62, .58, .50), k, .72), step(f.y, tall) * step(.1, f.x) * step(f.x, .92) * step(.08, f.y));
+    return mix(col, vec3(.80, .76, .68), step(f.y, .08));
+  }
+  /** A lit shop behind its window: shelves on three sides, tiled floor, strip lights. */
+  vec3 shop(vec2 p, vec4 box, float h){
+    vec3 q; int face = enter(p, box, 4.5, q);
+    vec3 theme = mix(vec3(.93, .89, .80), paint(fract(h * 7.)), .22), col;
+    if (face == 0) col = h < .45 ? shelves(q.xy, h) : mix(theme * .75, shelves(q.xy, h), step(q.y, 1.2));
+    else if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = vec3(.60, .57, .52) * (.85 + .15 * t.x * t.y); }
+    else if (face == 4) col = mix(vec3(.80), vec3(2.2, 2.1, 1.9), step(.35, fract(q.z / 1.5)) * step(fract(q.z / 1.5), .5) * step(.2, fract(q.x / 1.8)));
+    else col = mix(theme * .8, shelves(q.zy, h + .3), step(q.y, 2.) * step(.4, h));
+    // A counter part of the way in
+    float t = 1.7 / max(rD.z, 1e-3); vec2 at = p + rD.xy * t;
+    float x = (at.x - box.x) / (box.z - box.x);
+    if (at.y < 1.05 && at.y > 0. && x > .12 + .3 * fract(h * 3.) && x < .62 + .3 * fract(h * 3.) && q.z > 1.7) col = mix(theme * vec3(.62, .48, .36), theme, step(.97, at.y)) * .8;
+    return col * mix(1., .62, clamp(q.z / 4.5, 0., 1.));
+  }`;
+
+const FRAG = /* glsl */ `
+  vec3 col = vBase; gGlow = vec3(0.); gN = vWorldN; gSun = 1.; gAo = 1.;
+  int st = int(vStyle.x + .5), role = int(vStyle.y + .5), cat = int(vMeta.x + .5);
+  float u = vW.x, y = vW.y, top = vW.z, tint = vW.w, seed = vStyle.w / 255., L = max(vSpan, .1), start = vMeta.z;
+  float ink = 1. - uData, px = max(fwidth(u), fwidth(y)), fine = 1. - smoothstep(.015, .09, px), mid = 1. - smoothstep(.12, .6, px);
+  vec3 accent = uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
+  bool hdb = st >= 1 && st <= 4;
+
+  if (role < 9) {
+    rD = normalize(vec3(dot(V, T), V.y / max(uLift, .2), -dot(V, vWorldN)));
+    sR = normalize(vec3(dot(uSunDir, T), uSunDir.y / max(uLift, .2), dot(uSunDir, vWorldN)));
+
+    // ---------------- how this wall is divided: bay width, floor height, ground floor height
+    float bw = 3., fh = 3.3, gh = 0.;
+    if (hdb) { bw = st == 1 ? 3.3 : 3.; fh = 2.8; gh = 3.6; }
+    else if (st == 5) { bw = 7.5; fh = 2.9; }
+    else if (st == 6) { bw = 3.8; fh = 3.3; gh = 4.; }
+    else if (st == 7) { bw = 3.4; fh = 3.2; }
+    else if (st == 8 || st == 9) { bw = 3.2; fh = 3.2; }
+    else if (st == 10) { bw = 5.; fh = 3.6; gh = 3.8; }
+    else if (st == 11) { bw = 1.5; fh = 3.9; gh = 6.; }
+    else if (st == 12) { bw = 3.2; fh = 3.5; gh = 4.2; }
+    else if (st == 13) { bw = 6.; fh = 5.; gh = 5.; }
+    else if (st == 14) { bw = 6.; fh = 5.2; }
+    else if (st == 15) { bw = 6.; fh = 4.2; gh = 5.; }
+    else if (st == 16) { bw = 4.; fh = 3.5; }
+    else if (st == 17) { bw = 3.2; fh = 4.2; }
+    else if (st == 18) { bw = 5.; fh = 3.4; gh = 3.6; }
+    if (gh > top - 1.) gh = max(top - 1., 2.6);
+    bool ground_ = y < gh;
+    bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || (hdb && vStyle.z > .5) || (st == 12 && seed > .35) || (st == 6 && cat != 4));
+    if (shops) bw = st == 13 ? 7. : 5.;
+    float bays = max(1., floor(L / bw + .5)), w = L / bays, h = ground_ ? gh : fh;
+    vec2 id = vec2(min(floor(u / w), bays - 1.), ground_ ? -1. : floor((y - gh) / fh)), p = vec2(u - id.x * w, ground_ ? y : y - gh - id.y * fh);
+    float r = h21(id + seed * 311.), rc = h21(vec2(id.x, seed * 77.)), roomTop = top - (hdb || st == 5 ? 1.1 : .9);
+    bool fits = ground_ ? y > start : gh + (id.y + 1.) * fh < roomTop + .35 && gh + id.y * fh > start - .1;
+
+    // ---------------- the opening in this bay
+    vec4 box = vec4(0.); float depth = .15; int kind = 0;
+    vec3 wall = col, trim = mix(col, vec3(1.), .35), dark = col * .82;
+    float glassy = .10;
+    if (role == 3) fits = false;                                         // party walls are blank
+    else if (shops) { kind = SHOP; box = vec4(.18, .12, w - .18, gh - 1.15); depth = .25; if (st == 10) { depth = 2.2; box = vec4(.22, .0, w - .22, gh - .75); } }
+    else if (hdb) {
+      float n = mod(id.x + floor(seed * 5.), 5.);
+      if (ground_) { kind = role == 2 ? 0 : WINDOW; box = vec4(w * .2, 1.1, w * .8, 2.4); }
+      else if (role == 2) { if (bays > 2. && id.x == floor(bays * .5)) { kind = WINDOW; box = vec4(w * .5 - .45, 1.1, w * .5 + .45, 2.2); } if (id.x == floor(bays * .5) || bays < 2.) wall = mix(wall, accent, .75 * ink); }
+      else if (st == 1 && role == 1) {
+        kind = CORRIDOR; box = vec4(n == 0. ? .55 : -.01, 1.08, w + .01, 2.52); depth = 1.35;
+        if (p.y < 1.08) wall = mix(wall, accent, (fract(tint * 3.) > .5 ? .7 : .12) * ink);
+      } else {
+        kind = WINDOW; box = vec4(w * .5 - .95, .95, w * .5 + .95, 2.35);
+        if (st == 2) {
+          if (n == 2.) { kind = BALCONY; box = vec4(.3, .95, w - .3, 2.55); depth = 1.; }
+          else if (n == 4.) box = vec4(w * .5 - .35, 1.5, w * .5 + .35, 2.2);
+          if (n == 1. || n == 3.) wall = mix(wall, accent, .6 * ink);
+        } else if (st == 3) {
+          box = vec4(.35, .55, w - .35, 2.4); depth = .22;
+          if (n == 0.) { box = vec4(w * .5 - .35, 1.5, w * .5 + .35, 2.2); wall = mix(wall, accent, .8 * ink); }
+          if (n == 3.) { kind = BALCONY; box = vec4(.25, 1., w - .25, 2.55); depth = .9; }
+        } else if (st == 4) {
+          box = vec4(.22, .35, w - .22, 2.5); depth = .4;
+          if (n == 0. || n == 1.) wall = mix(wall, accent, .85 * ink);
+          if (n == 1.) { kind = BALCONY; box = vec4(.18, .95, w - .18, 2.55); depth = 1.1; }
+          if (n == 4.) { box = vec4(w * .5 - .3, 1.45, w * .5 + .3, 2.25); wall = mix(wall, vec3(.36, .38, .40), .7 * ink); }
+        } else if (n == 4.) box = vec4(w * .5 - .35, 1.5, w * .5 + .35, 2.2);
+      }
+    }
+    else if (st == 5) { kind = DECK; box = vec4(.25, 1.05, w - .25, 2.62); depth = 7.; }
+    else if (st == 6) {
+      float n = mod(id.x + floor(seed * 4.), 3.);
+      if (ground_) { kind = WINDOW; box = vec4(.3, .2, w - .3, gh - .5); depth = .5; glassy = .2; }
+      else if (n < 1.) { kind = BALCONY; box = vec4(.12, .12, w - .12, 3.02); depth = 1.7; }
+      else if (n < 2.) { kind = WINDOW; box = vec4(.12, .25, w - .12, 2.95); depth = .12; glassy = .22; }
+      else { kind = WINDOW; box = vec4(w * .28, .9, w * .72, 2.6); }
+    }
+    else if (st == 7) { bool b = mod(id.x, 3.) < 1.; kind = b ? BALCONY : WINDOW; box = b ? vec4(.2, .95, w - .2, 2.75) : vec4(w * .2, .9, w * .8, 2.4); depth = b ? 1.3 : .18; }
+    else if (st == 8 || st == 9) {
+      if (id.y < .5) { bool door = mod(id.x + floor(seed * 3.), 3.) < 1.; kind = door && L > 6. ? BALCONY : WINDOW; box = door ? vec4(.3, .05, w - .3, 2.6) : vec4(w * .2, .9, w * .8, 2.35); depth = door ? 1.1 : .16; }
+      else { bool b = seed > .55 && mod(id.x, 2.) < 1.; kind = b ? BALCONY : WINDOW; box = b ? vec4(.15, .95, w - .15, 2.7) : vec4(w * .22, .8, w * .78, 2.3); depth = b ? 1.2 : .16; }
+    }
+    else if (st == 10) { float b = w / 3.; float i = floor(p.x / b); kind = LOUVRE; box = vec4(i * b + b * .16, .35, (i + 1.) * b - b * .16, 2.65); depth = .16; }
+    else if (st == 11) { kind = CURTAIN; box = vec4(0., 0., w, h); depth = 0.; glassy = .34; }
+    else if (st == 12) {
+      kind = WINDOW; glassy = .2;
+      if (seed < .35) box = vec4(-.01, 1., w + .01, 2.75); else if (seed < .7) { box = vec4(.35, .7, w - .35, 2.85); depth = .45; } else box = vec4(.14, .5, w - .14, 3.);
+      if (ground_) { box = vec4(.25, .15, w - .25, gh - .7); depth = .6; }
+    }
+    else if (st == 13) { if (rc > .62) { kind = CURTAIN; box = vec4(.15, .2, w - .15, h - .2); glassy = .3; } else wall = mix(wall, rc > .4 ? accent : wall * .9, .55 * ink); }
+    else if (st == 14) { if (id.y < .5 && rc > .45) { kind = ROLLER; box = vec4(.8, 0., w - .8, 4.2); depth = .35; } else if (id.y > .5 || top < 6.) { kind = WINDOW; box = vec4(.4, h - 1.5, w - .4, h - .6); } }
+    else if (st == 15) { if (ground_) { kind = rc > .4 ? ROLLER : WINDOW; box = rc > .4 ? vec4(.7, 0., w - .7, 4.) : vec4(.4, 1., w - .4, 3.6); depth = .35; } else { kind = WINDOW; box = vec4(.12, 1.25, w - .12, 3.2); depth = .2; } }
+    else if (st == 16) { bool c = seed > .3 && mod(floor(dot(vWorldN.xz, vec2(3., 5.))), 2.) < 1.; kind = c ? CORRIDOR : WINDOW; box = c ? vec4(.2, 1.05, w - .2, 3.05) : vec4(.3, .95, w - .3, 2.7); depth = c ? 1.9 : .2; }
+    else if (st == 17) { kind = WINDOW; box = vec4(w * .27, .5, w * .73, 3.2); depth = .3; }
+    else if (st == 18) { kind = WINDOW; box = vec4(w * .15, .9, w * .85, 2.4); }
+    else if (st == 19 || st == 20) kind = 0;
+    else { kind = WINDOW; box = vec4(w * .2, .9, w * .8, 2.3); }
+    if (!fits || (L < 1.4 && kind != CURTAIN && kind != CORRIDOR)) kind = 0;
+
+    // ---------------- the wall surface: paint, slab lines, streaks, cladding joints
+    float slab = hdb || st == 5 || st == 6 || st == 7 || st == 16 ? line(p.y, 0., .09, px) * step(gh, y) : 0.;
+    wall = mix(wall, trim, slab * .6 * mid);
+    wall *= 1. - .16 * mid * line(p.y, -.0 + h - .06, .05, px) * step(slab, .5);
+    if (st == 12 || st == 17 || st == 13) { // stone and panels
+      vec2 c = vec2(u / 1.2 + .5 * mod(floor(y / .6), 2.), y / .6), g = fract(c);
+      float joint = max(1. - smoothstep(.008, .008 + px, min(g.x, 1. - g.x) * 1.2), 1. - smoothstep(.008, .008 + px, min(g.y, 1. - g.y) * .6));
+      wall *= mix(1., (.94 + .10 * h21(floor(c) + seed)) * (1. - .22 * joint), mid);
+    } else if (st == 14 || st == 15) {
+      float k = u * 25.; if (st == 14) { gN = normalize(vWorldN + T * cos(k) * .45 * fine); wall *= 1. - .10 * fine * step(.6, sin(k)); }
+      if (st == 14) wall = mix(wall, accent * .9, .8 * ink * step(top - 1.2, y) * step(.4, seed));
+    }
+    wall *= 1. + mid * (.10 * (vnoise(vec2(u * .5, y * .4) + seed * 40.) - .5) - .09 * smoothstep(.55, .95, vnoise(vec2(u * 3.1, y * .16) + seed * 9.)));
+    wall *= 1. + fine * .07 * (vnoise(vec2(u, y) * 18.) - .5);
+    if (hdb && y > top - 1.1) wall = mix(wall, accent, .5 * ink);
+    if (st == 10) { // cornices, pilasters
+      float o = max(line(p.y, 0., .16, px), line(p.y, 2.95, .06, px)); wall = mix(wall, trim, o * .8); wall *= 1. - .3 * mid * line(p.y, -.0 + h - .24, .05, px);
+      wall = mix(wall, trim, max(1. - smoothstep(.2, .2 + px, p.x), smoothstep(w - .2 - px, w - .2, p.x)) * .7);
+    }
+    if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
+
+    // ---------------- what is seen through the opening
+    vec3 view = wall; float mask = 0.;
+    float near = 1. - smoothstep(.16, .5, px / 1.1);
+    if (kind != 0) mask = band(p.x, box.x, box.z, px * .7) * band(p.y, box.y, box.w, px * .7);
+    vec3 paneFar = kind == CURTAIN ? mix(vBase * 1.25, uSky * .85, .42) : mix(vec3(.10, .12, .13), uSky * .62, glassy + .22);
+    if (kind == CORRIDOR || kind == BALCONY || kind == DECK) paneFar = wall * (kind == DECK ? .16 : .42);
+    float litFar = kind == 0 ? 0. : kind == CORRIDOR ? .5 : kind == DECK ? .3 : .38;
+    if (mask > 0. && near > 0.) {
+      vec3 n = vWorldN, keepGlow = gGlow; float sun = 1., ao = 1.;
+      if (kind == CURTAIN) {
+        float pan = line(p.x, 0., .035, px) + line(p.x, w, .035, px), span_ = step(p.y, .9);
+        view = pane(p, box, r, glassy, T); view = mix(view, view * vec3(.9, .97, 1.) * mix(vec3(1.), wall * 2.2, .55), .8);
+        view = mix(view, mix(wall * .5, skyIn(reflect(V, vWorldN)), .3), span_ * .7); gGlow *= 1. - span_;
+        view = mix(view, vec3(.55, .58, .60), clamp(pan + line(p.y, .9, .03, px) + line(p.y, 0., .05, px), 0., 1.) * .75);
+      } else {
+        vec3 q; int face = enter(p, box, depth, q);
+        sun = sunny(q, box);
+        ao = mix(1., .55, clamp(q.z / 1.4, 0., 1.));
+        view = face == 3 ? mix(wall, vec3(.6), .4) : wall * .92;
+        n = face == 1 ? T : face == 2 ? -T : face == 3 ? vec3(0., 1., 0.) : face == 4 ? vec3(0., -1., 0.) : vWorldN;
+        float lampOn = uNight * (kind == CORRIDOR || kind == DECK ? 1. : 0.);
+        if (face == 0) {
+          if (kind == WINDOW) {
+            view = pane(q.xy, box, r, glassy, T); ao = 1.; n = vWorldN;
+            float bars = max(max(line(q.x, box.x, .06, px), line(q.x, box.z, .06, px)), max(line(q.y, box.y, .06, px), line(q.y, box.w, .06, px)));
+            float parts = max(2., floor((box.z - box.x) / .95 + .5)), m = fract((q.x - box.x) / (box.z - box.x) * parts);
+            bars = max(bars, line(min(m, 1. - m) * (box.z - box.x) / parts, 0., .025, px)); if (hdb) bars = max(bars, line(q.y, box.w - .42, .022, px));
+            view = mix(view, hdb ? vec3(.62, .64, .65) : vec3(.20, .21, .22), bars); gGlow *= 1. - bars;
+            sun = mix(sun, 1., .0);
+          } else if (kind == CORRIDOR) {
+            float f = mod(id.x, 2.) * w + q.x, d = h21(vec2(floor(id.x * .5), id.y) + seed * 50.);
+            view = mix(vBase, vec3(.9), .3) * .85;
+            if (f > .5 && f < 1.45 && q.y < 2.1) { view = mix(vec3(.30, .19, .12), .25 + .3 * cos(6.283 * (d + vec3(0., .33, .67))), step(.6, d)); view = mix(view, vec3(.55), .55 * step(.6, fract(f * 9.)) * fine); }
+            else if (f > 2. && f < 2. * w - .5 && q.y > .95 && q.y < 2.15) { view = mix(vec3(.12, .14, .15), vec3(.5, .55, .57), .5 * step(.5, fract(q.y * 8.))); gGlow += vec3(1., .75, .45) * uNight * step(.6, d) * .5; }
+          } else if (kind == BALCONY) {
+            view = hdb ? mix(wall * .8, vec3(.12, .14, .15), step(box.x + .5, q.x) * step(q.x, box.z - .5) * step(q.y, 2.3)) : pane(q.xy, box, r, .12, T);
+            if (!hdb) { float m = abs(q.x - (box.x + box.z) * .5); view = mix(view, vec3(.3), 1. - smoothstep(.03, .03 + px, m)); }
+            else if (r > .45) { float cl = floor(q.x / .35); view = mix(view, .35 + .4 * cos(6.283 * (h21(vec2(cl, r * 90.)) + vec3(0., .33, .67))), step(1.45, q.y) * step(q.y, 2.25) * step(.15, fract(q.x / .35)) * fine); }
+          } else if (kind == DECK) {
+            view = vec3(.10); float c = fract(q.x / 2.5), k = h21(vec2(floor(q.x / 2.5) + id.x * 3., id.y + seed * 60.));
+            if (k > .3 && c > .12 && c < .88 && q.y < 1.45) view = mix(vec3(.55), .4 + .35 * cos(6.283 * (k * 3. + vec3(0., .33, .67))), .6) * step(.35, q.y) * (q.y > .95 ? .25 : 1.) * .5;
+          } else if (kind == ROLLER) {
+            view = mix(vec3(.62, .65, .67), accent, .35 * step(.5, r)) * (.80 + .2 * smoothstep(.0, .5, abs(fract(q.y / .22) - .5) * 2.) * fine);
+          } else if (kind == LOUVRE) {
+            vec3 wood = mix(uAccent[int(seed * 7.99)] * .75, vec3(.95, .92, .85), step(.75, fract(seed * 9.)));
+            float half_ = abs(q.x - (box.x + box.z) * .5), slat = fract(q.y / .11);
+            bool open_ = r > .6; view = wood * mix(1., .62 + .5 * slat, fine);
+            if (open_ && half_ < (box.z - box.x) * .3) view = pane(q.xy, box, r, .1, T);
+            view = mix(view, wood * .55, max(line(half_, 0., .015, px), line(q.y, .95, .03, px)));
+          } else if (kind == SHOP) {
+            vec2 g = q.xy; vec4 in_ = vec4(.0, .0, w, box.w); ao = 1.; sun *= .25;
+            float hs = h21(vec2(id.x, seed * 53. + 3.));
+            view = shop(g, in_, hs);
+            vec3 lampShop = view * mix(.55, 1.05, uNight); gGlow += lampShop; view *= .25;
+            // Glass front: frames, a door, reflections
+            float door = box.x + (box.z - box.x) * (.2 + .6 * fract(hs * 7.));
+            float bars = max(max(line(g.x, box.x, .05, px), line(g.x, box.z, .05, px)), max(line(g.y, box.y, .1, px), line(g.y, 2.35, .035, px)));
+            bars = max(bars, max(line(abs(g.x - door), .85, .04, px), line(g.x, door, .02, px)) * step(g.y, 2.35));
+            float handle = line(abs(g.x - door), .12, .018, px) * step(.8, g.y) * step(g.y, 1.5);
+            float f = .07 + .7 * pow(1. - abs(dot(V, vWorldN)), 4.);
+            view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f;
+            vec3 metal = mix(vec3(.10), vec3(.42, .27, .15), step(.5, fract(hs * 11.)));
+            view = mix(view, metal, bars); gGlow *= 1. - bars; view = mix(view, vec3(.75, .6, .35), handle);
+          }
+        } else if (kind == SHOP && st == 10) { view = face == 3 ? mix(vec3(.55, .30, .24), vec3(.62, .58, .5), step(.5, fract(floor(q.x / .3) * .5 + floor(q.z / .3) * .5))) : wall * .8; gGlow += vec3(1., .8, .5) * view * .25 * uNight; }
+        if (kind == DECK) { view *= face == 4 ? .5 : 1.; }
+        gGlow += vec3(1., .93, .78) * view * lampOn * (kind == DECK ? .35 : .75) * (face == 4 ? 1.4 : 1.);
+        // Glass balustrade on private balconies
+        if (kind == BALCONY && !hdb && p.y < box.y + 1.1 && box.y < .5) { float f = .16 + .6 * pow(1. - abs(dot(V, vWorldN)), 4.); view = mix(view * .85, skyIn(reflect(V, vWorldN)), f); view = mix(view, vec3(.7), line(p.y, box.y + 1.1, .03, px)); }
+      }
+      // Pixels that are part wall, part opening
+      gGlow = mix(keepGlow, gGlow, mask);
+      if (mask > .5) { gN = mix(vWorldN, n, near); gSun = mix(1., sun, near); gAo = mix(1., ao, near); }
+      col = mix(wall, view, mask);
+      vec3 farCol = mix(wall, paneFar, mask * .85);
+      col = mix(farCol, col, near); gGlow *= near;
+    } else {
+      float cover = kind == 0 ? 0. : (box.z - box.x) * (box.w - box.y) / (w * h);
+      cover = clamp(cover, 0., 1.);
+      float shown = 1. - smoothstep(.3, .9, px / 1.1);
+      col = mix(wall, paneFar, mix(cover, mask, shown) * .85);
+    }
+    if (near < 1. && kind != 0) {
+      vec3 lamp = mix(vec3(1., .72, .38), vec3(.85, .92, 1.), step(.72, fract(r * 41.)) * .8);
+      float shown = 1. - smoothstep(.3, 1.2, px / 1.1), cover = clamp((box.z - box.x) * (box.w - box.y) / (w * h), 0., 1.);
+      gGlow += lamp * uNight * (1. - near) * mix(cover * .22, mask * step(1. - litFar, fract(r * 17.31)) * .8, shown);
+    }
+
+    // ---------------- shop signs and awnings sit on the wall above the opening
+    if (shops && fits && near > 0.) {
+      float hs = h21(vec2(id.x, seed * 53. + 3.)), lo = st == 10 ? gh - .72 : gh - 1.05, hi = gh - .12;
+      float board = band(p.x, .2, w - .2, px) * band(p.y, lo, hi, px);
+      vec3 back = paint(fract(hs * 5.));
+      vec3 letters = dot(back, vec3(.33)) > .6 ? vec3(.55, .08, .07) : vec3(1., .97, .9);
+      float wide = min(w - .5, (hi - lo) * 7.), slot = floor(hs * 31.99);
+      vec2 t = vec2((p.x - w * .5) / wide + .5, (p.y - lo) / (hi - lo));
+      float text = t.x > 0. && t.x < 1. && t.y > 0. && t.y < 1. ? textureGrad(uSigns, vec2((floor(slot / 16.) + t.x) * .5, 1. - (mod(slot, 16.) + 1. - t.y) / 16.), vec2(dFdx(u) / wide * .5, dFdx(y) / 16.), vec2(dFdy(u) / wide * .5, dFdy(y) / 16.)).a : 0.;
+      vec3 face_ = mix(back, letters, text);
+      col = mix(col, face_, board * near); gGlow = mix(gGlow, face_ * (.10 + .75 * uNight), board * near);
+      if (board > .5) { gN = vWorldN; gSun = 1.; gAo = 1.; }
+      col *= 1. - .45 * near * band(p.y, lo - .18, lo, .02) * (1. - board);
+    }
+    // Air-conditioning units under some HDB windows
+    if (hdb && kind == WINDOW && !ground_ && role == 0 && fine > 0. && r > .35 && box.y > .5) {
+      vec2 a = p - vec2(w * .5 + .35, .48); float b = band(a.x, -.42, .42, px) * band(a.y, -.28, .28, px);
+      float fan = 1. - smoothstep(.2, .2 + px, length(a + vec2(.12, 0.)));
+      col = mix(col, mix(vec3(.60, .61, .60), vec3(.10), fan * (.6 + .4 * step(.5, fract(length(a + vec2(.12, 0.)) * 18.)))), b * fine);
+      col *= 1. - .35 * fine * band(a.x, -.45, .4, .03) * band(a.y, -.42, -.28, .03);
+    }
+    // Soft darkening where walls meet the ground
+    gAo *= mix(.72, 1., smoothstep(0., 5., y - start));
+    if (st == 11 && near < 1.) { vec3 rf = skyIn(reflect(V, vWorldN)); col = mix(col, rf * mix(vec3(1.), vBase * 2., .5), .45 * (1. - near) * ink); }
+    if (st == 11 || st == 6) { float glint = pow(max(dot(reflect(V, vWorldN), uSunDir), 0.), 90.); gGlow += vec3(1., .9, .7) * glint * .6 * (1. - uNight) * ink; }
+  } else {
+    // ---------------- roofs, columns and rooftop plant
+    vec2 xz = vWp.xz; float grain = vnoise(xz * .35) * .5 + vnoise(xz * 2.3) * .5 * mid, w2 = max(fwidth(vWp.x), fwidth(vWp.z));
+    float close = 1. - smoothstep(.03, .14, w2);
+    if (role == 9) { col = mix(col, vec3(.52, .51, .48), .72 * ink) * (.86 + .24 * grain); vec2 g = abs(fract(xz / 3.) - .5); col *= 1. - .10 * close * step(.488, max(g.x, g.y)); }
+    else if (role == 10) {
+      float s = fract(u / .28); gN = normalize(vWorldN + T * (s - .5) * .9 * close); float row = fract(vWp.y / .16);
+      col *= (.88 + .24 * vnoise(vec2(u * 1.7, vWp.y * 3.))) * (1. - .28 * close * step(.82, row));
+    } else if (role == 11) { vec2 g = abs(fract(vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8)))) - .5); col = mix(vec3(.030, .055, .11), vec3(.35, .40, .46), close * step(.47, max(g.x, g.y))); col = mix(col, skyIn(reflect(V, vWorldN)), .22); }
+    else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
+    else if (role == 13) col *= .92 + .12 * grain;
+    else if (role == 14) { col = mix(col, vec3(.85), .4) * .85; gAo = .75; gGlow += vec3(1., .92, .75) * uNight * .22 * smoothstep(.6, .9, vnoise(xz * .35 + 3.)); if (hdb) gGlow += col * uNight * .25; }
+    else if (role == 15) { vec2 t = abs(fract(xz / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y))); gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4; }
+    else if (role == 16) { // lift lobby: tiles, doors, letterboxes
+      vec2 t = abs(fract(vec2(u, y) / .3) - .5); col = mix(col, accent, y < 1.2 ? .55 : .1) * (1. - .12 * close * step(.46, max(t.x, t.y)));
+      float c = abs(u - vSpan * .5); if (c < 1.1 && y < 2.2 && vSpan > 5.) col = mix(vec3(.55, .57, .58), vec3(.2), line(c, 0., .015, px));
+      else if (c > 1.5 && y > .7 && y < 1.7 && vSpan > 5.) { vec2 b = abs(fract(vec2(u / .3, y / .16)) - .5); col = mix(vec3(.62, .65, .66), vec3(.25), step(.42, max(b.x, b.y)) * close); }
+      gGlow += col * vec3(1., .9, .7) * uNight * .5; gAo = .7;
+    }
+    else if (role == 17) { col = mix(col, vec3(.66, .69, .70), .5 * ink) * (.93 + .1 * grain); if (vWorldN.y > .5) { float k = dot(xz, vec2(.92, .39)) / .9; gN = normalize(vWorldN + vec3(.92, 0., .39) * cos(k * 6.283) * .22 * (1. - smoothstep(.12, .5, w2))); col = mix(col, vec3(.80, .86, .88), .5 * step(.93, fract(k / 9.)) * ink); } }
+    else if (role == 18) { col = vec3(.50, .50, .49) * (.88 + .2 * grain); float a = vStyle.w; vec2 g = vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8))); col = mix(col, vec3(.9), .7 * (1. - smoothstep(.05, .05 + w2, abs(fract(g.x / 2.5) - .5) * 2.5)) * step(.45, fract(g.y / 16.)) * (1. - smoothstep(.1, .4, w2))); }
+    if (role > 12 && role < 17 && y < 2.) gAo *= .85;
+  }
+  // The data view keeps the shapes but lets the colour speak
+  col = mix(col, vBase * (.55 + .45 * clamp(dot(col, vec3(.4)) / max(dot(vBase, vec3(.4)), .05), 0., 1.15)), uData);
+  gGlow *= 1. - .7 * uData;
+  // Painted walls lose their warmth after dark, so lit windows stand out
+  diffuseColor.rgb = mix(col, col * vec3(.50, .56, .74), uNight);`;
+
+export function buildingMaterial() {
+  const m = patch(new THREE.MeshLambertMaterial(), 'building', { vertPars: VERT_PARS, vert: VERT, vertEnd: CULL, fragPars: FRAG_PARS, frag: FRAG, fragEnd: 'outgoingLight += gGlow;' });
+  const inner = m.onBeforeCompile, signs = { value: signAtlas() };
+  m.onBeforeCompile = (s, r) => {
+    inner.call(m, s, r);
+    s.uniforms.uSigns = signs;
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
+      .replace('#include <aomap_fragment>', 'reflectedLight.directDiffuse *= gSun; reflectedLight.indirectDiffuse *= gAo;');
+  };
+  return m;
+}
+
+/** Keeps hidden building types out of the shadow map. */
+export const buildingDepth = () => patch(new THREE.MeshDepthMaterial(), 'buildingDepth', { vertPars: 'attribute vec4 aInfo; uniform float uShow[14];', vertEnd: CULL });
