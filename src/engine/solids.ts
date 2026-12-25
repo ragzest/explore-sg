@@ -34,6 +34,11 @@ const from565 = (c: number) => {
   const k = hi - lo > 0.4 ? 0.4 / (hi - lo) : 1, m = Math.min(0.88, Math.max(0.22, mid > 0.45 && hi - lo > 0.5 ? mid - 0.05 : mid));
   return v.map((x) => linear(Math.min(0.95, Math.max(0.1, m + (x - mid) * k))));
 };
+/** A roof tagged plain red is a clay roof, and those differ from house to house: mostly the clay's own colour, a little of the tag. */
+const weathered = (c: number, clay: number[]) => {
+  const tag = from565(c), r = (c >> 11) / 31, g = ((c >> 5) & 63) / 63, b = (c & 31) / 31;
+  return r - Math.max(g, b) > 0.45 ? tag.map((v, k) => Math.round(v * 0.15 + clay[k] * 0.85)) : tag;
+};
 /** Roof ids for solids that are all roof, shared with pipeline/styles.py. */
 const DOME = 7, ONION = 8, SPIRE = 9;
 /** Profiles as [share of the footprint, share of the height]. */
@@ -212,7 +217,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const tint = streetTint(m, spot), seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
     const tone = isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
-    const tiles = b_roofc?.[i] ? from565(b_roofc[i]) : pickTone(TILE_RGB, spot);
+    const tiles = b_roofc?.[i] ? weathered(b_roofc[i], pickTone(TILE_RGB, spot)) : pickTone(TILE_RGB, spot);
     let face: number = FACE.SIDE, ink = tone, span = 1;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
       P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);

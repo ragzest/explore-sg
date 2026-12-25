@@ -94,6 +94,10 @@ export interface Route {
   names?: [number, string][];
   stops?: Stop[];
   loop?: boolean;
+  /** Metres below the street at each point, for ramps and tunnels, and what is overhead there (RAMP, TUNNEL or HALL in tunnels.ts, 255 for the open street). */
+  down?: Float32Array; cover?: Uint8Array;
+  /** Metres between the start and the end wall of the hall it is in. */
+  behind?: number;
 }
 
 /** What a model or a sound can react to. */

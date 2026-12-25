@@ -1,7 +1,7 @@
 # Building sites
 
 Towers under construction, with cranes, safety nets and hoardings, on the plots that are mapped as construction sites.
-Before this part, 2,783 planned buildings, or parts of them, were drawn as if they were finished.
+Before this part, 2,843 planned buildings, or parts of them, were drawn as if they were finished.
 
 **Sources.**
 
@@ -17,7 +17,7 @@ Before this part, 2,783 planned buildings, or parts of them, were drawn as if th
   2. The time since the land sale: the frame starts after 26 months and tops out after 50.
   3. Otherwise, which includes nearly all HDB projects, a share between 30 and 90 percent that depends on the name.
 - Cranes, nets, wall panels, colours and safety boards. No builder's name is shown.
-- Hoardings follow the edge of the plot, and are left open where a road or a standing building is in the way.
+- Hoardings follow the edge of the plot, and are left open where a road, on the network or as drawn, or a standing building is in the way.
 
 **Not replaced:** HDB blocks with a record in HDB's register, schools, sheds and heritage buildings inside a plot. Plots over 20 hectares, such as reclaimed land and airfields, get no hoarding.
 
