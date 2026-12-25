@@ -22,9 +22,9 @@ HALF = {"subway": 69, "monorail": 18}       # half the length of a platform
 EDGE = 1.62                                 # from the middle of the track to the platform edge
 DEEP = {"subway": 4.2, "monorail": 3.2}     # platform beside the track, when it is not between two
 # Roofs, by what is on record about each station. See docs/city/stations.md
-PITCHED, DOMES, VAULT, MALAY, CHINESE, FRAME, EXPO, WAVES = range(8)
+PITCHED, DOMES, VAULT, MALAY, CHINESE, FRAME, EXPO, WAVES, FLAT = range(9)
 ROOFS = {**{f"EW{i}": DOMES for i in (1, 2, 3, 4, 5, 6, 8, 9, 10)}, "EW7": MALAY, "EW25": CHINESE, "EW26": CHINESE, "JE5": FRAME, "NS1": FRAME,
-         "CG1": EXPO, "NS12": WAVES, **{f"EW{i}": VAULT for i in range(28, 34)}}
+         "CG1": EXPO, "NS12": WAVES, "NS16": FLAT, **{f"EW{i}": VAULT for i in range(28, 34)}}
 HIGH = 5.0                                  # underside of a hall that hangs above a road
 
 
