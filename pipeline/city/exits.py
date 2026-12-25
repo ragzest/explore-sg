@@ -12,7 +12,7 @@ import shapely
 from shapely.strtree import STRtree
 
 from common import DEST, data_gov, open_data, publish, scene
-from config import OUT, OVERTURE_RELEASE, RAW
+from config import OUT, OVERTURE_RELEASE, RAW, TILE_M
 from container import unpack
 from mapped import drawn
 from space import Space
@@ -29,22 +29,27 @@ LARGEST = 1500          # square metres. A larger outline is a building with a s
 BOX = 8000              # and one this large at Dhoby Ghaut is the station below the ground
 SHELTERS = [(4.4, 9.5), (4, 7)]     # width and depth, where no outline is mapped
 
+STEPS = [np.array([np.sin(a), np.cos(a)]) * r for r in (0, 2, 4, 6) for a in (np.linspace(0, 2 * np.pi, 12, endpoint=False) if r else [0])]
+
 
 def code_kind(code):
     """Letters are 1 to 26, numbers follow from 27."""
     return ord(code[0]) - 64 if code[:1].isalpha() else min(255, 26 + int(re.match(r"\d*", code)[0] or 0))
 
 
-def outward(ring, p):
-    """The edge of an outline nearest to p, among those wide enough for a door: middle of the door, unit vector out, edge length."""
+def outward(ring, p, road=None):
+    """The edge of an outline nearest to p, among those wide enough for a door: middle of the door, unit vector out, half its width.
+    `road` tells which points are on asphalt. A side that opens onto it is only used when all others do as well."""
     a, b = ring, np.roll(ring, -1, axis=0)
     t, long = b - a, np.hypot(*(b - a).T)
     s = np.clip(((p - a) * t).sum(1) / np.maximum(long, 1e-6) ** 2, 0, 1)
     d = np.hypot(*(a + t * s[:, None] - p).T) + np.where(long < 2.6, 1e3, 0)
-    i = d.argmin()
-    half = min(long[i] / 2, 2.6)
-    at = a[i] + t[i] / long[i] * np.clip(s[i] * long[i], half, long[i] - half)
-    return at, np.array([t[i][1], -t[i][0]]) / long[i], half      # rings run anticlockwise, so out is to the right
+    def door(i):
+        half = min(long[i] / 2, 2.6)
+        at = a[i] + t[i] / long[i] * np.clip(s[i] * long[i], half, long[i] - half)
+        return at, np.array([t[i][1], -t[i][0]]) / long[i], half      # rings run anticlockwise, so out is to the right
+    doors = [door(i) for i in d.argsort() if d[i] < 1e3]
+    return next((v for v in doors if road is not None and not road([v[0], v[0] + v[1]]).any()), doors[0] if doors else door(d.argmin()))
 
 
 def ring_of(shape):
@@ -86,6 +91,13 @@ def main():
     paved = np.array([p["geom"].buffer(p["width"] / 2 + .5) for p in drive], object)
     roads, middle = STRtree(paved), STRtree([p["geom"] for p in drive])
 
+    space = Space()
+
+    def asphalt(g):
+        """Whether a shape overlaps the asphalt that the app draws."""
+        t = np.floor(np.array(g.centroid.coords[0]) / TILE_M).astype(int)
+        return any(o.intersection(g).area > .3 for o in space._streets(tuple(t.tolist())))
+
     free = lambda g: not any(k not in cleared for k in tree.query(g, predicate="intersects").tolist())
     rings, owner, taken, replaces, signs, tally = [], {}, [], [], [], collections.Counter()
     for i, p in enumerate(xy):
@@ -105,7 +117,7 @@ def main():
                 owner[k] = len(rings)
                 rings.append(ring_of(shapes[k]))
                 replaces.append(k)
-            at, out, half = outward(rings[owner[k]], p)
+            at, out, half = outward(rings[owner[k]], p, space.road)
             signs.append((at, out, owner[k], half))
             tally["on a mapped outline"] += 1
             continue
@@ -129,17 +141,18 @@ def main():
         near = near / max(np.hypot(*near), 1e-6)
         done = False
         if not elevated:
-            # Shelters stand beside the road and open along it, or towards it
-            for wide, deep in SHELTERS:
+            # Shelters stand beside the road and open along it, or towards it. A step aside of up to 6 m may make room
+            for wide, deep, step in ((w, d, g) for w, d in SHELTERS for g in STEPS):
+                at = p + step
                 for out in (along, -along, near, -near):
                     side = np.array([-out[1], out[0]])
-                    ring = np.array([p + side * wide / 2, p - out * deep + side * wide / 2, p - out * deep - side * wide / 2, p - side * wide / 2])
+                    ring = np.array([at + side * wide / 2, at - out * deep + side * wide / 2, at - out * deep - side * wide / 2, at - side * wide / 2])
                     g = shapely.Polygon(ring)
-                    if free(g.buffer(.4)) and not len(roads.query(g, predicate="intersects")) and not any(g.distance(o) < 1 for o in taken):
+                    if free(g.buffer(.4)) and not len(roads.query(g, predicate="intersects")) and not asphalt(g) and not any(g.distance(o) < 1 for o in taken):
                         taken.append(g)
                         rings.append(np.array(shapely.geometry.polygon.orient(g).exterior.coords)[:-1])
-                        at, out, half = outward(rings[-1], p + out * .1)
-                        signs.append((at, out, len(rings) - 1, half))
+                        door, out, half = outward(rings[-1], at + out * .1)
+                        signs.append((door, out, len(rings) - 1, half))
                         done = True
                         break
                 if done:
@@ -152,7 +165,6 @@ def main():
 
     replaced = [q.coords[0] for q in (shapes[k].representative_point() for k in dict.fromkeys(replaces)) if drawn(q)]     # a few outlines were left out of the base map
     # Signs on their own that still stand inside a building, as the app draws it, or where vehicles drive go to the nearest free place
-    space = Space()
     others = [json.loads(p.read_text()).get("replaces", []) for p in DEST.glob("*/manifest.json") if p.parent.name != "exits"]
     space.gone = shapely.points(np.vstack([np.reshape(replaced, (-1, 2)), *(np.reshape(v, (-1, 2)) for v in others)]))
     moved = []
@@ -161,7 +173,7 @@ def main():
     lanes = STRtree(np.array([p["geom"].buffer(p["width"] / 2) for p in drive if not p["bridge"]], object))
     driven = lambda q: np.isin(np.arange(len(q)), lanes.query(shapely.points(q), predicate="intersects")[0])
     start = np.array([s[0] for s in signs])
-    indoors, on_road = space.built(start, .2), driven(start)
+    indoors, on_road = space.built(start, .2), driven(start) | space.road(start)
     for i in np.flatnonzero(indoors | on_road):
         if signs[i][2] >= 0:
             continue
