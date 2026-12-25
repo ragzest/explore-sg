@@ -44,7 +44,7 @@ def level(r, a, b):
 
 
 def main():
-    rows = layer("segment", ["class", "names", "road_flags", "level_rules"], lambda t: pc.is_in(t["class"], pa.array(list(WIDE))))
+    rows = layer("segment", ["class", "names", "road_flags", "level_rules", "sources"], lambda t: pc.is_in(t["class"], pa.array(list(WIDE))))
     water = [w["shape"] for w in layer("water", ["class", "subtype"]) if w["shape"].geom_type != "Point"]
     wet = shapely.STRtree(water)
     lines, road_tree = roads()
@@ -52,8 +52,14 @@ def main():
     marks = {m["id"]: Point(m["x"], m["y"]) for m in json.loads((ROOT / "public" / "data" / "index.json").read_text())["landmarks"]}
     skip = shapely.union_all([marks[k].buffer(r) for k, r in SKIP.items()])
 
+    # Jet bridges at the airport are mapped as footways too. The airport part draws those
+    way = lambda r: {s["record_id"].split("@")[0] for s in r["sources"] if s["record_id"]}
+    jets = {w for r in layer("infrastructure", ["class", "source_tags", "sources"], lambda t: pc.equal(t["class"], "bridge"))
+            if "jet_bridge" in dict(r["source_tags"] or []).values() for w in way(r)}
     pieces, steps, ground = [], [], []
     for r in rows:
+        if way(r) & jets:
+            continue
         bridge = flags(r, "is_bridge")
         roofed = flags(r, "is_covered")
         for a, b in bridge:
@@ -226,6 +232,7 @@ def main():
             estimated="heights, widths, railings, planters, piers, and the lift towers where no stairs are mapped",
             checks=[dict(name=n, lat=a, lon=o, within=120, url="https://en.wikipedia.org/wiki/" + n.replace(" ", "_")) for n, a, o in PLACES if "Punggol" not in n],
             replaces=list(replaces), stands="any")
+    print(len(jets), "jet bridges left out")
     print(len(pieces), "bridge pieces in", n, "groups;", collections.Counter("road" if p["high"] else "boats" if p["top"] == OVER_BOATS else "raised" if p["top"] > 2 else "low" for p in pieces),
           "stairs", lifts["flights"], "piers", len(piers), "towers", len(towers), "replaced", len(replaces), "km", round(sum(np.hypot(*r[1]) * 2 for r in span_rows) / 1000, 1))
 

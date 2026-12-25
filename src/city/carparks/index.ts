@@ -1,0 +1,169 @@
+import earcut from 'earcut';
+import * as THREE from 'three';
+import type { Sections } from '../../data/schema';
+import { NEARER, SURFACE, patch } from '../../engine/materials';
+import { grounded, scatter } from '../kit';
+import type { Open, Spot } from '../types';
+import { car } from './car';
+
+/** HDB surface car parks: asphalt inside the surveyed kerbs, painted lots, and some parked cars. */
+const TILE = 1500, UNIT = 0.05, WIDE = 2.4, LONG = 4.8, BEND = 24, KERB = 0.13;
+const FULL = 0.62; // share of lots with a car in them, a guess
+const PAINT = ['#e9eaea', '#e9eaea', '#c4c7ca', '#c4c7ca', '#8d9296', '#5b6065', '#1d1f22', '#1d1f22', '#26364f', '#7c1f1f', '#5d5346', '#2f5a68'].map((c) => new THREE.Color(c));
+
+// aLot is metres along and into a row of lots. Below zero it is bare asphalt
+const ground = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'carpark-ground', {
+  flat: true,
+  vertPars: 'attribute vec3 aLot; varying vec3 vLot;',
+  vert: 'transformed.y += terra(position.xz).x * uLift; vLot = aLot;',
+  vertEnd: NEARER,
+  fragPars: `varying vec3 vLot; uniform vec3 uRoadCol[8]; uniform float uNight; ${SURFACE}`,
+  frag: /* glsl */ `
+    vec2 p = vec2(vGround.x, -vGround.y);
+    float away = distance(cameraPosition, vec3(vGround.x, 0., vGround.y));
+    vec3 col = mix(uRoadCol[6] * .94, asphalt(p, away) * 1.06, uStreet);
+    if (vLot.y > -.5) {
+      float w = max(fwidth(p.x), fwidth(p.y)), side = abs(fract(vLot.x / 2.4 + .5) - .5) * 2.4;
+      float line = max(1. - smoothstep(.05, .05 + w, side), 1. - smoothstep(.05, .05 + w, abs(vLot.y - .06)));
+      line *= mix(1., .35, smoothstep(.12, .6, w)) * (1. - smoothstep(.6, 1.6, w));
+      // Oil drips where engines stand
+      float oil = smoothstep(1., .1, length(vec2(side - 1.2, (vLot.y - 3.4) * .7))) * vnoise(p * 2.3);
+      col *= 1. - .35 * oil * uStreet;
+      col = mix(col, vLot.z > .5 ? vec3(.55, .09, .07) : vec3(.80, .80, .77), line * (.6 + .35 * vnoise(p * 7.)));
+    }
+    diffuseColor.rgb = col;`,
+});
+const kerbs = grounded(new THREE.MeshLambertMaterial({ color: '#b3aea4' }));
+const paint = patch(new THREE.MeshLambertMaterial(), 'carpark-car', {
+  vertPars: 'attribute float aPart; flat varying int vPart; varying vec3 vN, vAt;',
+  vert: `
+    #ifdef USE_INSTANCING
+      transformed.y += terra(instanceMatrix[3].xz).x * uLift; vN = mat3(instanceMatrix) * normal; vAt = (instanceMatrix * vec4(transformed, 1.)).xyz;
+    #endif
+    vPart = int(aPart + .5);`,
+  fragPars: 'flat varying int vPart; varying vec3 vN, vAt; uniform vec3 uSky; uniform float uNight;',
+  frag: /* glsl */ `
+    vec3 r = reflect(normalize(vAt - cameraPosition), normalize(vN));
+    if (vPart == 1) diffuseColor.rgb = mix(vec3(.02, .025, .03), uSky * .8, .12 + .5 * smoothstep(.1, .8, r.y));
+    else if (vPart == 2) diffuseColor.rgb = vec3(.018);
+    else if (vPart == 3) diffuseColor.rgb = vec3(.75, .78, .8);
+    else if (vPart == 4) diffuseColor.rgb = vec3(.34, .02, .02);
+    else diffuseColor.rgb = mix(diffuseColor.rgb, uSky, .16 * smoothstep(.2, 1., r.y));`,
+});
+const NEAR = car(true), FAR = car(false);
+
+const chance = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+
+/** Cuts long edges in half until the shape can follow the land. Neighbours share edges, so they cut them alike. */
+function bend(p: number[][], out: number[][]) {
+  const [a, b, c] = p, far = (u: number[], v: number[]) => Math.hypot(u[0] - v[0], u[1] - v[1]), l = [far(a, b), far(b, c), far(c, a)], k = l.indexOf(Math.max(...l));
+  if (l[k] <= BEND) { out.push(a, b, c); return; }
+  const q = [p[k], p[(k + 1) % 3], p[(k + 2) % 3]], m = [(q[0][0] + q[1][0]) / 2, (q[0][1] + q[1][1]) / 2];
+  bend([q[0], m, q[2]], out); bend([m, q[1], q[2]], out);
+}
+
+interface Row { x: number; y: number; heading: number; n: number }
+interface Lot { rings: number[][]; rows: Row[]; mouths: number[] }
+function read(s: Sections, tx: number, ty: number): Lot[] {
+  const cx = (tx + 0.5) * TILE, cy = (ty + 0.5) * TILE, xy = (a: ArrayLike<number>, i: number) => [cx + a[i * 2] * UNIT, cy + a[i * 2 + 1] * UNIT];
+  let c = 0, r = 0;
+  const lots = Array.from(s.s_rings, (n) => {
+    const rings: number[][] = [];
+    for (let k = 0; k < n; k++) { const ring: number[] = []; for (let j = s.s_n[r++]; j > 0; j--) ring.push(...xy(s.s_xy, c++)); rings.push(ring); }
+    return { rings, rows: [], mouths: [] } as Lot;
+  });
+  s.w_of.forEach((of, i) => { const [x, y] = xy(s.w_xy, i); lots[of].rows.push({ x, y, heading: (s.w_dir[i] / 65536) * Math.PI * 2, n: s.w_n[i] }); });
+  s.o_of.forEach((of, i) => { lots[of].mouths.push(...xy(s.o_xy, i)); });
+  return lots;
+}
+
+function surface(lots: Lot[]) {
+  const P: number[] = [], L: number[] = [];
+  const add = (v: number[], u: number, w: number, red: number) => { P.push(v[0], 0, -v[1]); L.push(u, w, red); };
+  for (const { rings } of lots) {
+    const flat = rings.flat(), holes: number[] = [];
+    let n = 0;
+    for (const r of rings.slice(0, -1)) holes.push((n += r.length / 2));
+    const tri = earcut(flat, holes), out: number[][] = [], at = (i: number) => [flat[i * 2], flat[i * 2 + 1]];
+    for (let i = 0; i < tri.length; i += 3) {
+      const a = at(tri[i]), b = at(tri[i + 1]), c = at(tri[i + 2]);
+      bend((b[0] - a[0]) * (c[1] - a[1]) > (c[0] - a[0]) * (b[1] - a[1]) ? [a, b, c] : [a, c, b], out);
+    }
+    for (const v of out) add(v, 0, -1, 0);
+  }
+  // Rows come after every surface, so paint always lies on top
+  for (const { rows } of lots) for (const { x, y, heading, n } of rows) {
+    const s = Math.sin(heading), c = Math.cos(heading), red = chance(y, x) < 0.14 ? 1 : 0;
+    const v = (u: number, w: number) => [x + c * u + s * w, y - s * u + c * w];
+    for (let k = 0; k < n; k += 5) {
+      const a = k * WIDE, b = Math.min(n, k + 5) * WIDE;
+      for (const [u, w] of [[a, 0], [b, LONG], [a, LONG], [a, 0], [b, 0], [b, LONG]]) add(v(k ? u : u || -0.06, w), u, w, red);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aLot', new THREE.Float32BufferAttribute(L, 3));
+  return g;
+}
+
+/** A low kerb just outside the asphalt, left out where a drive comes in. */
+function edging(lots: Lot[]) {
+  const P: number[] = [];
+  for (const { rings, mouths } of lots) for (const ring of rings) for (let i = 0; i < ring.length; i += 2) {
+    const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dy = ring[j + 1] - ring[i + 1], l = Math.hypot(dx, dy), n = Math.ceil(l / 5);
+    if (l < 0.02) continue;
+    const ox = (dy / l) * 0.14, oy = (-dx / l) * 0.14;   // the asphalt is on the left
+    for (let k = 0; k < n; k++) {
+      const ax = ring[i] + (dx * k) / n, ay = ring[i + 1] + (dy * k) / n, bx = ax + dx / n, by = ay + dy / n, mx = (ax + bx) / 2, my = (ay + by) / 2;
+      let open = false;
+      for (let m = 0; m < mouths.length; m += 2) if (Math.hypot(mouths[m] - mx, mouths[m + 1] - my) < 4) { open = true; break; }
+      if (open) continue;
+      const q = (a: number[], b: number[], c: number[], d: number[]) => { for (const v of [a, b, c, a, c, d]) P.push(v[0], v[2], -v[1]); };
+      const a = [ax, ay], b = [bx, by], c = [bx + ox, by + oy], d = [ax + ox, ay + oy];
+      q([...b, -0.1], [...a, -0.1], [...a, KERB], [...b, KERB]); q([...b, KERB], [...a, KERB], [...d, KERB], [...c, KERB]);
+      q([...d, -0.1], [...c, -0.1], [...c, KERB], [...d, KERB]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function cars(lots: Lot[]): Spot[] {
+  const out: Spot[] = [];
+  for (const { rows } of lots) for (const { x, y, heading, n } of rows) for (let k = 0; k < n; k++) {
+    const u = (k + 0.5) * WIDE, h = chance(x + u, y);
+    if (h > FULL) continue;
+    const j = h / FULL, w = LONG / 2 + (j - 0.5) * 0.3, s = Math.sin(heading), c = Math.cos(heading);
+    out.push({ x: x + c * u + s * w, y: y - s * u + c * w, heading: heading + (chance(y, u) < 0.45 ? Math.PI : 0) + (chance(u, x) - 0.5) * 0.05, kind: Math.floor(chance(x, y + u) * PAINT.length), i: 0 });
+  }
+  return out;
+}
+
+const open: Open = (city) => {
+  const files = new Map<string, Promise<Lot[]>>();
+  const mesh = (g: THREE.BufferGeometry, m: THREE.Material, order: number) => {
+    const o = new THREE.Mesh(g, m);
+    g.computeBoundingSphere(); g.boundingSphere!.radius += 800; // the ground is added in the shader
+    o.renderOrder = order; o.receiveShadow = true; o.userData.own = true;
+    return o;
+  };
+  return {
+    rings: [150, 420, 1600],
+    async block(spots, tile, lod) {
+      const tx = Math.floor(spots[0].x / TILE), ty = Math.floor(spots[0].y / TILE), key = `${tx}_${ty}`;
+      let file = files.get(key);
+      if (!file) files.set(key, (file = city.load(`a${key}.bin`).then((s) => read(s, tx, ty))));
+      const all = await file, lots = spots.map((s) => all[tile.p_id[s.i]]), g = new THREE.Group();
+      // Over the painted streets, under the paint on public roads
+      g.add(mesh(surface(lots), ground, -12.3));
+      if (lod === 0) g.add(mesh(edging(lots), kerbs, 0));
+      if (lod < (city.lite ? 1 : 2)) {
+        const full = cars(lots);
+        if (full.length) g.add(scatter(lod ? FAR : NEAR, paint, full, { shadow: lod === 0, colour: (s) => PAINT[s.kind] }));
+      }
+      return g;
+    },
+  };
+};
+export default open;

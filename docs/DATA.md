@@ -85,6 +85,10 @@ Condominiums, offices, hotels, malls and factories each have five wall designs, 
 
 Public roads that run through a building are left open: the building starts 5.5 m above them.
 
+HDB Property Information also gives each block its homes by type (one-room to executive). The commonest type (`b_flat`) and homes per floor (`b_floor`) travel with the block and steer its facade.
+
+OSM marks basements with a level below zero, but also gives one to stations, shops and blocks that stand in the open. The pipeline drops such an outline only under another building, or where the satellite sees no building and OSM does not count two storeys: 65 outlines.
+
 ## Navigable water
 
 `pipeline/waters.py` decides where a boat may go. It does not use every water polygon. A spot counts only if all of these hold:
@@ -130,7 +134,7 @@ python pipeline/shoremap.py           # about 10 s, must follow build.py
 python pipeline/waters.py             # about 60 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
-python pipeline/lines.py              # about 5 s, the coloured MRT lines, must follow build.py
+python pipeline/lines.py              # about 5 s, the coloured MRT lines and the list of stations, must follow build.py
 python pipeline/streets.py            # about 25 min on 4 cores, must follow decks.py
 python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
