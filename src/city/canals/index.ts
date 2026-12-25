@@ -9,21 +9,26 @@ import type { Open } from '../types';
  * Canals below street level, without a hole in the ground. The outline is drawn into the stencil at street level, where
  * hills may hide it. Then the low water and the sides are drawn only inside it, before the roads that cross.
  */
-const CHUNK = 1000, REACH = 2200, HOLE = 1;
+const CHUNK = 1500, REACH = 2200;
+/** Bit 1 of the stencil belongs to canals, see docs/STANDARDS.md. */
+const BIT = { stencilWrite: true, stencilRef: 1, stencilFuncMask: 1, stencilWriteMask: 1 };
 /** After the painted ground (-16) and before the roads (-14). */
 const ORDER = [-15.6, -15.5, -15.4];
 
 const opening = patch(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }), 'canals-opening', {
   vertPars: 'attribute float aSink;', vert: 'transformed.y = terra(position.xz).x * uLift;', vertEnd: NEARER,
 });
-Object.assign(opening, { stencilWrite: true, stencilRef: HOLE, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+opening.setValues({ ...BIT, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
 
 function inside<T extends THREE.Material>(m: T) {
   // The surface that hides things behind hills lies above the water, so the outline alone decides what shows
-  m.depthFunc = THREE.AlwaysDepth; m.depthWrite = false;
-  m.stencilWrite = true; m.stencilRef = HOLE; m.stencilFunc = THREE.EqualStencilFunc;
+  m.setValues({ ...BIT, depthFunc: THREE.AlwaysDepth, depthWrite: false, stencilFunc: THREE.EqualStencilFunc });
   return m;
 }
+/** Puts bit 1 back to nothing over the whole picture. */
+const wipe = new THREE.ShaderMaterial({ ...BIT, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ZeroStencilOp, colorWrite: false, depthWrite: false, depthTest: false,
+  vertexShader: 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.); }' });
+
 /** The same water as everywhere else, only lower. */
 const water = inside(groundMaterial());
 const paint = water.onBeforeCompile;
@@ -69,7 +74,7 @@ function build(s: Sections) {
       const b = a + 1 < ends[r] ? a + 1 : from, ax = flat[a * 2], ay = flat[a * 2 + 1], bx = flat[b * 2], by = flat[b * 2 + 1], l = Math.hypot(bx - ax, by - ay);
       if (l < 0.01) continue;
       const c = at(ax, ay), da = depth(a), db = depth(b);
-      if (da + db > 0.1) for (const [x, y, d, u, v] of [[bx, by, db, run + l, 0], [ax, ay, da, run, 0], [ax, ay, da, run, 1], [bx, by, db, run + l, 0], [ax, ay, da, run, 1], [bx, by, db, run + l, 1]]) {
+      if (da + db > 0.1) for (const [x, y, d, u, v] of [[ax, ay, da, run, 0], [bx, by, db, run + l, 0], [ax, ay, da, run, 1], [bx, by, db, run + l, 0], [bx, by, db, run + l, 1], [ax, ay, da, run, 1]]) {
         c.pos.push(x, 0, -y); c.normal.push(-(by - ay) / l, 0, -(bx - ax) / l); c.low.push(d); c.wall.push(u, v);
       }
       run += l;
@@ -96,12 +101,20 @@ function build(s: Sections) {
 }
 
 const open: Open = async (city) => {
-  const root = build(await city.load('outlines.bin'));
+  const root = new THREE.Group(), canals = build(await city.load('outlines.bin'));
+  const clean = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), wipe);
+  clean.frustumCulled = false; clean.renderOrder = ORDER[2] + 0.05;
+  root.add(canals, clean);
   return {
     root,
     tick() {
       const reach = city.lite ? REACH * 0.6 : REACH;
-      for (const o of root.children as THREE.Mesh[]) { const b = o.geometry.boundingSphere!; o.visible = b.center.distanceTo(city.eye) - b.radius < reach; }
+      clean.visible = false;
+      for (const o of canals.children as THREE.Mesh[]) {
+        const b = o.geometry.boundingSphere!;
+        o.visible = b.center.distanceTo(city.eye) - b.radius < reach;
+        clean.visible ||= o.visible;
+      }
     },
   };
 };

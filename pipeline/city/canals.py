@@ -18,7 +18,7 @@ FADE = 70                     # metres over which a canal climbs to meet a river
 STEP = 12
 # Middles of the same canals on the National Map of the Singapore Land Authority
 SLA = "https://data.gov.sg/datasets/d_29f066d67df3eae91df8a42f443863c8/view"
-CHECKS = [("Pelton Canal", 1.32930, 103.88505), ("Sungei Ulu Pandan at Clementi", 1.31735, 103.77327), ("Bukit Timah Second Diversion Canal", 1.32941, 103.85912)]
+CHECKS = [("Pelton Canal", 1.32930, 103.88505), ("Canal beside Clementi Road", 1.32686, 103.78371), ("Canal in Toa Payoh", 1.34222, 103.85366)]
 
 
 def sailed():
