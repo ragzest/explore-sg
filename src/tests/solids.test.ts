@@ -91,7 +91,7 @@ describe('solid things on the road', () => {
   });
 });
 
-test('a search that reaches kilometres away stays small', () => {
+it('a search that reaches kilometres away stays small', () => {
   const t = performance.now();
   for (let i = 0; i < 50; i++) solids.near(0, 0, 30000);
   expect(performance.now() - t).toBeLessThan(500);
