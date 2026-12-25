@@ -103,7 +103,7 @@ function model(): Model {
 export const scooter: TravelMode = {
   id: 'scooter', name: 'Electric scooter', icon: 'scooter', horn: 'bell', nowhere: 'No path near there, so you start at Marina Bay',
   body: { length: 1.2, width: 0.6, wheelbase: 1, maxSpeed: 25 / 3.6, maxReverse: 1.2, accel: 2.3, brake: 4.5, coast: 0.6, grip: 3.2, steer: 0.6, steerTime: 0.32, lean: 0.07 },
-  eyes: { back: 4.1, up: 2.3, ahead: 2.4, eye: [0, 1.76, -0.09], tilt: 0.3 },
+  eyes: { back: 3.6, up: 1.95, ahead: 2.6, eye: [0, 1.72, 0.2], tilt: 0.4 },
   home: { x: 2560, y: -8170, heading: 1 },
   course: (ctx) => new NetworkCourse(network(ctx), F.BIKE, { oneWay: false, prefer: (e) => (e.flags & F.CYCLE ? -60 : e.cls === 7 ? -20 : 0) }),
   routes: (ctx) => tours(ctx, 'bicycle', 6.4),

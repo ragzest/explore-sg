@@ -5,7 +5,7 @@ import { fuse } from './parts';
 import { Pose, turn } from './pose';
 
 /** A clothed body with one skin over all joints, standing on y = 0 and facing -z. */
-export interface Body { rest: Record<string, THREE.Vector3Like>; mesh(bones: Record<string, THREE.Bone>): { skin: THREE.Object3D; straps: THREE.Object3D } }
+export interface Body { rest: Record<string, THREE.Vector3Like>; /** The same skin without head and trunk. */ limbs: THREE.BufferGeometry; mesh(bones: Record<string, THREE.Bone>): { skin: THREE.SkinnedMesh; straps: THREE.SkinnedMesh } }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z), SIDES = ['.L', '.R'] as const;
 type Side = (typeof SIDES)[number];
@@ -15,13 +15,16 @@ const sign = (s: Side) => (s === '.L' ? -1 : 1);
 export class Rider {
   readonly root = new THREE.Group();
   readonly pose: Pose;
+  private parts: ReturnType<Body['mesh']>;
+  private whole: THREE.BufferGeometry;
   private load = new THREE.Group();
   private look = 0; private roll = 0; private breath = 0;
   constructor(private body: Body) {
     const p = (this.pose = new Pose(body.rest));
     this.root.add(p.hips);
-    const { skin, straps } = body.mesh(p.bones);
-    this.root.add(skin, straps);
+    this.parts = body.mesh(p.bones);
+    this.root.add(this.parts.skin, this.parts.straps);
+    this.whole = this.parts.skin.geometry;
     const cap = helmet(); cap.position.set(0, 0.1, -0.012); cap.rotation.x = 0.1; fuse(cap); p.bones.head.add(cap);
     const load = this.load, bag = backpack(); bag.position.set(0, 0.09, 0.125); bag.rotation.x = -0.06; load.add(bag); p.bones.chest.add(load);
     fuse(load);
@@ -41,7 +44,7 @@ export class Rider {
     p.bend('head', -bent * 0.48 + 0.05, this.look * 0.45 + idle, -this.roll * 0.5);
   }
   /** Closes a hand round a grip. `ahead` is the way the knuckles point. */
-  hold(side: Side, grip: THREE.Vector3, ahead = V(-sign(side) * 0.12, -0.35, -1), elbow = V(sign(side) * 0.75, -1, 0.25)) {
+  hold(side: Side, grip: THREE.Vector3, ahead = V(-sign(side) * 0.12, -0.35, -1), elbow = V(sign(side) * 0.55, -1, 0.3)) {
     const r = this.body.rest, k = sign(side), finger = new THREE.Vector3().copy(r['hand' + side] as THREE.Vector3).sub(r['lowerArm' + side] as THREE.Vector3).normalize(), palm = V(-k * -finger.y, -k * finger.x, 0).normalize();
     if (palm.y > 0) palm.negate();
     const q = turn(finger, palm, ahead.clone().normalize(), V(0, -1, 0.35));
@@ -55,8 +58,11 @@ export class Rider {
     this.pose.reach('Leg', side, ankle, knee); this.pose.turnTo('foot' + side, q);
     if (this.pose.bones['toe' + side]) this.pose.turnTo('toe' + side, new THREE.Quaternion().setFromEuler(new THREE.Euler(-heel * (1 - toe), -sign(side) * out, 0, 'YXZ')));
   }
-  /** Seen through the rider's own eyes the head and pack are left out, but arms, hands and legs stay. */
-  eyes(own: boolean) { this.pose.bones.head.scale.setScalar(own ? 1e-3 : 1); this.load.visible = !own; }
+  /** Seen through the rider's own eyes only arms, hands and legs are drawn: the camera sits where the head would be. */
+  eyes(own: boolean) {
+    this.pose.bones.head.visible = this.load.visible = this.parts.straps.visible = !own;
+    this.parts.skin.geometry = own ? this.body.limbs : this.whole;
+  }
 }
 
 let body: Promise<Body> | undefined;
@@ -72,11 +78,17 @@ async function loadBody(): Promise<Body> {
   const part = geometry.attributes.part, tint = new Float32Array(part.count * 3).fill(1);
   for (let i = 0; i < part.count; i++) if (part.getX(i) === PART.TOP) tint.set([1.5, 1.42, 1.02], i * 3);
   geometry.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+  const index = geometry.index!.array, bone = geometry.attributes.skinIndex, weight = geometry.attributes.skinWeight, limb = BONES.map((b) => /Arm|hand|Leg|foot|toe/.test(b)), keep: number[] = [];
+  const held = (i: number) => { let w = 0; for (let k = 0; k < 4; k++) if (limb[bone.getComponent(i, k)]) w += weight.getComponent(i, k); return w > 0.3; };
+  for (let i = 0; i < index.length; i += 3) if (held(index[i]) && held(index[i + 1]) && held(index[i + 2])) keep.push(index[i], index[i + 1], index[i + 2]);
+  const limbs = new THREE.BufferGeometry();
+  Object.assign(limbs.attributes, geometry.attributes); limbs.setIndex(keep);
   // Over the shoulder, down the chest and back under the arm to the foot of the pack
   const over = [1, -1].map((s) => ([[0.07, 1.4, 0.1], [0.085, 1.45, 0.03], [0.09, 1.44, -0.05], [0.098, 1.37, -0.12], [0.11, 1.26, -0.15], [0.15, 1.17, -0.1], [0.17, 1.13, -0.02], [0.13, 1.11, 0.08]] as [number, number, number][]).map(([x, y, z]) => [s * x, y, z] as [number, number, number]));
   const web = straps(geometry, over, new THREE.Vector3(0, 1.27, -0.03));
   const cloth = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.85, bumpMap: map, bumpScale: 1.2 }), webbing = new THREE.MeshStandardMaterial({ color: '#1f2b41', roughness: 0.9, side: THREE.DoubleSide });
   return {
+    limbs,
     rest: Object.fromEntries(BONES.map((b, i) => [b, joints[i]])),
     mesh(bones) {
       const bend = (g: THREE.BufferGeometry, m: THREE.Material) => {
