@@ -30,7 +30,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **Plain three.js instead of React Three Fiber.** The scene is a few hundred streamed buffers with custom shaders, not a component tree. React owns the panels and calls the engine.
 
-**Footprints on the wire, not meshes.** A tile holds quantised outlines and a height per building. The worker extrudes them. The whole country is about 23 MB of files, and a first visit loads about 3.5 MB of it.
+**Footprints on the wire, not meshes.** A tile holds quantised outlines and a height per building. The worker extrudes them. The whole country is about 23 MB of files. With streets, roadside objects, routes and city parts it comes to about 80 MB, all streamed around the camera, and opening the island map loads about 5 MB of it.
 
 **A small binary container instead of 3D Tiles or PMTiles.** Files are gzip, with named typed-array sections. A new dataset is a new section, which older renderers ignore.
 
