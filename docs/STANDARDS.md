@@ -88,6 +88,27 @@ How a street view is shared out:
 - Shadows only for things over about 1 m. No extra lights: use emissive colour with `city.night`.
 - Phones get 60% of your distances automatically. Use `city.lite` to drop more.
 
+## Space
+
+Nothing passes through anything, and nothing stands where it cannot. One list serves everyone:
+
+- **Placing.** In the pipeline, `Space` in `pipeline/city/space.py` knows the buildings and the asphalt as the app draws them. Use it before `publish()`: `xy[~space.built(xy, .5) & ~space.road(xy)]`. A thing that is recorded on a road, because the map is not exact, moves to the nearest free spot within 5 m. If there is none, leave it out. `python pipeline/city/space.py <id>` counts what is wrong, and `test_space.py` fails when a part gets worse. When you fix some, lower your limit there.
+- **Solid things** are in `src/travel/solids.ts`, once that is merged: fixed ones from `Builder.box()` or `userData.solids`, moving ones from `solids.moving`. Whoever moves reads this list and stops, waits or steers round. Do not keep a second one.
+- **Where to go.** Each kind of traffic has one network, and its movers never leave it:
+
+| Who | Where |
+| --- | --- |
+| Cars, lorries, motorcycles | `data/nav` edges with the CAR flag, in the direction of FWD and BACK, on the left, in the lanes of `city/traffic` |
+| Buses | their recorded route, in the same lanes, and stops from LTA |
+| Bicycles, scooters | `data/nav` edges with the BIKE flag |
+| People | the footpaths of `city/people`. They cross at crossings only |
+| Boats | the water map, `data/waters.bin` |
+| Trains, aircraft | their tracks, taxiways and flight paths |
+
+- **Who gives way.** Red lights and zebra crossings first, then whoever is behind. Two movers must never touch: slow down early instead of stopping dead. When a mover is stuck for 10 seconds, it may fade out where the camera does not look. It never jumps.
+- **Ground.** Everything rests on the ground or on a deck at its own level. Something wide on a slope sinks its lowest corner in, it does not float.
+- Checks between movers look only at neighbours within about 60 m of each other and only near the camera, and cost less than 1 ms a frame in total.
+
 ## Assets
 
 - Prefer models made in code. They are small and match the look.
@@ -119,7 +140,7 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 | Files | Owner |
 | --- | --- |
-| `src/city/*.ts`, `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
+| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
 | `materials.ts` road and ground, `decks`, `palette.ts`, `hours.ts` | Streets |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |

@@ -122,9 +122,11 @@ def main():
                 gap = shapely.distance(shapely.points(mid + out * 12), roads[j[0]]) if len(j) else 260
                 near = np.asarray(shapely.get_coordinates(shapely.ops.nearest_points(roads[j[0]], shapely.points(mid))[0])[0]) if len(j) else mid
                 facing = float(np.dot(near - mid, out) / (np.hypot(*(near - mid)) + 1e-6))
+                # A building tucked inside another by overlaps.py hangs its name on the wall that shows
+                hid = any(solids[j][1] <= up and solids[j][2] > land + up for j in tree.query(shapely.points(mid + out * .22), predicate="within"))
                 score = size * (1 + .5 * facing) * (.35 + .65 * np.exp(-gap / 60)) * (1 + (0 if cat == RETAIL else top / 200))
                 if best is None or score > best[0]:
-                    best = (score, mid + out * .22, float(np.arctan2(out[0], out[1])) % (2 * np.pi), size, up)
+                    best = (score, mid + out * (.55 if hid else .22), float(np.arctan2(out[0], out[1])) % (2 * np.pi), size, up)
         if best is None:
             continue
         _, p, heading, size, up = best
