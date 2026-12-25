@@ -29,18 +29,24 @@ const paved = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'airpo
 
 const strip = (glyphs: THREE.Texture) => {
   const m = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'airport-runway', {
-    flat: true, vertPars: 'attribute vec4 aRun; attribute float aCell; varying vec4 vRun; flat varying float vCell;', vert: `${LAY} vRun = aRun; vCell = aCell;`, vertEnd: NEARER,
-    fragPars: `varying vec4 vRun; flat varying float vCell; uniform sampler2D uGlyphs; ${NIGHT} ${SURFACE}
+    flat: true, vertPars: 'attribute vec4 aRun; attribute float aCell; attribute vec2 aSkip; varying vec4 vRun; varying vec2 vSkip; flat varying float vCell;', vert: `${LAY} vRun = aRun; vCell = aCell; vSkip = aSkip;`, vertEnd: NEARER,
+    fragPars: `varying vec4 vRun; varying vec2 vSkip; flat varying float vCell; uniform sampler2D uGlyphs; ${NIGHT} ${SURFACE}
       float bar(float x, float half_, float w){ return clamp((half_ + w * .5 - abs(x)) / max(w, .001), 0., 1.) * min(1., 2. * half_ / max(w, .001)); }`,
     frag: /* glsl */ `
       vec2 p = vec2(vGround.x, -vGround.y); float away = distance(cameraPosition.xz, vGround);
       float len = vRun.z, wide = vRun.w, far = step(len * .5, vRun.x), u = mix(vRun.x, len - vRun.x, far), v = mix(vRun.y, -vRun.y, far), s = abs(v), wu = fwidth(vRun.x), wv = fwidth(vRun.y);
+      u -= mix(vSkip.x, vSkip.y, far); // counted from the threshold, which may lie further in
       bool big = wide > 50.;
       // Grooved asphalt, with tyre rubber where aircraft touch down
       float rubber = smoothstep(120., 330., u) * (1. - smoothstep(600., 1100., u)) * (1. - smoothstep(3., 13., s)) * (.6 + .5 * vnoise(vec2(v * 1.7, u * .02)));
       vec3 col = asphalt(p, away) * mix(1.25, .82, step(s, wide * .5)) * (1. - .55 * rubber);
       float paint = bar(s - (wide * .5 - 1.), .45, wv);
       float dash = mod(u - 90., 50.); paint = max(paint, bar(v, .45, wv) * step(90., u) * bar(dash - 15., 15., wu));
+      // Before a displaced threshold: a bar across, and arrows that point to it
+      if (u < 0. && mix(vSkip.x, vSkip.y, far) > 0.) {
+        float w = mod(-u, 60.), tip = w - 12.;
+        paint = max(paint, max(bar(u + .9, .9, wu) * step(s, wide * .5), max(bar(v, .45, wv) * bar(tip - 15., 15., wu), bar(s - tip * .3, .5, wv) * bar(tip - 5., 5., wu))));
+      }
       // Threshold stripes, touchdown marks and the aiming point
       float pitch = big ? 3.6 : 3.4, k = s - 1.8 - pitch * .5 + pitch * .5;
       paint = max(paint, bar(mod(s - 1.8, pitch) - .9, .9, wv) * step(1.8, s) * step(s, (big ? 27.6 : 19.)) * bar(u - 21., 15., wu));
@@ -76,7 +82,7 @@ const paint = patch(new THREE.MeshLambertMaterial({ depthWrite: false, transpare
 });
 
 /** 0 runway edge, 1 threshold and end, 2 and 3 centre line, 4 touchdown, 5 approach, 6 taxiway centre, 7 taxiway edge, 8 and 9 glide path.
- * On moving aircraft: 10 landing light, 11 red beacon, 12 white strobe */
+ * On moving aircraft: 10 landing light, 11 red beacon, 12 white strobe. On a tower: 13 beacon, white and green in turn */
 export const lamps = patch(new THREE.PointsMaterial({ transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending }), 'airport-lamps', {
   vertPars: 'attribute vec2 aLamp; uniform float uPx, uNight, uTime; varying vec4 vGlow;',
   vert: /* glsl */ `
@@ -85,7 +91,8 @@ export const lamps = patch(new THREE.PointsMaterial({ transparent: true, depthWr
     // Landing pilots look along the heading, so they stand behind the lamp
     vec3 col = k < .5 ? vec3(1., .93, .8) : k < 1.5 ? (ahead < 0. ? vec3(.05, 1., .35) : vec3(1., .08, .04)) : k < 2.5 ? (ahead > 0. ? vec3(1., .12, .06) : vec3(1., .95, .85)) : k < 5.5 ? vec3(1., .96, .88)
       : k < 6.5 ? vec3(.06, 1., .4) : k < 7.5 ? vec3(.12, .3, 1.) : k < 8.5 || (k > 10.5 && k < 11.5) ? vec3(1., .1, .05) : vec3(1.);
-    float beat = fract(uTime * .9 + a * 3.), on = k < 9.5 ? 1. : k < 10.5 ? .15 + .85 * pow(max(ahead, 0.), 6.) : k < 11.5 ? step(beat, .12) : step(abs(beat - .5), .04);
+    if (k > 12.5) col = fract(uTime / 5.) < .5 ? vec3(1.) : vec3(.05, 1., .35);
+    float beat = fract(uTime * .9 + a * 3.), on = k < 9.5 ? 1. : k < 10.5 ? .15 + .85 * pow(max(ahead, 0.), 6.) : k < 11.5 ? step(beat, .12) : k < 12.5 ? step(abs(beat - .5), .04) : step(fract(uTime / 2.5), .12);
     float size = (k < 1.5 ? 3.2 : k > 9.5 ? (k < 10.5 ? 7. : 1.8) : k > 7.5 ? 3.5 : k > 5.5 ? 1.7 : 2.4) / max(uPx * d, 1e-5), px = clamp(size, 3., k > 9.5 ? 44. : 18.);
     vGlow = vec4(col, (k > 10.5 ? mix(.35, 1., uNight) : k > 9.5 ? mix(.45, 1., uNight) : uNight) * on * min(1., .45 + size / px) * (1. - smoothstep(5000., 12000., d)));`,
   vertEnd: NEARER,
@@ -140,9 +147,9 @@ export function field(s: Sections) {
   const runway = strip(numbers(s.r_code)), n = s.r_width.length;
   for (let i = 0; i < n; i++) {
     const [ax, ay, bx, by] = [0, 1, 2, 3].map((k) => s.r_xy[i * 4 + k] / 20), len = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / len, uy = (by - ay) / len, wide = s.r_width[i], half = wide / 2 + 7.5;
-    const pos: number[] = [], run: number[] = [], cell: number[] = [], steps = Math.ceil(len / 60), at = (k: number, v: number) => { const u = (k / steps) * len; pos.push(ux * u + uy * v, 0, -(uy * u - ux * v)); run.push(u, v, len, wide); cell.push(i * 2); };
+    const pos: number[] = [], run: number[] = [], cell: number[] = [], skip: number[] = [], steps = Math.ceil(len / 60), at = (k: number, v: number) => { const u = (k / steps) * len; pos.push(ux * u + uy * v, 0, -(uy * u - ux * v)); run.push(u, v, len, wide); cell.push(i * 2); skip.push(s.r_skip[i * 2], s.r_skip[i * 2 + 1]); };
     for (let k = 0; k < steps; k++) for (const [a, v] of [[k, half], [k + 1, half], [k, -half], [k, -half], [k + 1, half], [k + 1, -half]]) at(a, v);
-    root.add(place(attributes(new THREE.BufferGeometry(), [['position', pos, 3], ['aRun', run, 4], ['aCell', cell, 1]]), runway, -11.8, ax, ay));
+    root.add(place(attributes(new THREE.BufferGeometry(), [['position', pos, 3], ['aRun', run, 4], ['aCell', cell, 1], ['aSkip', skip, 2]]), runway, -11.8, ax, ay));
   }
 
   const lines = new Map<string, { pos: number[]; off: number[]; line: number[] }>();

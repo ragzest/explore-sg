@@ -21,11 +21,20 @@ Changi and Seletar: 217 parked aircraft, 662 ground vehicles, 167 jet bridge tun
 
 **Left out on purpose.** The two air bases that share the runways stay as the base map draws them. Nothing is added there, except the surface of runway 02R/20L, which is openly mapped.
 
-**Check.** The reference point of Changi in Singapore's Aeronautical Information Publication, Seletar in OurAirports, and Changi Airport MRT station from LTA. Runway ends agree with OurAirports, see the pull request.
+**Seletar's control tower.** It stands where the aerodrome chart in Singapore's Aeronautical Information Publication (AIP, chart AD-2-WSSL-ADC-1) draws it, laid on the mapped building. That can be some 3 m out. The Civil Aviation Authority gives a height of 32 m above the sea, about 23 m above the ground. The glass all around is real, the rest of the shape is made up. The beacon flashes white and green in turn, every 2.5 seconds, as the chart says. The Changi tower belongs to the landmarks.
+
+**Displaced threshold.** Aircraft may not touch down on the first 740 m of runway 20R (AIP AD 2.12). Arrows mark that part.
+
+**Check against the AIP of 24 December 2026.** It is copyrighted, so nothing is copied from its stand tables. They were only used to compare:
+
+- Runway ends lie 1 to 17 m from the published ones, nearly all of it along the runway.
+- 67 stands from all aprons were compared. 64 published points lie on or within 12 m of a mapped stand of the same place, and the centre line is typically 2 m off, at most 8 m for nine in ten.
+- The published point is near the middle of the aircraft, judging by a dozen aircraft that were traced from aerial pictures. At gates the aircraft here stand 2 to 10 m closer to the building than the traced ones. Elsewhere they were up to 20 m too far forward, so they now stand in the middle of the stand.
+- Stand 514 faces the wrong way or has an odd outline. Its published point lies 25 m beside the centre line here.
 
 **Gaps.**
 
-- Runway 02L/20R has a displaced threshold in the north, which is not drawn.
+- Seletar has official stands too, but they are not in OpenStreetMap, so its rows are made up.
 - The grass strip at Seletar is not marked.
 - Bicycles and cars cannot tell that an aircraft is solid.
 - Stand numbers are not painted.
