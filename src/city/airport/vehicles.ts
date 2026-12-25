@@ -6,6 +6,8 @@ const part = (g: THREE.BufferGeometry, colour: string) => {
   const n = g.getAttribute('position').count, a = new Float32Array(n * 3), c = new THREE.Color(colour);
   for (let i = 0; i < n; i++) c.toArray(a, i * 3);
   g.deleteAttribute('uv');
+  // Tells the paint of the aircraft that this is a vehicle
+  g.setAttribute('aDo', new THREE.BufferAttribute(new Float32Array(n * 3).fill(-1), 3));
   return g.setAttribute('color', new THREE.BufferAttribute(a, 3));
 };
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, colour: string, tilt = 0) => part(new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z), colour);

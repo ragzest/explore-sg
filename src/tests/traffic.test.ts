@@ -1,15 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { Traffic, readLanes, type Kind } from '../city/traffic/drive';
+import { Traffic, readLanes, type Kind , STRIDE } from '../city/traffic/drive';
 import { MODELS, model } from '../city/traffic/models';
 import { parseContainer } from '../data/container';
 import { signal } from '../engine/signals';
 import { Network } from '../travel/network';
+import { ROAD, corners, overlap, streetWorld } from './helpers/streetworld';
 
 const read = (p: string) => { const b = gunzipSync(readFileSync(new URL(`../../public/${p}`, import.meta.url))); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
 const names = JSON.parse(readFileSync(new URL('../../public/data/nav/index.json', import.meta.url), 'utf8')).names;
-const KINDS: Kind[] = [{ name: 'car', length: 4.5, share: 1, top: 25, least: 6 }];
+const KINDS: Kind[] = [{ name: 'car', length: 4.5, width: 1.8, share: 1, top: 25, least: 6 }];
 
 /** Dhoby Ghaut and Bras Basah, the busiest streets with lights. */
 function city() {
@@ -44,12 +45,59 @@ describe('traffic', () => {
   it('stops for somebody on the road', () => {
     const { flow } = city(), x = 2200, y = -6700;
     for (let i = 0; i < 200; i++) flow.update(0.08, i * 0.08, x, y, 350, 60);
-    const car = flow.all.filter((v) => v.speed > 5 && v.gap > 60).sort((a, b) => b.speed - a.speed)[0], s = Math.sin(car.heading), c = Math.cos(car.heading);
-    const person = { x: car.x + s * 26, y: car.y + c * 26, heading: car.heading + Math.PI / 2, speed: 0, length: 0.6, afoot: true };
+    const car = flow.all.filter((v) => v.speed > 5 && v.gap > 60 && Math.hypot(v.x - x, v.y - y) < 250).sort((a, b) => b.speed - a.speed)[0], P = car.path;
+    let i = 0;
+    while (P[i + 3] < car.s + 26) i += STRIDE; // the first point of its way that is so far ahead
+    const person = { x: P[i], y: P[i + 1], heading: car.heading + Math.PI / 2, speed: 0, length: 0.6, afoot: true };
     let near = Infinity;
     for (let i = 200; i < 320; i++) { flow.update(0.08, i * 0.08, x, y, 350, 60, [person]); near = Math.min(near, Math.hypot(car.x - person.x, car.y - person.y)); }
     expect(car.speed).toBeLessThan(0.5); expect(near).toBeGreaterThan(2.2);
   });
+  // Busy places, one with narrow streets, one with a wide junction and one where cars used to pile up
+  for (const [name, x, y] of [['Desker Road', 2494, -5667], ['Punggol Central', 7677, 4994], ['Marine Parade', 7969, -5970]] as const) it(`keeps apart and on the road at ${name}`, () => {
+    const kinds: Kind[] = [{ name: 'car', length: 4.6, width: 1.8, share: 70, top: 25, least: 6 }, { name: 'bike', length: 1.95, width: 0.7, share: 14, top: 24, least: 6 }, { name: 'bus', length: 12, width: 2.5, share: 8, top: 16, least: 4 }, { name: 'trailer', length: 13.7, width: 2.45, share: 4, top: 16, least: 4 }];
+    const { flow, what, land } = streetWorld(x, y, kinds);
+    let seen = 0, touching = 0, aside = 0, stuck = 0, adrift = 0, ground = 0;
+    for (let i = 0; i < 1800; i++) {
+      flow.update(0.05, i * 0.05, x, y, 350, 90);
+      if (i % 8) continue;
+      const box = flow.all.map((v) => ({ ...v, length: v.length - 0.1, width: v.width! - 0.1 }));
+      box.forEach((a, k) => {
+        seen++; if (a.still > 80) stuck++;
+        for (const b of box.slice(k + 1)) if (Math.abs(a.z - b.z) < 3 && overlap(a, b) > 0.1) touching++;
+        if (a.z - land.at(a.x, a.y) > 0.25) return; // on a flyover or the slope up to it
+        ground++; if (corners(a, 0.2).some(([p, q]) => !(what(p, q) & ROAD))) aside++;
+        for (const e of [1, -1]) { const f = a.length * 0.3 * e; if (Math.abs(a.z + Math.sin(a.pitch) * f - land.at(a.x + Math.sin(a.heading) * f, a.y + Math.cos(a.heading) * f)) > 0.15) { adrift++; break; } }
+      });
+    }
+    expect(seen).toBeGreaterThan(10000);
+    expect(touching / seen).toBeLessThan(0.0015); expect(stuck / seen).toBeLessThan(0.005);
+    // At one junction in Punggol the mapped turning lines run over the traffic islands. Back to 0.03 once pipeline/nav.py moves them
+    expect(aside / ground).toBeLessThan(name === 'Punggol Central' ? 0.036 : 0.03); expect(adrift / ground).toBeLessThan(0.01);
+  }, 30000);
+  it('goes round a car that stands on the road, without touching it or leaving the asphalt', () => {
+    let passed = 0;
+    for (const seed of [3, 17]) {
+      const { flow, what } = streetWorld(-4949, 8418, [{ name: 'car', length: 4.6, width: 1.8, share: 1, top: 25, least: 6 }], seed);
+      let t = 0;
+      for (; t < 15; t += 0.05) flow.update(0.05, t, -4949, 8418, 300, 70);
+      // It breaks down where one of them was, away from the junctions
+      const c = flow.all.find((v) => v.speed > 4 && !(v.boxes[0]?.from - v.s < 60) && Math.hypot(v.x + 4949, v.y - 8418) < 250)!, o = { x: c.x, y: c.y, z: c.z, heading: c.heading, speed: 0, length: 4.6, width: 1.9, mine: true }, behind = new Set<object>();
+      flow.all.splice(flow.all.indexOf(c), 1);
+      for (let e = 0; e < 50; e += 0.05) {
+        flow.update(0.05, t + e, -4949, 8418, 300, 70, [o]);
+        for (const v of flow.all) {
+          const dx = v.x - o.x, dy = v.y - o.y, f = dx * Math.sin(o.heading) + dy * Math.cos(o.heading);
+          if (Math.hypot(dx, dy) > 40) continue;
+          if (e > 4) expect(overlap(v as never, o)).toBeLessThan(0.05);
+          if (v.want && f < -4) behind.add(v);
+          if (f > 5 && behind.delete(v)) passed++;
+          if (v.aside) expect(corners(v as never, 0.2).every(([p, q]) => what(p, q) & ROAD)).toBe(true);
+        }
+      }
+    }
+    expect(passed).toBeGreaterThan(0);
+  }, 30000);
   it('has light models that stand on the road', () => {
     for (const k of Object.keys(MODELS) as (keyof typeof MODELS)[]) {
       const g = model(k), b = g.boundingBox!;

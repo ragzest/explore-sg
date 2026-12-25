@@ -71,7 +71,9 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 - The median route length differs from LTA's by 1.7%. LTA rounds to 100 m.
 - Two trips are cut short where the road is missing from the map: 186 and 254.
 
-Bus speeds are typical values for the width of the road, and the app says so. Tunnels are not modelled, so a bus in one is drawn on the ground above.
+`pipeline/buslanes.py` then writes `public/bus/lanes.bin`: how far left of the middle a bus drives, every 8 m, taken from the lanes of [the moving traffic](city/traffic.md). It is the leftmost lane, or the rightmost one in the last 72 m before a right turn. That is known for 94% of the distance; elsewhere it is a guess from the road's width. **Run it again after `city/traffic.py`.**
+
+Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
 The mirror also holds lines patched from OneMap and Citymapper. Those are not used.
 
@@ -91,7 +93,7 @@ HDB Property Information also gives each block its homes by type (one-room to ex
 
 Estimated on every HDB block, because nobody publishes it: the order of rooms along a wall, which side the corridor is on, the paint scheme, window grilles, air conditioners, laundry, plants, pipes and void deck furniture. The wall lines, storeys, flat types, block numbers and street names are real.
 
-Multi-storey car parks have an open deck for each storey on record. Columns, stair towers and the cars on the decks are estimates, and ramps are not drawn.
+Multi-storey car parks have an open deck for each storey on record. Columns, stair towers, ramps and the cars on the decks are estimates. A ramp runs straight up the middle where cars can turn at both ends: 970 of 1,352 car parks have the room, and the others show none.
 
 Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate.
 
@@ -147,11 +149,14 @@ python pipeline/lines.py              # about 5 s, the coloured MRT lines and th
 python pipeline/streets.py            # about 25 min on 4 cores, must follow decks.py
 python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
+python pipeline/buslanes.py           # 15 s, after bus.py, nav.py and city/traffic.py
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/tours.py              # about 10 s, must follow nav.py: guided routes
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
 python -m pytest pipeline
 ```
+
+Near its end `build.py` runs `malls.py`. OpenStreetMap files many malls, ION Orchard among them, as plain commercial buildings. A building becomes a mall if the places layer of Overture Maps (CDLA Permissive 2.0) has a shopping mall of the same name in it: 74 buildings. Which shops face the street is made up.
 
 `build.py` ends with `overlaps.py`, which trims building parts that have a wall or a roof in the same plane, because those flicker. OpenStreetMap often draws a podium and its tower as two overlapping outlines, or one building twice. The part that reaches higher stays whole and the other gives way, so what the two cover together stays the same. Slivers under 0.2 m (1.6 m on the outlines of the whole island) are lost. A building that lies wholly inside another shrinks out of sight and can still be searched for.
 

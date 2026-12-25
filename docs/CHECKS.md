@@ -1,4 +1,8 @@
-# Checks against official registers
+# Checks
+
+Two kinds: against official registers, and of the map against itself.
+
+## Against official registers
 
 `pipeline/tests/test_city.py` checks that a part follows the standards and lands near a few chosen places. `pipeline/tests/test_reference.py` goes further: it compares the finished map with whole registers. Both run in CI. `python pipeline/reference.py` refreshes the registers, which are kept small in `pipeline/tests/reference.json`.
 
@@ -27,3 +31,28 @@ Fixed since: Skywaters Residences, Newport Residences, Zyon Grand and Promenade 
 ## Not checked, because no open register exists
 
 Deck heights, tree positions, the look of any building, and most heights of private buildings.
+
+## Everything in its place
+
+These compare the files that the app loads with each other, for the whole island and on every pull request. They run in Python, not in the browser.
+
+- `pipeline/city/space.py` finds things that stand still in the wrong place: more than 1 m inside a building or on the asphalt. Its limits are in `test_space.py`.
+- `pipeline/placement.py` follows what moves, and looks at the buildings themselves. Its limits are in `test_placement.py`.
+
+`python pipeline/placement.py` prints all counts. `python pipeline/placement.py floating 40` lists the forty worst places of one check, with an address for the app. A limit is what was found when it was last lowered. It only ever goes down.
+
+| Check | What counts as wrong |
+| --- | --- |
+| `roads-walls`, `paths-walls`, `people-walls` | A road, a rider's path or a footpath runs through a building |
+| `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels |
+| `roads-blocked` | A building stands in the middle four fifths of a public road |
+| `traffic-walls`, `buses-walls` | A car or a bus would scrape a building |
+| `traffic-stale` | `traffic.py` has not run since `nav.py`, so lanes belong to the wrong roads |
+| `paths-water`, `people-water` | A path crosses open water, over 3 m from the bank, where no road, pavement, pier or deck is drawn |
+| `people-road` | A pavement, not a crossing, runs along the asphalt |
+| `boats` | A boat route crosses land, shallows or a building |
+| `lots-walls`, `lots-lots`, `lots-lanes` | A parking lot in use reaches into a building, another lot or a driven lane |
+| `floating` | Part of a building starts in the air with nothing under it. Roofs on posts and shelters don't count |
+| `doubled` | Two different buildings share ground and neither lies inside the other |
+
+**Limits of these checks.** Outlines are off by up to a metre or so between LTA's surveys and OpenStreetMap, so a small count is noise. Whether two vehicles touch each other while they drive is tested in the app's own tests, not here.

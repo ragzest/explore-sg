@@ -107,6 +107,8 @@ export class Parts {
     finally { l.busy.delete(k); }
   }
 
+  /** Everything that moves around the camera, for tests. */
+  get movers() { return solids.movers; }
   update(camera: THREE.Camera, dt: number, now: number) {
     const lift = U.uLift.value, eye = this.eye.copy(camera.position);
     camera.getWorldDirection(this.look);

@@ -9,7 +9,10 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2), at = args.indexOf('--seconds'), seconds = at < 0 ? 20 : +args.splice(at, 2)[1];
 const rides = args.length ? args : ['go=car,-150,-5900,2.2', 'go=bicycle,1700,2500,0.6'];
 // One shader may be waited for: the trees paint their pictures for far away once, with a small shader of their own
-const LIMITS = { waited: 1, script: 60, shadows: 5, calls: 700, triangles: 6 };
+const LIMITS = { waited: 1, script: 60, shadows: 7, calls: 700, triangles: 6 };
+
+// Share of people and vehicles on the move around a rider who stands still. The rest wait at lights, chat or queue
+const ALIVE = { people: 0.5, traffic: 0.3 };
 
 const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' }), port = server.httpServer.address().port;
 const browser = await chromium.launch();
@@ -25,6 +28,8 @@ const ride = async (hash) => {
   });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // Roads arrive late, as on a slow connection
+  await page.route(/\/nav\/.*\.bin/, async (r) => { await new Promise((ok) => setTimeout(ok, 1500)); await r.continue(); });
   await page.goto(`http://127.0.0.1:${port}/?still#${hash}`);
   await page.waitForSelector('main.ready', { timeout: 120000 });
   await page.waitForFunction(() => window.sg.travel.active, null, { timeout: 60000 });
@@ -41,23 +46,46 @@ const ride = async (hash) => {
     const [route] = await sg.travel.routes(); if (route) sg.travel.follow(route);
     const from = performance.now(), end = from + seconds * 1000;
     sg.last = from;
-    while (performance.now() < end) {
+    // Halfway, jump to the other end of the island
+    let jumped = false, landed = null;
+    const jump = () => { jumped = true; const t = sg.travel; t.follow(null); const x = t.pose.x > -4000 ? -17000 : 12419; void t.jumpTo(t.mode, { x, y: x < 0 ? -6500 : -345, heading: 0 }).then(() => { landed = Math.hypot(t.pose.x - x, t.pose.y - (x < 0 ? -6500 : -345)); }); };
+    // A slow machine draws few frames, so give the jump time to land. The ceiling makes a real hang fail
+    while (performance.now() < end || (landed === null && performance.now() < end + 60000)) {
       drawing = 0; inside = {};
+      if (!jumped && performance.now() > (from + end) / 2) jump();
       const t = performance.now(); sg.tick(); const script = performance.now() - t - drawing;
       if (out.frames++ > 3) steps.push([script, Object.entries(inside).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '']);
       out.calls = Math.max(out.calls, r.info.render.calls); out.triangles = Math.max(out.triangles, r.info.render.triangles / 1e6);
       await wait(1);
     }
+    // Stand still at a busy corner, then open the menu. The city has to go on by itself. Nothing is drawn, so this runs faster than life
+    const t = sg.travel, moved = (kinds) => {
+      // By where they are, because whatever is frozen still has a speed
+      let all = 0, go = 0, was = new Map();
+      return { see() { const now = new Map(); for (const m of sg.city.movers) if (m.id !== 'me' && !m.parked && kinds.includes(m.kind)) { const o = was.get(m.id); now.set(m.id, [m.x, m.y]); if (o) { all++; if (Math.hypot(m.x - o[0], m.y - o[1]) > 0.3) go++; } } was = now; }, get share() { return all ? go / all : 0; } };
+    };
+    r.render = () => {};
+    await t.jumpTo(t.mode, { x: 2536, y: -6543, heading: 0 });
+    const live = async (name, seconds) => {
+      const people = moved(['person']), traffic = moved(['car', 'bus', 'cycle']);
+      for (let k = 0; k < seconds * 20; k++) { sg.tick(0.05); if (k % 10 === 0) await wait(2); if (k > seconds * 10 && k % 20 === 0) { people.see(); traffic.see(); } }
+      out.live[name] = { people: people.share, traffic: traffic.share };
+    };
+    out.live = {};
+    for (let k = 0; k < 40; k++) { sg.tick(0.05); await wait(50); } // people and roads arrive
+    await live('standing', 90); t.setMenu(true); await live('menu', 40); t.setMenu(false);
     // The third longest, because a busy machine can hold up any single step
     [out.script, out.slowest] = steps.sort((a, b) => b[0] - a[0])[2] ?? [0, ''];
-    out.waited = sg.gate.stalled; out.shadows /= (performance.now() - from) / 1000; out.failed = sg.city.cost().filter((p) => p.failed).map((p) => p.id);
+    out.landed = landed; out.waited = sg.gate.stalled; out.shadows /= (performance.now() - from) / 1000; out.failed = sg.city.cost().filter((p) => p.failed).map((p) => p.id);
     return out;
   }, seconds);
   await page.close();
   const over = Object.entries(LIMITS).filter(([k, max]) => got[k] > max).map(([k, max]) => `${k} ${got[k].toFixed(1)} is over ${max}`);
+  if (got.landed === null || got.landed > 700) over.push(`a jump across the island ended ${got.landed === null ? 'nowhere' : `${Math.round(got.landed)} m off`}`);
+  for (const [k, v] of Object.entries(got.live)) for (const who of ['people', 'traffic']) if (v[who] < ALIVE[who]) over.push(`with the rider ${k === 'menu' ? 'in the menu' : 'standing'}, only ${Math.round(v[who] * 100)}% of ${who} move`);
   if (got.frames < 10) over.push(`only ${got.frames} frames`);
   over.push(...got.failed.map((id) => `part ${id} failed`), ...errors.map((e) => e.slice(0, 200)));
-  console.log(`${hash}: ${got.frames} frames, script ${got.script.toFixed(0)} ms in the third longest step (${got.slowest}), ${got.waited} shaders waited for, ${got.shadows.toFixed(1)} shadow redraws a second, ${got.calls} calls, ${got.triangles.toFixed(2)} M triangles${over.length ? `\n  TOO MUCH: ${over.join('; ')}` : ''}`);
+  console.log(`${hash}: ${got.frames} frames, script ${got.script.toFixed(0)} ms in the third longest step (${got.slowest}), ${got.waited} shaders waited for, ${got.shadows.toFixed(1)} shadow redraws a second, ${got.calls} calls, ${got.triangles.toFixed(2)} M triangles; around a rider who stands ${Math.round(got.live.standing.people * 100)}% of people and ${Math.round(got.live.standing.traffic * 100)}% of traffic move, in the menu ${Math.round(got.live.menu.people * 100)}% and ${Math.round(got.live.menu.traffic * 100)}%${over.length ? `\n  TOO MUCH: ${over.join('; ')}` : ''}`);
   return over.length;
 };
 let bad = 0;

@@ -12,6 +12,7 @@ from config import OUT, TILE_M
 from container import unpack
 from lots import KINDS, LOTS, boxes, outlines
 from nearroads import Roads
+from space import Space
 
 # Middles of streets with kerbside lots, from OpenStreetMap
 STREETS = [("Joo Chiat Road", 1.31022, 103.90181), ("Keong Saik Road", 1.28, 103.84154), ("Desker Road", 1.30887, 103.85545),
@@ -28,13 +29,24 @@ def driven():
         pts = s["e_xy"].reshape(-1, 2) / 10 + (np.array([int(v) for v in key.split("_")]) + .5) * TILE_M
         off, at, c = lane["off"].astype(float) / 10 - 12.8, 0, 0
         for i, n in enumerate(s["e_n"]):
-            k = int(lane["n"][i * 2]) + int(lane["n"][i * 2 + 1])
+            many, k = int(lane["n"][i * 2]) + int(lane["n"][i * 2 + 1]), int(lane["k"][i])
             line = shapely.LineString(pts[at:at + n])
             at += int(n)
-            if k and s["e_cls"][i] <= 6 and line.length > 1:
-                out += [shapely.offset_curve(line, float(o)) if abs(o) > .05 else line for o in off[c:c + k]]
-            c += k
+            if many and s["e_cls"][i] <= 6 and line.length > 1:
+                steps = np.linspace(0, line.length, max(k, int(line.length / 6) + 2))
+                xy = shapely.get_coordinates(shapely.line_interpolate_point(line, steps))
+                t = np.gradient(xy, axis=0)
+                t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
+                for row in off[c:c + many * k].reshape(many, k):
+                    o = np.interp(steps, np.linspace(0, line.length, k), row) if k > 1 else np.full(len(steps), row[0])
+                    out.append(shapely.LineString(xy + np.column_stack([-t[:, 1], t[:, 0]]) * o[:, None]))
+            c += many * k
     return np.array(out, object)
+
+
+def corners(g):
+    """The four corners of the box round each lot."""
+    return shapely.get_coordinates(shapely.minimum_rotated_rectangle(g)).reshape(-1, 5, 2)[:, :4].transpose(1, 0, 2)
 
 
 def main():
@@ -54,8 +66,18 @@ def main():
     # Where the mapped road runs through a lot, moving traffic would hit what is parked there
     lanes = STRtree(driven())
     shut = np.zeros(len(xy), np.uint8)
-    shut[lanes.query(shapely.points(xy), predicate="dwithin", distance=1.75)[0]] = 1
+    shut[lanes.query(shapely.points(xy), predicate="dwithin", distance=1.95)[0]] = 1
+    shut[lanes.query(shapely.buffer(g, -.3), predicate="intersects")[0]] = 1
     print(f"{shut.mean():.1%} of lots stay empty because traffic passes through them")
+    # Nothing parks in a wall, nor in a lot that covers another one: the first of the two stays
+    space = Space()
+    shut[np.any([space.built(c, -.3) for c in corners(g)], axis=0) | space.built(xy)] = 1
+    i, j = STRtree(g).query(g, predicate="intersects")
+    pick = (i < j) & (shut[i] == 0) & (shut[j] == 0)
+    i, j = i[pick], j[pick]
+    for a, b in zip(*(k[shapely.area(shapely.intersection(g[i], g[j])) > 1] for k in (i, j))):
+        shut[b] |= not shut[a]
+    print(f"{shut.mean():.1%} with those in buildings and in one another")
     angle = np.arctan2(*way.T) % (2 * np.pi)
     _, date = data_gov(LOTS, "ura_lots.geojson")
     publish(

@@ -12,6 +12,16 @@ from container import unpack
 CAR, BACK, BRIDGE = 1, 8, 16
 
 
+def carriageways():
+    """((x, y) of the middle, road surfaces in scene metres) of every street tile: what is drawn as a road."""
+    for f in sorted((OUT / "streets").glob("*.bin")):
+        s, mid = unpack(f.read_bytes())[1], (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M
+        xy, ends = s["a_xy"].reshape(-1, 2) / 40 + mid, np.r_[0, np.cumsum(s["a_n"].astype(int))]
+        first = np.r_[0, np.cumsum(s["a_rings"].astype(int))].tolist()
+        rings = [[xy[ends[k]:ends[k + 1]] for k in range(a, b)] for a, b in zip(first, first[1:])]
+        yield mid, shapely.buffer(np.array([shapely.Polygon(r[0], r[1:]) for r in rings], object), 0)
+
+
 class Roads:
     def __init__(self):
         lines, flags, name, cls = [], [], [], []

@@ -7,7 +7,7 @@ export class Path {
   readonly length: number;
   readonly n: number;
   private x: Float32Array; private y: Float32Array; private s: Float32Array; private v: Float32Array;
-  private side: Float32Array; private level: Uint8Array;
+  private side: Float32Array; private level: Uint8Array; private down: Float32Array; private cover: Uint8Array;
   private limit: Float32Array; private name: Uint16Array;
   readonly stops: { s: number; name: string; wait: number; code?: string }[];
 
@@ -16,7 +16,7 @@ export class Path {
     for (let i = 2; i < p.length; i += 2) at.push(at[at.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
     const total = at[at.length - 1], n = (this.n = Math.max(2, Math.ceil(total / STEP) + 1)), step = total / (n - 1);
     let X = new Float32Array(n), Y = new Float32Array(n);
-    this.limit = new Float32Array(n); this.name = new Uint16Array(n); this.side = new Float32Array(n); this.level = new Uint8Array(n);
+    this.limit = new Float32Array(n); this.name = new Uint16Array(n); this.side = new Float32Array(n); this.level = new Uint8Array(n); this.down = new Float32Array(n); this.cover = new Uint8Array(n).fill(255);
     const names = route.names ?? [];
     for (let i = 0, k = 0, m = 0; i < n; i++) {
       const d = Math.min(total, i * step);
@@ -25,6 +25,7 @@ export class Path {
       X[i] = p[k * 2] + (p[k * 2 + 2] - p[k * 2]) * f; Y[i] = p[k * 2 + 1] + (p[k * 2 + 3] - p[k * 2 + 1]) * f;
       this.limit[i] = route.limits?.[k] || 0;
       this.side[i] = route.side?.[k] ?? 0; this.level[i] = route.levels?.[k] ?? 0;
+      if (route.down) { this.down[i] = route.down[k] + (route.down[k + 1] - route.down[k]) * f; this.cover[i] = route.cover?.[k] ?? 255; }
       while (m < names.length - 1 && names[m + 1][0] <= k) m++;
       this.name[i] = m;
     }
@@ -72,11 +73,15 @@ export class Path {
     const a = this.at(s - wheelbase / 2), b = this.at(s + wheelbase / 2), c = this.at(s);
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, heading: Math.atan2(b.x - a.x, b.y - a.y), max: c.max, limit: c.limit, name: c.name, level: c.level };
   }
+  /** How far the road is below the street at s, and what is overhead. */
+  below(s: number) { const i = this.find(Math.max(0, Math.min(this.length, s))), f = Math.max(0, Math.min(1, (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1))); return { down: this.down[i - 1] + (this.down[i] - this.down[i - 1]) * f, cover: this.cover[i], side: this.side[i] }; }
   /** Drawn height of the road at s, up on the flyover where the route takes it. */
   surface(s: number, ctx: Pick<Context, 'ground' | 'deck'>) {
     const i = this.find(Math.max(0, Math.min(this.length, s))), p = this.at(s), a = this.at(s - 3), b = this.at(s + 3), dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
     // Decks are level from side to side, so measure in the middle of the road
     const x = p.x + (dy / l) * this.side[i], y = p.y - (dx / l) * this.side[i], level = this.level[i];
+    const { down } = this.below(s);
+    if (down > 0.01) return ctx.ground(p.x, p.y) - down;
     const lift = ctx.deck(x, y, dx, dy, level) || (level ? ctx.deck(x, y, dx, dy, 0) : 0);
     return lift ? ctx.ground(x, y) + lift : ctx.ground(p.x, p.y);
   }

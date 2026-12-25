@@ -3,8 +3,10 @@ import { patch, U } from '../../engine/materials';
 import { shiny } from '../kit';
 import { network } from '../../travel/network';
 import type { Open } from '../types';
-import { Traffic, type Kind } from './drive';
+import { Traffic, type Kind, type Land, type Thing } from './drive';
+import { RAMP, tunnels, type Tunnels } from '../../travel/tunnels';
 import { MODELS, block, model } from './models';
+import { skins } from './car';
 import { solids, type Mover } from '../../travel/solids';
 import { afoot, changes, standing, type Standing } from './standing';
 
@@ -28,38 +30,56 @@ export const PAINTS: Record<Name, string[]> = {
 };
 
 /** Turns the wheels as far as the vehicle has driven. */
-const ROLL = `vDo = aDo; vBrake = aLook.w;
+const ROLL = `vDo = aDo; vBrake = aLook.w; vSkin = aSkin;
+  if (aDo > 6.5 && aDo < 7.5 && aLook.w < -.5) transformed = vec3(0.); // nobody sits in a parked car
   if (aHub.x > 0.) { float a = -aRun / aHub.x, c = cos(a), s = sin(a); vec2 q = transformed.yz - aHub; transformed.yz = aHub + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`;
-const PARS = { vertPars: 'attribute float aDo; attribute vec4 aLook; attribute vec2 aHub; attribute float aRun; varying float vDo; varying float vBrake;', vert: ROLL, vertEnd: '#ifdef USE_COLOR\nif (aDo > .5 && aDo < 1.5) vColor.rgb = aLook.rgb;\n#endif', fragPars: 'varying float vDo; varying float vBrake; uniform float uNight, uTime;' };
+const PARS = { vertPars: 'attribute vec2 aSkin; varying vec2 vSkin; attribute float aDo; attribute vec4 aLook; attribute vec2 aHub; attribute float aRun; varying float vDo; varying float vBrake;', vert: ROLL, vertEnd: '#ifdef USE_COLOR\nif (aDo > .5 && aDo < 1.5) vColor.rgb = aLook.rgb;\n#endif', fragPars: 'varying vec2 vSkin; uniform sampler2D uSkin, uCode; varying float vDo; varying float vBrake; uniform float uNight, uTime;',
+  // Cars wear a skin with their lamps, grilles and gaps, see skins() in car.ts
+  frag: /* glsl */ `
+    float does = vDo, sleek = 1., lamp = 0.;
+    vec4 skin = texture2D(uSkin, vSkin), code = texture2D(uCode, vSkin);
+    if (vSkin.x >= 0.) {
+      if (code.a < .5) { if (does > 7.5) discard; does = 4.; diffuseColor.rgb = vec3(.0056, .0086, .0116); }
+      else if (does < 7.5) { diffuseColor.rgb = diffuseColor.rgb * code.r + skin.rgb; sleek = code.g; lamp = code.b; if (code.r < .4) does = .2; }
+    }` };
+let worn: ReturnType<typeof skins> | null = null;
+/** Gives a material the skins, which are drawn once. */
+const skinned = <T extends THREE.Material>(m: T) => {
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, renderer) => { before.call(m, sh, renderer); worn ??= skins(); sh.uniforms.uSkin = { value: worn.uSkin }; sh.uniforms.uCode = { value: worn.uCode }; };
+  return m;
+};
 /** Lamps and lit signs. A parked vehicle, with a brake value below zero, has them off. */
 const LIGHTS = /* glsl */ `
     float lit = uNight * step(-.5, vBrake);
-    if (vDo > 1.5 && vDo < 2.5) outgoingLight += vec3(1., .95, .82) * lit * 2.4;
-    else if (vDo > 2.5 && vDo < 3.5) outgoingLight += vec3(1., .06, .03) * (lit * .7 + max(vBrake, 0.) * 1.3);
-    else if (vDo > 5.5) outgoingLight += diffuseColor.rgb * step(.5, fract(uTime * 1.6 + (diffuseColor.r > diffuseColor.b ? .5 : 0.))) * 2.2;
-    else if (vDo > 4.5) outgoingLight += diffuseColor.rgb * lit * .9;`;
-const paint = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'traffic', { ...PARS,
+    if (does > 1.5 && does < 2.5) outgoingLight += vec3(1., .95, .82) * lit * 2.4;
+    else if (does > 2.5 && does < 3.5) outgoingLight += vec3(1., .06, .03) * (lit * .7 + max(vBrake, 0.) * 1.3);
+    else if (does > 5.5 && does < 6.5) outgoingLight += diffuseColor.rgb * step(.5, fract(uTime * 1.6 + (diffuseColor.r > diffuseColor.b ? .5 : 0.))) * 2.2;
+    else if (does > 4.5 && does < 5.5) outgoingLight += diffuseColor.rgb * lit * .9;
+    if (lamp > .02) outgoingLight += diffuseColor.r > diffuseColor.b * 2. ? vec3(1., .06, .03) * lamp * (lit * .7 + max(vBrake, 0.) * 1.3) : vec3(1., .95, .82) * lamp * lit * 2.4;`;
+const paint = skinned(patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'traffic', { ...PARS,
   fragEnd: /* glsl */ `{
     float shine = pow(1. - abs(dot(normalize(vViewPosition), normal)), 4.), day = 1. - uNight * .93;
     vec3 sky = vec3(.62, .74, .86) * day;
     float up = smoothstep(-.1, .8, (vec4(normal, 0.) * viewMatrix).y);
-    if (vDo > 3.5 && vDo < 4.5) outgoingLight += sky * (.05 + .75 * shine + .1 * up);
-    else if (vDo > .5 && vDo < 1.5) outgoingLight += sky * (.32 * shine + .04 * up);
+    if (does > 3.5 && does < 4.5) outgoingLight += sky * (.05 + .75 * shine + .1 * up);
+    else if (does > .5 && does < 1.5) outgoingLight += sky * (.32 * shine + .04 * up) * sleek;
     ${LIGHTS}
   }`,
-});
-/** The nearest few reflect the sky: lacquer over the paint, smooth glass and lamps, bright rims, dull rubber. */
+}));
+/** The nearest few reflect the sky: lacquer over the paint, clear glass that mirrors more at a slant, smooth lamps, bright rims, dull rubber. */
 function lacquer() {
-  const m = patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 1, clearcoatRoughness: 0.05 }), 'traffic-close', { ...PARS, fragEnd: `{ ${LIGHTS} }` });
+  const m = patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true }), 'traffic-close', { ...PARS, fragEnd: `{ ${LIGHTS} }
+    if (does > 3.5 && does < 4.5 && vSkin.x >= 0.) diffuseColor.a = mix(.5, 1., pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.));` });
   const before = m.onBeforeCompile;
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nbool lacquered = vDo > .5 && vDo < 1.5, smoothed = vDo > 1.5 && vDo < 4.5, rim = vDo < .5 && diffuseColor.r > .3; if (smoothed) roughnessFactor = .03; else if (rim) roughnessFactor = .28; else if (!lacquered) roughnessFactor = .8;')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (rim) metalnessFactor = .75;\nif (vDo > 3.5 && vDo < 4.5) { metalnessFactor = 1.; diffuseColor.rgb = vec3(.15, .17, .18); }') // tinted glass, as a dark mirror
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nbool wears = vSkin.x >= 0., lacquered = does > .5 && does < 1.5, smoothed = does > 1.5 && does < 4.5, rim = !wears && does < .5 && diffuseColor.r > .3; if (smoothed) roughnessFactor = .03; else if (rim) roughnessFactor = .28; else if (wears && !lacquered) roughnessFactor = mix(.85, .08, sleek); else if (!lacquered) roughnessFactor = .8;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (rim) metalnessFactor = .75;\nif (does > 3.5 && does < 4.5) { metalnessFactor = 1.; diffuseColor.rgb = vec3(.15, .17, .18); }') // tinted glass, as a dark mirror
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (!lacquered) material.clearcoat = 0.;');
   };
-  return shiny(m);
+  return skinned(shiny(m));
 }
 /** A soft patch of shade under each vehicle, or of light ahead of it. Drawn a little nearer than the road. */
 const under = (light: boolean) => {
@@ -104,7 +124,15 @@ SIZE.parked = { length: 1.95, width: 0.8 };
 
 const open: Open = (city) => {
   const root = new THREE.Group(), net = network(city.roads);
-  const flow = new Traffic(net, city.roads, KINDS, (key) => city.load(`lanes_${key}.bin`));
+  // Ramps, tunnels and halls below the street, once their map has arrived
+  let holes: Tunnels | null = null;
+  void tunnels(city.roads).then((t) => { holes = t; flow.clear(); }).catch(() => {});
+  const land: Land = {
+    ground: (x, y) => city.roads.ground(x, y), deck: (x, y, dx, dy, level) => city.roads.deck(x, y, dx, dy, level),
+    below: (x, y, dx, dy) => { const b = holes?.find(x, y, dx, dy, 1.2); return b ? { down: b.down, covered: b.cover !== RAMP } : null; },
+  };
+  const flow = new Traffic(net, land, KINDS, (key) => city.load(`lanes_${key}.bin`));
+  net.stops = (e) => flow.lanesOf(e)?.stops;
   const batch = (g: THREE.BufferGeometry, material: THREE.Material, most: number, casts = true) => {
     const looks = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage), run = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage), m = new THREE.InstancedMesh(g, material, most);
     g.setAttribute('aLook', looks); g.setAttribute('aRun', run);
@@ -122,18 +150,18 @@ const open: Open = (city) => {
   const tags = new THREE.InstancedMesh(sheet, lettering(), cards), spin = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
   tags.instanceMatrix.setUsage(THREE.DynamicDrawUsage); tags.frustumCulled = false; root.add(tags);
   const at = new THREE.Vector3(), turn = new THREE.Euler(0, 0, 0, 'YXZ'), q = new THREE.Quaternion(), size = new THREE.Vector3(1, 1, 1), m4 = new THREE.Matrix4(), both = new THREE.Quaternion(), step = new THREE.Vector3();
-  let lift = U.uLift.value, load = 0, scan = 0, seen = -1, n = 0, t = 0, lit = 0, fine = 0;
+  let inside = false, lift = U.uLift.value, load = 0, scan = 0, seen = -1, n = 0, t = 0, lit = 0, fine = 0;
   /** The parked vehicles around a point, nearest first, with the height and slope of the ground they stand on. */
   let still: { s: Standing; d: number; z: number; pitch: number }[] = [];
   // Riders cannot pass through vehicles, and whoever else moves can see them. The records are kept and filled in again
   let parked: Mover[] = [];
-  const records: Mover[] = [], wheels = (name: Name) => (SIZE[name].width < 1 ? 'cycle' : name === 'bus' || name === 'single' ? 'bus' : 'car');
+  const records: Mover[] = [], own = new Set<Mover>(), wheels = (name: Name) => (SIZE[name].width < 1 ? 'cycle' : name === 'bus' || name === 'single' ? 'bus' : 'car');
   solids.moving.add((x, y, reach, see) => {
     for (const v of parked) if (Math.abs(v.x - x) < reach && Math.abs(v.y - y) < reach) see(v);
     let n = 0;
     for (const v of flow.all) {
-      if (Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach) continue;
-      const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = (records[n++] ??= {} as Mover);
+      if (v.below || Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach || v.z < city.ground(v.x, v.y) - 3) continue; // nobody meets what drives in a tunnel
+      const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = records[n] ?? (records[n] = {} as Mover); own.add(r); n++;
       r.id = v; r.kind = wheels(k.name); r.x = v.x; r.y = v.y; r.heading = v.heading; r.speed = v.speed; r.w = k.width; r.l = v.length; r.z0 = up; r.z1 = up + 1.4;
       see(r);
     }
@@ -166,18 +194,30 @@ const open: Open = (city) => {
     shade.setMatrixAt(n++, m4.compose(step, q, size.set(width * 1.35, 1, length * 1.16)));
   };
 
+  /** The user, buses and people on the road. Parked vehicles need no braking for: the lanes keep clear of them. */
+  const others = () => {
+    const out: Thing[] = [];
+    for (const m of solids.movers) if (!m.parked && (m.id === 'me' || m.kind === 'bus' || m.kind === 'cycle' || m.kind === 'car') && !own.has(m)) out.push({ x: m.x, y: m.y, heading: m.heading, speed: m.speed, length: m.l, width: m.w, z: city.ground(m.x, m.y) + m.z0, mine: m.id === 'me' });
+    for (const list of afoot.values()) for (const p of list) out.push({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true });
+    return out;
+  };
   const tick = (dt: number, time: number) => {
+    net.clock = time;
     const { x, y, distance } = city.focus, night = city.night > 0.05, near = city.riding || distance < 900;
     // Heights are the drawn ones, so start again when the hills are stretched
     if (U.uLift.value !== lift || !near) { lift = U.uLift.value; flow.clear(); }
     root.visible = near;
     if (!near) return;
     if ((load -= dt) <= 0) { load = 2; void net.load(x, y).catch(() => {}); }
-    const rider = city.rider, reach = city.riding ? 350 : THREE.MathUtils.clamp(distance * 0.9, 350, 800), most = (city.riding ? 90 : MOST) * (city.lite ? 0.45 : 1);
-    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), [...(rider ? [{ ...rider, length: 4 }] : []), ...[...afoot.values()].flat().map((p) => ({ ...p, heading: 0, speed: 0, length: 0.6, afoot: true }))]);
+    const reach = city.riding ? 350 : THREE.MathUtils.clamp(distance * 0.9, 350, 800), most = (city.riding ? 90 : MOST) * (city.lite ? 0.45 : 1);
+    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), others());
     for (const b of all) b.m.count = 0;
     n = t = lit = fine = 0;
+    // The street hides what drives under it, and a tunnel is drawn after the street
+    const eye = city.eye, deep = eye.y < city.ground(eye.x, -eye.z) - 1;
+    if (deep !== inside) { inside = deep; for (const o of root.children) o.renderOrder += deep ? 20 : -20; }
     for (const v of flow.all) {
+      if (v.below && !deep) continue;
       const { name, width, length } = KINDS[v.kind], own = sets[name].colours, c = own[Math.floor(v.tone * own.length)];
       q.setFromEuler(turn.set(v.pitch, -v.heading, 0));
       draw(name, at.set(v.x, v.z, -v.y), c.r, c.g, c.b, v.braking ? 1 : 0, v.run % 1000, v.tone);

@@ -42,6 +42,8 @@ export interface Move {
   limitGuess?: boolean;
   /** Short advice, such as 'Wrong way'. */
   warning?: string;
+  /** Ran into something solid. */ struck?: boolean;
+  /** The road goes no further, and one may turn round here. */ end?: boolean;
 }
 
 /** Help with steering while the user is not steering. */
@@ -49,7 +51,12 @@ export interface Guide {
   /** A point ahead to aim for. */
   x: number; y: number;
   /** Speed that is comfortable for what lies ahead, m/s. */
-  maxSpeed: number; /** Something is in the way: come to a full stop rather than creep on. */ hold?: boolean }
+  maxSpeed: number;
+  /** Something is in the way: come to a full stop rather than creep on. */
+  hold?: boolean;
+  /** It is a traffic light that is not green. `open` is the speed without it. */
+  red?: boolean; open?: number;
+}
 
 /**
  * Decides where a craft may go. This is the only thing that keeps cars on roads and boats on water,
@@ -64,6 +71,10 @@ export interface Course {
   guide?(at: Pose, speed: number, steer: number, body: Body): Guide | null;
   /** Height of the surface in drawn scene units. Leave it out to follow the terrain. */
   height?(x: number, y: number): number;
+  /** Is there a roof over the road here, as in a tunnel? */
+  covered?(x: number, y: number): boolean;
+  /** Metres to the stop line of a traffic light ahead that is not green. */
+  light?(at: Pose, speed: number, body: Body): number | null;
   /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
   track?(at: Pose, level?: number): boolean;
   /** Turn round where a U-turn does not fit. */
@@ -87,6 +98,10 @@ export interface Route {
   names?: [number, string][];
   stops?: Stop[];
   loop?: boolean;
+  /** Metres below the street at each point, for ramps and tunnels, and what is overhead there (RAMP, TUNNEL or HALL in tunnels.ts, 255 for the open street). */
+  down?: Float32Array; cover?: Uint8Array;
+  /** Metres between the start and the end wall of the hall it is in. */
+  behind?: number;
 }
 
 /** What a model or a sound can react to. */
@@ -151,7 +166,7 @@ export interface TravelMode {
 /** Sent to the interface a few times a second. */
 export interface TravelState {
   mode: string; view: View; speed: number;
-  name?: string; limit?: number; limitGuess?: boolean; warning?: string; note?: string;
+  name?: string; limit?: number; /** Metres since the first ride. */ distance?: number; limitGuess?: boolean; warning?: string; note?: string;
   route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean; /** Index of the next stop. */ stop: number };
   loading: boolean; sound: boolean; paused: boolean;
   /** Nearest other street, and the planning area. */
