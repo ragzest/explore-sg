@@ -15,7 +15,8 @@ NUS_URL = "https://raw.githubusercontent.com/ualsg/hdb3d-data/master/hdb.json"
 
 # data.gov.sg dataset ids
 GOV = {"hdb_existing.geojson": "d_16b157c52ed637edd6ba1232e026258d", "hdb_property.csv": "d_17f5382f26140b1fdae0ba2ef6239d2f",
-       "national_map_line.geojson": "d_10480c0b59e65663dfae1028ff4aa8bb"}
+       "national_map_line.geojson": "d_10480c0b59e65663dfae1028ff4aa8bb",
+       "lta_kerb.geojson": "d_45d62178079823aea49a2a7d3d7803c7", "lta_bridge.geojson": "d_97268dd70d5634bbed12c7845852ec4b"}
 
 # Copernicus GLO-30 surface heights, one file per degree of longitude
 DEM_URL = "https://copernicus-dem-30m.s3.amazonaws.com/{0}/{0}.tif"

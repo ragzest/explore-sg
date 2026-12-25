@@ -10,6 +10,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Download | `pipeline/download.py` |
 | Cleaning, matching, tiling | `pipeline/build.py`, rules in `heights.py`, settings in `config.py` |
 | Terrain | `pipeline/terrain.py`, then `src/engine/terrain.ts` |
+| Flyovers and bridges | `pipeline/roads.py`, `pipeline/decks.py`, then `src/engine/decks.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts`, run in `worker.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
@@ -28,6 +29,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 **Painter's order for the ground.** Land, parks, water and roads share one surface. They draw in a fixed order without writing depth, so they never flicker. An invisible copy of the bare terrain draws first and does write depth, which is what hides things behind a hill. Ground layers are tested a few metres nearer than they are, so they always win against it.
 
 **One height grid for everything.** `terrain.bin` is a 60 m grid (about 180 KB). The worker cuts ground polygons along the grid, so they bend with it, and stands each building on its own ground level with a foundation down to the lowest corner. Roads, rail, trees and labels read the same grid from a texture or in code. A new layer only has to call `terra()` in a shader or `Terrain.at()`.
+
+**Flyovers are solid.** `decks.bin` holds the centreline of every raised road, with metres above the ground and measured width every 10 m. They draw after the ground and write depth, so what passes beneath is hidden. `new Decks(sections).at(x, north, dirX, dirNorth)` gives a vehicle its height above the terrain: scene height is `(Terrain.at(x, north) + lift) * U.uLift.value`. In Python, `decks.raised()` has the same heights by Overture segment.
 
 **Hills and buildings stretch together.** Miniature view scales heights. Ground height is part of building geometry, so one factor (`uLift`) moves both and nothing floats. Slopes are also lit as if 1.9 times steeper, as on a relief map.
 

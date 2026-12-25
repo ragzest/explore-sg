@@ -5,7 +5,7 @@ import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from
 import { GLYPHS, dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
-import { U, buildingDepth, buildingMaterial, groundMaterial, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { U, buildingDepth, buildingMaterial, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { FOLLOW, Terrain } from './terrain';
 import type { Job, OverviewData, TileData } from './worker';
@@ -40,7 +40,7 @@ export class Engine {
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private jobs = new Map<number, { ok(v: never): void; fail(e: Error): void }>();
   private jobId = 0;
-  private mat = { building: buildingMaterial(), ground: groundMaterial(), roadCase: roadMaterial('case'), roadFill: roadMaterial('fill'), tree: treeMaterial() };
+  private mat = { building: buildingMaterial(), ground: groundMaterial(), roadCase: roadMaterial('case'), roadFill: roadMaterial('fill'), deckTop: roadMaterial('deck'), tree: treeMaterial() };
   private depth = { building: buildingDepth(), tree: treeDepth() };
   private numbers = new THREE.MeshLambertMaterial({ map: glyphAtlas(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   private treeGeo = new THREE.IcosahedronGeometry(1, 0);
@@ -126,7 +126,7 @@ export class Engine {
 
   async start() {
     const [o, land] = await Promise.all([
-      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) }),
+      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) }),
       loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
     ]);
     if (this.disposed) return;
@@ -147,20 +147,27 @@ export class Engine {
     flat(shore, shoreMaterial(15, 620), -19);
     flat(shore, shoreMaterial(16, 190), -18);
     const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number) => {
-      const whole = geometry(m);
+      const whole = geometry(m), out: THREE.Mesh[] = [];
       for (const c of parts) {
         const g = new THREE.BufferGeometry();
         for (const [k, a] of Object.entries(whole.attributes)) g.setAttribute(k, a);
         g.setIndex(new THREE.BufferAttribute(c.index, 1));
         // Heights are stretched when drawn, by up to about five times
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + land.max * 5);
-        flat(g, material, order).frustumCulled = true;
+        const o = flat(g, material, order);
+        o.frustumCulled = true;
+        out.push(o);
       }
+      return out;
     };
     split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
     split(o.ground, o.groundChunks, this.mat.ground, -17);
     const roads = geometry(o.roads);
     this.roadMeshes.push(flat(roads, this.mat.roadCase, -11), flat(roads, this.mat.roadFill, -10));
+    // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
+    const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
+    for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
+    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8));
     o.solids.forEach((s, i) => {
       if (!s) { this.far.push(null); return; }
       const m = this.solidMesh(geometry(s), i);
