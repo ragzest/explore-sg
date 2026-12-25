@@ -1,6 +1,6 @@
 import { STYLE, type Sections } from '../data/schema';
 import { Buf, polygons, type Lay } from './geometry';
-import { footing, kin, runs, wallTone } from './solids';
+import { footing, kin, runs, styleOf, wallTone } from './solids';
 
 /**
  * Things that stick out of private buildings: balconies, floor slabs, sunshades, fins and entrance canopies.
@@ -31,7 +31,7 @@ const CONDO: { bay: number; every: number; open: number[]; deep: number; solid?:
 export function fittings(s: Sections, scale: number, lay?: Lay): Fittings {
   const { level } = footing(s, scale, lay), like = kin(s, scale), cells = Array.from({ length: CELLS * CELLS }, () => ({ at: new Buf(new Float32Array(256)), size: new Buf(new Float32Array(256)), tone: new Buf(new Uint8Array(256)) }));
   for (const { i, flat, ends } of polygons(s, 'b', scale)) {
-    const style = s.b_style[i], condo = style === STYLE.CONDO_TOWER || style === STYLE.CONDO_LOW, office = style === STYLE.OFFICE_GLASS || style === STYLE.OFFICE_GRID, mall = style === STYLE.MALL;
+    const style = styleOf(s, i), condo = style === STYLE.CONDO_TOWER || style === STYLE.CONDO_LOW, office = style === STYLE.OFFICE_GLASS || style === STYLE.OFFICE_GRID, mall = style === STYLE.MALL;
     if (!condo && !office && !mall) continue;
     const base = s.b_base[i] / 10, top = s.b_top[i] / 10, va = Math.floor(like[i] / 51.2), cat = s.b_cat[i], n = ends[0], hotel = cat === 13;
     if (top - base < 6) continue;
