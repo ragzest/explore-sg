@@ -12,8 +12,14 @@
 
 Positions, outlines and most heights come from OpenStreetMap through Overture. Columns, clock faces, roof tiers, temple figures and window details are drawn by hand from general knowledge of each building, not measured.
 
+`python pipeline/shapes.py` writes `src/engine/shapes.json`: the twelve trees of the Supertree Grove, the line of the OCBC Skyway, the floors of the Flyer's terminal, and `gone`, points inside mapped buildings that are not drawn because a model stands there. Run it again when `data/raw` changes. All of it comes from OpenStreetMap through Overture.
+
 Heights taken from other published sources:
 
+- Supertree Grove (`src/engine/gardens.ts`): tree heights as mapped, 36 to 50 m. Skyway 22 m up and 128 m long: [OCBC](https://www.ocbc.com/group/media/release/2012/ocbc-gardens-by-the-bay-skyway). Branches, plants and crown widths are by eye. The three trees each of the Golden and Silver Gardens are not drawn yet.
+- Singapore Flyer (`src/engine/flyer.ts`): 165 m, 28 capsules: [Wikipedia](https://en.wikipedia.org/wiki/Singapore_Flyer). Ladder-like rim held by cables: [Arup](https://www.arup.com/projects/singapore_flyer). Legs, capsule size and the garden are by eye. It turns once in five minutes, faster than the real one.
+- ArtScience Museum (`src/engine/icons.ts`), ten fingers with skylights, the tallest 60 m, on ten columns and a lattice: [ICE](https://www.ice.org.uk/what-is-civil-engineering/what-do-civil-engineers-do/artscience-museum). Arup gives 62 m. Which finger is how tall is by eye.
+- Jewel (`src/engine/icons.ts`): outline and 37 m height as mapped. The opening in the roof, waterfall, terraces and steel triangles are by eye.
 - Marina Bay Sands (`src/engine/sands.ts`), 55 hotel floors: [Architect Magazine](https://www.architectmagazine.com/?p=120880). 340 m deck with a 66 m overhang and two slabs per tower: [Wikipedia](https://en.wikipedia.org/wiki/Marina_Bay_Sands). The outlines are mapped. How far each slab leans at each height, the room grid, lit rooms, balcony plants and roof garden layout are drawn by eye. Some sources count 57 storeys.
 - Merlion (`src/engine/merlion.ts`), 8.6 m: [Wikipedia](https://en.wikipedia.org/wiki/Merlion_Park). It faces east: [National Library Board](https://eresources.nlb.gov.sg/infopedia/articles/SIP_938_2004-12-27.html). It is drawn at its true size. The sculpture, plinth and water jet are by eye.
 - Parkview Square, 144 m: [Wikipedia](https://en.wikipedia.org/wiki/Parkview_Square)

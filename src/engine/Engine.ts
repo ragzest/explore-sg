@@ -8,6 +8,7 @@ import { buildingDepth, buildingMaterial } from './facades';
 import { dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
+import shapes from './shapes.json';
 import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { loadWater } from './water';
 import { GLYPHS } from './solids';
@@ -158,7 +159,7 @@ export class Engine {
   async start() {
     const parts = await manifests(this.opts.city);
     const [o, land, decks] = await Promise.all([
-      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]), cuts: parts.flatMap((m) => m.replaces ?? []) }),
+      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]), cuts: [...parts.flatMap((m) => m.replaces ?? []), ...shapes.gone] }),
       loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
       loadContainer(this.url('decks.bin')).then((s) => new Decks(s)),
     ]);
