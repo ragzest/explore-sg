@@ -43,7 +43,7 @@ export const U = {
   /** Where the camera is, also in shadow passes. Base trees nearer to it than uBare are left to a city part. */
   uEye: { value: new THREE.Vector3() },
   uBare: { value: 0 },
-  /** Share of grass, trees and bare soil on land the map leaves blank. Set by the city part `cover`; all built up until then. */
+  /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
   uCover: { value: blank as THREE.Texture },
 };
 
@@ -271,7 +271,7 @@ export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; op
   return withRibbon(m, opts.grow ?? 0, opts.minPx);
 }
 
-const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare; uniform vec3 uSunDir, uEye; varying float vT, vShade; float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
+const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare; uniform vec3 uSunDir, uEye; varying float vT, vShade; ${COVER} float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
 const TREE_VERT = /* glsl */ `
   float r1 = th(aPos), r2 = th(aPos.yx + 1.7);
   vT = r2;
@@ -284,6 +284,9 @@ const TREE_VERT = /* glsl */ `
   transformed.xz += aPos;
   vec3 land = terra((modelMatrix * vec4(aPos.x, 0., aPos.y, 1.)).xz);
   transformed.y += land.x * uLift;
+  // The base map scatters trees over every lawn. Where satellites saw open ground, such as an airfield, there are none
+  vec3 seen = coverAt((modelMatrix * vec4(aPos.x, 0., aPos.y, 1.)).xz);
+  if (seen.r + seen.b > .75 && seen.g < .15) transformed = vec3(0., -1e5, 0.);
   if (uBare > 0. && distance((modelMatrix * vec4(aPos.x, land.x * uLift, aPos.y, 1.)).xyz, uEye) < uBare) transformed = vec3(0., -1e5, 0.);
   land.yz *= uLift * RELIEF;
   vShade = clamp(dot(normalize(vec3(-land.y, 1., -land.z)), uSunDir) / max(uSunDir.y, .2), .35, 1.35);`;

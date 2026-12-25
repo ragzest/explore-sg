@@ -2,6 +2,7 @@
 
 Reads the ESA WorldCover map of 2021 straight from its public bucket and writes one picture, public/city/cover/cover.webp.
 Red is the share of each 20 m cell under grass and shrubs, green under trees, blue bare soil. What is left is built up.
+Parks, lawns and airfields are in it too: distant trees that the older base map scattered there are hidden where the ground is open.
 """
 import json
 
@@ -22,6 +23,7 @@ URL = "/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/m
 X0, Y1, W, H, CELL = -26400, 13200, 2784, 1800, 20     # keep in step with coverAt() in src/engine/materials.ts
 FINE = CELL // 2
 GRASS, TREE, SOIL = (20, 30, 40, 90), (10, 95), (60,)  # classes of the product; 40 is cropland, 90 wetland, 95 mangrove
+LAWN = (2, 4, 12)                                      # kinds of mapped area: park, grass, golf course
 
 
 def classes():
@@ -38,10 +40,10 @@ def classes():
     return np.load(path)
 
 
-def blank():
-    """Cells of plain land, where no park, water, estate or other mapped area lies on top."""
+def ground():
+    """Two masks: plain land with no other mapped area on top, and that plus parks, lawns, airfields and golf courses."""
     _, s = unpack(OUT_LAND.read_bytes())
-    xy, counts, shapes, c, r = s["a_xy"].reshape(-1, 2), s["a_n"].astype(int), {True: [], False: []}, 0, 0
+    xy, counts, shapes, c, r = s["a_xy"].reshape(-1, 2), s["a_n"].astype(int), {"land": [], "lawn": [], "over": []}, 0, 0
     for kind, rings in zip(s["a_kind"], s["a_rings"].astype(int)):
         parts = []
         for _ in range(rings):
@@ -49,16 +51,16 @@ def blank():
             c += counts[r]
             r += 1
         if kind != 1:                                  # Johor and Batam
-            shapes[bool(kind == 0)].append(shapely.make_valid(shapely.Polygon(parts[0], parts[1:])))
-    land, over = (rasterio.features.rasterize(shapes[k], (H, W), transform=from_origin(X0, Y1, CELL, CELL), dtype="u1").astype(bool) for k in (True, False))
-    return land & ~over
+            shapes["land" if kind == 0 else "lawn" if kind in LAWN else "over"].append(shapely.make_valid(shapely.Polygon(parts[0], parts[1:])))
+    land, lawn, over = (rasterio.features.rasterize(shapes[k], (H, W), transform=from_origin(X0, Y1, CELL, CELL), dtype="u1").astype(bool) for k in shapes)
+    return land & ~over & ~lawn, land & ~over
 
 
 def main():
-    a, show = classes(), blank()
+    a, (show, wide) = classes(), ground()
     share = np.dstack([np.isin(a, k).reshape(H, 2, W, 2).mean((1, 3)) for k in (GRASS, TREE, SOIL)])
     # Two cells more than needed, so blending at the edges does not pull in black
-    share *= ndi.binary_dilation(show, iterations=2)[..., None]
+    share *= ndi.binary_dilation(wide, iterations=2)[..., None]
     out = publish(
         "cover", "Ground cover", [],
         sources=[dict(name="WorldCover 10 m 2021 v200", publisher="European Space Agency", url="https://esa-worldcover.org/en", licence="CC BY 4.0", date="2021-12-31",
