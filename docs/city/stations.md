@@ -6,7 +6,7 @@ Rebuild with `python pipeline/city/stations.py`, after `rail.py`.
 - **Platforms and tracks:** OpenStreetMap, by way of Overture Maps (ODbL). Island or side platforms follow from where the platforms are mapped between the tracks.
 - **Building outlines:** OpenStreetMap. This part replaces them, and keeps what reaches beyond the platforms as a low wing.
 - **Exits:** [LTA MRT Station Exit](https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view) (Singapore Open Data Licence). Bridges over the road end at these points.
-- **Position check:** LTA's exits at seven stations across the island.
+- **Position check:** LTA's exits at seven stations across the island, and URA's register of rail stations for all but VivoCity, which it does not list. The middle of URA's station lies 6 m from the line of our platforms at the median, and 37 m at most (Buona Vista).
 
 ## Roofs
 
