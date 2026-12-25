@@ -4,7 +4,7 @@ And the roof over the way into offices, hotels and condominium towers.
     python pipeline/city/gardens.py
 
 Nobody publishes these. What is recorded is where the house stands and where the pavement or the road begins, and the yard is
-the ground between the two. Run it again after the building tiles, the terrain, the streets, the trees or the footpaths change. See docs/city/gardens.md.
+the ground between the two. Run it again after the building tiles, the terrain, the streets, the trees, the footpaths or fences.py change. See docs/city/gardens.md.
 """
 import sys
 from pathlib import Path
@@ -18,7 +18,7 @@ from common import publish  # noqa: E402
 from config import OUT  # noqa: E402
 from decks import Ground  # noqa: E402
 from mapped import OSM  # noqa: E402
-from obstacles import discs, fences  # noqa: E402
+from obstacles import boundaries, discs, fences  # noqa: E402
 from placement import asphalt, base, files, footpaths, lots, network  # noqa: E402
 from space import polygons  # noqa: E402
 
@@ -150,7 +150,7 @@ def main():
     h = wide / 2
     strip = rectangle(at, along, way, -h + .25, h - .25, np.full(len(h), .05), np.full(len(h), FAR))
     public = nearest(strip, at, way, street, FAR)
-    things = np.concatenate([shapely.buffer(shapely.points(spot[~soft]), radius[~soft] + .1, quad_segs=2), fences(), lots(), water])
+    things = np.concatenate([shapely.buffer(shapely.points(spot[~soft]), radius[~soft] + .1, quad_segs=2), fences(), boundaries(), lots(), water])
     house, thing = nearest(strip, at, way, solid, FAR, home), nearest(strip, at, way, STRtree(things), FAR)
     deep = np.floor((np.minimum(np.minimum(public, house), thing) - .25) * 10) / 10
     # Only where the street really ends the yard. A lamp post or a tree on the way there stays outside the wall

@@ -10,7 +10,7 @@ from shapely.strtree import STRtree
 
 from container import unpack
 from obstacles import CITY
-from placement import SLACK, asphalt, walls
+from placement import SLACK, asphalt, metres_wet, walls
 
 # Metres: how far a footpath may be from a door, from the door to the first step, and the slope of an escalator (30 degrees)
 REACH, STEP, SLOPE = 25, 1.6, .577
@@ -47,7 +47,7 @@ def wells(line):
             p = np.rint(np.array(line[l].interpolate(s).coords[0]) * 10) / 10
             way = shapely.LineString([p, near])
             free = way.length < .1 or not any(way.intersection(solid.geometries[k]).length > .05 for k in solid.query(way, predicate="intersects"))
-            if free and not any(way.intersection(road.geometries[k]).length > SLACK for k in road.query(way, predicate="intersects")):
+            if free and not any(way.intersection(road.geometries[k]).length > SLACK for k in road.query(way, predicate="intersects")) and metres_wet(np.array([way]))[0] == 0:
                 break
         else:
             continue
