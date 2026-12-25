@@ -8,11 +8,13 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import shapely
 from shapely import affinity
+from scipy.spatial import cKDTree
 from shapely.geometry import Point, box
 
 from common import data_gov, open_data, publish, scene
 from linkways import STATIONS
-from mapped import HALF_WIDTH, OSM, drawn, layer, roads
+from mapped import HALF_WIDTH, OSM, drawn, layer, roads, settle
+from space import Space
 
 RACKS, RECYCLING, PARKS = "d_937424cca6d1617288a82a7aeb89f76d", "d_4dde14826642f49eefff48b7832b90db", "d_14d807e20158338fd578c2913953516e"
 # Numbers in p_kind. src/city/furniture/index.ts has the same list
@@ -38,6 +40,37 @@ def fit(p, turn, n):
             if n <= 4 or not drawn(affinity.translate(r, p.x, p.y)):
                 return n, t
         n = n * 2 // 3
+
+
+def clear(o, space, said):
+    """Moves what stands on the asphalt to the nearest free spot, makes racks smaller that reach into a road, and drops the rest."""
+    for k, name in enumerate(KINDS):
+        i = np.flatnonzero(o[:, 3] == k)
+        # A bollard closes a path at one point, so it moves less
+        xy, good = settle(o[i, :2], space, reach=1.5 if name == "bollard" else 5)
+        moved = np.hypot(*(xy - o[i, :2]).T) > 0
+        # Not onto a thing that already stands there
+        if moved.any() and len(o) > 1:
+            good[moved] &= cKDTree(o[:, :2]).query(xy[moved])[0] > .6
+        o[i, :2] = xy
+        o[i[~good], 3] = -1
+        said[f"{name} moved off a road"] += int((moved & good).sum())
+        said[f"{name} dropped"] += int((~good).sum())
+    o = o[o[:, 3] >= 0]
+    left = np.flatnonzero((o[:, 3] == KINDS.index("rack")) & (o[:, 4] > 4))
+    while len(left):
+        n = o[left, 4]
+        wide, deep = np.minimum(14, n) * .3, np.ceil(n / 14) * 1.45
+        a, b = (v.ravel() for v in np.meshgrid(np.linspace(-1, 1, 7), np.linspace(-1, 1, 5)))
+        s, c = np.sin(o[left, 2]), np.cos(o[left, 2])
+        x, y = wide[:, None] * a, deep[:, None] * b
+        p = o[left, :2][:, None] + np.stack([x * c[:, None] + y * s[:, None], y * c[:, None] - x * s[:, None]], -1)
+        bad = space.road(p.reshape(-1, 2)).reshape(len(left), -1).any(1)
+        left = left[bad]
+        o[left, 4] = o[left, 4] * 2 // 3
+        said["rack made smaller"] += len(left)
+        left = left[o[left, 4] > 4]
+    return o
 
 
 def main():
@@ -115,7 +148,7 @@ def main():
         v = np.array(kerb) - np.array(wall)
         gap = np.hypot(*v)
         add("blue_bin", Point(np.array(wall) + v / (gap or 1) * min(1.4, max(.8, gap - 3.6))))
-    o = np.array(out)
+    o = clear(np.array(out, float), Space(), said)
     publish("furniture", "Street furniture", o[:, :2], heading=o[:, 2], kind=o[:, 3].astype(int), items={"p_n": ("u1", o[:, 4]), "p_roof": ("u1", o[:, 5])},
             sources=[OSM, open_data("LTA Bicycle Rack", "Land Transport Authority", RACKS, rack_date), open_data("Park Facilities", "National Parks Board", PARKS, park_date),
                      open_data("Recycling Bins", "National Environment Agency", RECYCLING, bin_date)],

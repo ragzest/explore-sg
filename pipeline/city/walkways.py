@@ -16,7 +16,8 @@ from shapely.ops import substring
 
 from common import publish
 from config import BOAT_AREAS, ROOT
-from mapped import HALF_WIDTH, OSM, drawn, layer, roads
+from mapped import HALF_WIDTH, OSM, drawn, layer, roads, settle
+from space import Space
 from spans import items, spans
 
 OVER_ROAD, OVER_BOATS, LOW = 6.1, 4.8, .45      # metres from the ground, or the water, to the deck
@@ -204,14 +205,16 @@ def main():
 
     # ---- piers, never on a road
     carriage = shapely.STRtree([r["shape"] for r in lines])
-    piers = []
+    piers, space = [], Space()
     for p in high:
         g = p["shape"]
+        tries = np.arange(1.5, g.length - 1, 1.5)
+        asphalt = space.road(shapely.get_coordinates(g.interpolate(tries)), .9) if len(tries) else []
         (za, ra, _), (zb, rb, _) = ends(p)
         last = -99
-        for t in np.arange(1.5, g.length - 1, 1.5):
+        for t, wrong in zip(tries, asphalt):
             at = g.interpolate(t)
-            if t - last < 14 or t < ra * .4 or g.length - t < rb * .4 or drawn(at, .5):
+            if wrong or t - last < 14 or t < ra * .4 or g.length - t < rb * .4 or drawn(at, .5):
                 continue
             near = [(lines[i]["shape"].distance(at), HALF_WIDTH[lines[i]["class"]]) for i in carriage.query(at.buffer(16)) if i not in tunnels]
             if any(d < h + .8 for d, h in near) or p["boats"] and any(water[i].contains(at) for i in wet.query(at)):
@@ -221,6 +224,9 @@ def main():
             piers.append((np.array(at.coords[0]), np.arctan2(q.x - at.x, q.y - at.y) % (2 * np.pi), z))
             last = t
 
+    # A lift tower may stand a little aside, but not in the road
+    at, good = settle([t[0] for t in towers], space, reach=2, road=1.6, wall=0)
+    towers = [(q, *t[1:]) for q, ok, t in zip(at, good, towers) if ok]
     # One list of items: spans first, then piers and towers, told apart by the kind
     PIER, TOWER = 16, 32
     s = items(span_rows + [(xy, np.zeros(2), z, z, 0, 0) for xy, _, z in piers + towers])

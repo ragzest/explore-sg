@@ -7,15 +7,34 @@ from shapely.ops import substring
 
 from common import publish
 from mapped import HALF_WIDTH, OSM, drawn, layer, roads
-from spans import items, spans
+from space import Space
+from spans import UNIT, items, spans
 
 # MRT stations with covered walks to the blocks around them. Positions from Wikipedia, not from the map data
 STATIONS = [("Tampines", 1.35253, 103.94530), ("Woodlands", 1.43701, 103.78648), ("Clementi", 1.31516, 103.76524), ("Punggol", 1.40531, 103.90238), ("Bishan", 1.35083, 103.84813)]
+APART, WIDE = 3.6, 2.7        # metres between pairs of posts, and the width of the roof. src/city/linkways/index.ts has the same numbers
 SHORTEST = 2.0      # metres left after cutting away buildings and roads
 
 
 def flags(r, name):
     return [tuple(f["between"] or (0, 1)) for f in r["road_flags"] or [] if name in f["values"]]
+
+
+def posts(rows, over):
+    """For each span, one bit for each post that would stand on the asphalt. Bit 2k is the right post of pair k, bit 2k + 1 the left one."""
+    mid, half = np.array([r[0] for r in rows]), np.rint(np.array([r[1] for r in rows]) / UNIT) * UNIT
+    long = np.hypot(*half.T)
+    n = np.where(np.array(over) == 0, np.maximum(1, np.floor(long * 2 / APART + .5)), 0).astype(int)
+    i = np.repeat(np.arange(len(n)), n)
+    k = np.arange(len(i)) - np.repeat(np.cumsum(n) - n, n)
+    d = half[i] / long[i, None]
+    at = mid[i] + half[i] * ((k + .5) / n[i] * 2 - 1)[:, None]
+    space, off = Space(), np.zeros(len(n), int)
+    for bit, o in ((0, -1), (1, 1)):
+        bad = space.road(at + np.column_stack([-d[:, 1], d[:, 0]]) * o * (WIDE / 2 - .32), .15)
+        np.bitwise_or.at(off, i[bad], 1 << (2 * k[bad] + bit))
+        print("posts", len(bad), "left out on asphalt", bad.sum())
+    return off
 
 
 def main():
@@ -61,6 +80,7 @@ def main():
     s = items(rows_out)
     for k in ("p_za", "p_zb"):
         del s[k]
+    s["p_off"] = ("u2", posts(rows_out, over))
     publish("linkways", "Covered walkways", [r[0] for r in rows_out], kind=over, items=s, sources=[OSM],
             measured="the line of every covered walkway in the open", estimated="the width, the height and the look of the roof and posts",
             checks=[dict(name=f"{n} MRT station", lat=a, lon=o, within=150, url=f"https://en.wikipedia.org/wiki/{n}_MRT_station") for n, a, o in STATIONS], stands="any")
