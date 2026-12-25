@@ -120,8 +120,10 @@ def items(part):
         for f in sorted((OUT / "roadside").glob("*_*.bin")):
             _, s = unpack(f.read_bytes())
             for k, name in enumerate("lsi"):
-                on = s[f"{name}_up"] == 0      # not the ones that stand on a flyover
-                at = "s_base" if name == "s" else f"{name}_xy"      # lights hang over the road, their posts stand beside it
+                on = s[f"{name}_up"] == 0      # not the ones that stand on a flyover, or hang from one
+                if name == "i":
+                    on &= s["i_hang"] != 1
+                at = f"{name}_xy" if name == "l" else f"{name}_base"      # lights and signs hang over the road, their posts stand beside it
                 xy.append((s[at].reshape(-1, 2) / STREET + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[on])
                 kind.append(np.full(on.sum(), k))
         return np.concatenate(xy), np.concatenate(kind)

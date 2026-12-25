@@ -53,6 +53,17 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
     const named = isStreetName(code);
     if (named && !s.i_name[i]) continue;
     const [w, h, low] = named ? [1.5, 0.22, 2.35] : iconSize(code), high = low + (named ? s.i_slot[i] * 0.3 : s.i_slot[i] * (h + 0.05));
+    const hang = s.i_hang[i];
+    if (hang) {
+      // Over the road: under the flyover, footbridge or gantry it was surveyed at, or on an arm from a post at the kerb
+      if (hang === 2) {
+        const bx = s.i_base[i * 2] * SCALE, by = s.i_base[i * 2 + 1] * SCALE, dx = bx - x, dy = by - y, b = foot(bx, by, s.i_up[i]);
+        posts.add(bx, b, -by, 0, 0.09, z - b + 5.3 + h);
+        arms.add(x, z + 5.2 + h, -y, Math.atan2(dx, dy), Math.max(0.3, Math.hypot(dx, dy)));
+      }
+      signs.add(x, z + 5 + h / 2, -y, t, w, h, code);
+      continue;
+    }
     posts.add(x, z, -y, 0, 0.032, high + h * 0.9);
     // Clear of the post, on the side that faces the reader
     const fx = x + Math.sin(t) * 0.045, fy = y + Math.cos(t) * 0.045;
