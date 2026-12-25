@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Builder } from '../city/build';
-import { AWNING, DEEP, GOODS, HIGH, LOW, STEP, TABLES, doorOf, front, standing, type Front } from '../city/shopfronts/front';
+import { AWNING, BLADE, BLIND, DEEP, GOODS, HIGH, LOW, STEP, TABLES, doorOf, front, standing, type Front } from '../city/shopfronts/front';
 import { parseContainer } from '../data/container';
 
 const DIR = 'public/city/shopfronts/';
@@ -41,5 +41,10 @@ describe('shopfronts', () => {
   it('hangs awnings above head height and makes tables solid', () => {
     expect(drawn(bay({ kind: AWNING })).box.min.y).toBeGreaterThan(1.75);
     expect(drawn(bay({ kind: TABLES, slot: 0 })).extra).toHaveLength(2);
+  });
+  it('hangs signs and blinds of shophouses over the heads of people', () => {
+    const { box } = drawn(bay({ kind: BLADE | BLIND, opening: 3.05, slot: 4 }));
+    expect(box.min.y).toBeGreaterThan(1.7); expect(-box.min.z).toBeLessThan(0.95);
+    expect(drawn(bay({ kind: BLADE })).box.min.y).toBeGreaterThan(3.8);
   });
 });

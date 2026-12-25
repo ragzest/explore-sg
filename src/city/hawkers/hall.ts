@@ -50,9 +50,9 @@ export function heights(h: Hall) {
 }
 export const FLOOR = 0.12;
 
-export const part = (name: Exclude<keyof typeof ATLAS, 'size' | 'letters'>, i = 0, trim = 0.6): Uv => {
-  const l = ATLAS[name], [x, y, w, h] = l[i % l.length], S = ATLAS.size;
-  return [(x + trim) / S, 1 - (y + h - trim) / S, (x + w - trim) / S, 1 - (y + trim) / S];
+export const part = (name: Exclude<keyof typeof ATLAS, 'size' | 'high' | 'letters'>, i = 0, trim = 0.6): Uv => {
+  const l = ATLAS[name], [x, y, w, h] = l[i % l.length], S = ATLAS.size, H = ATLAS.high;
+  return [(x + trim) / S, 1 - (y + h - trim) / H, (x + w - trim) / S, 1 - (y + trim) / H];
 };
 export const SIGNS = ATLAS.sign.length;
 
