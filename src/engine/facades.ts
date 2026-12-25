@@ -15,7 +15,7 @@ const CULL = `if (uShow[int(aInfo.x + .5)] < .5) gl_Position = vec4(0., 0., 2., 
 const VERT_PARS = /* glsl */ `
   attribute vec4 aInfo, aWall, aStyle, aTone; attribute vec2 aSpan;
   uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind, uGlass; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[6];
-  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec3 vMeta; varying float vSpan;
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan;
   vec3 ramp(float t){ t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(uRamp[i], uRamp[i+1], t - float(i)); }`;
 
 const VERT = /* glsl */ `
@@ -30,13 +30,13 @@ const VERT = /* glsl */ `
     else d = uSourceCol[int(aInfo.w + .5)];
     c = mix(c, d, uData);
   }
-  vBase = c; vStyle = aStyle; vMeta = vec3(aInfo.x, aInfo.y, aSpan.y); vSpan = aSpan.x;
+  vBase = c; vStyle = aStyle; vMeta = vec4(aInfo.x, aInfo.y, aSpan.y, aTone.w); vSpan = aSpan.x;
   vW = vec4(aWall.x, position.y - aWall.w, aWall.y, aWall.z);
   vWorldN = normal; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`;
 
 const FRAG_PARS = /* glsl */ `
   uniform float uNight, uData, uGlass, uLift; uniform vec3 uSky, uAccent[8], uSunDir; uniform sampler2D uSigns;
-  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec3 vMeta; varying float vSpan;
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan;
   // Results: emitted light, surface normal, direct sun, ambient light
   vec3 gGlow, gN; float gSun, gAo;
   // The ray, in wall axes: x along the wall, y up, z into the building. sR is towards the sun.
@@ -107,33 +107,51 @@ const FRAG_PARS = /* glsl */ `
     vec2 g = min(wide * size, 12.) / vec2(2048., 1800.);
     return textureGrad(uSigns, vec2(px_.x / 2048., 1. - px_.y / 1800.), vec2(g.x, 0.), vec2(0., g.y));
   }
-  /** What the shop in bay x of a wall sells, and a number from 0 to 1 of its own. Depends on the building, the way the wall faces and its length. In whole numbers, so that pipeline/city/shopfronts.py works out the same. */
+  /** What the shop in bay x of a wall sells, and a number from 0 to 1 of its own. Depends on the building, the number of the wall, the way it faces and its length. In whole numbers, so that pipeline/city/shopfronts.py works out the same. */
   float tradeOf(int st, float x, float seed, float bays, out float own){
-    int s = int(seed * 255. + .5), b = int(bays) + (vWorldN.x * .8 + vWorldN.z * .6 > 0. ? 7 : 0) + (vWorldN.z * .8 - vWorldN.x * .6 > 0. ? 16 : 0) + int(vSpan * 2. + .01) * 3, many = st == 13 ? 16 : 32, slot = (s * 13 + b * 5 + int(x) * (5 + s * 7 % 5 * 2) + many * 64) % many;
+    int s = int(seed * 255. + .5), b = int(bays) + (vWorldN.x * .8 + vWorldN.z * .6 > 0. ? 7 : 0) + (vWorldN.z * .8 - vWorldN.x * .6 > 0. ? 16 : 0) + int(vSpan * 2. + .01) * 3 + int(vMeta.w + .5) * 37 % 61, many = st == 13 ? 16 : 32, slot = (s * 13 + b * 5 + int(x) * (5 + s * 7 % 5 * 2) + many * 64) % many;
     own = (float((s * 37 + b * 11 + int(x) * 61 + 6464) % 101) + .5) / 101.;
     return float(slot + (st == 13 ? 32 : 0));
   }
   /** Trades that go by their number in shopart.py: open to the street without glass, and with goods along the side walls. */
   bool openShop(float slot){ return slot < 32. && (2179343265u >> uint(slot) & 1u) == 1u; }
   bool stocked(float slot){ return ((slot < 32. ? 3063513766u : 21551u) >> uint(mod(slot, 32.)) & 1u) == 1u; }
-  /** A shop w metres wide seen from its front, with goods near the window and a clear way in at door. */
-  vec3 shop(vec2 p, float w, float slot, float h, float door, float px){
+  /** What a shop window mirrors: the sky, over a dark row of houses and trees. */
+  vec3 street(vec3 r){
+    float far = atan(r.z, r.x) * 5., roofs = .10 + .30 * vnoise(vec2(far, 3.)) + .10 * vnoise(vec2(far * 7., 9.));
+    return mix(uSky * mix(vec3(.20, .23, .19), vec3(.34, .32, .29), vnoise(vec2(far * 2., r.y * 5.))), skyIn(r), smoothstep(-.03, .03, r.y - roofs));
+  }
+  /** A shop w metres wide and high metres to the ceiling, seen from its front, with goods near the window and a clear way in at door. */
+  vec3 shop(vec2 p, float w, float high, float slot, float h, float door, float px){
     bool open_ = openShop(slot), stock = stocked(slot);
     float deep = open_ && !stock ? 3.4 : 4.2 + 2. * fract(h * 17.), n = max(1., floor(w / 5. + .5)), run = w / n, far = length(vWp - cameraPosition);
-    vec3 q; int face = enter(p, vec4(0., 0., w, 3.1), deep, q);
+    vec3 q; int face = enter(p, vec4(0., 0., w, high), deep, q);
     float foot = px * (1. + length(q - vec3(p, 0.)) / far);
     vec3 col;
-    if (face < 3) col = shopArt(slot, 1, vec2(fract(face == 0 ? q.x / run : q.z / 5.), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
+    if (face < 3) col = q.y > 3.2 ? vec3(.46, .44, .41) : shopArt(slot, 1, vec2(fract(face == 0 ? q.x / run : q.z / 5.), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
     else if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = vec3(.46, .43, .39) * (.85 + .15 * t.x * t.y); }
-    else { vec2 t = fract(q.xz / vec2(1.8, 1.5)); col = mix(mix(vec3(.55), vec3(2.2, 2.1, 1.9), step(.35, t.y) * step(t.y, .5) * step(.2, t.x)), vec3(.75), smoothstep(.04, .15, foot)); }
-    col *= mix(1., .5, smoothstep(0., 6., q.z));
-    // Racks half way in, then what stands near the window
-    for (int k = 0; k < 2; k++) {
-      float z = k == 0 ? 2.1 : .3; if (k == 0 && !stock) continue;
-      vec2 at = p + rD.xy * z / max(rD.z, 1e-3), t = vec2(at.x / run + (k == 0 ? .37 : 0.), at.y / 1.4);
-      if (z > q.z || t.y < 0. || t.y > 1. || abs(at.x - door) < .8 + .5 * float(1 - k)) continue;
-      vec4 goods = shopArt(slot, 2, vec2(fract(t.x), t.y), px * (1. + z / far) / vec2(run, 1.4));
-      col = mix(col, goods.rgb * (k == 0 ? .7 : .95), goods.a);
+    else { vec2 t = fract(q.xz / vec2(1.8, 1.5)); col = mix(mix(vec3(.55), vec3(2.2, 2.1, 1.9), step(.35, t.y) * step(t.y, .5) * step(.2, t.x)), vec3(.75), smoothstep(.08, .45, foot / max(abs(rD.y), .05))); }
+    col *= mix(1., .4, smoothstep(0., 5.5, q.z));
+    // Racks half way in, then what stands near the window: dressed dummies, a film on the glass, or small goods on a low stage.
+    // The goods are drawn four times, one behind the other, which gives them sides
+    bool models = slot == 32. || slot == 33. || slot == 37., film = slot == 3. || slot == 4. || slot == 11. || slot == 12.;
+    vec2 per = max(rD.xy / max(rD.z, 1e-3), vec2(-60.)), stage = p + per * .22;
+    float tall = models ? 1.9 : film ? 1.8 : .72, lift = models || film ? 0. : .4, reps = models || film ? 1. : 2.;
+    if (stock && !models && !film) {
+      vec2 at = p + per * 2.1, t = vec2(at.x / run + .37, at.y / 1.4);
+      if (q.z > 2.1 && t.y > 0. && t.y < 1. && abs(at.x - door) > 1.3) { vec4 goods = shopArt(slot, 2, vec2(fract(t.x), t.y), px * (1. + 2.1 / far) / vec2(run, 1.4)); col = mix(col, goods.rgb * .55, goods.a); }
+    }
+    if (lift > 0. && shopArt(slot, 2, vec2(.03, .06), vec2(.05)).a > .3) {
+      vec3 wood = mix(vec3(.62, .58, .50), vec3(.30, .20, .13), step(.5, fract(h * 13.))); float z = (lift - p.y) / min(rD.y, -1e-3) * rD.z, x = p.x + per.x * z;
+      if (stage.y < lift) { if (abs(stage.x - door) > .8 && stage.x > 0. && stage.x < w) col = wood * .6 * mix(.7, 1., stage.y / lift); }
+      else if (rD.y < 0. && z < .8 && abs(x - door) > .8 && x > 0. && x < w) col = wood;
+    }
+    for (int k = 3; k >= 0; k--) {
+      if (film && k > 0) continue;
+      float z = film ? .02 : (models ? .42 : .34) + float(k) * .045; vec2 at = p + per * z, t = vec2(at.x / run * reps, (at.y - lift) / tall);
+      if (z > q.z || t.y < 0. || t.y > 1. || abs(at.x - door) < .8 || at.x < 0. || at.x > w) continue;
+      vec4 goods = shopArt(slot, 2, vec2(fract(t.x), t.y), px * (1. + z / far) / vec2(run / reps, tall));
+      col = mix(col, goods.rgb * (k == 0 ? .95 : .6), goods.a);
     }
     return mix(vec3(dot(col, vec3(.3, .6, .1))), col, .74);
   }${CITY}${WALLS}${HDB}${TERRACE}`;
@@ -329,14 +347,14 @@ const FRAG = /* glsl */ `
             vec2 g = q.xy - vec2(next * w, 0.); vec4 in_ = vec4(.0, .0, w, box.w); ao = 1.; sun *= .25;
             float hs, slot = tradeOf(st, id.x + next, seed, bays, hs), door = box.x + (box.z - box.x) * (.2 + .6 * fract(hs * 7.));
             bool open_ = openShop(slot);
-            view = shop(g, w, slot, hs, door, px);
-            vec3 lampShop = view * mix(.5, 1.05, uNight); gGlow += lampShop; view *= .25;
+            view = shop(g, w, max(3.1, box.w + .05), slot, hs, door, px);
+            vec3 lampShop = view * mix(open_ ? .5 : .38, 1.05, uNight); gGlow += lampShop; view *= .25;
             if (!open_) { // Glass front: frames, a door, reflections
               float bars = max(max(line(g.x, box.x, .05, px), line(g.x, box.z, .05, px)), max(line(g.y, box.y, .1, px), line(g.y, 2.35, .035, px)));
               bars = max(bars, max(line(abs(g.x - door), .85, .04, px), line(g.x, door, .02, px)) * step(g.y, 2.35));
               float handle = line(abs(g.x - door), .12, .018, px) * step(.8, g.y) * step(g.y, 1.5);
-              float f = .10 + .7 * pow(1. - abs(dot(V, vWorldN)), 4.);
-              view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f;
+              float f = .13 + .7 * pow(1. - abs(dot(V, vWorldN)), 4.);
+              view = mix(view, street(reflect(V, vWorldN)), f); gGlow *= 1. - f;
               vec3 metal = mix(vec3(.10), vec3(.42, .27, .15), step(.5, fract(hs * 11.)));
               view = mix(view, metal, bars); gGlow *= 1. - bars; view = mix(view, vec3(.75, .6, .35), handle);
             }

@@ -78,9 +78,9 @@ export function footing(s: Sections, scale: number, lay: Lay | undefined, pick?:
   return { level, low };
 }
 
-/** Distance along the wall for each edge of a ring, restarting at every real corner. */
+/** Distance along the wall for each edge of a ring, restarting at every real corner. `head` is the edge that the wall starts with. */
 export function runs(flat: number[], from: number, end: number) {
-  const n = end - from, len = new Float64Array(n), dir = new Float64Array(n), u = new Float64Array(n), span = new Float64Array(n);
+  const n = end - from, len = new Float64Array(n), dir = new Float64Array(n), u = new Float64Array(n), span = new Float64Array(n), head = new Uint16Array(n);
   for (let j = 0; j < n; j++) {
     const a = from + j, b = from + ((j + 1) % n), x = flat[b * 2] - flat[a * 2], y = flat[b * 2 + 1] - flat[a * 2 + 1];
     len[j] = Math.hypot(x, y) || 1e-3; dir[j] = Math.atan2(y, x);
@@ -93,9 +93,9 @@ export function runs(flat: number[], from: number, end: number) {
     const run = [];
     let at = 0;
     do { const j = (first + k) % n; run.push(j); u[j] = at; at += len[j]; k++; } while (k < n && !corner((first + k) % n));
-    for (const j of run) span[j] = at;
+    for (const j of run) { span[j] = at; head[j] = run[0]; }
   }
-  return { len, dir, u, span };
+  return { len, dir, u, span, head };
 }
 
 /** The outline's own box: centre, half sizes and direction of its longest wall, and how much of the box it fills. */
@@ -211,7 +211,7 @@ export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 /**
  * Turns footprints into buildings. Scene axes: x east, y up, z south, so a footprint (x, north) maps to (x, -north).
  * aInfo = category, year - 1900, storeys, height source. aWall = metres along the wall, height, tint, ground height.
- * aSpan = length of the wall, height where the solid starts. aStyle = style, face, shared design (see kin) or what the ground floor is (HDB blocks add four times their flat type), seed. aTone = colour, known.
+ * aSpan = length of the wall, height where the solid starts. aStyle = style, face, shared design (see kin) or what the ground floor is (HDB blocks add four times their flat type), seed. aTone = colour, number of the wall.
  */
 export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0, lay?: Lay): Solids {
   const cap = detail ? 1 << 17 : 1 << 12;
@@ -230,10 +230,10 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
     const tone = isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? weathered(b_roofc[i], pickTone(TILE_RGB, spot)) : pickTone(TILE_RGB, spot);
-    let face: number = FACE.SIDE, ink = tone, span = 1;
+    let face: number = FACE.SIDE, ink = tone, span = 1, wall = 0;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
       P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);
-      A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : (b_ground?.[i] ?? 0) + (isHDB(style) ? 4 * (s.b_flat?.[i] ?? 0) : 0), seed); T.push(ink[0], ink[1], ink[2], 255);
+      A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : (b_ground?.[i] ?? 0) + (isHDB(style) ? 4 * (s.b_flat?.[i] ?? 0) : 0), seed); T.push(ink[0], ink[1], ink[2], wall);
       return v++;
     };
     /** A flat four-cornered face. Corners run anticlockwise seen from outside, as (east, north, up). */
@@ -297,7 +297,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         const nx = -(z1 - z0) / len, nz = (x1 - x0) / len, along = Math.abs(Math.cos(r.dir[e] - b.angle)), u = r.u[e];
         face = from ? FACE.SIDE : slab && along > 0.8 ? ((-nz * ax - nx * ay) * flip > 0 ? FACE.FRONT : FACE.SIDE) : slab && along < 0.35 ? FACE.END : FACE.SIDE;
         if (style === H.SHOPHOUSE || style === H.HOUSE_ROW) face = b.d < 4.6 && b.w > b.d * 1.5 && along > 0.8 ? FACE.PARTY : FACE.SIDE;
-        ink = tone; span = r.span[e];
+        ink = tone; span = r.span[e]; wall = r.head[e] % 256;
         const a = vert(x0, base, z0, nx, 0, nz, u); vert(x1, base, z1, nx, 0, nz, u + len);
         vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
         X.push(a, a + 1, a + 2, a, a + 2, a + 3);

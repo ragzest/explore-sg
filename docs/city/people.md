@@ -16,7 +16,7 @@ Sixteen different people walk on Singapore's mapped footpaths, wait for the gree
 | Bodies, faces, hair, clothes | MakeHuman's base assets, CC0 | A mix of ages, builds and of Chinese, Malay, Indian and other looks, dressed for the heat. The shares and colours in `looks.ts` are a guess and not census figures |
 | How they walk | Typical hip, knee and ankle angles of adults over a stride, as gait textbooks show them | Approximate: a few points on each curve, set by hand. No motion capture |
 
-The items of this part are the 10,639 stretches where a mapped crossing runs over a road. 1,488 mapped crossings are moved between the dots that LTA painted for them (`lta_lane`, type A4), because people cross there. By how much: 1.9 m in the middle. They are checked against five MRT exits from LTA.
+The items of this part are the 10,645 stretches where a mapped crossing runs over a road. 1,488 mapped crossings are moved between the dots that LTA painted for them (`lta_lane`, type A4), because people cross there. By how much: 1.9 m in the middle. They are checked against five MRT exits from LTA.
 
 ## How it runs
 
@@ -39,8 +39,12 @@ The items of this part are the 10,639 stretches where a mapped crossing runs ove
 
 Run `python pipeline/city/people.py` again after `streets.py`, `build.py`, `roadside.py`, or the trees, planting, furniture, linkways, walkways or sites part: people keep to the pavements, out of buildings and around what stands there. `python pipeline/city/people.py cast` remakes only the people and `walk` only the paths. It needs `pip install pymeshlab xatlas scikit-image embreex trimesh pillow`.
 
+People use the escalators at 182 of the 308 MRT entrances that have a glass house over them. The door is where the exits part has it. **Estimated:** where the escalators lie behind it, and that people go down on the left one and come up on the other. `pipeline/wells.py` leads the paths there and has to agree with `src/city/exits/index.ts`, which draws the opening. The ground cannot be cut open, so the shader draws whoever is below it over the opening, in the right order, and cuts off what lies outside it. That works for the entrance nearest to the camera, which is the only one one can look into.
+
+Footpaths that lie in the way of a bus line are left out (5.7 km).
+
 ## Gaps
 
-- Nobody walks on the pavements of road bridges, uses underpasses or void decks, or goes in or out of a door.
+- Nobody walks on the pavements of road bridges, uses underpasses or void decks, or goes in or out of a shop. 126 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
 - There are no umbrellas, and nobody pushes a pram or uses a wheelchair or a pram.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

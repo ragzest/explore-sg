@@ -27,15 +27,30 @@ const AFTER = '#include <batching_pars_vertex>';
 
 function body(uniforms: Record<string, THREE.IUniform>) {
   const m = patch(new THREE.MeshLambertMaterial(), 'people', {
-    vertPars: `varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin;`,
+    vertPars: `varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin; varying vec4 vWell; uniform vec4 uPit;`,
     vert: /* glsl */ `transformed = (pose * vec4(position, 1.)).xyz;
       vec4 up = who(2), down = who(3);
-      if (aPart > 5.5 ? down.w < .5 : aPart > 4.5 && wB.w < .5) transformed = vec3(0., .9, 0.);
+      if (aPart > 5.5 ? mod(down.w, 2.) < .5 : aPart > 4.5 && wB.w < .5) transformed = vec3(0., .9, 0.);
       vTint = vec4(aPart > .5 && aPart < 1.5 ? up.rgb : aPart > 1.5 && aPart < 2.5 ? down.rgb : aPart > 2.5 && aPart < 3.5 ? vec3(up.w) : vec3(1.), aNear);
       vSkin = aPart > 2.5 && aPart < 3.5 ? 1. : 0.;
       vRgb = pow(aRgb, vec3(2.2)); vAt = uv;`,
-    fragPars: 'uniform sampler2D uPicture; varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin; uniform vec3 uSunDir; uniform float uNight;',
-    frag: 'diffuseColor.rgb = (vTint.w > .5 ? texture2D(uPicture, vAt).rgb : vRgb) * vTint.rgb; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), .22 * vSkin);',
+    // The ground cannot be cut open, so whoever is on the way down into a station is drawn over the opening in the floor
+    // as if they lay in it, a little in front of it and still in the right order. pit() cuts off what is not in the opening
+    vertEnd: /* glsl */ `vWell = vec4((modelMatrix * batchingMatrix * vec4(transformed, 1.)).xyz, who(3).w > 1.5 ? 1. : 0.);
+      float eye = cameraPosition.y - uPit.y;
+      if (vWell.w > .5 && vWell.y < uPit.y && eye > .3) gl_Position.z += projectionMatrix[3][2] * .98 * ((cameraPosition.y - vWell.y) / (eye - .15) - 1.);`,
+    fragPars: /* glsl */ `uniform sampler2D uPicture; varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin; uniform vec3 uSunDir; uniform float uNight;
+      varying vec4 vWell; uniform vec4 uPit, uPitSize;
+      float pit(){
+        float down = uPit.y - vWell.y;
+        if (vWell.w < .5 || down < 0.) return 1.;
+        vec3 ray = vWell.xyz - cameraPosition;
+        vec2 at = cameraPosition.xz + ray.xz * ((uPit.y - cameraPosition.y) / ray.y) - uPit.xz;
+        float a = dot(at, uPitSize.xy), b = dot(at, vec2(-uPitSize.y, uPitSize.x));
+        if (cameraPosition.y < uPit.y || a < 0. || a > uPitSize.z || abs(b) > uPitSize.w) discard;
+        return mix(1., .4, min(down / 5., 1.));
+      }`,
+    frag: 'diffuseColor.rgb = (vTint.w > .5 ? texture2D(uPicture, vAt).rgb : vRgb) * vTint.rgb; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), .22 * vSkin); diffuseColor.rgb *= pit();',
     // By day light shines through skin and warms its shade. At night people stand in the light of street lamps, which comes from above, as the paving does
     fragEnd: `outgoingLight += diffuseColor.rgb * vSkin * vec3(.10, .035, .02) * (1. - uNight);
       outgoingLight += diffuseColor.rgb * vec3(1., .82, .58) * uNight * (.34 + .3 * (vec4(normal, 0.) * viewMatrix).y);`,
@@ -90,6 +105,7 @@ export class Bodies {
   readonly stride: number[] = []; /** And at a run. */ readonly running: number[] = [];
   private main: THREE.BatchedMesh; private flat: THREE.BatchedMesh; private spots: THREE.InstancedMesh;
   private ids: number[][] = []; private low: number[] = [];
+  private opening = { uPit: { value: new THREE.Vector4(0, -1e4) }, uPitSize: { value: new THREE.Vector4(1, 0) } };
   private who: Float32Array; private table: THREE.DataTexture; private shown = 0;
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private k = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
 
@@ -117,7 +133,7 @@ export class Bodies {
     all.forEach((b, n) => { pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); this.running.push(b.running); });
     const data = (a: Float32Array, w: number, h: number) => { const x = new THREE.DataTexture(a, w, h, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; return x; };
     this.who = new Float32Array(most * TEXELS * 4); this.table = data(this.who, TEXELS, most);
-    const uniforms = { uPose: { value: data(pose, WIDTH, all.length * ROWS) }, uWho: { value: this.table }, uPicture: { value: map } };
+    const uniforms = { uPose: { value: data(pose, WIDTH, all.length * ROWS) }, uWho: { value: this.table }, uPicture: { value: map }, ...this.opening };
     this.main = new THREE.BatchedMesh(most, v, t, body(uniforms)); this.flat = new THREE.BatchedMesh(most, v3, t3, shade(uniforms));
     for (const { made, low } of all) { this.ids.push(made.map((g) => this.main.addGeometry(g))); this.low.push(this.flat.addGeometry(low)); }
     this.spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), spot(), most);
@@ -131,15 +147,20 @@ export class Bodies {
   }
 
   /** Puts person `n` somewhere. `mix` goes from pose `one` (0) to `two` (1). */
-  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, bag: boolean, top: THREE.Color, bottom: THREE.Color, skin: number) {
+  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, bag: boolean, well: boolean, top: THREE.Color, bottom: THREE.Color, skin: number) {
     const o = n * TEXELS * 4, r = model * ROWS;
-    this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, bag ? 1 : 0], o);
+    this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, (bag ? 1 : 0) + (well ? 2 : 0)], o);
     this.m4.compose(this.p.set(x, up, -y), this.q.setFromAxisAngle(this.up, -heading), this.k.setScalar(tall));
     if (this.main.getGeometryIdAt(n) !== this.ids[model][level]) this.main.setGeometryIdAt(n, this.ids[model][level]);
     if (this.flat.getGeometryIdAt(n) !== this.low[model]) this.flat.setGeometryIdAt(n, this.low[model]);
-    this.main.setMatrixAt(n, this.m4); this.flat.setMatrixAt(n, this.m4);
-    this.spots.setMatrixAt(n, this.m4.compose(this.p.setY(up + 0.03), this.q, this.k.set(0.85, 1, 0.85)));
+    this.main.setMatrixAt(n, this.m4);
+    // No shadow under the ground
+    if (well) this.m4.setPosition(x, up - 500, -y);
+    this.flat.setMatrixAt(n, this.m4);
+    this.spots.setMatrixAt(n, this.m4.compose(this.p.setY(up + 0.03), this.q, this.k.set(well ? 0 : 0.85, 1, well ? 0 : 0.85)));
   }
+  /** The opening in the floor of a station where people go down: the middle of its upper edge, the way down, its length and half its width. */
+  pit(x: number, y: number, floor: number, dx: number, dy: number, l: number, w: number) { this.opening.uPit.value.set(x, floor, -y, 0); this.opening.uPitSize.value.set(dx, -dy, l, w); }
   /** Call after placing `count` people. */
   finish(count: number, shadows: number) {
     for (let i = Math.min(count, this.shown); i < Math.max(count, this.shown); i++) this.main.setVisibleAt(i, i < count);

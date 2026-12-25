@@ -27,11 +27,12 @@ from container import unpack
 from nav import solids
 from obstacles import CITY, DECK, UNIT, discs, fences, tiles
 from overhead import overhead
-from placement import SLACK, asphalt, metres_in, walls
+from placement import SLACK, asphalt, buses, metres_in, walls
 from roads import geojson, pieces, project
 from roadside import signals
 from space import polygons as shapes
 from walkways import ponds, roadside
+from wells import outlines, wells
 
 WORK = RAW / "people"
 HAWKER, EXITS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_b39d3a0871985372d7e1637193335da5"
@@ -267,12 +268,6 @@ def waters():
     return out[shapely.area(out) > .01]
 
 
-def entrances():
-    """The glass houses over the escalators of MRT exits."""
-    s = unpack((CITY / "exits" / "entrances.bin").read_bytes())[1]
-    return shapes(s["e_xy"].reshape(-1, 2) / 100, s["e_n"], np.ones(len(s["e_n"]), int), np.zeros(2))
-
-
 def under_bridges():
     """The ground below open bridges: where nobody has room to stand, and where no road runs there although the road surface covers it."""
     s = unpack((OUT / "decks.bin").read_bytes())[1]
@@ -336,7 +331,7 @@ def on_paper(g, kind, road):
                 out.append(p), k.append(new if p.length > 1.5 else PATH)
     print(f"{gone / 1000:.0f} km along roads left out", flush=True)
     g, k = np.array(out, object), np.array(k)
-    for area, keep, what in ((low, 0, "under low bridges"), (waters(), DITCH, "over water with nothing to walk on")):
+    for area, keep, what in ((low, 0, "under low bridges"), (waters(), DITCH, "over water with nothing to walk on"), (cells(shapely.buffer(buses(), 1.8, cap_style="flat")), 8, "along the way of a bus")):
         was = shapely.length(g).sum()
         g, k = without(g, k, area, keep)
         print(f"{(was - shapely.length(g).sum()) / 1000:.1f} km {what} left out", flush=True)
@@ -494,7 +489,7 @@ def off_medians(lines, road):
 def walk():
     busy, ex, exits_date, hawker_date = crowd()
     walls, _, _ = solids()
-    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat"), entrances()])
+    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat"), outlines()[0]])
     wall = STRtree(walls)
     ps = [p for p in pieces() if p["cls"] == 7 and not p["tunnel"] and not p["bridge"] and p["level"] == 0 and p["kind"] != "steps"]
     lines, est, strips, road = [], [], [], []
@@ -667,6 +662,9 @@ def chain(xy):
 def with_bridges(line, d):
     """The paths with footbridges and their stairs added, and for each of those its height above the ground at every point."""
     high, cuts = overhead(line)
+    down, more_cuts = wells(line)
+    for l, p in more_cuts.items():
+        cuts[l] += p
     pieces_, row = [], []
     for n, l in enumerate(line):
         if n not in cuts:
@@ -684,11 +682,15 @@ def with_bridges(line, d):
             pieces_.append(shapely.LineString(a)), row.append(n)
         pieces_.append(shapely.LineString(xy)), row.append(n)
     row = np.array(row)
+    high = [*high, *down]
     add = np.array([shapely.LineString(np.rint(p[:, :2] * 10) / 10) for p, _ in high], object)
     side = np.array([w for _, w in high])
     # As many people as on the path nearest to it
     like = STRtree(line).nearest(shapely.line_interpolate_point(add, .5, normalized=True))
     more = dict(kind=np.zeros(len(add), int), group=np.zeros(len(add), int), phase=np.zeros(len(add), int), room=np.minimum(side, .8), left=side, right=side, busy=d["busy"][like])
+    # Many people come and go at a station
+    more["room"][len(high) - len(down):] = side[len(high) - len(down):]
+    more["busy"][len(high) - len(down):] = np.maximum(more["busy"][len(high) - len(down):] * 2, 6)
     print(f"{shapely.length(add).sum() / 1000:.0f} km of footbridges and stairs, tied to the ground at {sum(map(len, cuts.values()))} points", flush=True)
     return np.array([*pieces_, *add], object), {k: np.concatenate([d[k][row], more[k]]) for k in more}, [None] * len(pieces_) + [p[:, 2] for p, _ in high]
 
@@ -735,8 +737,8 @@ def walk_files(d):
         small = np.where(step >= 0, step * 2, -step * 2 - 1).T.ravel()                  # low and high bytes apart pack better
         lit = d["kind"][i] == SIGNAL
         over = [n for n, k in enumerate(i) if rise[k] is not None]
-        # Tenths of a metre above the ground at every point of these
-        up = [np.clip(np.rint(rise[i[n]][::-1] * 10 if turned[n] else rise[i[n]] * 10), 0, 255) for n in over]
+        # Tenths of a metre above the ground at every point of these. From 216 on they count back from 256, for a way down
+        up = [np.clip(np.rint(rise[i[n]][::-1] * 10 if turned[n] else rise[i[n]] * 10), -40, 215).astype(int) % 256 for n in over]
         there, stuck = [], []
         for k, c in zip(i, xy):
             some = np.array(block[k], int)

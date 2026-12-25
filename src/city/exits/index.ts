@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LINE_COLOURS, lineOfCode, type Sections } from '../../data/schema';
 import { Faces, depth, flatGround, glass, lettering, solid } from '../stations/shapes';
+import { pitKey, pits } from './pits';
 import { Boards } from '../stations/sign';
 import type { Open } from '../types';
 
@@ -70,6 +71,7 @@ function raise({ ring, doors }: Entrance, ground: (x: number, y: number) => numb
     const size = [[6.4, 2.1], [6.4, 1.6], [5, 2.1], [5, 1.6], [4, 1.3], [3, 1]].find(([l, w]) => w <= half + 0.8 && fits(l, w));
     if (!size) continue;
     const [l, w] = size, h = (q: P, up: number): [number, number, number] => [q[0], floor + up, q[1]];
+    pits.set(pitKey(...c(1.6, 0)), { floor, l, w });
     f.pit([c(1.6, w), c(1.6, -w), c(1.6 + l, -w), c(1.6 + l, w)].map((q) => h(q, 0.015)) as [Q, Q, Q, Q], [-o[0], -o[1]], l, w);
     for (const [p, q] of [[c(1.6, w), c(1.6 + l, w)], [c(1.6 + l, w), c(1.6 + l, -w)], [c(1.6 + l, -w), c(1.6, -w)]]) {
       g.quad(h(p, 0), h(q, 0), h(q, 1.05), h(p, 1.05));
