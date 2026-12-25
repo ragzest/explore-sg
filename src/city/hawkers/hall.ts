@@ -50,7 +50,7 @@ export function heights(h: Hall) {
 }
 export const FLOOR = 0.12;
 
-const part = (name: Exclude<keyof typeof ATLAS, 'size' | 'letters'>, i = 0, trim = 0.6): Uv => {
+export const part = (name: Exclude<keyof typeof ATLAS, 'size' | 'letters'>, i = 0, trim = 0.6): Uv => {
   const l = ATLAS[name], [x, y, w, h] = l[i % l.length], S = ATLAS.size;
   return [(x + trim) / S, 1 - (y + h - trim) / S, (x + w - trim) / S, 1 - (y + trim) / S];
 };
@@ -59,7 +59,7 @@ export const SIGNS = ATLAS.sign.length;
 /** Fascia, wall and roof. Made up, in the kind of colours that town councils use. */
 const LOOKS = [['#c9482f', '#efe8da', '#a9b3b5'], ['#1f6f8f', '#e9ecea', '#8fa3ab'], ['#2f7a4d', '#f0ead9', '#7d8f7f'], ['#d98a26', '#f1ebdd', '#b08a6c'], ['#5a4a86', '#eceaf0', '#9aa0a8'], ['#a83a3a', '#e8e4dc', '#8c5a4a'], ['#e0b23a', '#eef0ee', '#a5adad'], ['#35566f', '#e4e2da', '#66727a']];
 export const look = (h: Hall) => LOOKS[Math.floor(h.seed * 7.999)];
-const TABLETOPS = ['#d9d4c6', '#c8553d', '#e2c14d', '#6fa08c', '#b9c7cc', '#d9d4c6'], STOOLS = ['#b8432f', '#2f6c8f', '#d9a02e', '#3f8059', '#8a8d8c', '#a8573c'];
+export const TABLETOPS = ['#d9d4c6', '#c8553d', '#e2c14d', '#6fa08c', '#b9c7cc', '#d9d4c6'], STOOLS = ['#b8432f', '#2f6c8f', '#d9a02e', '#3f8059', '#8a8d8c', '#a8573c'];
 
 type V3 = [number, number, number];
 
@@ -171,7 +171,22 @@ function leg(b: Builder, x: number, y: number, r: number, z0: number, z1: number
 
 /** Seats of a table, as angles around it. */
 export const SEATS = 4, SEAT_AT = 0.82;
-export const seatOf = (t: Item, k: number) => { const a = t.face + ((k + 0.5) / SEATS) * Math.PI * 2; return { x: t.x + Math.sin(a) * SEAT_AT, y: t.y + Math.cos(a) * SEAT_AT, heading: a + Math.PI }; };
+export const seatOf = (t: Omit<Item, 'kind'>, k: number) => { const a = t.face + ((k + 0.5) / SEATS) * Math.PI * 2; return { x: t.x + Math.sin(a) * SEAT_AT, y: t.y + Math.cos(a) * SEAT_AT, heading: a + Math.PI }; };
+
+/** A round table with four stools, on a floor at height F. */
+export function table(b: Builder, t: Omit<Item, 'kind'>, F: number, top: string, stool: string, near: boolean) {
+  const pick = (n: number, k = 1) => Math.floor(((t.seed * 97.13 * k) % 1) * n);
+  if (!near) { b.paint(top, 0.35); disc(b, t.x, t.y, 0.52, F + 0.75, 0, 6); b.paint(stool, 0.2); b.box(t.x, t.y, t.face, 1.3, 1.3, F + 0.4, F + 0.44); return; }
+  b.paint(top, 0.35); disc(b, t.x, t.y, 0.52, F + 0.75, 0.05, 9);
+  b.paint('#7d8486', 0.1); leg(b, t.x, t.y, 0.08, F, F + 0.7);
+  for (let k = 0; k < SEATS; k++) { const s = seatOf(t, k); b.paint(stool, 0.25); disc(b, s.x, s.y, 0.17, F + 0.45, 0.05, 6); b.paint('#7d8486', 0.1); leg(b, s.x, s.y, 0.04, F, F + 0.41); }
+  // What the last guests left, or the next ones are eating
+  for (let k = 0; k < SEATS; k++) if ((t.seed * 31.7 * (k + 1)) % 1 < 0.38) {
+    const s = seatOf(t, k), x = t.x + (s.x - t.x) * 0.36, y = t.y + (s.y - t.y) * 0.36;
+    b.paint(['#efece4', '#7fb09a', '#e2c14d', '#efece4'][pick(4, k + 2)], 0.35); disc(b, x, y, 0.115, F + 0.8, 0.045, 6);
+    b.paint(['#c98a3c', '#8a4a26', '#6d9a40', '#e0b25a'][pick(4, k + 3)], 0.35); disc(b, x, y, 0.085, F + 0.806, 0, 5);
+  }
+}
 
 /** Draws one thing, on the floor below it. `near` adds everything smaller than half a metre. */
 export function furnish(b: Builder, h: Hall, t: Item, near: boolean) {
@@ -188,16 +203,7 @@ export function furnish(b: Builder, h: Hall, t: Item, near: boolean) {
     if (near) { b.at(t.x, t.y); b.paint(fascia, 0.1); b.box(t.x, t.y, Math.PI / 2 - h.angle, 0.4, 0.4, F, F + 1.1); }
   } else if (t.kind === TABLE) {
     const top = TABLETOPS[Math.floor(h.seed * 31) % 6], stool = STOOLS[Math.floor(h.seed * 53) % 6];
-    if (!near) { b.paint(top, 0.35); disc(b, t.x, t.y, 0.52, F + 0.75, 0, 6); b.paint(stool, 0.2); b.box(t.x, t.y, t.face, 1.3, 1.3, F + 0.4, F + 0.44); return; }
-    b.paint(top, 0.35); disc(b, t.x, t.y, 0.52, F + 0.75, 0.05, 9);
-    b.paint('#7d8486', 0.1); leg(b, t.x, t.y, 0.08, F, F + 0.7);
-    for (let k = 0; k < SEATS; k++) { const s = seatOf(t, k); b.paint(stool, 0.25); disc(b, s.x, s.y, 0.17, F + 0.45, 0.05, 6); b.paint('#7d8486', 0.1); leg(b, s.x, s.y, 0.04, F, F + 0.41); }
-    // What the last guests left, or the next ones are eating
-    for (let k = 0; k < SEATS; k++) if ((t.seed * 31.7 * (k + 1)) % 1 < 0.38) {
-      const s = seatOf(t, k), x = t.x + (s.x - t.x) * 0.36, y = t.y + (s.y - t.y) * 0.36;
-      b.paint(['#efece4', '#7fb09a', '#e2c14d', '#efece4'][pick(4, k + 2)], 0.35); disc(b, x, y, 0.115, F + 0.8, 0.045, 6);
-      b.paint(['#c98a3c', '#8a4a26', '#6d9a40', '#e0b25a'][pick(4, k + 3)], 0.35); disc(b, x, y, 0.085, F + 0.806, 0, 5);
-    }
+    table(b, t, F, top, stool, near);
   } else if (t.kind === COOKED) {
     const shut = t.seed < 0.1, sign = part('sign', pick(SIGNS, 3)), tile = part('wall');
     b.paint('#ffffff', 0.3); upright(-1.33, -1.3, 1.3, 2.75, 1, tile); upright(1.33, -1.3, 1.3, 2.75, -1, tile);
