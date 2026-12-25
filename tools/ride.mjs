@@ -95,6 +95,8 @@ const ride = async (hash) => {
 const visit = async (update) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 180 } }), page = await context.newPage(), url = `http://127.0.0.1:${port}/`, errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  // Only whether the ride starts counts here, and drawing without a graphics card takes minutes on a slow machine
+  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => {}; });
   let gone = false, loads = 0;
   await page.route(url, async (r) => {
     const live = await r.fetch(), first = update && r.request().isNavigationRequest() && !loads++;
@@ -110,7 +112,7 @@ const visit = async (update) => {
   const riding = await page.waitForFunction(() => location.hash.startsWith('#go=bicycle') && document.querySelector('main.trip') && !document.querySelector('.landing'), null, { timeout: 120000 }).then(() => true, () => false);
   const name = update ? 'Start after an update' : 'Start on a first visit', ok = riding && !errors.length && (!update || loads > 1);
   console.log(`${name}: ${riding ? `riding after ${((Date.now() - from) / 1000).toFixed(0)} s` : 'NEVER STARTED'}${update ? `, page loaded ${loads} times` : ''}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
-  await context.close();
+  await page.unrouteAll({ behavior: 'ignoreErrors' }); await context.close();
   return ok ? 0 : 1;
 };
 let bad = (await visit(false)) + (await visit(true));
