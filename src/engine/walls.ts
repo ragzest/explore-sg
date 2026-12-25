@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { picture } from './picture';
 
-/** What walls are made of, seen from the pavement: textures from pipeline/walls.py (scans from Poly Haven), relief, weathering, sills and lamps. */
-const names = { uPlaster: 'plaster', uBrick: 'brick', uGranite: 'granite' } as const;
+/** What walls are made of, seen from the pavement: textures from pipeline/walls.py (scans from Poly Haven), the shops from pipeline/shopart.py, relief, weathering, sills and lamps. */
+const names = { uPlaster: 'plaster', uBrick: 'brick', uGranite: 'granite', uSigns: 'shops' } as const;
 
 export function wallTextures() {
   const out: Record<string, { value: THREE.Texture }> = {};
@@ -11,7 +11,7 @@ export function wallTextures() {
     blank.needsUpdate = true;
     const slot = (out[u] = { value: blank as THREE.Texture });
     if (typeof document !== 'undefined') void picture(`${import.meta.env.BASE_URL}textures/${name}.webp`).then((t) => {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (name === 'shops') t.colorSpace = THREE.SRGBColorSpace;
       slot.value = t;
     }, () => console.warn(`The ${name} texture did not load`));
   }
@@ -36,6 +36,17 @@ export const WALLS = /* glsl */ `
     float alt = fract(seed * 5.7);
     bool stone = (st == 12 && va < 4.) || (st == 11 && va == 3.) || (st == 13 && va == 3.) || st == 17, bricks = (st == 8 || st == 9 || st == 16 || st == 7) && ground_ && alt < .22;
     if (bricks) wall = mix(wall, vec3(.40, .17, .11), .85 * ink);
+    // From across the street and beyond: slabs of slightly different tone with joints between them, and rain marks from the roof edge
+    float far = 1. - smoothstep(.25, 1.1, px);
+    if (far > .01 && st != 14 && st != 8 && st != 9) {
+      vec2 slab = stone ? vec2(1.2, .8) : vec2(w, h), n = at / slab, e = abs(fract(n) - .5) * slab;
+      if (stone) n.x += .5 * mod(floor(n.y), 2.), e.x = abs(fract(n.x) - .5) * slab.x;
+      float tone = (h21(floor(n) + floor(seed * 97.)) - .5) * (stone ? .17 : .09) * (1. - smoothstep(slab.y * .3, slab.y, px));
+      float gap = max(step(slab.x * .5 - max(.012, px * .5), e.x), step(slab.y * .5 - max(.012, px * .5), e.y)) * min(1., .03 / px) * (stone ? .30 : .34);
+      float run = vnoise(vec2(at.x * 1.3, at.y * .045) + seed * 53.), under = exp(-max(top - at.y, 0.) * .22);
+      float mark = smoothstep(.45, .9, run) * (.08 + .20 * under) + (vnoise(at * .11 + seed * 7.) - .5) * .12;
+      wall *= 1. + far * ink * (tone - gap - mark * (st == 11 ? .4 : 1.));
+    }
     if (near < .01 || st == 14) return wall;
     vec3 before = wall;
     if (bricks) wall *= skin(uBrick, at, 1.5, 1.1, T, close);

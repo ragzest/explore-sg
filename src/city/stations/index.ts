@@ -58,7 +58,7 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
       } else {
         // The back of a side platform
         f.paint(WALL, 0.12); strip(f, (i) => [o[i], top], (i) => [o[i], top + 1.2]);
-        strip(g, (i) => [o[i], top + 1.2], (i) => [o[i], top + 2.6]);
+        f.paint('#93a5a7', 0.3); strip(g, (i) => [o[i], top + 1.2], (i) => [o[i], top + 2.6]);
       }
     }
     const row = (i: number) => (p.lo[i] + p.hi[i]) / 2, wide = p.hi[m] - p.lo[m];
@@ -131,19 +131,19 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
 
   // The rest of a larger building, under its mapped outline
   for (const w of t.wings) {
-    const g0 = Math.min(...w.map((p) => ground(...p))), h = g0 + 5.6;
+    const g0 = Math.min(...w.map((p) => ground(...p))) - 0.05, h = g0 + 5.6;
     f.paint('#c3c7c4', 0.05); f.lid(w, h);
     w.forEach((p, i) => {
       const q = w[(i + 1) % w.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = near ? Math.max(1, Math.round(l / 4)) : 1, d: P = [(q[0] - p[0]) / (l || 1), (q[1] - p[1]) / (l || 1)];
       const pane = (a: number, b: number, h0: number, h1: number, out = 0) => { const u = (s: number, k: number): [number, number, number] => [p[0] + d[0] * s + d[1] * out, k, p[1] + d[1] * s - d[0] * out]; f.quad(u(a, h0), u(b, h0), u(b, h1), u(a, h1)); };
-      f.paint('#6d8388', 0.55); pane(0, l, g0 - 2, h - 1.5); f.paint(WALL); pane(0, l, h - 1.5, h + 0.5);
+      f.paint('#6d8388', 0.55); pane(0, l, g0, h - 1.5); f.paint(WALL); pane(0, l, h - 1.5, h + 0.5);
       if (near && l > 1.5) for (let k = 0; k < n; k++) {
         // Bays of glass between columns, over a dark base. A few are solid
         const a = (l * k) / n, b = (l * (k + 1)) / n;
-        f.paint('#6f7371', 0.03); pane(a, b, g0 - 2, g0 + 0.35, 0.05); f.paint('#59656a', 0.05); pane(a, b, g0 + 2.75, g0 + 2.87, 0.05);
+        f.paint('#6f7371', 0.03); pane(a, b, g0, g0 + 0.35, 0.05); f.paint('#59656a', 0.05); pane(a, b, g0 + 2.75, g0 + 2.87, 0.05);
         for (const s of [1, 2]) { const c = a + ((b - a) * s) / 3; pane(c - 0.05, c + 0.05, g0, h - 1.5, 0.05); }
         if ((k + i) % 5 === 3) { f.paint(WALL, 0.05); pane(a, b, g0 + 0.35, h - 1.5, 0.06); }
-        f.paint('#e3e0d7', 0.08).box(p[0] + d[0] * a, p[1] + d[1] * a, d[0], d[1], 0.24, 0.24, g0 - 2, h - 1.2, false);
+        f.paint('#e3e0d7', 0.08).box(p[0] + d[0] * a, p[1] + d[1] * a, d[0], d[1], 0.24, 0.24, g0, h - 1.2, false);
       }
     });
   }
@@ -177,7 +177,8 @@ const open: Open = async (city) => {
     rings: [450, 3200],
     block(spots, tile, lod) {
       const f = new Faces(), g = new Faces(), text = new Faces(), group = new THREE.Group();
-      for (const p of spots) { const i = tile.p_ref[p.i]; raise(all[i], p.kind, ground, lod === 0, f, g, text, lod === 0 ? boards.of(i) : null); }
+      // From afar the glass is painted, which saves a draw call for each square
+      for (const p of spots) { const i = tile.p_ref[p.i]; raise(all[i], p.kind, ground, lod === 0, f, lod ? f : g, text, lod === 0 ? boards.of(i) : null); }
       const body = f.mesh(solid), panes = g.mesh(glass), names = text.mesh(signs);
       if (body) { body.castShadow = body.receiveShadow = true; body.customDepthMaterial = depth; }
       for (const o of [body, panes, names]) if (o) group.add(o);

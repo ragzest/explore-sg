@@ -41,55 +41,25 @@ export const CITY = /* glsl */ `
     } else if (face == 3) { vec2 t = step(.02, fract(q.xz / 1.2)); col = vec3(.58, .55, .50) * (.85 + .15 * t.x * t.y); }
     else if (face == 4) { vec2 c = fract(q.xz / vec2(1.8, 1.6)) - .5; col = mix(vec3(.72, .70, .66), vec3(3., 2.7, 2.2), smoothstep(.09, .06, length(c))); }
     else col = panel * .8;
-    return col * mix(1., .55, clamp(q.z / 7., 0., 1.));
-  }
-
-  /** What each sign in signs.ts sells: 0 goods on shelves, 1 food, 2 chairs and mirrors, 3 clothes, 4 round things in rows. */
-  const int TRADE[48] = int[48](1,1,0,2, 2,0,4,0, 1,0,2,2, 1,1,4,0,  0,1,1,3, 0,4,1,0, 1,0,0,1, 3,1,2,0,  3,3,0,2, 2,3,1,1, 2,2,0,0, 0,2,3,2);
-  /** Looks down on a round thing at height y, repeated every gap metres. Gives how far from its middle. */
-  float discAt(vec2 p, float y, float gap, float far, out vec2 cell){
-    float t = (y - p.y) / min(rD.y, -1e-3), z = rD.z * t, x = p.x + rD.x * t; cell = floor(vec2(x, z) / gap);
-    return rD.y < 0. && t > 0. && z > .35 && z < far ? length(fract(vec2(x, z) / gap) - .5) * gap : 9.;
-  }
-  /** Legs and edges of the tables and stools that discAt lays out: seen from the side, row behind row. */
-  vec3 legs(vec2 p, vec3 q, vec3 col, float gap, float tall, float half_, float far, vec3 tone){
-    for (float z = gap * .5; z < far; z += gap) {
-      if (z > q.z || z < .35) continue;
-      vec2 a = p + rD.xy * z / max(rD.z, 1e-3); float x = abs(fract(a.x / gap) - .5) * gap;
-      if (a.y > 0. && a.y < tall && (x < .035 || (a.y > tall - .045 && x < half_) || (a.y < .03 && x < half_ * .55))) return a.y > tall - .045 ? tone : vec3(.22);
+    col *= mix(1., .55, clamp(q.z / 7., 0., 1.));
+    // What stands on the floor, from back to front, as flat shapes 12 m apart: a reception desk with someone behind it, gates, armchairs, a plant
+    vec2 a = mix(p, q.xy, min(1., 5. / max(q.z, .01))); float x = mod(a.x + h * 40., 12.) - 6., n = h21(vec2(floor((a.x + h * 40.) / 12.), floor(h * 60.)));
+    if (q.z > 5.) {
+      if (length(vec2(x + .4, (a.y - 1.58) * .85)) < .12) col = mix(vec3(.45, .28, .19), vec3(.66, .47, .36), n);
+      else if (abs(x + .4) < .23 - .12 * smoothstep(1.3, 1.46, a.y) && a.y < 1.46) col = n < .5 ? vec3(.07, .08, .12) : vec3(.72, .74, .78);
+      if (abs(x) < 1.7 && a.y < 1.12) col = a.y > 1.05 ? vec3(.80, .79, .76) : panel * (.55 + .2 * step(.03, fract(x / .85)));
+    }
+    a = mix(p, q.xy, min(1., 3.4 / max(q.z, .01))); x = mod(a.x + h * 40. + 3.4, 12.) - 6.;
+    if (q.z > 3.4 && abs(x) < 2.2 && a.y < 1.02) { float g = abs(fract(x / .88) - .5) * .88; if (g > .33) col = vec3(.60, .62, .63) * (.7 + .4 * step(.9, a.y)); else if (a.y > .3 && a.y < .95) col = mix(col, vec3(.62, .74, .76), .45); }
+    a = mix(p, q.xy, min(1., 1.6 / max(q.z, .01))); x = mod(a.x + h * 40. + 7., 12.) - 6.;
+    if (q.z > 1.6) {
+      float s = abs(abs(x) - .75); vec3 cloth = n < .3 ? vec3(.36, .18, .10) : n < .65 ? vec3(.16, .22, .28) : vec3(.55, .52, .46);
+      if (s < .45 && a.y > .1 && a.y < (s > .33 ? .62 : .42)) col = cloth * (s > .33 ? .8 : 1.);
+      vec2 leaf = vec2(x - 2.3, a.y - 1.35); float r = length(leaf * vec2(1.3, .85)), way = atan(leaf.y, leaf.x);
+      if (r < .34 + .22 * abs(sin(way * 4.5 + n * 6.))) col = mix(vec3(.05, .13, .05), vec3(.16, .32, .11), fract(way * 2.9));
+      if (abs(leaf.x) < .2 + .06 * a.y && a.y < .55) col = vec3(.74, .72, .68);
     }
     return col;
-  }
-  /** Inside a shop, fitted out for its trade. */
-  vec3 interior(vec2 p, vec4 box, float h, int trade){
-    if (trade == 0) return shop(p, box, h);
-    vec3 q; int face = enter(p, box, 5., q);
-    vec3 theme = mix(vec3(.90, .87, .80), paint(fract(h * 7.)), trade == 1 ? .12 : .06), col; vec2 cell; float side = face == 0 ? q.x : q.z;
-    if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = (trade == 3 ? vec3(.48, .36, .25) : vec3(.62, .60, .56)) * (.85 + .15 * t.x * t.y); }
-    else if (face == 4) col = mix(vec3(.78), vec3(2.2, 2.1, 1.9), step(.35, fract(q.z / 1.5)) * step(fract(q.z / 1.5), .5) * step(.2, fract(q.x / 1.8)));
-    else {
-      col = theme * .82;
-      if (trade == 1) { // tiled wall, a counter and lit pictures of the dishes above it
-        col = theme * (q.y < 1.6 ? .7 + .1 * step(.06, fract(q.y / .2)) * step(.06, fract(side / .2)) : .8);
-        if (q.y > 2.05 && q.y < 2.75 && face == 0) { vec2 c = fract(vec2(side / .9, (q.y - 2.05) / .7)); vec3 dish = mix(vec3(.75, .32, .08), vec3(.85, .68, .30), h21(vec2(floor(side / .9), h * 60.))); col = mix(vec3(.12, .05, .04), mix(vec3(.95), dish * 1.3, smoothstep(.3, .24, length(c - .5))), step(.06, c.x) * step(c.x, .94)) * 1.4; }
-        else if (q.y < 1.05 && face == 0) col = q.y > .97 ? vec3(.8) : vec3(.45, .47, .48);
-      } else if (trade == 2) { // mirrors with a light over each
-        float c = fract(side / 1.6) * 1.6; if (c > .35 && c < 1.25 && q.y > .95 && q.y < 2.15) col = mix(vec3(.50, .56, .58), vec3(.72, .76, .77), fract((q.y + side) * .8)); if (c > .35 && c < 1.25 && q.y > 2.2 && q.y < 2.27) col = vec3(2.4, 2.2, 1.8); if (q.y > .8 && q.y < .88) col = vec3(.35, .25, .17);
-      } else if (trade == 3) { // two rails of clothes
-        float y2 = mod(q.y, 1.25), s = floor(side / .11), k = h21(vec2(s, floor(q.y / 1.25) + h * 70.)), group = h21(vec2(floor(s / 7.), h * 33. + floor(q.y / 1.25)));
-        if (q.y < 2.5 && y2 > .28 + .25 * k && y2 < 1.08) col = mix(paint(group), vec3(.75, .72, .66), .35 + .3 * k) * (.6 + .4 * sin(fract(side / .11) * 3.14)); else if (q.y < 2.5 && y2 > 1.1 && y2 < 1.13) col = vec3(.25);
-      } else { // washing machines, wheels, fish tanks: circles in rows
-        vec2 g = fract(vec2(side / .8, q.y / .8)) - .5; float d = length(g) * .8;
-        if (q.y < 2.4) { col = vec3(.74, .76, .77); if (max(abs(g.x), abs(g.y)) > .47) col *= .55; if (d < .27) col = mix(vec3(.10, .14, .17), paint(h21(floor(vec2(side / .8, q.y / .8)) + h)), .25); else if (d < .31) col = vec3(.35); }
-      }
-    }
-    if (trade == 1) {
-      col = legs(p + vec2(.42, 0.), q, col, .85, .45, .16, 3.6, vec3(.40, .08, .07)); col = legs(p, q, col, 1.7, .75, .42, 3.6, vec3(.50, .46, .40));
-      float d = discAt(p, .75, 1.7, 3.6, cell); if (d < .42 && q.y < .75) col = mix(vec3(.72, .70, .66), paint(fract(h * 5.)), .25) * (d > .39 ? .7 : 1.);
-      else { float s = discAt(p + vec2(.42, 0.), .45, .85, 3.6, cell); if (s < .16 && q.y < .45) col = mix(vec3(.65, .10, .08), vec3(.12, .25, .5), step(.5, fract(h * 9.))); }
-    } else if (trade == 2) { float d = discAt(p, .52, 1.6, 4., cell); if (d < .27 && q.y < .52) col = vec3(.10, .09, .09) + .06 * step(d, .2); }
-    else if (trade == 3) { float d = discAt(p, 1., 2.2, 3.6, cell); if (d < .5 && q.y < 1.) col = mix(paint(h21(cell + h * 9.)), vec3(.8), .4) * (.7 + .3 * step(.3, fract(d * 14.))); }
-    return col * mix(1., .62, clamp(q.z / 5., 0., 1.));
   }
 
   struct Bay { int kind; vec4 box; float depth, glassy; vec3 wall; };
