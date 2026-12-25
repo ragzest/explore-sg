@@ -25,7 +25,7 @@ export class SearchIndex {
       ...index.areas.map((a, ref) => row('a', a.name, a.x, a.y, { ref })),
       ...index.landmarks.map((l, ref) => row('k', l.name, l.x, l.y, { ref })),
       ...index.stations.filter((s) => s.open).map((s) => row('m', s.name, s.x, s.y, { ref: index.stations.indexOf(s) }, `${s.codes.join(' ')} mrt station`)),
-      ...entries.map(([k, l, x, y, tile, id]) => row(k, l, x, y, { tile, id })),
+      ...entries.map(([k, l, x, y, tile, id, postcode]) => row(k, l, x, y, { tile, id }, postcode)),
     ];
   }
 

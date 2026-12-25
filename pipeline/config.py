@@ -15,6 +15,7 @@ CRS_SG = "EPSG:3414"
 ORIGIN_E, ORIGIN_N = 28000.0, 38000.0
 
 OVERTURE_RELEASE = "2026-12-16.0"
+HDB_DATE = "October 2026"   # last update of HDB Property Information on data.gov.sg
 
 # --- Height assumptions (metres) ---
 HDB_FLOOR_M = 2.8        # typical HDB floor-to-floor height

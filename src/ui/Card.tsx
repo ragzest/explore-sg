@@ -16,7 +16,7 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
     const { b } = sel, m = b.meta, hdb = !!m.b, est = b.src > 2;
     const [lat, lon] = toLatLon(b.x + index.origin[0], b.y + index.origin[1]);
     title = hdb ? `Blk ${m.b}` : m.n ?? CATEGORIES[b.cat];
-    sub = hdb ? m.s : m.n ? CATEGORIES[b.cat] : 'No name on record';
+    sub = hdb ? m.s ?? 'Street not on record' : m.n ? CATEGORIES[b.cat] : 'No name on record';
     const rows: [string, React.ReactNode][] = [];
     if (hdb) rows.push(['Type', CATEGORIES[b.cat]]);
     if (hdb && m.n && !/^(blk|block)?\s*\d+\w?$/i.test(m.n)) rows.push(['Known as', m.n]);
@@ -27,7 +27,7 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
     body = <Facts rows={rows} />;
     foot = (
       <>
-        <p className={`source ${est ? 'est' : ''}`}>{HEIGHT_SOURCES[b.src]}{hdb && index.hdb.startsWith('2019') ? '. HDB record from July 2019.' : '.'}</p>
+        <p className={`source ${est ? 'est' : ''}`}>{HEIGHT_SOURCES[b.src]}.{hdb && b.year ? ` HDB record, ${index.hdb}.` : ''}</p>
         <p className="coords">
           <a href={`https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lon.toFixed(6)}`} target="_blank" rel="noreferrer">{lat.toFixed(5)}, {lon.toFixed(5)}</a>
           {m.o && <a href={`https://www.openstreetmap.org/${m.o[0] === 'r' ? 'relation' : 'way'}/${m.o.slice(1)}`} target="_blank" rel="noreferrer">OpenStreetMap</a>}

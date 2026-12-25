@@ -50,14 +50,15 @@ export function About({ index, close }: { index: Index; close(): void }) {
     <div className="veil" onClick={close}>
       <section className="panel about" role="dialog" aria-label="About the data" onClick={(e) => e.stopPropagation()}>
         <h2>About the data</h2>
-        <p>{index.buildings.toLocaleString('en-SG')} buildings stand on their real footprints. Block numbers, storeys and years come from HDB records matched to those footprints.</p>
+        <p>{index.buildings.toLocaleString('en-SG')} buildings stand on their real footprints. HDB outlines, block numbers, storeys and years come from HDB’s own open data.</p>
         <p>Many private and industrial buildings have no published height. Theirs is estimated from similar buildings nearby or from the building type. Click any building to see which applies, or colour the city by height source in Data view.</p>
         <p>Facades, trees, traffic, trains and landmark models are stylised. Miniature view also stretches heights, more so from far away. Realistic view uses true proportions. The ground is flat: hills are not modelled yet.</p>
         <h3>Sources</h3>
         <ul>
           <li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>, ODbL, through <a href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps</a> {index.overture}</li>
           <li>Extra outlines in Overture: Microsoft ML Buildings, Google Open Buildings, Esri Community Maps</li>
-          <li><a href="https://github.com/ualsg/hdb3d-data" target="_blank" rel="noreferrer">HDB 3D model</a>, NUS Urban Analytics Lab (Biljecki, 2020), from HDB Property Information, OneMap and OpenStreetMap, {index.hdb}</li>
+          <li>Contains information from <a href="https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view" target="_blank" rel="noreferrer">HDB Existing Building</a> and <a href="https://data.gov.sg/datasets/d_17f5382f26140b1fdae0ba2ef6239d2f/view" target="_blank" rel="noreferrer">HDB Property Information</a> ({index.hdb}), accessed {index.built} from data.gov.sg under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noreferrer">Open Data Licence v1.0</a></li>
+          <li><a href="https://github.com/ualsg/hdb3d-data" target="_blank" rel="noreferrer">HDB 3D model</a>, NUS Urban Analytics Lab (Biljecki, 2020), used to link street codes to street names</li>
         </ul>
         <p className="fine">Built {index.built}. Not an official map, and not for navigation.</p>
         <button className="primary" onClick={close}>Back to the city</button>

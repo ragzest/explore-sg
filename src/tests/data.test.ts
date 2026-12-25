@@ -36,6 +36,7 @@ describe('search', () => {
     expect(search.find('tampines')[0]).toMatchObject({ kind: 'a', label: 'Tampines' });
     expect(search.find('mbs')[0].label).toBe('Marina Bay Sands');
     expect(search.find('ew16')[0].label).toBe('Outram Park');
+    expect(search.find('560406')[0].label).toBe('Blk 406 Ang Mo Kio Avenue 10');
     expect(search.find('zzzz')).toEqual([]);
   });
 });

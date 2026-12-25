@@ -33,4 +33,4 @@ Drag to move, scroll to zoom, right-drag to turn, double-click to go closer. Pre
 
 ## Credits
 
-Map data © OpenStreetMap contributors (ODbL), through Overture Maps. HDB attributes from the NUS Urban Analytics Lab HDB 3D model, HDB Property Information and OneMap. This is a hobby project, not an official map.
+Map data © OpenStreetMap contributors (ODbL), through Overture Maps. HDB outlines and records from data.gov.sg under the Singapore Open Data Licence. Street codes linked with help from the NUS Urban Analytics Lab HDB 3D model. This is a hobby project, not an official map.
