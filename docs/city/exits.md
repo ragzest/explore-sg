@@ -11,14 +11,14 @@ Rebuild with `python pipeline/city/exits.py`, after `lines.py` and `stations.py`
 | Exits | What is drawn |
 | --- | --- |
 | 206 with a mapped entrance outline | A glass entrance on that outline, open where the exit is |
-| 87 at underground stations without one | A shelter 7 to 9.5 m deep. It is an estimate, and it keeps clear of roads and buildings |
+| 103 at underground stations without one | A shelter 7 to 9.5 m deep. It is an estimate, and it keeps clear of roads and buildings |
 | 106 inside malls and offices | A sign post at the nearest side in the open air, at most 60 m away |
 | 189 at stations on viaducts | A sign post. The hall is in the part `stations` |
-| 36 others | A sign post at the recorded place, for lack of room |
+| 20 others | A sign post at the recorded place, for lack of room |
 
 Signs show the exit's letter or number in black on yellow, with the station's name and codes. They carry no logos.
 
-Every post is then checked against the buildings and roads that the app draws. 18 posts stood inside a building and 54 where vehicles drive, mostly at stations on viaducts, so they moved to the nearest free spot, 15.5 m away at most. 14 exits are still on drawn asphalt: doors on a mapped outline that reaches over the kerb, and posts on traffic islands that the street data draws as road.
+Every post is then checked against the buildings and roads that the app draws, and moves to the nearest free spot if it stands in one: 56 posts moved, 15.5 m at most. Shelters keep off the drawn asphalt and step aside by up to 6 m for that. A door opens on the side nearest to LTA's point that does not face asphalt. No exit is inside a building or on a road. 31 of the mapped outlines still overlap drawn asphalt, because the two maps disagree there.
 
 ## Gaps
 
