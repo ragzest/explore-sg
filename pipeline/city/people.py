@@ -267,6 +267,12 @@ def waters():
     return out[shapely.area(out) > .01]
 
 
+def entrances():
+    """The glass houses over the escalators of MRT exits."""
+    s = unpack((CITY / "exits" / "entrances.bin").read_bytes())[1]
+    return shapes(s["e_xy"].reshape(-1, 2) / 100, s["e_n"], np.ones(len(s["e_n"]), int), np.zeros(2))
+
+
 def under_bridges():
     """The ground below open bridges: where nobody has room to stand, and where no road runs there although the road surface covers it."""
     s = unpack((OUT / "decks.bin").read_bytes())[1]
@@ -488,7 +494,7 @@ def off_medians(lines, road):
 def walk():
     busy, ex, exits_date, hawker_date = crowd()
     walls, _, _ = solids()
-    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat")])
+    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat"), entrances()])
     wall = STRtree(walls)
     ps = [p for p in pieces() if p["cls"] == 7 and not p["tunnel"] and not p["bridge"] and p["level"] == 0 and p["kind"] != "steps"]
     lines, est, strips, road = [], [], [], []
