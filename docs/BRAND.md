@@ -15,6 +15,6 @@ Red `#e0342b`, ink `#0f2f38`, cream `#fff6e6`. The dot stays red on every backgr
 
 ## Title screen
 
-`src/landing/` draws the skyline as seen from the Marina East shore. Building bearings, widths and heights come from the app's own tiles through `pipeline/skyline.py`, so rerun that after `build.py`. Heights are drawn 1.25 times taller, as in the miniature. Marina Bay Sands, the Flyer, the domes, the Supertrees and the other landmarks are drawn by hand at their true bearing. The Supertrees are drawn a further 1.35 times taller. The sky follows the clock in Singapore.
+`src/landing/` draws the skyline as seen from the Marina East shore. Building bearings, widths and heights come from the app's own tiles through `pipeline/skyline.py`, so rerun that after `build.py`. Heights are drawn 1.25 times taller, as in the miniature. Marina Bay Sands, the Flyer, the domes, the Supertrees and the other landmarks are drawn by hand at their true bearing. The Supertrees are drawn a further 1.35 times taller. The sky follows the clock in Singapore. A sky picked there carries into the city, which otherwise opens in daylight.
 
 It shows when the address has no `#view` and no `?still`. Dispatch `explore-sg:title` on `window` to open it again. While it is open `<html>` carries `data-landing` and the engine rests.

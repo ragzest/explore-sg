@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
+import { Decks } from './decks';
 import { GLYPHS, dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
-import { U, buildingDepth, buildingMaterial, groundMaterial, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { U, buildingDepth, buildingMaterial, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
+import { skyAt } from './hours';
 import { FOLLOW, Terrain } from './terrain';
 import { Travel } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
@@ -42,7 +44,7 @@ export class Engine {
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private jobs = new Map<number, { ok(v: never): void; fail(e: Error): void }>();
   private jobId = 0;
-  private mat = { building: buildingMaterial(), ground: groundMaterial(), roadCase: roadMaterial('case'), roadFill: roadMaterial('fill'), tree: treeMaterial() };
+  private mat = { building: buildingMaterial(), ground: groundMaterial(), roadCase: roadMaterial('case'), roadFill: roadMaterial('fill'), deckTop: roadMaterial('deck'), tree: treeMaterial() };
   private depth = { building: buildingDepth(), tree: treeDepth() };
   private numbers = new THREE.MeshLambertMaterial({ map: glyphAtlas(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   private treeGeo = new THREE.IcosahedronGeometry(1, 0);
@@ -62,6 +64,7 @@ export class Engine {
   private lift = LIFT.mini;
   private drawnLift = 0;
   private terrain?: Terrain;
+  private decks?: Decks;
   private snap = true;
   private railLine?: THREE.Mesh;
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
@@ -112,10 +115,9 @@ export class Engine {
     this.bindPicking();
     this.travel = new Travel({
       index, scene: this.scene, camera: this.camera, target: this.controls.target, canvas,
-      url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), night: () => this.sky.night,
+      url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, night: () => this.sky.night,
       blocked: (ray, far) => { const c = new THREE.Raycaster(ray.origin, ray.direction, 0, far); return this.firstSolid(c)?.distance ?? Infinity; },
     }, (s) => this.on.travel?.(s));
-    this.travel.onExit = () => this.stopTravel();
 
     this.worker.onmessage = (e) => {
       const j = this.jobs.get(e.data.id);
@@ -135,12 +137,13 @@ export class Engine {
   private url(p: string) { return new URL(`${this.opts.base ?? '/data/'}${p}`, location.href).href; }
 
   async start() {
-    const [o, land] = await Promise.all([
-      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) }),
+    const [o, land, decks] = await Promise.all([
+      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) }),
       loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
+      loadContainer(this.url('decks.bin')).then((s) => new Decks(s)),
     ]);
     if (this.disposed) return;
-    this.terrain = land;
+    this.terrain = land; this.decks = decks;
     const heights = new THREE.DataTexture(land.texels(THREE.DataUtils.toHalfFloat), land.w, land.h, THREE.RGBAFormat, THREE.HalfFloatType);
     heights.minFilter = heights.magFilter = THREE.LinearFilter; heights.needsUpdate = true;
     U.uTerrain.value = heights; U.uTerrainBox.value.set(land.x0, land.y1, land.step, 0);
@@ -157,20 +160,27 @@ export class Engine {
     flat(shore, shoreMaterial(15, 620), -19);
     flat(shore, shoreMaterial(16, 190), -18);
     const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number) => {
-      const whole = geometry(m);
+      const whole = geometry(m), out: THREE.Mesh[] = [];
       for (const c of parts) {
         const g = new THREE.BufferGeometry();
         for (const [k, a] of Object.entries(whole.attributes)) g.setAttribute(k, a);
         g.setIndex(new THREE.BufferAttribute(c.index, 1));
         // Heights are stretched when drawn, by up to about five times
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + land.max * 5);
-        flat(g, material, order).frustumCulled = true;
+        const o = flat(g, material, order);
+        o.frustumCulled = true;
+        out.push(o);
       }
+      return out;
     };
     split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
     split(o.ground, o.groundChunks, this.mat.ground, -17);
     const roads = geometry(o.roads);
     this.roadMeshes.push(flat(roads, this.mat.roadCase, -11), flat(roads, this.mat.roadFill, -10));
+    // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
+    const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
+    for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
+    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8));
     o.solids.forEach((s, i) => {
       if (!s) { this.far.push(null); return; }
       const m = this.solidMesh(geometry(s), i);
@@ -530,6 +540,10 @@ export class Engine {
   // ------------------------------------------------------------ look
   setMode(mode: Mode) { this.mode = mode; this.dataTo = mode === 'data' ? 1 : 0; this.settle = 1; }
   setTime(t: Time) { this.skyTo = SKIES[t]; this.settle = 1; }
+  /** Any hour of the day, 0 to 24. */
+  setHour(h: number) { this.skyTo = skyAt(h); this.settle = 1; }
+  /** The current view as a picture. */
+  photo() { this.renderer.render(this.scene, this.camera); return new Promise<Blob | null>((ok) => this.canvas.toBlob(ok, 'image/jpeg', 0.93)); }
   setData(kind: DataKind) {
     U.uDataKind.value = DATA_KINDS.indexOf(kind);
     if (kind === 'year' || kind === 'levels') U.uRamp.value = vecs(RAMPS[kind].stops);

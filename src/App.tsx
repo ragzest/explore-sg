@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Index, SearchEntry } from './data/schema';
 import { SearchIndex, type Hit } from './data/search';
 import { Engine, HOME, type Layer, type Status } from './engine/Engine';
+import { sunHeight } from './engine/hours';
 import type { DataKind, Mode, Time } from './engine/palette';
 import { Landing, skyNow, type Way } from './landing/Landing';
 import { Logo } from './landing/Logo';
@@ -16,6 +17,7 @@ import type { TravelMode, TravelState } from './travel/types';
 const MODES: [Mode, string][] = [['mini', 'Miniature'], ['real', 'Realistic'], ['data', 'Data']];
 const TIMES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
 const START: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
+const HOURS: Record<Time, number> = { day: 14.5, dusk: 18.4, night: 21 };
 const DATA = `${import.meta.env.BASE_URL}data/`;
 
 /** A shared view goes straight to the map; everyone else gets the title screen. */
@@ -27,10 +29,10 @@ export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), labels = useRef<HTMLDivElement>(null), engine = useRef<Engine | null>(null);
   const [index, setIndex] = useState<Index | null>(null), [ready, setReady] = useState(false), [error, setError] = useState('');
   const [search, setSearch] = useState<SearchIndex | null>(null), searching = useRef(false);
-  const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>(OPENING ? skyNow : 'day'), [kind, setKind] = useState<DataKind>('year');
+  const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>('day'), [hour, setHour] = useState(HOURS.day), [kind, setKind] = useState<DataKind>('year');
   const [layers, setLayers] = useState(START), [pop, setPop] = useState<'' | 'layers' | 'places'>(''), [about, setAbout] = useState(false);
   const [sel, setSel] = useState<Selection | null>(null), [status, setStatus] = useState<Status | null>(null), [hint, setHint] = useState(true);
-  const [landing, setLanding] = useState(OPENING);
+  const [landing, setLanding] = useState(OPENING), [sky, setSky] = useState<Time>(skyNow), picked = useRef(false);
   const [trip, setTrip] = useState<TravelState | null>(null), tripRef = useRef<TravelState | null>(null);
   tripRef.current = trip;
   const selRef = useRef<Selection | null>(null);
@@ -136,7 +138,9 @@ export default function App() {
     const e = engine.current;
     if (!e) return;
     clearTimeout(resting.current);
-    e.setTime(time); e.rest(false);
+    e.rest(false);
+    // The city opens in daylight unless they chose a sky themselves
+    if (picked.current) { setTime(sky); setHour(HOURS[sky]); e.setTime(sky); }
     if (to === 'map') { setMode('mini'); e.setMode('mini'); e.rise(); e.reset(); return; }
     e.flyTo({ x: 2360, y: -8000, dist: 900, polar: 0.75, azimuth: 0.4 }, true);
     start(WAYS.find((m) => m.id === 'bicycle')!, MERLION);
@@ -152,6 +156,11 @@ export default function App() {
     else if (h.tile !== undefined && h.id !== undefined) { e.focusArea(null); void e.selectBuilding(h.tile, h.id, true); }
     else { e.clearSelection(); e.focusArea(null); setSel(null); e.flyTo({ x: h.x, y: h.y, dist: { h: 2600, w: 4200, g: 1500, r: 1300 }[h.kind] ?? 900, polar: 0.95 }); }
   };
+  const pickHour = useCallback((h: number) => {
+    setHour(h); engine.current?.setHour(h);
+    const up = sunHeight(h); setTime(h < 5 || h > 21 || up < -2 ? 'night' : up < 14 ? 'dusk' : 'day');
+  }, []);
+  const leave = useCallback(() => engine.current?.stopTravel(), []);
   const close = () => { engine.current?.clearSelection(); engine.current?.focusArea(null); setSel(null); };
 
   return (<>
@@ -161,7 +170,7 @@ export default function App() {
       <div ref={labels} className="labels" />
 
       <header className="brand"><button aria-label="Explore SG title screen" title="Title screen" onClick={title}><Logo /></button></header>
-      <SearchBar index={search} onOpen={openSearch} onPick={onHit} />
+      {!trip?.mode && <SearchBar index={search} onOpen={openSearch} onPick={onHit} />}
 
       <nav className="panel dock" aria-label="View">
         <div className="seg" role="radiogroup" aria-label="Style">
@@ -169,14 +178,21 @@ export default function App() {
         </div>
         <span className="rule" />
         <div className="seg icons" role="radiogroup" aria-label="Time of day">
-          {TIMES.map(([t, icon, n]) => <button key={t} role="radio" aria-checked={time === t} aria-label={n} title={n} onClick={() => { setTime(t); engine.current?.setTime(t); }}><Icon name={icon} /></button>)}
+          {TIMES.map(([t, icon, n]) => <button key={t} role="radio" aria-checked={time === t} aria-label={n} title={n} onClick={() => { setTime(t); setHour(HOURS[t]); engine.current?.setTime(t); }}><Icon name={icon} /></button>)}
         </div>
         <span className="rule" />
         <button className="tool" aria-expanded={pop === 'places'} aria-label="Neighbourhoods" title="Neighbourhoods" onClick={() => setPop(pop === 'places' ? '' : 'places')}><Icon name="map" /></button>
         <button className="tool" aria-expanded={pop === 'layers'} aria-label="Layers" title="Layers" onClick={() => setPop(pop === 'layers' ? '' : 'layers')}><Icon name="layers" /></button>
       </nav>
-      {ready && <TravelSwitch current={trip?.mode ?? ''} busy={!!trip?.loading} start={start} />}
-      {trip?.mode && engine.current && <TravelHud state={trip} engine={engine.current} />}
+      {ready && !trip?.paused && <TravelSwitch current={trip?.mode ?? ''} busy={!!trip?.loading} start={start} />}
+      {trip?.mode && engine.current && (
+        <TravelHud state={trip} engine={engine.current} hour={hour} setHour={pickHour} start={start} leave={leave}>
+          <div className="goto"><b>Take me to</b><SearchBar index={search} onOpen={openSearch} onPick={(h) => { engine.current?.travel.setMenu(false); onHit(h); }} /></div>
+          <div className="looks" role="radiogroup" aria-label="Style"><b>Style</b>
+            {MODES.map(([m, n]) => <button key={m} role="radio" aria-checked={mode === m} onClick={() => { setMode(m); engine.current?.setMode(m); }}>{n}</button>)}
+          </div>
+        </TravelHud>
+      )}
       {pop === 'layers' && <LayersPanel on={layers} toggle={(l) => { const on = !layers[l]; setLayers({ ...layers, [l]: on }); engine.current?.setLayer(l, on); }} />}
       {pop === 'places' && index && <PlacesPanel index={index} pick={(i) => { goArea(index, i); setHint(false); if (innerWidth < 720) setPop(''); }} />}
       {mode === 'data' && !pop && <DataLegend kind={kind} setKind={(k) => { setKind(k); engine.current?.setData(k); }} />}
@@ -203,6 +219,6 @@ export default function App() {
       {about && index && <About index={index} close={() => setAbout(false)} />}
       {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
     </main>
-    {landing && <Landing ready={ready} failed={!!error} time={time} setTime={setTime} onEnter={enter} onGone={gone} />}
+    {landing && <Landing ready={ready} failed={!!error} time={sky} setTime={(t) => { picked.current = true; setSky(t); }} onEnter={enter} onGone={gone} />}
   </>);
 }

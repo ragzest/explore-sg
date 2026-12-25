@@ -19,6 +19,8 @@ export interface Body {
   steer: number;
   /** Seconds to reach full steering. */
   steerTime: number;
+  /** Top speed while holding Shift, as a multiple of maxSpeed. */
+  sprint?: number;
   /** Radians of lean per m/s² sideways. Positive leans into the bend (bicycle), negative rolls out (car). */
   lean: number;
 }
@@ -111,6 +113,8 @@ export interface Context {
   url(path: string): string;
   /** Drawn ground height at a point. */
   ground(x: number, y: number): number;
+  /** Drawn height of a flyover above that ground, for a road running along (dx, dy). See Decks.at. */
+  deck(x: number, y: number, dx: number, dy: number, level: number): number;
 }
 
 export interface TravelMode {
@@ -133,5 +137,7 @@ export interface TravelState {
   mode: string; view: View; speed: number;
   name?: string; limit?: number; limitGuess?: boolean; warning?: string; note?: string;
   route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean };
-  loading: boolean; sound: boolean;
+  loading: boolean; sound: boolean; paused: boolean;
+  /** Nearest other street, and the planning area. */
+  cross?: string; area?: string;
 }
