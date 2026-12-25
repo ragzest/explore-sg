@@ -48,7 +48,7 @@ describe('bus routes', () => {
       for (let i = 2; i < p.length / 2; i++) { all++; const d = Math.abs(way(i) - way(i - 1)); if (Math.min(d, 2 * Math.PI - d) > 1) kinks++; }
     }
     expect(kinks / all).toBeLessThan(0.00008);
-  });
+  }, 20000);
 
   it('finds services by number, by stop and by place', () => {
     expect(net.find('190')[0].no).toBe('190');

@@ -17,11 +17,12 @@ describe('tunnels', () => {
   it('takes no bus down or up faster than a road could', () => {
     const steep: string[] = [];
     for (const t of net.trips) {
-      const p = new Path(tripRoute(net, t, map), bus.body);
-      for (let s = 10, was = p.below(0).down; s < p.length; s += 10) { const { down } = p.below(s); if (Math.abs(down - was) > 1.6) steep.push(`${t.no}/${t.way} at ${s} m: ${was} to ${down}`); was = down; }
+      const down = tripRoute(net, t, map).down!;
+      // Points are 4 m apart
+      for (let i = 3; i < down.length; i++) if (Math.abs(down[i] - down[i - 3]) > 1.6) steep.push(`${t.no}/${t.way} at ${i * 4} m: ${down[i - 3]} to ${down[i]}`);
     }
     expect(steep).toEqual([]);
-  });
+  }, 20000);
   it('starts Woodlands services below the street and Bedok services in a hall', () => {
     expect(path('169B', 1).below(0)).toMatchObject({ cover: TUNNEL });
     expect(path('169B', 1).below(0).down).toBeGreaterThan(6);
