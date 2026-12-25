@@ -467,6 +467,11 @@ def cast_files():
 def main(only):
     kept = lambda n: pickle.loads((WORK / f"{n}.pickle").read_bytes()) if (WORK / f"{n}.pickle").exists() else None
     d = (kept("walk") if only and "walk" not in only else None) or walk()
+    # Singapore only: the map runs on into Johor and Batam
+    zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(60) for a in json.loads((OUT / "index.json").read_text())["areas"]])
+    shapely.prepare(zone)
+    home = shapely.intersects(zone, d["line"])
+    d = {k: d[k][home] if k in ("line", "kind", "group", "phase", "room", "busy") else d[k] for k in d}
     c = (kept("cast") if only and "cast" not in only else None) or cast_files()
     is_cross = np.isin(d["kind"], (SIGNAL, ZEBRA, PLAIN)) & (shapely.length(d["line"]) > 2)
     g = d["line"][is_cross]

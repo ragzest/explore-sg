@@ -49,20 +49,24 @@ function body(uniforms: Record<string, THREE.IUniform>) {
 }
 /** The same bodies laid flat on the ground, away from the sun. The city's own shadow map is redrawn too seldom for people. */
 function shade(uniforms: Record<string, THREE.IUniform>) {
-  const m = patch(new THREE.MeshLambertMaterial({ transparent: true, depthFunc: THREE.LessDepth, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), 'people-shade', {
+  const m = patch(new THREE.MeshLambertMaterial({ transparent: true, depthFunc: THREE.LessDepth, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 }), 'people-shade', {
     vertPars: 'attribute float aOrder; uniform vec3 uSunDir; varying float vFar;',
     vert: /* glsl */ `vec4 wA = who(0), wB = who(1);
-      vec4 w = batchingMatrix * posed(wA, wB) * vec4(position, 1.), foot = batchingMatrix[3];
-      float high = max(0., w.y - foot.y);
-      vFar = clamp(high / 1.8, 0., 1.);
-      w.xz -= uSunDir.xz / max(uSunDir.y, .22) * high;
-      w.y = foot.y + (terra(w.xz).x - terra(foot.xz).x) * uLift + .035;
-      transformed = (inverse(batchingMatrix) * w).xyz;`,
-    // Every triangle lies a hair behind the ones drawn before it, so where shadows overlap only one of them counts
-    vertEnd: 'gl_Position.z -= max(0., 40. - getIndirectIndex(gl_DrawID) - aOrder) * 6e-5 * gl_Position.w;',
+      vec3 foot = batchingMatrix[3].xyz, land = terra(foot.xz), rel = mat3(batchingMatrix) * (posed(wA, wB) * vec4(position, 1.)).xyz;
+      float high = max(0., rel.y);
+      rel.xz -= uSunDir.xz / max(uSunDir.y, .22) * high;
+      // Paler away from the feet, by place and not by height, so parts of the body that fall on the same spot agree
+      vFar = length(rel.xz) / (1.8 * length(uSunDir.xz) / max(uSunDir.y, .22) + .4);
+      // On the slope under the feet, as one exact plane
+      rel.y = dot(land.yz, rel.xz) * uLift + .035;
+      transformed = inverse(mat3(batchingMatrix)) * rel;`,
+    // Every triangle lies a hair behind the ones drawn before it, so where shadows overlap only one of them counts. For that the
+    // plane has to be exact to a few micrometres, which numbers as large as the city's coordinates are not
+    vertEnd: /* glsl */ `mvPosition = viewMatrix * vec4(foot, 1.) + vec4(mat3(viewMatrix) * rel, 0.); gl_Position = projectionMatrix * mvPosition;
+      gl_Position.z -= max(0., 40. - float(gl_DrawID) - aOrder) * 3.2e-5 * gl_Position.w;`,
     fragPars: 'varying float vFar; uniform float uNight;',
     // Gone where a building already shades the ground
-    fragEnd: 'diffuseColor.a = (.5 - .16 * vFar) * (1. - uNight) * getShadowMask(); outgoingLight = vec3(.01, .015, .03);',
+    fragEnd: 'diffuseColor.a = (.5 - .16 * min(vFar, 1.)) * (1. - uNight) * getShadowMask(); outgoingLight = vec3(.01, .015, .03);',
   });
   const own = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (s, r) => { own(s, r); Object.assign(s.uniforms, uniforms); s.vertexShader = s.vertexShader.replace(AFTER, `${AFTER}\n${POSE}`).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);'); s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>'); };
