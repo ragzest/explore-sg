@@ -77,8 +77,8 @@ export function laneLine({ xy, width, at, lane }: BusPath, step = 4) {
     const t = Math.max(0, Math.min(1, (s - lane.at[k]) / (lane.at[k + 1] - lane.at[k] || 1))), o = lane.left[k] + (lane.left[k + 1] - lane.left[k]) * t;
     if (!Number.isNaN(o)) left[i] = o;
   }
-  // A change of lane takes about 60 m
-  const X = smooth(x, 1), Y = smooth(y, 1), L = smooth(smooth(left, 4), 4), points = new Float64Array(n * 2);
+  // A change of lane takes about 60 m. lanes.bin has that already, and its moves past a wall must stay
+  const r = lane ? 1 : 4, X = smooth(x, 1), Y = smooth(y, 1), L = smooth(smooth(left, r), r), points = new Float64Array(n * 2);
   for (let i = 0; i < n; i++) {
     const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = X[b] - X[a], dy = Y[b] - Y[a], l = Math.hypot(dx, dy) || 1;
     points[i * 2] = X[i] - (dy / l) * L[i]; points[i * 2 + 1] = Y[i] + (dx / l) * L[i];

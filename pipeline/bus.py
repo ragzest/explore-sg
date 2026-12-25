@@ -80,6 +80,15 @@ def level(r, at):
     return max(up, any("is_bridge" in f["values"] and here(f) for f in r["road_flags"] or []), 0)
 
 
+def heights(r, a, b, total, forward):
+    """The levels between the parts `a` and `b` of a road, as (metres from the start of the stretch, level from there on)."""
+    marks = [x["between"] for x in (r.get("level_rules") or []) + [f for f in r["road_flags"] or [] if "is_bridge" in f["values"]] if x["between"]]
+    cut = sorted({a, b, *(v for m in marks for v in m if a < v < b)})
+    parts = [(p, q, level(r, (p + q) / 2)) for p, q in zip(cut, cut[1:]) if (q - p) * total > .05]
+    parts = [((p - a) * total, v) for p, _, v in parts] if forward else [((b - q) * total, v) for _, q, v in parts[::-1]]
+    return [(0. if k == 0 else at, v) for k, (at, v) in enumerate(parts) if k == 0 or v != parts[k - 1][1]]
+
+
 class Roads:
     """Directed graph whose nodes are stretches of road between junctions, so turn bans fit on the links."""
 
@@ -107,7 +116,7 @@ class Roads:
                     self.cost.append((b - a) * total * FEEL[r["class"]] * limit)
                     self.width.append(ROADS.get(r["class"], (0, 6))[1])
                     self.seg.append(r["id"]); self.fwd.append(forward)
-                    self.level.append(level(r, (a + b) / 2))
+                    self.level.append(heights(r, a, b, total, forward))
                     self.name.append(name_of(r.get("names")) or "")
                     self.end.append(cb if forward else ca)
                     self.out[ca if forward else cb].append(i)
@@ -211,13 +220,16 @@ class Roads:
         return round(b.x, 1), round(b.y, 1), round(math.atan2(c.x - a.x, c.y - a.y), 2), self.width[i] / 2
 
     def trace(self, path, a, b):
-        """Points with (road width, name, level) from `a` metres into the first stretch to `b` metres into the last."""
+        """Points with (road width, name, level) from `a` metres into the first stretch to `b` metres into the last. Where the level changes there are two points in one place."""
         pts, wid = [], []
         for k, i in enumerate(path):
             lo, hi = a if k == 0 else 0, b if k == len(path) - 1 else self.len[i]
-            c = np.asarray(shapely.ops.substring(self.shape[i], lo, hi).coords)
-            pts.append(c)
-            wid += [(self.width[i], self.name[i], self.level[i])] * len(c)
+            ends = [at for at, _ in self.level[i][1:]] + [math.inf]
+            for (at, up), end in zip(self.level[i], ends):
+                if max(lo, at) < min(hi, end) or len(ends) == 1:
+                    c = np.asarray(shapely.ops.substring(self.shape[i], max(lo, at), min(hi, end)).coords)
+                    pts.append(c)
+                    wid += [(self.width[i], self.name[i], up)] * len(c)
         return np.concatenate(pts), wid
 
 
@@ -364,19 +376,31 @@ def main():
 
 
 def pack_shapes(shapes):
-    """Each leg as a start point and small steps, thinned to a hand's width of the road's centre line."""
+    """Each leg as a start point and small steps, thinned to a hand's width of the road's centre line.
+
+    The width and level of a point are those of the road that leads to it, so a bridge of two points is a bridge.
+    """
     start, step, count, width, road, height, names = [], [], [], [], [], [], {"": 0}
     for pts, wid in shapes:
-        at = {tuple(p): w for p, w in zip(pts.tolist(), wid)}
-        line = np.asarray(shapely.LineString(pts).simplify(0.4).coords)
+        line, kind = [], []
+        turn = [0, *(k for k in range(1, len(wid)) if wid[k][2] != wid[k - 1][2]), len(wid)]
+        for a, b in zip(turn, turn[1:]):        # thinned apart, to keep both ends of a bridge
+            at = {}
+            for p, w in zip(pts[a:b].tolist(), wid[a:b]):
+                at.setdefault(tuple(p), w)
+            thin = shapely.LineString(pts[a:b]).simplify(0.4).coords if b - a > 1 else pts[a:b].tolist()
+            line += thin[:] if not line else [p for k, p in enumerate(thin) if k or math.dist(p, line[-1]) > .3]
+            kind += [at[tuple(p)] for p in line[len(kind):]]
+        line = np.array(line)
         q = np.rint(line / SCALE).astype(int)
         keep = np.r_[True, (np.diff(q, axis=0) != 0).any(1)]
-        q, line = q[keep], line[keep]
+        q = q[keep]
         start.append(q[0])
         step.append(np.diff(q, axis=0))
         count.append(len(q))
-        for q in line.tolist():
-            w, name, up = at[tuple(q)]
+        for (w, name, up), kept in zip(kind, keep):
+            if not kept:
+                continue
             height.append(up)
             width.append(round(w * 10))
             road.append(names.setdefault(name, len(names)))

@@ -134,18 +134,33 @@ def lanes():
 
 @cache
 def buses():
-    """Each piece of road that a bus route follows at street level, once. Not in the tunnels and halls of the tunnels part."""
+    """The line that a bus drives at street level, in pieces of about 4 m. As `laneLine` in src/travel/busroute.ts does. Not in the tunnels and halls of the tunnels part."""
     s = unpack((PUBLIC / "bus" / "bus.bin").read_bytes())[1]
-    n = s["leg_n"].astype(int)
-    first = np.cumsum(n) - n
-    step = np.zeros((n.sum(), 2), int)
-    step[np.setdiff1d(np.arange(len(step)), first)] = s["leg_step"].reshape(-1, 2)
-    xy = np.cumsum(step, 0)
-    xy = (xy - np.repeat(xy[first], n, 0) + np.repeat(s["leg_start"].reshape(-1, 2).astype(int), n, 0)) / 4
-    joined = np.ones(len(xy), bool)
-    joined[first] = False
-    k = np.flatnonzero(joined & (s["leg_level"] == 0) & (np.r_[0, s["leg_level"][:-1]] == 0))
-    line = shapely.linestrings(np.unique(np.concatenate([xy[k - 1], xy[k]], 1), axis=0).reshape(-1, 2, 2))
+    lanes = unpack((PUBLIC / "bus" / "lanes.bin").read_bytes())[1]
+    ends, last = np.cumsum(s["leg_n"].astype(int)), np.cumsum(lanes["o_n"].astype(int))
+    step, side = s["leg_step"].reshape(-1, 2).astype(int), (lanes["o_off"].astype(float) - 128) / 10
+    mean = lambda v: np.r_[v[:1], (v[:-2] + v[1:-1] + v[2:]) / 3, v[-1:]]
+    got = []
+    for k, (n, at) in enumerate(zip(s["leg_n"].astype(int), ends)):
+        # Steps are stored one fewer than points, so each earlier leg shifts them by one
+        xy = (s["leg_start"][k * 2:k * 2 + 2] + np.r_[np.zeros((1, 2), int), step[at - n - k:at - k - 1]].cumsum(0)) / 4
+        along = np.r_[0, np.hypot(*np.diff(xy, axis=0).T).cumsum()]
+        if along[-1] < 12:
+            continue
+        t = np.linspace(0, along[-1], int(np.ceil(along[-1] / 4)) + 1)
+        p = np.column_stack([mean(np.interp(t, along, xy[:, i])) for i in (0, 1)])
+        off = side[last[k] - lanes["o_n"][k]:last[k]]
+        off = mean(mean(np.interp(t, np.arange(len(off)) * 8, off)))
+        way = np.gradient(p, axis=0)
+        way /= np.maximum(np.hypot(*way.T), 1e-9)[:, None]
+        p += np.column_stack([-way[:, 1], way[:, 0]]) * off[:, None]
+        low = s["leg_level"][at - n:at][np.minimum(np.searchsorted(along, t), n - 1)] == 0
+        got.append(np.column_stack([p[:-1], p[1:]])[low[1:] & low[:-1]])
+    # Legs share most of their roads: one piece for each 4 m and heading
+    got = np.concatenate(got)
+    turn = np.round(np.arctan2(got[:, 2] - got[:, 0], got[:, 3] - got[:, 1]) / np.pi * 4) % 8
+    _, one = np.unique(np.column_stack([np.floor((got[:, :2] + got[:, 2:]) / 8), turn]), axis=0, return_index=True)
+    line = shapely.linestrings(got[one].reshape(-1, 2, 2))
     s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
     below = shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, s["l_n"].astype(int)), s["l_half"] / 10 + 2, quad_segs=2)
     i, j = STRtree(below).query(line, predicate="intersects")
