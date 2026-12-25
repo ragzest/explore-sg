@@ -4,6 +4,7 @@ import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
 import { manifests, Parts } from '../city/City';
 import { Decks } from './decks';
+import { solids } from '../travel/solids';
 import { Estates } from './estate-mesh';
 import { fittingMeshes, showFittings } from './fittings-mesh';
 import { buildingDepth, buildingMaterial } from './facades';
@@ -184,7 +185,7 @@ export class Engine {
       loadContainer(this.url('decks.bin')).then((s) => new Decks(s)),
     ]);
     if (this.disposed) return;
-    this.terrain = land; this.decks = decks;
+    this.terrain = land; this.decks = decks; solids.add(decks.piers());
     const heights = new THREE.DataTexture(land.texels(THREE.DataUtils.toHalfFloat), land.w, land.h, THREE.RGBAFormat, THREE.HalfFloatType);
     heights.minFilter = heights.magFilter = THREE.LinearFilter; heights.needsUpdate = true;
     U.uTerrain.value = heights; U.uTerrainBox.value.set(land.x0, land.y1, land.step, 0);

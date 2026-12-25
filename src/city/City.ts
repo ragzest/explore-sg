@@ -3,6 +3,7 @@ import { loadContainer } from '../data/container';
 import type { Index, Sections } from '../data/schema';
 import { U } from '../engine/materials';
 import { TILE, unpack, wanted } from './blocks';
+import { solids, type Solid } from '../travel/solids';
 import type { Context, Pose } from '../travel/types';
 import type { City, Manifest, Open, Part, Spot, Stock } from './types';
 
@@ -10,7 +11,9 @@ import type { City, Manifest, Open, Part, Spot, Stock } from './types';
 const CODE = import.meta.glob<{ default: Open }>('./*/index.ts');
 const REACH = [900];
 
-interface Block { object: THREE.Object3D | null; lod: number }
+interface Block { object: THREE.Object3D | null; lod: number; clear?(): void }
+/** Registers what is solid in an object, so that nobody rides through it. */
+const harden = (o: THREE.Object3D) => { const all: Solid[] = []; o.traverse((c) => { if (c.userData.solids) all.push(...c.userData.solids); }); return all.length ? solids.add(all) : undefined; };
 interface Live { m: Manifest; on: boolean; root: THREE.Group; part?: Part; failed?: boolean; has: Set<string>; tiles: Map<string, Promise<{ s: Sections; blocks: Map<string, Spot[]> }>>; blocks: Map<string, Block>; busy: Set<string>; settled: boolean }
 interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void; ready(o: THREE.Object3D): Promise<void> }
 
@@ -54,7 +57,7 @@ export class Parts {
       if (part.root) await h.ready(part.root);
       if (this.dead) return;
       l.part = part;
-      if (part.root) l.root.add(part.root);
+      if (part.root) { l.root.add(part.root); harden(part.root); }
       this.next = 0; h.redraw();
     } catch (e) { this.fail(l, e); }
   }
@@ -80,6 +83,7 @@ export class Parts {
   }
   private drop(l: Live, k: string) {
     const o = l.blocks.get(k)?.object;
+    l.blocks.get(k)?.clear?.();
     l.blocks.delete(k);
     if (!o) return;
     l.root.remove(o);
@@ -97,7 +101,7 @@ export class Parts {
       if (object) await this.h.ready(object);
       if (this.dead) return;
       this.drop(l, k);
-      l.blocks.set(k, { object, lod });
+      l.blocks.set(k, { object, lod, clear: object ? harden(object) : undefined });
       if (object) { l.root.add(object); this.h.redraw(); }
     } catch (e) { this.fail(l, e); }
     finally { l.busy.delete(k); }
@@ -109,6 +113,8 @@ export class Parts {
     this.facing = Math.atan2(this.look.x, -this.look.z);
     if (lift !== this.lift) { this.lift = lift; for (const [o, [x, y]] of this.standing) o.position.y = this.h.ground(x, y); }
     U.uEye.value.copy(eye);
+    const me = this.h.rider();
+    if (me) solids.refresh(me.x, me.y); else { const f = this.h.focus(); if (f.distance < 900) solids.refresh(f.x, f.y, 330); else solids.movers.length = 0; }
     for (const l of this.list) if (l.on && !l.failed && l.part?.tick) try { l.part.tick(dt, U.uTime.value); } catch (e) { this.fail(l, e); }
     if (now < this.next) return;
     this.next = now + 200;
