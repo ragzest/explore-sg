@@ -17,7 +17,7 @@ import shapely.geometry
 from rasterio.transform import from_origin
 
 from build import build_land, load, name_of, project
-from config import BOAT_ANCHORAGES, BOAT_AREAS, BOAT_PLACES, BOAT_PROHIBITED, BOAT_ROUTES, BOAT_SHIPS, OUT, RAW
+from config import BOAT_ANCHORAGES, BOAT_AREAS, BOAT_PLACES, BOAT_PROHIBITED, BOAT_ROUTES, BOAT_SHIPS, OUT, RAW, ROOT
 from container import pack, unpack
 
 STEP = 0.5          # metres per unit of stored clearance
@@ -40,6 +40,15 @@ def union(g):
     return shapely.union_all(shapely.make_valid(np.asarray(g, object)))
 
 
+def moored():
+    """Outlines that a city part draws on the water and wants boats to stay clear of: yachts, solar farms, ships at berth."""
+    out = []
+    for path in sorted((ROOT / "public" / "city").glob("*/keep.bin")):
+        _, s = unpack(path.read_bytes())
+        out += [shapely.Polygon(q) for q in np.split(s["k_xy"].reshape(-1, 2) / 10, np.cumsum(s["k_n"].astype(int))[:-1])]
+    return out
+
+
 class Sources:
     def __init__(self):
         self.land, self.abroad, _, _, land_t, land_g = build_land()
@@ -56,7 +65,7 @@ class Sources:
         for c, q in zip(t["class"].to_pylist(), g):
             if c in ("pier", "breakwater", "dam", "weir"):
                 built.append(q if q.geom_type.endswith("Polygon") else q.buffer({"pier": 2, "weir": 2}.get(c, 5)))
-        self.built = union(built)
+        self.built = union(built + moored())
         self.named = []      # smallest last, so a bay wins over the strait it opens into
         for r, q in zip(rows, water_g):
             n = name_of(r["names"])
