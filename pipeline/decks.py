@@ -1,4 +1,4 @@
-"""Flyovers, viaducts and road bridges. Usage, after terrain.py: python pipeline/decks.py
+"""Flyovers, viaducts and road bridges. Usage, after waters.py and terrain.py: python pipeline/decks.py
 
 Nobody publishes deck heights, so they are worked out: a road that crosses above another must clear it, a long
 viaduct stays up between its ends, and the approaches come down at the steepest grade LTA roads normally use.
@@ -16,8 +16,10 @@ from shapely.strtree import STRtree
 from config import OUT, TERRAIN_BOX
 from container import pack, unpack
 from roads import geojson, pieces
+from waters import published
 
 CLEAR_ROAD, CLEAR_PATH = 6.2, 3.6   # metres from one road surface to the next, and over a footpath
+CLEAR_RIVER, CLEAR_SEA = 6.2, 10      # over water that boats use: a bumboat's canopy, a ferry's wheelhouse
 GRADE_DECK, GRADE_RAMP = 0.055, 0.08
 STEP = 10
 # Published heights, where a bridge is far above the usual clearance: metres above the ground or sea
@@ -139,6 +141,11 @@ def raised():
         for n in chain:
             if n in bridge:
                 need[n] = max(need[n], min(CLEAR_ROAD * storey(p), 0.4 + GRADE_DECK * max(0, inland.get(n, 60) - 20)))
+    # Boats need to pass too
+    span = np.array(sorted(bridge))
+    for area, g in published().items():
+        for n in span[g.at(where[span]) > 0].tolist():
+            need[n] = max(need[n], CLEAR_SEA if area == "sea" else CLEAR_RIVER)
     # What passes underneath
     tree = STRtree(np.array([p["geom"] for p in ps], object))
     q, hit = tree.query(np.array([p["geom"] for p, _ in deck], object), predicate="intersects")

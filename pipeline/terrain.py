@@ -1,4 +1,4 @@
-"""Bare-earth terrain for the scene. Usage, after build.py: python pipeline/terrain.py
+"""Bare-earth terrain for the scene. Usage, after build.py and waters.py: python pipeline/terrain.py
 
 Official 20 m contours fix the shape of the hills. Between them, and on low ground where there are
 none, the Copernicus 30 m surface model fills in, trusted only where no building or forest covers it.
@@ -17,11 +17,13 @@ from rasterio.warp import Resampling, reproject
 from build import TO_SG
 from config import CANOPY_M, CRS_SG, ORIGIN_E, ORIGIN_N, OUT, RAW, TERRAIN_BOX, TERRAIN_M, TILE_M
 from container import pack, unpack
+from waters import published
 
 X0, Y0, X1, Y1 = TERRAIN_BOX
 W, H = (X1 - X0) // TERRAIN_M + 1, (Y1 - Y0) // TERRAIN_M + 1   # nodes; row 0 is the north edge
 FINE = 15   # raster cell used for masks
 LAND, FOREST, WATER = 0, 3, 5
+RIVER_M = .5   # drawn level of the Marina Reservoir waterways
 
 
 def contours():
@@ -159,8 +161,22 @@ def clip_to_bands(h, land, lines):
     return out
 
 
-def settle(h, tol=1.0, step=4):
-    """Make nearly flat blocks exactly bilinear, so the browser can draw each as one cell with no cracks."""
+def rivers():
+    """Nodes round the navigable Marina Reservoir waterways. They are one still sheet of water behind a barrage, but the
+    surface model sees the towers and trees beside them, and at 60 m it cannot tell the two apart."""
+    g = published()["marina"]
+    r, c = np.nonzero(g.m > 0)
+    j, i = ((g.x0 + c * g.cell - X0) // TERRAIN_M).astype(int), ((Y1 - g.y1 + r * g.cell) // TERRAIN_M).astype(int)
+    out = np.zeros((H, W), bool)
+    for di in (0, 1):
+        for dj in (0, 1):
+            out[i + di, j + dj] = True    # all four corners of every wet cell, so the cell is level
+    return out
+
+
+def settle(h, exact, tol=1.0, step=4):
+    """Make nearly flat blocks exactly bilinear, so the browser can draw each as one cell with no cracks. `exact` nodes keep
+    their height."""
     out = h.copy()
     f = np.linspace(0, 1, step + 1)
     flat = np.zeros(((H - 1) // step, (W - 1) // step), "u1")
@@ -170,7 +186,7 @@ def settle(h, tol=1.0, step=4):
             b = h[y:y + step + 1, x:x + step + 1]
             fit = (b[0, 0] * np.outer(1 - f, 1 - f) + b[0, -1] * np.outer(1 - f, f)
                    + b[-1, 0] * np.outer(f, 1 - f) + b[-1, -1] * np.outer(f, f))
-            if np.abs(fit - b).max() <= tol:
+            if np.abs(fit - b).max() <= (.04 if exact[y:y + step + 1, x:x + step + 1].any() else tol):
                 flat[i, j] = 1
                 out[y:y + step + 1, x:x + step + 1] = fit
     return out, flat
@@ -200,6 +216,8 @@ def main():
         lo, mid, hi = np.percentile(dsm[m], [10, 50, 90])
         prior[m] = mid if hi - lo < 4 else dsm[m]
         weight[m] = 20
+    level = rivers() & land
+    prior[level], weight[level] = RIVER_M, 20
     lines = contours()
     h = clip_to_bands(solve(land, prior, weight, lines), land, lines)
     for i in np.unique(lake[lake > 0]):
@@ -208,7 +226,8 @@ def main():
         if hi - lo < 4:
             h[m & land] = mid
     h = np.where(land, np.maximum(h, .5), 0)
-    h, flat = settle(h)
+    h[level] = RIVER_M
+    h, flat = settle(h, level)
     dm = np.rint(h * 10).astype(int)
     (OUT / "terrain.bin").write_bytes(pack({
         "grid": ("i4", [X0, Y1, TERRAIN_M, W, H]),
