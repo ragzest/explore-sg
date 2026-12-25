@@ -23,7 +23,7 @@ from roads import pieces, project, ranges
 URA = "d_e8bf3cff62f97300817d1fdcce382584"      # Master Plan rail lines, with URA's note of what is above ground
 STEP = 10
 RAIL_UP = {"subway": 9.5, "monorail": 8.5}     # rail above the ground on a plain viaduct, metres
-STATION_UP = {"subway": 11.5, "monorail": 9.0}
+STATION_UP = {"subway": 11.5, "monorail": 10.5}
 GRADE = {"subway": .032, "monorail": .055}
 CLEAR_ROAD = 7.2                               # from a road surface to the rail above it, slab included
 CLEAR_TRAIN = 6.4                              # from the rail to the surface of a road or track above it
