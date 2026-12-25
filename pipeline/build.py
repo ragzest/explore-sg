@@ -336,10 +336,24 @@ def satellite_heights(geoms):
     return out
 
 
+def below_ground(rows, geoms, others):
+    """Which outlines are basements. OSM gives them a level below zero, but also gives one to stations, shops and blocks that
+    plainly stand in the open. So a level counts only under another building, or where the satellite sees none."""
+    flagged = np.array([(r["level"] or 0) < 0 for r in rows])
+    out = np.array([bool(r["is_underground"]) for r in rows])
+    above = np.concatenate([geoms[~flagged], others])
+    tree, at = STRtree(above), np.flatnonzero(flagged)
+    seen = satellite_heights(geoms[at])
+    for i, h in zip(at, seen):
+        cover = shapely.union_all(shapely.intersection(above[tree.query(geoms[i], predicate="intersects")], geoms[i])).area
+        out[i] |= cover > .5 * geoms[i].area or (h < H.MIN_HEIGHT_M and (rows[i]["num_floors"] or 0) < 2)
+    return out
+
+
 def build_buildings(land, landuse):
     t, g = load("building", ["id", "names", "sources", "height", "num_floors", "class", "subtype", "facade_color",
                              "facade_material", "roof_shape", "roof_height", "roof_color", "roof_material",
-                             "is_underground", "has_parts", "geometry"])
+                             "is_underground", "level", "has_parts", "geometry"])
     prepared = land.buffer(60)
     shapely.prepare(prepared)
     cen = shapely.centroid(g)
@@ -355,8 +369,12 @@ def build_buildings(land, landuse):
     osm = np.array([r["sources"][0]["dataset"] == "OpenStreetMap" for r in rows])
     ref = [(r["sources"][0]["record_id"] or "").split("@")[0] if o else None for r, o in zip(rows, osm)]
 
-    keep = (area > 12) & np.array([not r["is_underground"] for r in rows])
+    blocks = official_blocks()
+    bg = np.array([r["geom"] for r in blocks], object)
+    below = below_ground(rows, g, bg)
+    keep = (area > 12) & ~below
     report["buildings_tiny_or_underground"] = int((~keep).sum())
+    report["buildings_below_ground"] = int(below.sum())
     # Machine-detected outlines that repeat an OSM building
     tree = STRtree(g[osm])
     q, hit = tree.query(g[~osm], predicate="intersects")
@@ -369,8 +387,6 @@ def build_buildings(land, landuse):
     keep &= ~dup
 
     # ---- HDB: official footprints replace whatever was mapped underneath
-    blocks = official_blocks()
-    bg = np.array([r["geom"] for r in blocks], object)
     q, hit = STRtree(g).query(bg, predicate="intersects")
     ok = keep[hit]
     q, hit = q[ok], hit[ok]
@@ -437,10 +453,10 @@ def build_buildings(land, landuse):
     need &= seen < H.MIN_HEIGHT_M
     near = neighbour_levels(xy, cats, np.where(keep, known, 0), need)
     parts, pg = load("building_part", ["building_id", "height", "min_height", "num_floors",
-                                       "min_floor", "is_underground", "roof_shape", "roof_height", "roof_color", "geometry"])
+                                       "min_floor", "is_underground", "level", "roof_shape", "roof_height", "roof_color", "geometry"])
     by_parent = collections.defaultdict(list)
     for r, p in zip(parts.to_pylist(), pg):
-        if not r["is_underground"] and (r["height"] or r["num_floors"]):
+        if not r["is_underground"] and (r["level"] or 0) >= 0 and (r["height"] or r["num_floors"]):
             by_parent[r["building_id"]].append((r, p))
 
     # Walls shared with a neighbour separate terraces and shophouses from detached houses

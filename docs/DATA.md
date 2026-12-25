@@ -85,6 +85,10 @@ Condominiums, offices, hotels, malls and factories each have five wall designs, 
 
 Public roads that run through a building are left open: the building starts 5.5 m above them.
 
+HDB Property Information also gives each block its homes by type (one-room to executive). The commonest type (`b_flat`) and homes per floor (`b_floor`) travel with the block and steer its facade.
+
+OSM marks basements with a level below zero, but also gives one to stations, shops and blocks that stand in the open. The pipeline drops such an outline only under another building, or where the satellite sees no building and OSM does not count two storeys: 65 outlines.
+
 ## Navigable water
 
 `pipeline/waters.py` decides where a boat may go. It does not use every water polygon. A spot counts only if all of these hold:
