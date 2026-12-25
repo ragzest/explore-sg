@@ -1,0 +1,115 @@
+import * as THREE from 'three';
+import { built, type Uv } from './build';
+
+/**
+ * One picture sheet and one material for petrol stations, chargers, walkways and street furniture. All of it is drawn here:
+ * no logos, no real advertisements, and made-up goods and notices.
+ */
+const S = 1024;
+/** Left, top, right, bottom in pixels. The bottom left corner of the sheet stays white, for plain colours. */
+const cell = (l: number, t: number, r: number, b: number): Uv => [(l + 1.5) / S, 1 - (b - 1.5) / S, (r - 1.5) / S, 1 - (t + 1.5) / S];
+export const PLAIN: Uv = [0.001, 0.001, 0.001, 0.001];
+export const CELL = {
+  brand: (i: number) => cell(0, i * 64, 256, i * 64 + 64),
+  fuels: cell(256, 0, 512, 384), pump: cell(512, 0, 704, 384), vending: cell(704, 0, 896, 384),
+  recycle: cell(896, 0, 1024, 128), ev: cell(896, 128, 1024, 256), screen: cell(896, 256, 1024, 320), letters: cell(896, 320, 1024, 384),
+  shop: cell(0, 384, 1024, 640), map: cell(0, 640, 256, 832), notices: cell(256, 640, 512, 832), lift: cell(512, 640, 640, 896),
+  leaves: cell(640, 640, 896, 768), blooms: cell(640, 768, 896, 896), roof: cell(896, 640, 1024, 896),
+  floor: cell(0, 832, 512, 960), timber: cell(512, 896, 1024, 960),
+};
+/** Name, fascia, stripe, lettering, pump. In the order of BRANDS in pipeline/city/petrol.py. Plain names, no logos. */
+export const BRANDS = [
+  ['Shell', '#f6c800', '#d8201c', '#d8201c', '#f6c800'],
+  ['Esso', '#f4f5f6', '#1447a4', '#d6202a', '#1447a4'],
+  ['Caltex', '#0b7f86', '#e23b32', '#ffffff', '#0b7f86'],
+  ['SPC', '#f4f5f6', '#d7261e', '#1d4f9f', '#d7261e'],
+  ['Sinopec', '#d9261c', '#f4f5f6', '#ffffff', '#d9261c'],
+  ['Cnergy', '#1f8f4e', '#f4f5f6', '#ffffff', '#1f8f4e'],
+] as const;
+const GOODS = ['#d8402f', '#e9b430', '#3c8a4e', '#2f6fb0', '#e7e3d6', '#8d3f7c', '#e07b2c', '#5fb3c4'];
+
+function draw() {
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const x = c.getContext('2d')!, font = '"Bricolage Grotesque Variable", Arial, sans-serif';
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
+  const box = (col: string, l: number, t: number, w: number, h: number) => { x.fillStyle = col; x.fillRect(l, t, w, h); };
+  const say = (t: string, col: string, size: number, cx: number, cy: number, most?: number) => { x.fillStyle = col; x.font = `800 ${size}px ${font}`; x.fillText(t, cx, cy, most); };
+  /** Shelves of goods: rows of small coloured packs with a price strip under them. */
+  const shelves = (l: number, t: number, w: number, h: number, rows: number) => {
+    box('#8f897b', l, t, w, h);
+    for (let r = 0; r < rows; r++) {
+      const y = t + (r * h) / rows, high = h / rows;
+      for (let i = l + 1; i < l + w - 4;) { const wide = 4 + rnd() * 6, up = high * (0.5 + rnd() * 0.32); box(pick(GOODS), i, y + high - 4 - up, Math.min(wide, l + w - i), up); box('rgba(255,255,255,.5)', i + 1, y + high - 2 - up * 0.7, wide - 2, 2); i += wide + 1; }
+      box('#d9d6cc', l, y + high - 4, w, 3);
+    }
+    for (let i = l; i < l + w; i += 64) box('#6d685d', i, t, 2, h);
+  };
+  box('#fff', 0, 0, S, S);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  BRANDS.forEach(([name, back, , ink], i) => { box(back, 0, i * 64, 256, 64); say(name, ink, 50, 128, i * 64 + 35, 240); });
+  // Fuels on the price sign. No prices, because none are recorded
+  box('#1c2226', 256, 0, 256, 384);
+  ['92', '95', '98', 'Diesel'].forEach((t, i) => { box(['#2f9a55', '#e0a92e', '#c8372d', '#30363a'][i], 266, 8 + i * 94, 236, 84); say(t, '#fff', 56, 384, 53 + i * 94, 210); });
+  // Front of a pump: screen, card reader, grades, holsters
+  box('#e9ebea', 512, 0, 192, 384); box('#c9cdcc', 512, 0, 6, 384); box('#c9cdcc', 698, 0, 6, 384);
+  box('#22282b', 526, 14, 164, 92); box('#9fb89a', 536, 24, 144, 32); box('#9fb89a', 536, 64, 144, 32);
+  say('000.00', '#24301f', 27, 620, 41); say('00.00', '#24301f', 27, 632, 81);
+  box('#30373b', 526, 118, 58, 66); box('#6fb1cf', 532, 124, 46, 22); for (let i = 0; i < 9; i++) box('#d5d8d6', 534 + (i % 3) * 15, 151 + Math.floor(i / 3) * 10, 11, 7);
+  box('#fff', 596, 118, 94, 66); box('#c8372d', 600, 122, 86, 14); for (let i = 0; i < 4; i++) box('#8b9194', 602, 143 + i * 10, 60 + rnd() * 20, 4);
+  ['92', '95', '98', 'D'].forEach((t, i) => { const l = 524 + i * 43; box(['#2f9a55', '#e0a92e', '#c8372d', '#30363a'][i], l, 196, 38, 32); say(t, '#fff', 22, l + 19, 213); box('#15191b', l + 3, 234, 32, 78); });
+  box('#b9bebc', 526, 324, 164, 2); box('#b9bebc', 526, 350, 164, 2); box('#e9b31c', 512, 366, 192, 18);
+  // Vending machine
+  box('#2a3135', 704, 0, 192, 384); box('#dce9ee', 716, 14, 124, 270);
+  for (let r = 0; r < 5; r++) { for (let i = 0; i < 7; i++) { const col = pick(GOODS); box(col, 720 + i * 17, 22 + r * 53, 13, 34); box('#f4f4f0', 720 + i * 17, 32 + r * 53, 13, 9); box('#c5cbcc', 722 + i * 17, 19 + r * 53, 9, 3); } box('#8c9599', 716, 58 + r * 53, 124, 7); }
+  box('#111517', 850, 40, 36, 28); box('#61d08a', 853, 44, 30, 9); box('#b7bdbe', 850, 84, 36, 60); for (let i = 0; i < 12; i++) box('#30373b', 854 + (i % 3) * 10, 90 + Math.floor(i / 3) * 12, 7, 8); box('#111517', 852, 160, 32, 5);
+  box('#0c0f10', 722, 306, 112, 46); box('#3b4347', 722, 306, 112, 9);
+  // Labels
+  box('#f3f4f2', 896, 0, 128, 128); box('#2f9a55', 902, 6, 116, 34); say('RECYCLE', '#fff', 22, 960, 24, 108);
+  ['Paper', 'Plastic', 'Glass', 'Metal'].forEach((t, i) => { const cx = 931 + (i % 2) * 58, cy = 62 + Math.floor(i / 2) * 42; box(['#2f6fb0', '#e0a92e', '#3c8a4e', '#8b9194'][i], cx - 26, cy - 17, 52, 36); say(t, '#fff', 14, cx, cy + 1, 48); });
+  box('#12805a', 896, 128, 128, 128); x.strokeStyle = '#fff'; x.lineWidth = 3; x.strokeRect(902, 134, 116, 116); say('EV', '#fff', 54, 960, 180); say('Charging', '#fff', 21, 960, 226, 104);
+  box('#0f1a1f', 896, 256, 128, 64); box('#46e08c', 906, 266, 46, 44); box('#bfd4db', 962, 268, 50, 7); box('#7f979f', 962, 282, 40, 5); box('#7f979f', 962, 294, 46, 5);
+  box('#f4f4f0', 896, 320, 128, 64); box('#15191b', 906, 330, 108, 10); say('LETTERS', '#b3242a', 22, 960, 363, 108);
+  // A lit shop behind glass: 1,024 pixels for 11.6 m
+  box('#f2efe4', 0, 384, S, 256); box('#fbfaf3', 0, 384, S, 40); for (let i = 0; i < 9; i++) box('#ffffff', 20 + i * 114, 396, 78, 7);
+  shelves(6, 436, 318, 180, 5); shelves(610, 432, 220, 186, 5);
+  box('#34525c', 842, 424, 176, 196); for (let i = 0; i < 3; i++) { box('#dcebee', 846 + i * 58, 430, 52, 184); shelves(848 + i * 58, 434, 48, 176, 6); }
+  box('#cfc9ba', 336, 424, 262, 196); box('#7a6a55', 350, 548, 100, 72); box('#a08b6d', 346, 540, 108, 9); box('#2b3236', 380, 512, 34, 28); shelves(352, 440, 96, 60, 2);
+  box('#8f8a7d', 0, 618, S, 22);
+  for (let i = 0; i <= 8; i++) if (i !== 4) box('#5b6468', i * 127, 384, 6, 256);
+  box('#5b6468', 0, 384, S, 7); box('#5b6468', 460, 384, 6, 256); box('#5b6468', 594, 384, 6, 256); box('#5b6468', 527, 384, 5, 256); box('#d8dcda', 514, 505, 5, 48); box('#d8dcda', 540, 505, 5, 48); box('#5b6468', 460, 424, 138, 5); say('OPEN', '#c8372d', 21, 529, 406);
+  for (const [l, w] of [[30, 66], [160, 60], [660, 72]] as const) { const col = pick(GOODS); box('#fff', l, 510, w, 84); box(col, l + 3, 513, w - 6, 36); box('#30363a', l + 8, 558, w - 16, 7); box('#8b9194', l + 8, 572, w - 24, 5); }
+  x.fillStyle = 'rgba(255,255,255,.13)'; for (const l of [80, 420, 700]) { x.beginPath(); x.moveTo(l, 640); x.lineTo(l + 130, 384); x.lineTo(l + 200, 384); x.lineTo(l + 70, 640); x.fill(); }
+  // Park map
+  box('#e9e4d2', 0, 640, 256, 192); box('#54483a', 0, 640, 256, 26); say('YOU ARE HERE', '#fff', 17, 128, 654);
+  box('#b9cf9f', 8, 672, 176, 152); x.fillStyle = '#8fc3d6'; x.beginPath(); x.ellipse(70, 776, 42, 24, 0.4, 0, 7); x.fill();
+  x.strokeStyle = '#fbf8ec'; x.lineWidth = 6; x.beginPath(); x.moveTo(8, 712); x.bezierCurveTo(80, 690, 90, 750, 184, 730); x.moveTo(120, 672); x.lineTo(136, 824); x.stroke();
+  for (let i = 0; i < 26; i++) { x.fillStyle = '#7aa363'; x.beginPath(); x.arc(14 + rnd() * 164, 678 + rnd() * 140, 4, 0, 7); x.fill(); }
+  x.fillStyle = '#d2322a'; x.beginPath(); x.arc(126, 724, 7, 0, 7); x.fill(); for (let i = 0; i < 9; i++) { box(pick(GOODS), 192, 676 + i * 16, 10, 10); box('#6f6a5d', 207, 678 + i * 16, 26 + rnd() * 16, 5); }
+  // Notices pinned to a board
+  box('#b79a6c', 256, 640, 256, 192);
+  for (let i = 0; i < 8; i++) { const l = 262 + (i % 4) * 62, t = 646 + Math.floor(i / 4) * 94, col = pick(GOODS); box('#fbfaf5', l, t, 56, 84); box(col, l + 3, t + 3, 50, 14 + rnd() * 30); for (let k = 0; k < 4; k++) box('#80868a', l + 5, t + 53 + k * 7, 30 + rnd() * 16, 3); }
+  // Lift doors
+  box('#a9b0b1', 512, 640, 128, 256); box('#8b9395', 520, 650, 112, 246); for (const l of [524, 578]) { box('#c4cacb', l, 656, 50, 240); box('#48616b', l + 9, 676, 32, 150); box('#6f8d98', l + 9, 676, 14, 150); }
+  // Leaves, and leaves with bougainvillea
+  for (const t of [640, 768]) {
+    x.save(); x.beginPath(); x.rect(640, t, 256, 128); x.clip(); box('#2c4a20', 640, t, 256, 128);
+    for (let i = 0; i < 950; i++) { x.fillStyle = pick(['#3b6428', '#4d7f35', '#5f9440', '#38591f', '#719f4c']); x.beginPath(); x.ellipse(640 + rnd() * 256, t + rnd() * 128, 6, 3, rnd() * 3.1, 0, 7); x.fill(); }
+    if (t > 640) for (let i = 0; i < 520; i++) { const cx = 640 + rnd() * 256, cy = t + rnd() * 128; if (Math.sin(cx * 0.05) + Math.sin(cy * 0.09 + cx * 0.02) < -0.5) continue; x.fillStyle = pick(['#c63a86', '#d8559b', '#b92f74', '#e27ab3']); x.beginPath(); x.ellipse(cx, cy, 5, 3.6, rnd() * 3.1, 0, 7); x.fill(); }
+    x.restore();
+  }
+  // Ribbed metal roof, ribs across the path
+  for (let i = 0; i < 16; i++) { box('#f4f5f4', 896, 640 + i * 16, 128, 16); box('#b9bfbe', 896, 640 + i * 16, 128, 3); box('#ffffff', 896, 643 + i * 16, 128, 2); }
+  // Paving, 64 pixels a metre: slabs of 50 cm between plain edges
+  box('#c4c0b6', 0, 832, 512, 128); for (let i = 0; i < 16; i++) for (let k = 0; k < 4; k++) { const v = 188 + Math.floor(rnd() * 26); box(`rgb(${v + 6},${v + 2},${v - 7})`, i * 32 + 1, 832 + k * 32 + 1, 30, 30); }
+  // Planks
+  for (let i = 0; i < 4; i++) { box(['#c8a377', '#b98f62', '#cfac82', '#bd9569'][i], 512, 896 + i * 16, 512, 15); box('#6f5237', 512, 911 + i * 16, 512, 1); for (let k = 0; k < 22; k++) { x.fillStyle = 'rgba(80,52,28,.22)'; x.fillRect(512 + rnd() * 470, 898 + i * 16 + rnd() * 11, 20 + rnd() * 70, 1); } }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+let made: Promise<THREE.Material> | undefined;
+/** The shared material. The sheet is drawn once, when the first of these parts comes near. */
+export const sheet = () => (made ??= (document.fonts?.load('800 50px "Bricolage Grotesque Variable"') ?? Promise.resolve([])).catch(() => []).then(() => built(draw())));

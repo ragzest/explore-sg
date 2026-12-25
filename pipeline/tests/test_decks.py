@@ -24,7 +24,9 @@ def test_parapets_stay_clear_of_a_neighbouring_deck():
     row = lambda y: (p, xy + [0, y], np.full(6, 6.0), np.full(6, 4.0), np.full(6, 4.0))
     decks.pieces, keep = lambda: [dict(p, geom=shapely.LineString([(500, 500), (600, 500)]))], decks.pieces
     try:
-        (a, _), (b, _) = decks.fittings([row(0), row(8)])
+        (a, *_), (b, *_) = decks.fittings([row(0), row(8)])
+        (_, _, left, right), (_, _, _, other) = decks.fittings([row(0), row(11)])
     finally:
         decks.pieces = keep
     assert (a == 2).all() and (b == 1).all()   # the shared edge between them is open
+    assert np.allclose(left, 1.25) and np.allclose(other, 1.25) and (right == 0).all()   # each builds half of a median 3 m wide

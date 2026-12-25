@@ -254,10 +254,12 @@ export class Crowd {
       // Out of a bicycle or a car that stands there, or a bus where the path runs on the road, by the shortest way. The way round it comes from past()
       if (w.up < LEVEL) for (const c of cars) {
         const dx = w.x - c.x, dy = w.y - c.y;
-        if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
         const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, a = c.l / 2 + BODY - Math.abs(f), b = c.w / 2 + BODY - Math.abs(side);
         if (a <= 0 || b <= 0) continue;
-        const go = Math.min(a, b, 0.12), u = a < b ? (f < 0 ? -go : go) : 0, v = a < b ? 0 : side < 0 ? -go : go;
+        // One that stands along the path is passed at its side
+        const p = along(w.e, w.s), end = a < b && Math.abs(p.dx * s + p.dy * k) < 0.7;
+        const go = Math.min(end ? a : b, 0.12), u = end ? (f < 0 ? -go : go) : 0, v = end ? 0 : side < 0 ? -go : go;
         w.x += s * u + k * v; w.y += k * u - s * v; w.pushed = true;
       }
     }

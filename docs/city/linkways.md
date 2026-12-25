@@ -8,3 +8,5 @@
 - **Checked:** five MRT stations by their Wikipedia positions, each within 150 m of a covered walkway.
 - **Gaps:** private and newly built walkways that nobody has mapped are missing.
 - **Beside roads:** no post stands on the asphalt, so many roofs have posts on one side only. 116 walkways would have hung free for more than 12 m: 49 moved aside by up to 5 m, the others lost the part that hangs (2 km).
+
+**Close up:** Lamps, gutters, post bases and paving are made up. Roofs are drawn up to 750 m away. The pictures come from one sheet drawn in `src/city/sheet.ts`, shared by petrol stations, chargers, walkways and furniture.
