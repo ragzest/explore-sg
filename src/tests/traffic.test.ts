@@ -97,6 +97,24 @@ describe('traffic', () => {
     }
     expect(passed).toBeGreaterThan(0);
   }, 30000);
+  it('clears the queue behind a car that stands off the middle of its lane', () => {
+    // Tampines Avenue 7, where each one that waited was held back by the one behind it
+    const X = 12436.4, Y = -345.4, S = Math.sin(1.55), C = Math.cos(1.55), dt = 0.05;
+    for (const off of [-0.9, 0.9]) {
+      const { flow } = streetWorld(X, Y, [{ name: 'car', length: 4.6, width: 1.8, share: 1, top: 25, least: 6 }], 7);
+      let t = 0, longest = 0;
+      for (; t < 15; t += dt) flow.update(dt, t, X, Y, 300, 70);
+      const c = flow.all.filter((v) => Math.cos(v.heading - 1.55) > 0.9 && Math.hypot(v.x - X, v.y - Y) < 60).sort((a, b) => Math.hypot(a.x - X, a.y - Y) - Math.hypot(b.x - X, b.y - Y))[0];
+      flow.all.splice(flow.all.indexOf(c), 1);
+      const at = (right: number, mine: boolean) => ({ x: c.x + C * right, y: c.y - S * right, z: c.z, heading: c.heading, speed: 0, length: 4.6, width: 1.9, mine });
+      // Both sides are taken for half a minute, so that a queue builds up
+      for (let e = 0; e < 130; e += dt) {
+        flow.update(dt, t + e, X, Y, 300, 70, e < 30 ? [at(off, true), at(off + 3.5, false), at(off - 3.5, false)] : [at(off, true)]);
+        for (const v of flow.all) if (Math.hypot(v.x - X, v.y - Y) < 40) longest = Math.max(longest, v.still);
+      }
+      expect(longest).toBeGreaterThan(20); expect(longest).toBeLessThan(80);
+    }
+  }, 60000);
   it('has light models that stand on the road', () => {
     for (const k of Object.keys(MODELS) as (keyof typeof MODELS)[]) {
       const g = model(k), b = g.boundingBox!;
