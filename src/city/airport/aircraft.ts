@@ -112,10 +112,14 @@ export function aircraft(kind: Plane, detail: 0 | 1 | 2): THREE.BufferGeometry {
   return g;
 }
 
-/** Cabin windows, cockpit, belly and the airline's colour, painted by position on the body. */
+/** Cabin windows, cockpit, belly and the airline's colour, painted by position on the body. aDo is -1 on vehicles, and 4 and up on what stands
+ * on the ground at aAt, such as jet bridges: 4 plus how much it lights up at night. Both are matt. */
+const STAND = 'if (aDo.x > 3.5) transformed.y += terra(aAt + modelMatrix[3].xz).x * uLift;';
+/** The same shapes in the shadow map. */
+export const SHADE = { vertPars: 'attribute vec3 aDo; attribute vec2 aAt;', vert: STAND };
 export const PAINT = {
-  vertPars: 'attribute vec3 aDo, aTint; attribute vec4 aBody; varying vec3 vDo, vTint; varying vec4 vBody;',
-  vert: 'vDo = aDo; vTint = aTint; vBody = aBody;',
+  vertPars: 'attribute vec3 aDo, aTint; attribute vec4 aBody; attribute vec2 aAt; varying vec3 vDo, vTint; varying vec4 vBody;',
+  vert: `${STAND} vDo = aDo; vTint = aTint; vBody = aBody;`,
   fragPars: 'varying vec3 vDo, vTint; varying vec4 vBody; uniform float uNight; float gLit;',
   frag: /* glsl */ `
     gLit = 0.;
@@ -145,7 +149,7 @@ export const PAINT = {
     }`,
   fragEnd: /* glsl */ `{
     outgoingLight += vec3(1., .86, .6) * gLit * uNight * .55;
-    if (vDo.x > 2.5) outgoingLight += diffuseColor.rgb * uNight * 2.5;
+    if (vDo.x > 2.5) outgoingLight += diffuseColor.rgb * uNight * (vDo.x < 3.5 ? 2.5 : vDo.x - 4.);
   }`,
 };
 

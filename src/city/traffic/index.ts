@@ -105,6 +105,7 @@ SIZE.parked = { length: 1.95, width: 0.8 };
 const open: Open = (city) => {
   const root = new THREE.Group(), net = network(city.roads);
   const flow = new Traffic(net, city.roads, KINDS, (key) => city.load(`lanes_${key}.bin`));
+  net.stops = (e) => flow.lanesOf(e)?.stops;
   const batch = (g: THREE.BufferGeometry, material: THREE.Material, most: number, casts = true) => {
     const looks = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage), run = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage), m = new THREE.InstancedMesh(g, material, most);
     g.setAttribute('aLook', looks); g.setAttribute('aRun', run);
@@ -167,6 +168,7 @@ const open: Open = (city) => {
   };
 
   const tick = (dt: number, time: number) => {
+    net.clock = time;
     const { x, y, distance } = city.focus, night = city.night > 0.05, near = city.riding || distance < 900;
     // Heights are the drawn ones, so start again when the hills are stretched
     if (U.uLift.value !== lift || !near) { lift = U.uLift.value; flow.clear(); }
