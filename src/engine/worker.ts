@@ -10,6 +10,7 @@ import { chunks, ground, packedLines, ribbons, type Mesh } from './geometry';
 import { estate } from './estate';
 import { fittings } from './fittings';
 import { blockNumbers, extrude } from './solids';
+import { bounds } from './walls-hit';
 
 export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; rail: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
 
@@ -74,8 +75,9 @@ async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number
   const lay = (x: number, y: number) => land.at(x + ox, y + oy);
   const trees = new Float32Array(s.t_xy.length);
   for (let i = 0; i < trees.length; i += 2) { trees[i] = s.t_xy[i] / 10; trees[i + 1] = -s.t_xy[i + 1] / 10; }
+  const solids = extrude(s, 0.1, true, meta, undefined, 0, 0, lay);
   return {
-    solids: extrude(s, 0.1, true, meta, undefined, 0, 0, lay), ids: Uint16Array.from(s.b_id), meta, trees,
+    solids, bounds: bounds(solids), ids: Uint16Array.from(s.b_id), meta, trees,
     ground: ground(s, 0.1, land, ox, oy), roads: ribbons(roadLines(s, 0.1), FOLLOW), numbers: blockNumbers(s, 0.1, meta, lay), fittings: fittings(s, 0.1, lay), estate: estate(s, 0.1, meta, ox, oy, lay),
   };
 }

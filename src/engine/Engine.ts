@@ -19,6 +19,8 @@ import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type 
 import { skyAt } from './hours';
 import { buildSky } from './sky';
 import { mirrorSky } from './reflect';
+import { Gate } from './gate';
+import { hitWall } from './walls-hit';
 import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
@@ -105,10 +107,16 @@ export class Engine {
   private nextStream = 0;
   private nextStatus = 0;
   private frame = 0;
-  private slow = 0;
+  private slow = 0.016;
+  private calm = 0;
   private ratio: number;
   private maxTiles: number;
   private disposed = false;
+  private gate: Gate;
+  /** Materials whose shader is known to be compiled, by the kind of object that wears them */
+  private compiled = new WeakMap<THREE.Material, Set<string>>();
+  private nextShadow = 0;
+  private owed = false;
   private shadowKey = '';
   private lite: boolean;
   /** Everything in src/city. Set once the first view is up. */
@@ -129,6 +137,8 @@ export class Engine {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.info.autoReset = true;
+    this.gate = new Gate(this.renderer);
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV; // reading the driver's log stops the picture
 
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.setScalar(this.lite ? 1536 : 3072);
@@ -146,7 +156,7 @@ export class Engine {
     const host: Host = this.host = {
       index, scene: this.scene, camera: this.camera, target: this.controls.target, canvas,
       url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, night: () => this.sky.night,
-      blocked: (ray, far) => { const c = new THREE.Raycaster(ray.origin, ray.direction, 0, far); return this.firstSolid(c)?.distance ?? Infinity; },
+      blocked: (ray, far) => { let d = Infinity; if (U.uShow.value.some((v) => v > 0.5)) for (const t of this.tiles.values()) d = Math.min(d, hitWall(ray, far, t.solids, t.data.solids, t.data.bounds, U.uShow.value)); return d; },
     };
     this.travel = new Travel(host, (s) => this.on.travel?.(s));
 
@@ -222,7 +232,7 @@ export class Engine {
       this.scene.add(m);
       this.far.push(m);
     });
-    this.streets = new StreetLayer({ load: (url, x, y) => this.run<StreetTile>({ type: 'streets', url, x, y }), url: (p) => this.url(p), shape: geometry, size: this.index.tileSize }, this.lite ? 4 : 8);
+    this.streets = new StreetLayer({ load: (url, x, y) => this.run<StreetTile>({ type: 'streets', url, x, y }), url: (p) => this.url(p), shape: geometry, size: this.index.tileSize, ready: (o) => this.ready(o) }, this.lite ? 4 : 8);
     this.streets.show(this.layers.roads);
     this.scene.add(this.streets.root);
     this.scene.add((this.estates = new Estates(this.lite)).root);
@@ -238,9 +248,26 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    // The parts reflect the sky, and a reflection that turns up later would compile all of their shaders again
+    mirrorSky(this.renderer, this.dome, this.sky.ground, true);
+    await this.ready(this.scene);
+    if (this.disposed) return;
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Resolves once an object can be drawn without a pause. Show it after that, and nothing blinks while its shaders compile. */
+  private async ready(o: THREE.Object3D) {
+    const fresh: [THREE.Material, string][] = [];
+    o.traverse((c) => {
+      if (!(c instanceof THREE.Mesh)) return;
+      const kind = `${c instanceof THREE.InstancedMesh ? (c.instanceColor ? 2 : 1) : 0}${c.receiveShadow}`;
+      for (const m of [c.material].flat() as THREE.Material[]) if (!this.compiled.get(m)?.has(kind)) fresh.push([m, kind]);
+    });
+    if (!fresh.length || this.disposed) return;
+    await Promise.race([this.renderer.compileAsync(o, this.camera, this.scene), new Promise((ok) => setTimeout(ok, 8000))]);
+    for (const [m, kind] of fresh) this.compiled.set(m, (this.compiled.get(m) ?? new Set()).add(kind));
   }
 
   private solidMesh(g: THREE.BufferGeometry, tile: number) {
@@ -718,9 +745,11 @@ export class Engine {
     if (this.born < 0 || document.hidden || dt > 0.3) return;
     this.slow = this.slow * 0.95 + dt * 0.05;
     if (this.frame % 60) return;
-    const max = Math.min(devicePixelRatio, this.lite ? 1.5 : 2);
-    const next = this.slow > 0.03 ? Math.max(0.7, this.ratio * 0.85) : this.slow < 0.0175 ? Math.min(max, this.ratio * 1.1) : this.ratio;
-    if (Math.abs(next - this.ratio) > 0.02) { this.ratio = next; this.renderer.setPixelRatio(next); this.resize(); }
+    const max = Math.min(devicePixelRatio, this.lite || this.travel.active ? 1.5 : 2);
+    if (this.slow > 0.021) this.calm = 0; else this.calm++;
+    // Quick to lower and slow to raise, so the picture does not keep changing size
+    const next = this.slow > 0.021 ? Math.max(0.75, this.ratio * 0.85) : this.ratio > max ? max : this.slow < 0.0175 && this.calm > 8 ? Math.min(max, this.ratio * 1.1) : this.ratio;
+    if (Math.abs(next - this.ratio) > 0.02) { this.calm = 0; this.ratio = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
 
   private keepAbove(dt: number) {
@@ -787,12 +816,22 @@ export class Engine {
       for (const o of this.viaducts) o.visible = !own;
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
     }
-    this.renderer.render(this.scene, this.camera);
+    this.draw(now, fixed !== undefined);
     this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
       if (!trip) this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
     }
+  }
+
+  private draw(now: number, still: boolean) {
+    const map = this.renderer.shadowMap;
+    if (still) { this.renderer.render(this.scene, this.camera); return; }
+    // Everything that arrives asks for new shadows, often many frames in a row. A few times a second is enough for all of them
+    if (map.needsUpdate || this.owed) { map.needsUpdate = now >= this.nextShadow; this.owed = !map.needsUpdate; }
+    if (map.needsUpdate) this.nextShadow = now + (this.travel.active ? 250 : 60);
+    this.gate.render(this.scene, this.camera);
+    if (this.gate.shadows) this.owed = true;
   }
 
   dispose() {
