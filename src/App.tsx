@@ -74,6 +74,8 @@ export default function App() {
       await e.start();
       if (dead) return;
       setReady(true);
+      // Parts of a page that opened during an update may be missing
+      void outdated().then((old) => { if (old && !dead) renew(); });
       const go = /^#go=(\w+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), way = go && WAYS.find((m) => m.id === go[1]);
       if (way) { e.flyTo({ x: +go[2], y: +go[3], dist: 500, polar: 1.1 }, true); setMode('real'); e.setMode('real'); void e.startTravel(way, { x: +go[2], y: +go[3], heading: +go[4] }); return; }
       const h = location.hash.slice(1).split(',').map(Number);
@@ -109,7 +111,7 @@ export default function App() {
   const landingRef = useRef(landing);
   landingRef.current = landing;
   useEffect(() => {
-    let old = 0, asked = 0;
+    let old = 0, asked = -20000;
     const look = async () => {
       if (document.hidden || performance.now() - asked < 20000) return;
       asked = performance.now();
