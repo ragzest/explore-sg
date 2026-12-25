@@ -87,6 +87,8 @@ Condominiums, offices, hotels, malls and factories each have five wall designs, 
 
 Shops at street level have 48 everyday trades, 32 for streets and estates and 16 for malls. `pipeline/shopart.py` paints a sign, the back of the shop and the goods near the window for each. **Which trade is where, which shops are shut and what stands in them is made up**, and no sign belongs to a real shop. Where HDB records shops on the ground floor of a block, that is real.
 
+Shophouses have three kinds of front above the shop, in `src/engine/facades-terrace.ts`: plain with timber shutters and vents, ornate with arches, pilasters and tiles, and Art Deco with steel windows and long ledges. Conserved shophouses come from URA, but **which one has which front is made up**.
+
 Low buildings without a type on record, such as kiosks, shelters and pump houses in parks, are drawn as one storey with a rendered, timber or glass front. Which front is made up.
 
 Public roads that run through a building are left open: the building starts 5.5 m above them.
