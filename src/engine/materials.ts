@@ -68,6 +68,10 @@ export const SURFACE = /* glsl */ `
 uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
 // Even light from the lamps along a street, which the pools under each post stand out from
 #define LAMPLIGHT (vec3(1., .82, .58) * .42)
+// The grain of a scanned surface tilts the ground a little, which patch() adds to the slope of a flat layer
+#define GRAINED
+vec2 gGrain = vec2(0.);
+vec2 lean(vec4 t){ vec2 n = t.gb * 2. - 1.; return vec2(-n.x, n.y); }
 // A round iron cover here and there, 65 cm across. Returns how far to blend, and its brightness
 vec2 cover(vec2 p, float away, float cell, float often){
   if (away > 70.) return vec2(0.);
@@ -82,14 +86,19 @@ vec2 cover(vec2 p, float away, float cell, float often){
   return vec2((1. - smoothstep(.375 - w, .375, r)) * (1. - smoothstep(45., 70., away)), tone);
 }
 vec3 asphalt(vec2 p, float away){
-  float n = texture2D(uGrain, p / 3.).r, w = texture2D(uWear, p / 24.).r - .5, w2 = texture2D(uWear, vec2(p.y, -p.x) / 71.).r - .5;
+  // The same scan twice, turned and at another size, so that it does not repeat
+  vec4 a = texture2D(uGrain, p / 2.08), b = texture2D(uGrain, (mat2(.8, .6, -.6, .8) * p) / 3.7);
+  gGrain = (lean(a) + .5 * lean(b)) * 1.1 * (1. - smoothstep(12., 45., away));
+  float n = a.r * .62 + b.r * .5 - .06, w = texture2D(uWear, p / 24.).r - .5, w2 = texture2D(uWear, vec2(p.y, -p.x) / 71.).r - .5;
   float big = vnoise(p * .021) - .5;
   n = mix(n, .5, smoothstep(30., 140., away) * .7);
   vec2 lid = cover(p, away, 23., .4);
   return mix(vec3(.196, .197, .199) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big), vec3(lid.y), lid.x);
 }
 vec3 paving(vec2 p, float away, bool plain){
-  float n = plain ? .5 + (texture2D(uGrain, p / 4.).r - .5) * .6 : texture2D(uPaving, p / 4.8).r, w = texture2D(uWear, p / 31.).r - .5;
+  vec4 t = plain ? texture2D(uGrain, p / 2.7) : texture2D(uPaving, p / 1.8);
+  gGrain = lean(t) * (plain ? .5 : 1.) * (1. - smoothstep(12., 45., away));
+  float n = plain ? .5 + (t.r - .5) * .6 : t.r, w = texture2D(uWear, p / 31.).r - .5;
   vec3 tone = mix(vec3(.36, .335, .30), vec3(.40, .385, .36), smoothstep(.35, .65, vnoise(p * .012)));
   return tone * (.42 + 1.16 * n) * (1. + .4 * w);
 }
@@ -111,7 +120,7 @@ export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T 
       .replace('#include <beginnormal_vertex>', p.flat ? 'vec3 objectNormal = vec3(0., 1., 0.);' : '#include <beginnormal_vertex>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${p.vert ?? ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (modelMatrix * vec4(transformed, 1.)).xz;' : ''}\n${p.vertEnd ?? ''}`);
-    if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''} vec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
+    if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''}\n#ifdef GRAINED\nslope += gGrain;\n#endif\nvec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.frag ?? ''}`)

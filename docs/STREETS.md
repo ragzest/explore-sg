@@ -11,6 +11,7 @@
 | Footpaths | OpenStreetMap, LTA Cycling Path | Mapped. Widths are estimates: 1.7 m, or 2.4 m for cycling paths |
 | Pavements and grass beside roads without a mapped path | Nothing: a usual verge and pavement for that class of road | **Estimate** (`p_kind` 1 and 2 in the files) |
 | Height of a kerbstone | 13 cm everywhere | **Estimate** |
+| Grain of asphalt and paving | Scans "Asphalt 01" and "Concrete Pavement" from [Poly Haven](https://polyhaven.com), CC0 | Real surfaces, though not from Singapore |
 | Wear, cracks and patches | Painted from noise by `pipeline/textures.py` | Decoration |
 | Kerb channels, drain gratings and manhole covers | No open record. Gratings stand every 18 m along the kerb, covers on a scattered grid | Decoration |
 
