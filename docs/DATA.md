@@ -9,8 +9,14 @@
 | [HDB Existing Building](https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view), November 2026 | Official block outlines, block numbers, postal codes | [Singapore Open Data Licence](https://data.gov.sg/open-data-licence) | Public API, no key |
 | [HDB Property Information](https://data.gov.sg/datasets/d_17f5382f26140b1fdae0ba2ef6239d2f/view), October 2026 | Street, storeys, completion year, homes, type | Same | Same |
 | [SLA National Map Line](https://data.gov.sg/datasets/d_10480c0b59e65663dfae1028ff4aa8bb/view), December 2026 | 20 m contour lines, which shape the hills | Same | Same |
+| [SLA National Map Polygon](https://data.gov.sg/datasets/d_29f066d67df3eae91df8a42f443863c8/view), December 2026 | Official coastlines, the Causeway | Same | Same |
+| [NParks Coastal and Marine Habitat Map 2018](https://data.gov.sg/datasets/d_18bcfe0a1b8c77f9b4493cef72ffd717/view) | Reefs, seagrass, mudflats and shores that boats keep off | Same | Same |
+| [URA SDCP Activity Waterbody](https://data.gov.sg/datasets/d_d9d92f27221a3572202e0c167488e1f8/view) | Extent of the Marina Reservoir waterways that boats use | Same | Same |
 | [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) | Ground between contours, low ground, reservoir levels | [Free with notice](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf), shown in the app under About the data | Public S3, no key |
 | [LTA DataMall](https://datamall.lta.gov.sg/) bus stops, bus routes and service map, 1 December 2026, through the [sgbusdata](https://github.com/cheeaun/sgbusdata) mirror | Bus services, stops, stop order, distances | Singapore Open Data Licence, © Land Transport Authority | GitHub, no key |
+| [URA Master Plan 2025](https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view): land use, conserved buildings, landed housing areas, monuments | What an untagged building is, and which are shophouses | Singapore Open Data Licence | Same |
+| [HDB resale flat prices](https://data.gov.sg/datasets/d_8b84c4ee58e3cfc0ece0d773c8ca6abc/view), 1990 to date | Flat model of each block (New Generation, Model A, Maisonette and so on) | Same | Same |
+| [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
 | [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
@@ -33,8 +39,11 @@ Best source first. The app shows which one applies to each building.
 1. HDB storeys: 3.6 m ground floor, 2.8 m per floor above, 2 m of roof.
 2. OSM height.
 3. OSM storeys at 3.3 m each.
-4. Estimate: median storeys of up to 8 buildings of the same type within 250 m.
-5. Estimate: a default for the building type.
+4. Estimate: median satellite height inside the outline, where the satellite sees a building there.
+5. Estimate: median storeys of up to 8 buildings of the same type within 250 m.
+6. Estimate: a default for the building type.
+
+The satellite heights were checked against HDB storey counts. Up to 40 m the typical block reads about 2 m high, and a single block can easily be 10 m out. Between 40 and 60 m HDB blocks read more than 10 m high. The data tops out near 95 m, so towers still depend on records.
 
 All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
 
@@ -57,6 +66,38 @@ Bukit Timah Hill comes out at 161 m. The surveyed height is 163.6 m. Expect erro
 
 The mirror also holds lines patched from OneMap and Citymapper. Those are not used.
 
+## Building types and styles
+
+A building's type comes from its OSM tag first. Without one, the zone it stands on in the Master Plan decides, which settled 33,419 buildings that were unknown before. A zone is what the land is planned for, so a few will be wrong.
+
+`pipeline/styles.py` then picks one of 21 facade styles from the records: HDB generation from flat model and completion year, shophouse from URA's conserved buildings, and so on. A style changes how a building is drawn, never its outline or height. OSM wall and roof colours are used where mapped (about 2,700 walls and 17,400 roofs); other colours are invented.
+
+Public roads that run through a building are left open: the building starts 5.5 m above them.
+
+## Navigable water
+
+`pipeline/waters.py` decides where a boat may go. It does not use every water polygon. A spot counts only if all of these hold:
+
+- **Mapped as water**, and inside Singapore's limits (OpenStreetMap limits, SLA boundary with Malaysia).
+- **Clear of anything solid:** land from both OpenStreetMap and SLA, piers, breakwaters, dams and weirs. The Marina Barrage and the Causeway are real barriers here.
+- **Deep enough:** not a reef or rock in OpenStreetMap, and not a reef, seagrass, mudflat or shore in the NParks survey. The one exception is a 30 m strip along each mapped ferry line, because ferries prove those channels.
+- **Allowed:** outside the waters MINDEF tells the public to avoid. The islands and bases are named in its notices, but the circles around them (`BOAT_PROHIBITED`) are estimates.
+- **Connected** to a known boating spot. Inland that means Marina Bay with its rivers, and MacRitchie, Bedok, Lower Seletar, Pandan and Jurong Lake. Other reservoirs and all drains and ponds are left out.
+
+Four guided routes follow ferry lines mapped in OpenStreetMap. The two Marina Bay routes are planned through the widest water between real boarding points, so they are close to what the river boats do but are not an operator's published track.
+
+There is no open depth chart, fairway or anchorage data in these sources, so depth is inferred from habitats only. This is for exploring, **not for navigation**.
+
+The browser gets a grid of distances to the nearest obstacle, always rounded down. `src/data/waters.ts` reads it so that a boat can never be shown closer to land than it is.
+
+## Roads and paths to travel on
+
+`pipeline/nav.py` turns the OSM roads and paths in Overture into a network: 8,100 km open to cars and 14,700 km open to bicycles. It keeps one-way streets, access rules and names.
+
+- About a quarter of the pieces have a mapped speed limit. The app calls the rest a typical limit, which is a guess from the road class.
+- Tunnels are left out. Bicycles are kept off expressways.
+- The network is cut within 0.65 m of a building outline, so a road that really passes under a building ends there for now.
+
 ## Coordinates
 
 Downloads are WGS84 degrees. Everything is projected to SVY21 (EPSG:3414, metres) before any distance or area is measured. The scene origin is E 28000, N 38000.
@@ -70,6 +111,8 @@ python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
 python pipeline/terrain.py            # about 25 s, must follow build.py
 python pipeline/bus.py                # about 75 s, independent of the other two
+python pipeline/waters.py             # about 50 s, must follow build.py
+python pipeline/nav.py                # about 45 s, must follow build.py: roads and paths for bicycles and cars
 python -m pytest pipeline
 ```
 

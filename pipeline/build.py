@@ -12,11 +12,14 @@ import numpy as np
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pyproj
+import rasterio
 import shapely
 from shapely.strtree import STRtree
 
 import heights as H
-from config import (CRS_SG, CRS_WGS84, HDB_DATE, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M)
+import styles as S
+from config import (CRS_SG, CRS_WGS84, HDB_DATE, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT,
+                    SATELLITE_BOX, SATELLITE_M, SATELLITE_TRUST, TILE_M)
 from container import pack
 
 TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
@@ -216,6 +219,15 @@ def street_codes(footprints, table, votes):
     return out
 
 
+def flat_models():
+    """The commonest HDB flat model per block, from every resale since 1990."""
+    seen = collections.defaultdict(collections.Counter)
+    for f in sorted(RAW.glob("resale_*.csv")):
+        for r in csv.DictReader(f.open()):
+            seen[r["block"], title(r["street_name"])][r["flat_model"].title()] += 1
+    return {k: c.most_common(1)[0][0] for k, c in seen.items()}
+
+
 def official_blocks():
     """HDB footprints joined to HDB Property Information, both from data.gov.sg."""
     features = json.loads((RAW / "hdb_existing.geojson").read_text())["features"]
@@ -223,6 +235,7 @@ def official_blocks():
     keys = [(f["properties"]["BLK_NO"].strip(), f["properties"]["ST_COD"]) for f in features]
     table = {(r["blk_no"].strip(), title(r["street"])): r for r in csv.DictReader((RAW / "hdb_property.csv").open())}
     old = list(nus_records().values())
+    models = flat_models()
     votes = collections.defaultdict(collections.Counter)
     q, hit = STRtree(geoms).query(np.array([r["geom"].representative_point() for r in old], object), predicate="within")
     for a, b in zip(q, hit):
@@ -238,12 +251,17 @@ def official_blocks():
         out.append({"block": block, "street": street or "", "levels": num("max_floor_lvl"), "year": num("year_completed"),
                     "units": num("total_dwelling_units"), "home": r.get("residential") == "Y",
                     "carpark": r.get("multistorey_carpark") == "Y", "postcode": code_ if re.fullmatch(r"\d{6}", code_) else "",
+                    "model": models.get((block, street), ""),
+                    "ground": S.MARKET if r.get("market_hawker") == "Y" else S.SHOPS if r.get("commercial") == "Y" else S.VOID_DECK,
                     "known": bool(r), "geom": g if g.is_valid else shapely.buffer(g, 0)})
     report["hdb_footprints"] = len(out)
     report["hdb_with_record"] = sum(r["known"] for r in out)
     report["hdb_table_rows"] = len(table)
     report["hdb_street_codes"] = f"{len(streets)}/{len({k[1] for k in keys})}"
     return out
+
+
+LOOKS = ("facade_color", "facade_material", "roof_shape", "roof_color", "roof_material")
 
 
 def neighbour_levels(xy, cats, known, need):
@@ -279,8 +297,45 @@ def hdb_category(h, area, levels):
     return H.HDB_OTHER
 
 
+def planning_layers():
+    """URA Master Plan 2025 layers that say what a building is: (properties, geometry) per layer."""
+    out = {}
+    for k in ("landuse", "landed", "conserved", "monuments"):
+        f = json.loads((RAW / f"ura_{k}.geojson").read_text())["features"]
+        g = project(shapely.force_2d(shapely.from_geojson([json.dumps(x["geometry"]) for x in f])))
+        out[k] = [x["properties"] for x in f], np.where(shapely.is_valid(g), g, shapely.buffer(g, 0))
+    return out
+
+
+def inside_of(layer, points):
+    """Index of a polygon that holds each point, or -1."""
+    out = np.full(len(points), -1)
+    q, hit = STRtree(layer[1]).query(points, predicate="within")
+    out[q] = hit
+    return out
+
+
+def satellite_heights(geoms):
+    """Median satellite height inside each outline, or 0 where the satellite does not see a building."""
+    with rasterio.open(RAW / "satellite_heights.tif") as s:
+        high, seen = s.read()
+    m, (x0, _, _, y1) = SATELLITE_M, SATELLITE_BOX
+    out = np.zeros(len(geoms))
+    for i, g in enumerate(geoms):
+        a, b, c, d = shapely.bounds(g)
+        j0, j1, i0, i1 = int((a - x0) // m), int((c - x0) // m) + 1, int((y1 - d) // m), int((y1 - b) // m) + 1
+        if j0 < 0 or i0 < 0 or j1 > high.shape[1] or i1 > high.shape[0]:
+            continue
+        x, y = np.meshgrid(x0 + m * (np.arange(j0, j1) + .5), y1 - m * (np.arange(i0, i1) + .5))
+        k = shapely.contains_xy(g, x, y)
+        if k.sum() >= 2 and seen[i0:i1, j0:j1][k].mean() / 200 > SATELLITE_TRUST:
+            out[i] = np.median(high[i0:i1, j0:j1][k]) / 2
+    return out
+
+
 def build_buildings(land, landuse):
-    t, g = load("building", ["id", "names", "sources", "height", "num_floors", "class", "subtype",
+    t, g = load("building", ["id", "names", "sources", "height", "num_floors", "class", "subtype", "facade_color",
+                             "facade_material", "roof_shape", "roof_color", "roof_material",
                              "is_underground", "has_parts", "geometry"])
     prepared = land.buffer(60)
     shapely.prepare(prepared)
@@ -335,7 +390,7 @@ def build_buildings(land, landuse):
     for a_, r in enumerate(blocks):
         o = rows[twin[a_][1]] if a_ in twin else {}
         rows.append({"id": f"hdb{a_}", "names": o.get("names"), "height": None, "num_floors": o.get("num_floors"),
-                     "class": None, "subtype": None})
+                     "class": None, "subtype": None, **{k: o.get(k) for k in LOOKS}})
         ref.append(ref[twin[a_][1]] if a_ in twin else None)
     g = np.concatenate([g, bg])
     cen, area = shapely.centroid(g), shapely.area(g)
@@ -350,6 +405,10 @@ def build_buildings(land, landuse):
     for a_, b_ in zip(q, hit):
         if a_ not in in_use or lu_geom[b_].area < lu_geom[in_use[a_]].area:
             in_use[a_] = b_
+    plan = planning_layers()
+    zone = [plan["landuse"][0][j] if j >= 0 else {} for j in inside_of(plan["landuse"], cen)]
+    landed, conserved, monument = (inside_of(plan[k], cen) >= 0 for k in ("landed", "conserved", "monuments"))
+    settled = collections.Counter()
     cats = np.zeros(len(g), int)
     for i, r in enumerate(rows):
         h = hdb.get(i)
@@ -358,10 +417,21 @@ def build_buildings(land, landuse):
         else:
             cats[i] = H.categorise(r["class"], r["subtype"], lu_class[in_use[i]] if i in in_use else None,
                                    r["num_floors"], area[i])
+            if r["class"] not in H.CLASS_TO_CATEGORY and r["subtype"] not in H.SUBTYPE_TO_CATEGORY:
+                c = S.zone_category(zone[i].get("LU_DESC"), landed[i] or zone[i].get("GPR") == "LND", r["num_floors"], area[i])
+                if cats[i] == H.RETAIL and zone[i].get("LU_DESC") in S.SHOP_ZONES:
+                    continue
+                if c != H.OTHER and c != cats[i]:
+                    settled[keep[i], cats[i] == H.OTHER] += 1
+                    cats[i] = c
+    report["types_from_master_plan"] = {"was_unknown": settled[True, True], "corrected": settled[True, False]}
     # ---- height
     known = np.array([(hdb[i]["levels"] if i in hdb else 0) or r["num_floors"] or (r["height"] or 0) / 3.3 for i, r in enumerate(rows)])
     need = keep & (known <= 0) & np.array([i not in hdb or not hdb[i]["levels"] for i in range(len(g))])
     xy = shapely.get_coordinates(cen)
+    seen = np.zeros(len(g))
+    seen[need] = satellite_heights(g[need])
+    need &= seen < H.MIN_HEIGHT_M
     near = neighbour_levels(xy, cats, np.where(keep, known, 0), need)
     parts, pg = load("building_part", ["building_id", "height", "min_height", "num_floors",
                                        "min_floor", "is_underground", "geometry"])
@@ -370,11 +440,17 @@ def build_buildings(land, landuse):
         if not r["is_underground"] and (r["height"] or r["num_floors"]):
             by_parent[r["building_id"]].append((r, p))
 
-    out, src_count, cat_count = [], collections.Counter(), collections.Counter()
+    # Walls shared with a neighbour separate terraces and shophouses from detached houses
+    small = np.flatnonzero(keep & (area < 450))
+    q, hit = STRtree(g[small]).query(g[small], predicate="dwithin", distance=.4)
+    attached = np.zeros(len(g), bool)
+    attached[small[q[q != hit]]] = True
+
+    out, src_count, cat_count, style_count = [], collections.Counter(), collections.Counter(), collections.Counter()
     for i in np.flatnonzero(keep):
         r, h = rows[i], hdb.get(i)
-        height, levels, src = H.choose_height(cats[i], h and h["levels"], r["height"], r["num_floors"], near.get(i))
-        src_count[["hdb", "osm_height", "osm_levels", "neighbours", "type_default"][src]] += 1
+        height, levels, src = H.choose_height(cats[i], h and h["levels"], r["height"], r["num_floors"], near.get(i), seen[i])
+        src_count[["hdb", "osm_height", "osm_levels", "neighbours", "type_default", "satellite"][src]] += 1
         cat_count[int(cats[i])] += 1
         name = name_of(r["names"])
         solids = []
@@ -396,14 +472,50 @@ def build_buildings(land, landuse):
                 solids.append((g[i], 0, min(own, height) if r["num_floors"] or r["height"] else min(own, height, 12)))
         else:
             solids = [(g[i], 0, height)]
-        out.append(dict(ref=ref[i], name=name, xy=xy[i], area=area[i], cat=int(cats[i]), solids=solids,
+        if h:
+            style = S.hdb_style(cats[i], levels, h["year"], h["model"])
+        else:
+            style = S.other_style(cats[i], r["class"], levels, area[i], zone[i].get("LU_DESC"),
+                                  conserved[i], monument[i], r["facade_material"], attached[i])
+        style_count[style] += 1
+        roof = S.ROOFS.get(r["roof_shape"], 0) or (S.ROOFS["hipped"] if r["roof_material"] == "roof_tiles" else 0)
+        out.append(dict(style=style, wall=S.rgb565(r["facade_color"]), roofc=S.rgb565(r["roof_color"]), roof=roof,
+                        ground=h["ground"] if h else 0, ref=ref[i], name=name, xy=xy[i], area=area[i], cat=int(cats[i]), solids=solids,
                         height=height, levels=int(levels), src=src, hdb=h))
     marks, hide = build_landmarks(rows[:first], g[:first])
     out = [b for b in out if b["ref"] not in hide]
     report["buildings_kept"] = len(out)
     report["height_sources"] = dict(src_count)
+    report["styles"] = {str(k): v for k, v in sorted(style_count.items())}
     report["categories"] = {str(k): v for k, v in sorted(cat_count.items())}
     return out, marks
+
+
+PASSAGE_M = 5.5   # clear height where a public road runs under a building
+
+
+def open_passages(buildings, roads):
+    """Lift buildings off the public roads that run through them: link bridges, canopies, blocks over a street."""
+    public = [(g, w) for cls, w, _, g, _ in roads if cls <= 5]
+    tree = STRtree([g for g, _ in public])
+    opened = 0
+    for b in buildings:
+        out = []
+        for g, base, top in b["solids"]:
+            hit = tree.query(g, predicate="crosses") if base < 3.5 else []
+            if not len(hit):
+                out.append((g, base, top))
+                continue
+            opened += 1
+            if top < PASSAGE_M + 1.5:
+                out.append((g, 5, max(top, 6)))
+                b["height"] = max(b["height"], 6)
+                continue
+            lower = g.difference(shapely.union_all([public[i][0].buffer(public[i][1] / 2 + 1.5) for i in hit]))
+            out += [(p, base, PASSAGE_M) for p in polygons(lower) if p.area > 3]
+            out.append((g, PASSAGE_M, top))
+        b["solids"] = out
+    report["buildings_over_roads"] = opened
 
 
 # ---------------------------------------------------------------- ground
@@ -707,10 +819,14 @@ def info(b, i):
         d["o"] = b["ref"]
     h = b["hdb"]
     if h:
-        d.update({k: v for k, v in dict(b=h["block"], s=h["street"], y=h["year"], u=h["units"]).items() if v})
+        d.update({k: v for k, v in dict(b=h["block"], s=h["street"], y=h["year"], u=h["units"], f=h["model"]).items() if v})
         if h["postcode"]:
             d["p"] = h["postcode"]
     return d
+
+
+# How each solid looks: style and roof ids from styles.py, colours as RGB565 with 0 for unknown
+LOOK_TYPES = dict(style="u1", ground="u1", roof="u1", wall="u2", roofc="u2")
 
 
 def main():
@@ -718,11 +834,12 @@ def main():
     items, landuse, schools, parks, lakes = ground_areas(land, land_t, land_g)
     buildings, landmarks = build_buildings(land, landuse)
     roads, rails = build_transport(land)
+    open_passages(buildings, roads)
     rail_lines, stations = build_rail(rails, land)
     trees = build_trees(items, buildings, roads, land_t, land_g)
 
-    if OUT.exists():
-        shutil.rmtree(OUT)
+    # Other steps keep their files beside these, so clear only what this one writes
+    shutil.rmtree(OUT / "tiles", ignore_errors=True)
     (OUT / "tiles").mkdir(parents=True)
 
     # Overview: whole island at 1 m precision (int16 covers +-32 km)
@@ -770,7 +887,7 @@ def main():
             for g, base, top in b["solids"]:
                 for p in polygons(g.simplify(0.25)):
                     bs.add(rings_of(p), id=kept, base=round(base * 10), top=round(top * 10), cat=b["cat"],
-                           year=max(year - 1900, 0), levels=min(b["levels"], 255), src=b["src"])
+                           year=max(year - 1900, 0), levels=min(b["levels"], 255), src=b["src"], **{k: b[k] for k in LOOK_TYPES})
             if len(bs.nrings) == n0:
                 continue
             meta.append(info(b, kept))
@@ -783,7 +900,7 @@ def main():
                         if p.area > 40:
                             ov_b.add(rings_of(p, 80)[:1 if p.area < 3000 else 9], tile=tid, base=round(base * 10),
                                      top=round(top * 10), cat=b["cat"], year=max(year - 1900, 0),
-                                     levels=min(b["levels"], 255), src=b["src"])
+                                     levels=min(b["levels"], 255), src=b["src"], **{k: b[k] for k in LOOK_TYPES})
             x, y = np.rint(b["xy"]).astype(int).tolist()
             if b["hdb"]:
                 h = b["hdb"]
@@ -800,7 +917,7 @@ def main():
         tr = np.rint((np.asarray(d["trees"]).reshape(-1, 2) - o) * 10).astype(int)
         rng.shuffle(tr)
         sections = {
-            **bs.sections("b", dict(id="u2", base="u2", top="u2", cat="u1", year="u1", levels="u1", src="u1")),
+            **bs.sections("b", dict(id="u2", base="u2", top="u2", cat="u1", year="u1", levels="u1", src="u1", **LOOK_TYPES)),
             **ar.sections("a", dict(kind="u1")), **ln.sections("l", dict(cls="u1", w="u1"), lines=True),
             "t_xy": ("i2", tr.ravel())}
         (OUT / "tiles" / f"{tid}.bin").write_bytes(pack(sections))
@@ -810,7 +927,7 @@ def main():
     (OUT / "overview.bin").write_bytes(pack({
         **ov_a.sections("a", dict(kind="u1")), **ov_l.sections("l", dict(cls="u1", w="u1"), lines=True),
         **ov_r.sections("r", dict(line="u1", up="u1"), lines=True),
-        **ov_b.sections("b", dict(tile="u2", base="u2", top="u2", cat="u1", year="u1", levels="u1", src="u1"))}))
+        **ov_b.sections("b", dict(tile="u2", base="u2", top="u2", cat="u1", year="u1", levels="u1", src="u1", **LOOK_TYPES))}))
     report["overview_solids"] = len(ov_b.nrings)
 
     # ---- navigation and search

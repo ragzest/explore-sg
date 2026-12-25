@@ -43,6 +43,6 @@ export const RAMPS = {
   levels: { stops: ['#d9f0e3', '#8bd0c0', '#3f9fb0', '#2b66a0', '#2a2f6e'], min: 1, max: 45 },
 };
 export const TYPE_COLOURS = ['#b9bec1', '#d8432f', '#8f6b62', '#f08a4b', '#7b61b3', '#f2c14e', '#2f7fb8', '#e85d9b', '#6d7f8a', '#2fa37c', '#a0c04a', '#4a5a68', '#cfd3d2', '#3fb5c9'];
-export const SOURCE_COLOURS = ['#1f7a5c', '#2f9fd0', '#74c0e3', '#f0b75a', '#dfe2e2'];
+export const SOURCE_COLOURS = ['#1f7a5c', '#2f9fd0', '#74c0e3', '#f0b75a', '#dfe2e2', '#e9d98f'];
 export const ACCENTS = ['#d9694f', '#3f9a94', '#e2a93b', '#5b8fc7', '#c9765f', '#6fa36b', '#b46a8d', '#4d7f9e'];
 export { vecs };

@@ -7,6 +7,9 @@ import { Card, type Selection } from './ui/Card';
 import { Icon } from './ui/icons';
 import { About, DataLegend, LayersPanel, PlacesPanel } from './ui/Panels';
 import { SearchBar } from './ui/SearchBar';
+import { TravelHud, TravelSwitch } from './ui/TravelBar';
+import { MODES as WAYS } from './travel/modes';
+import type { TravelMode, TravelState } from './travel/types';
 
 const MODES: [Mode, string][] = [['mini', 'Miniature'], ['real', 'Realistic'], ['data', 'Data']];
 const TIMES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
@@ -20,6 +23,8 @@ export default function App() {
   const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>('day'), [kind, setKind] = useState<DataKind>('year');
   const [layers, setLayers] = useState(START), [pop, setPop] = useState<'' | 'layers' | 'places'>(''), [about, setAbout] = useState(false);
   const [sel, setSel] = useState<Selection | null>(null), [status, setStatus] = useState<Status | null>(null), [hint, setHint] = useState(true);
+  const [trip, setTrip] = useState<TravelState | null>(null), tripRef = useRef<TravelState | null>(null);
+  tripRef.current = trip;
   const selRef = useRef<Selection | null>(null);
   selRef.current = sel;
 
@@ -49,7 +54,7 @@ export default function App() {
       const e = new Engine(canvas.current, labels.current, ix, {
         building: (b) => { engine.current?.focusArea(null); setSel(b ? { type: 'building', b } : null); setHint(false); },
         label: (k, i) => goLabel(ix, k, i),
-        status: setStatus,
+        status: setStatus, travel: setTrip,
       }, { still, base: DATA });
       engine.current = e;
       if (still) (window as unknown as { sg: Engine }).sg = e;
@@ -57,6 +62,8 @@ export default function App() {
       await e.start();
       if (dead) return;
       setReady(true);
+      const go = /^#go=(\w+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), way = go && WAYS.find((m) => m.id === go[1]);
+      if (way) { e.flyTo({ x: +go[2], y: +go[3], dist: 500, polar: 1.1 }, true); setMode('real'); e.setMode('real'); void e.startTravel(way, { x: +go[2], y: +go[3], heading: +go[4] }); return; }
       const h = location.hash.slice(1).split(',').map(Number);
       if (h.length >= 5 && h.every(Number.isFinite)) {
         e.flyTo({ x: h[0], y: h[1], dist: h[2], polar: h[3], azimuth: h[4] }, true);
@@ -68,7 +75,7 @@ export default function App() {
 
   // Keep a shareable address of the current view
   useEffect(() => {
-    if (!status || !engine.current) return;
+    if (!status || !engine.current || engine.current.travel.active) return;
     const v = engine.current.view, s = selRef.current;
     const home = Math.abs(v.dist - HOME.dist) < 50 && !s;
     const parts = [v.x.toFixed(0), v.y.toFixed(0), v.dist.toFixed(0), v.polar.toFixed(2), v.azimuth.toFixed(2)];
@@ -76,6 +83,13 @@ export default function App() {
     const next = home ? location.pathname + location.search : `#${parts.join(',')}`;
     if (location.hash !== next) history.replaceState(null, '', next);
   }, [status]);
+  const place = trip?.mode ? Math.floor(Date.now() / 1000) : 0;
+  useEffect(() => {
+    const t = engine.current?.travel;
+    if (!place || !t?.active) return;
+    const { x, y, heading } = t.pose;
+    history.replaceState(null, '', `#go=${t.mode!.id},${x.toFixed(0)},${y.toFixed(0)},${heading.toFixed(2)}`);
+  }, [place]);
   useEffect(() => { document.documentElement.dataset.time = time; }, [time]);
   useEffect(() => { const t = setTimeout(() => setHint(false), 14000); return () => clearTimeout(t); }, []);
 
@@ -84,9 +98,18 @@ export default function App() {
     searching.current = true;
     fetch(`${DATA}search.json`).then((r) => r.json()).then((rows: SearchEntry[]) => setSearch(new SearchIndex(index, rows))).catch(() => { searching.current = false; });
   };
+  const start = (m: TravelMode, near?: { x: number; y: number; heading: number }) => {
+    const e = engine.current;
+    if (!e || (tripRef.current?.mode === m.id && !near)) return;
+    setPop(''); setHint(false); setSel(null);
+    // Street level is about the real city, so begin in its colours. The style buttons still work.
+    if (!e.travel.active) { setMode('real'); e.setMode('real'); }
+    void e.startTravel(m, near);
+  };
   const onHit = (h: Hit) => {
     const e = engine.current;
     if (!e || !index) return;
+    if (e.travel.mode) { const m = e.travel.mode, h0 = e.travel.pose.heading; void e.travel.jumpTo(m, { x: h.x, y: h.y, heading: h0 }); return; }
     setPop(''); setHint(false);
     if (h.kind === 'a') goArea(index, h.ref!);
     else if (h.kind === 'k') goLabel(index, 'landmark', h.ref!);
@@ -98,9 +121,9 @@ export default function App() {
   const far = !status || status.distance > 26000;
 
   return (
-    <main className={`${mode} ${ready ? 'ready' : ''}`}>
+    <main className={`${mode} ${ready ? 'ready' : ''} ${trip?.mode ? 'trip' : ''}`}>
       <canvas ref={canvas} aria-label="3D map of Singapore" />
-      {mode === 'mini' && <div className="tiltshift" aria-hidden />}
+      {mode === 'mini' && !trip?.mode && <div className="tiltshift" aria-hidden />}
       <div ref={labels} className="labels" />
 
       <header className={`brand ${far && ready ? '' : 'small'}`}>
@@ -121,6 +144,8 @@ export default function App() {
         <button className="tool" aria-expanded={pop === 'places'} aria-label="Neighbourhoods" title="Neighbourhoods" onClick={() => setPop(pop === 'places' ? '' : 'places')}><Icon name="map" /></button>
         <button className="tool" aria-expanded={pop === 'layers'} aria-label="Layers" title="Layers" onClick={() => setPop(pop === 'layers' ? '' : 'layers')}><Icon name="layers" /></button>
       </nav>
+      {ready && <TravelSwitch current={trip?.mode ?? ''} busy={!!trip?.loading} start={start} />}
+      {trip?.mode && engine.current && <TravelHud state={trip} engine={engine.current} />}
       {pop === 'layers' && <LayersPanel on={layers} toggle={(l) => { const on = !layers[l]; setLayers({ ...layers, [l]: on }); engine.current?.setLayer(l, on); }} />}
       {pop === 'places' && index && <PlacesPanel index={index} pick={(i) => { goArea(index, i); setHint(false); if (innerWidth < 720) setPop(''); }} />}
       {mode === 'data' && !pop && <DataLegend kind={kind} setKind={(k) => { setKind(k); engine.current?.setData(k); }} />}
@@ -136,7 +161,8 @@ export default function App() {
       </div>
 
       {sel && index && <Card sel={sel} index={index} onClose={close} />}
-      {ready && hint && !sel && <p className="panel hint">{matchMedia('(pointer: coarse)').matches ? 'Drag to move, pinch to zoom, twist to turn. Tap any building.' : 'Drag to move, scroll to zoom, right-drag to turn. Click any building.'}</p>}
+      {trip && !trip.mode && trip.note && <p className="panel say" role="alert">{trip.note}</p>}
+      {ready && hint && !sel && !trip && <p className="panel hint">{matchMedia('(pointer: coarse)').matches ? 'Drag to move, pinch to zoom, twist to turn. Tap any building.' : 'Drag to move, scroll to zoom, right-drag to turn. Click any building.'}</p>}
 
       <footer className="credits">
         <span className="state">{error ? '' : !ready ? 'Raising the city…' : status?.pending ? 'Loading detail…' : `${index?.buildings.toLocaleString('en-SG')} buildings`}</span>

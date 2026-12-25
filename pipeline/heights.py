@@ -6,8 +6,8 @@ from config import (CARPARK_FLOOR_M, GENERIC_FLOOR_M, HDB_FLOOR_M, HDB_GROUND_FL
 OTHER, HDB_HOME, HDB_CARPARK, HDB_OTHER, CONDO, LANDED, OFFICE, RETAIL, INDUSTRIAL, \
     EDUCATION, CIVIC, TRANSPORT, SHELTER, HOTEL = range(14)
 
-# Where a height came from, best first
-SRC_HDB, SRC_OSM_HEIGHT, SRC_OSM_LEVELS, SRC_NEIGHBOURS, SRC_TYPE = range(5)
+# Where a height came from. Best first, except satellite, which ranks between storeys and neighbours
+SRC_HDB, SRC_OSM_HEIGHT, SRC_OSM_LEVELS, SRC_NEIGHBOURS, SRC_TYPE, SRC_SATELLITE = range(6)
 
 # Storeys used only when no height, level count or similar neighbour is known
 DEFAULT_LEVELS = {OTHER: 2, HDB_HOME: 12, HDB_CARPARK: 5, HDB_OTHER: 2, CONDO: 8, LANDED: 2,
@@ -60,7 +60,7 @@ def clamp_height(h):
     return min(max(h, MIN_HEIGHT_M), MAX_HEIGHT_M)
 
 
-def choose_height(category, hdb_levels, osm_height, osm_levels, neighbour_levels):
+def choose_height(category, hdb_levels, osm_height, osm_levels, neighbour_levels, satellite=0):
     """Return (metres, levels, source). Known values always beat estimates."""
     if hdb_levels:
         return clamp_height(height_from_levels(category, hdb_levels)), hdb_levels, SRC_HDB
@@ -69,6 +69,8 @@ def choose_height(category, hdb_levels, osm_height, osm_levels, neighbour_levels
         return clamp_height(osm_height), levels, SRC_OSM_HEIGHT
     if osm_levels and osm_levels > 0:
         return clamp_height(height_from_levels(category, osm_levels)), osm_levels, SRC_OSM_LEVELS
+    if satellite >= MIN_HEIGHT_M:
+        return clamp_height(satellite), max(1, round(satellite / GENERIC_FLOOR_M)), SRC_SATELLITE
     if neighbour_levels:
         n = max(1, round(neighbour_levels))
         return clamp_height(height_from_levels(category, n)), n, SRC_NEIGHBOURS
