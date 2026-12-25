@@ -25,7 +25,7 @@ from roads import geojson
 from roadside import signals
 
 CAR, FWD, BACK, BRIDGE = 1, 4, 8, 16
-DIVIDERS = set("BCFMHDEIGKLO") | {"B1", "B2", "A1", "D1", "C1", "P"}     # lines that run along a lane
+DIVIDERS = set("BCFMHDEIGKLO") | {"B1", "B2", "A1", "D1", "C1", "P", "Q", "Q1", "Q2", "N", "Y", "A6"}     # lines that run along a lane, the last ones beside bus lanes
 MIDDLE = {"F", "D", "E", "H", "D1", "K"}                                # lines that part the two directions
 REACH = 16
 RANK = {"J": 0, "M": 1, "F": 1, "A4": 2}
@@ -195,7 +195,41 @@ def share(xy, road, half, level):
     return out
 
 
-def follow(line, usual, field, origin, oneway, mine):
+def flyovers():
+    """The deck that the app draws at every bridge and ramp, station by station."""
+    _, s = unpack((OUT / "decks.bin").read_bytes())
+    xy, n = s["d_xy"].reshape(-1, 2) / 10, s["d_n"].astype(int)
+    first = np.cumsum(n) - n
+    i = np.setdiff1d(np.arange(len(xy)), first + n - 1)
+    onto.xy, onto.way = xy[i], xy[i + 1] - xy[i]
+    onto.size = np.maximum(np.hypot(*onto.way.T), 1e-6)
+    onto.way /= onto.size[:, None]
+    onto.left, onto.right = ((s[k][i] / 10, s[k][i + 1] / 10) for k in ("d_left", "d_right"))
+    onto.lift = s["d_lift"][i] / 100
+    onto.open = np.repeat(s["d_open"], n)[i] == 1
+    onto.tree = STRtree(shapely.linestrings(np.stack([xy[i], xy[i + 1]], axis=1)))
+
+
+def onto(xy, t, bridge):
+    """How far the deck under each point reaches to the right and left of it, between the parapets. NaN where no deck is."""
+    out, near = np.full((len(xy), 2), np.nan), np.full(len(xy), np.inf)
+    q, hit = onto.tree.query(shapely.points(xy), predicate="dwithin", distance=20)
+    w, d = onto.way[hit], xy[q] - onto.xy[hit]
+    along, off, same = (d * w).sum(1), w[:, 0] * d[:, 1] - w[:, 1] * d[:, 0], (w * t[q]).sum(1)
+    r = np.clip(along / onto.size[hit], 0, 1)
+    left, right = (a[hit] * (1 - r) + b[hit] * r for a, b in (onto.left, onto.right))
+    ok = (along > -1) & (along < onto.size[hit] + 1) & (off < left) & (off > -right) & (np.abs(same) > .85) & (onto.open[hit] == bridge)
+    order = np.lexsort([np.abs(off[ok]), q[ok]])
+    for i, o, l, rt, s, h in zip(*(a[ok][order] for a in (q, off, left, right, same, onto.lift[hit]))):
+        lo, hi = (-rt - o, l - o) if s > 0 else (o - l, o + rt)
+        if near[i] == np.inf:
+            near[i], out[i] = h, (lo, hi)
+        elif abs(h - near[i]) < 1 and lo < out[i, 1] and hi > out[i, 0]:
+            out[i] = min(lo, out[i, 0]), max(hi, out[i, 1])             # a slip road that joins at the same height
+    return out
+
+
+def follow(line, usual, field, origin, oneway, mine, bridge):
     """Offsets of the lanes at even steps along a road, one row per lane, and the metres of it that run through a building."""
     k = max(2, int(np.ceil(line.length / 6)) + 1)
     at = np.linspace(0, line.length, k)
@@ -206,7 +240,9 @@ def follow(line, usual, field, origin, oneway, mine):
     o = np.arange(-SPAN, SPAN + .01, CELL)
     cell = np.floor((xy[:, None] + n[:, None] * o[None, :, None] - origin) / CELL).astype(int)
     seen = field[np.clip(cell[..., 1], 0, len(field) - 1), np.clip(cell[..., 0], 0, len(field) - 1)]
-    own = share(xy, *mine)
+    own, deck = share(xy, *mine), onto(xy, t, bridge)
+    if bridge:
+        seen = np.zeros_like(seen)                                      # the ground below
     seen = np.where((o[None] > own[:, :1]) & (o[None] < own[:, 1:]), seen, 0)
     marks = across(xy, lanes.tree, lanes.kinds)
     order = np.argsort(usual)
@@ -227,6 +263,8 @@ def follow(line, usual, field, origin, oneway, mine):
             runs = [(o[a] - CELL / 2, o[b - 1] + CELL / 2) for a, b in zip(step[::2], step[1::2]) if (b - a) * CELL >= 2.4]
             if runs:
                 break
+        if not np.isnan(deck[i, 0]):
+            runs = [tuple(deck[i])]
         inside += any(seen[i, np.abs(o - w).argmin()] == 2 for w in want)
         if not runs:
             continue
@@ -314,7 +352,7 @@ def cut(key):
             out["n"] += [0, 0]
             out["k"].append(0)
             continue
-        oneway = not flags & BACK
+        oneway, up = not flags & BACK, bool(flags & BRIDGE or s["e_level"][i] > 5)     # level 5 is the street
         xy = stations(line, 8)
         ahead, back, real = lanes(xy, s["e_half"][i] / 10, oneway)
         name = f"{key}:{i}"
@@ -330,16 +368,13 @@ def cut(key):
         if cls <= 5:
             km += line.length
             known += line.length * real
-        if flags & BRIDGE:
-            paths = np.array(ahead + back)[:, None]                     # decks are drawn from other lines
-        else:
-            paths, inside = follow(line, ahead + back, field, origin, oneway, (name, s["e_half"][i] / 10, s["e_level"][i]))
-            if inside > 4 and cls >= 5:
-                out["n"] += [0, 0]                                      # a driveway into a building
-                out["k"].append(0)
-                continue
-            if np.ptp(paths, axis=1).max() < .3:
-                paths = paths.mean(1, keepdims=True)
+        paths, inside = follow(line, ahead + back, field, origin, oneway, (name, s["e_half"][i] / 10, s["e_level"][i]), up)
+        if inside > 4 and cls >= 5 and not up:
+            out["n"] += [0, 0]                                          # a driveway into a building
+            out["k"].append(0)
+            continue
+        if np.ptp(paths, axis=1).max() < .3:
+            paths = paths.mean(1, keepdims=True)
         paths = np.clip(np.rint(paths * 10), -127, 127).astype(int)
         out["n"] += [len(ahead), len(back)]
         out["k"].append(paths.shape[1])
@@ -389,6 +424,7 @@ def main():
     cut.lights = STRtree(shapely.points(cut.xy))
     keys = json.loads((OUT / "nav" / "index.json").read_text())["tiles"]
     every_road(keys)
+    flyovers()
     with multiprocessing.get_context("fork").Pool(4) as pool:
         known, km, spots, files = zip(*pool.map(cut, keys, chunksize=2))
     print(f"lanes measured on {sum(known) / sum(km):.0%} of {sum(km) / 1000:.0f} km")

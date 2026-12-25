@@ -2,7 +2,7 @@
 // docs/STANDARDS.md: off the asphalt, inside buildings, inside each other, over people, through a red light.
 //   node tools/ride-audit.mjs [--seconds 120] [--list] [place...]
 // The random numbers are fixed, so the same code and data give the same result. --list prints the worst spots.
-// Not covered: bridges and tunnels (heights are stand-ins), parked vehicles, and the user's own vehicle.
+// Not covered: how vehicles keep to bridges and tunnels, parked vehicles, and the user's own vehicle.
 import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createServer } from 'vite';
@@ -28,8 +28,11 @@ const server = await createServer({ root: root.pathname, server: { middlewareMod
 const load = (p) => server.ssrLoadModule(p);
 const { Traffic, readLanes } = await load('/src/city/traffic/drive.ts'), { Network, F } = await load('/src/travel/network.ts');
 const { parseContainer } = await load('/src/data/container.ts'), { signal, RED } = await load('/src/engine/signals.ts');
+const { Decks } = await load('/src/engine/decks.ts');
 const { Crowd, Paths, readPaths, K } = await load('/src/city/people/crowd.ts');
 const read = (p) => { const b = gunzipSync(readFileSync(pub(p))); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+
+const decks = new Decks(read('data/decks.bin'));
 
 // The table of vehicles stands in a file that needs a browser, so it is read as text
 const table = readFileSync(new URL('src/city/traffic/index.ts', root), 'utf8').matchAll(/kind\('(\w+)', ([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)(?:, (\d))?\)/g);
@@ -83,7 +86,7 @@ const spots = new Map(), mark = (what, place, x, y) => { const k = `${what}|${pl
 function audit(place, [x, y]) {
   let seed = 7;
   const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647, net = new Network((p) => p, TILE);
-  const flow = new Traffic(net, { ground: () => 0, deck: (_x, _y, _dx, _dy, level) => level * 6 }, KINDS, () => Promise.reject(new Error('given below')), dice);
+  const flow = new Traffic(net, { ground: () => 0, deck: (px, py, dx, dy, level) => decks.at(px, py, dx, dy, level) }, KINDS, () => Promise.reject(new Error('given below')), dice);
   const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice), map = new Uint8Array(WIDE * WIDE), left = x - REACH, low = y - REACH;
   const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
   for (let i = tx - 1; i <= tx + 1; i++) for (let j = ty - 1; j <= ty + 1; j++) {
@@ -93,6 +96,12 @@ function audit(place, [x, y]) {
     if (has(`city/people/walk_${k}.bin`)) paths.add(k, readPaths(read(`city/people/walk_${k}.bin`), i, j));
     if (has(`data/streets/${k}.bin`)) polygons(read(`data/streets/${k}.bin`), 'a', 1 / 40, ox, oy, (_, rings) => fill(map, ASPHALT, rings, left, low));
     if (tiles.has(k)) { const s = read(`data/tiles/${tiles.get(k)}.bin`); polygons(s, 'b', 0.1, ox, oy, (n, rings) => { if (s.b_base[n] < 30) fill(map, BUILT, rings, left, low); }); }
+  }
+  // The ramps up to a bridge are road too, drawn with the bridge
+  for (const { from, n, open } of decks.stretches) if (!open) for (let k = from; k < from + n - 1; k++) {
+    if (Math.abs(decks.x[k] - x) > REACH || Math.abs(decks.y[k] - y) > REACH) continue;
+    const ex = decks.x[k + 1] - decks.x[k], ey = decks.y[k + 1] - decks.y[k], e = Math.hypot(ex, ey) || 1, side = (i, o) => [decks.x[i] - (ey / e) * o, decks.y[i] + (ex / e) * o];
+    fill(map, ASPHALT, [[...side(k, decks.left[k]), ...side(k + 1, decks.left[k + 1]), ...side(k + 1, -decks.right[k + 1]), ...side(k, -decks.right[k])]], left, low);
   }
   const look = (px, py) => { const i = Math.floor((px - left) / CELL), j = Math.floor((py - low) / CELL); return i < 0 || j < 0 || i >= WIDE || j >= WIDE ? -1 : map[j * WIDE + i]; };
   // Vehicles on bridges and in tunnels are left out: the map of the ground says nothing about them
