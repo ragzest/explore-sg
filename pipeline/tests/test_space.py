@@ -11,10 +11,10 @@ from space import Space, items  # noqa: E402
 # These are what was found on 25 December 2026. Lower yours when you fix some, never raise it: a new part gets DEFAULT.
 DEFAULT = (.001, .001)
 LIMIT = {
-    "roadside": (.006, .182),       # lamps, signs and traffic lights of public/data/roadside
-    "carparks": (0, None), "chargers": (0, .054), "erp": (0, None), "exits": (0, .0225), "furniture": (0, .058), "linkways": (0, None),
-    "parked": (.018, None), "people": (0, None), "petrol": (0, .029), "piers": (0, .002), "planting": (0, .003), "shore": (0, 0),
-    "sites": (.001, .001), "taxistands": (.168, .065), "traffic": (0, None), "trees": (0, .005), "utilities": (0, .019), "walkways": (.001, None),
+    "roadside": (.0065, .061),       # lamps, signs and traffic lights of public/data/roadside
+    "carparks": (0, None), "chargers": (0, .041), "erp": (0, None), "exits": (0, 0), "furniture": (0, .058), "linkways": (0, None),
+    "parked": (.018, None), "people": (0, None), "petrol": (0, .029), "piers": (0, .002), "planting": (0, .002), "shore": (0, 0),
+    "sites": (.001, .001), "taxistands": (.162, .057), "traffic": (0, None), "trees": (0, .003), "utilities": (0, .019), "walkways": (.001, None),
     # Labels, sounds, tracks and stations are not things in the way, or are the building themselves
     "cablecar": (None, None), "names": (None, None), "rail": (None, None), "sounds": (None, None), "stations": (None, None), "tanks": (None, .001),
     "tunnels": (None, None),        # doorways

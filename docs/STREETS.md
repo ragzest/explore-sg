@@ -5,6 +5,7 @@
 | What you see | Where it comes from | Measured? |
 | --- | --- | --- |
 | Edge of the road, traffic islands | LTA Road Kerb Line | Measured. Where no kerb was surveyed, a usual width for that class of road |
+| Which ground between kerbs is road | A closed kerb without lane paint inside is an island or a median. Ground behind a kerb is road only if a centreline or lane paint runs there. OpenStreetMap's lines are often a few metres off, so a line on the wrong side of a kerb is left out where the painted road next to it has no line of its own | Worked out |
 | Lane lines, yellow boxes, stop lines, bus lanes, crossing lines | LTA Lane Marking | Measured, drawn in the widths and dashes LTA lists for each type |
 | Lane arrows | LTA Arrow Marking | Position, direction and type are measured. The outline is ours |
 | Zebra crossings | OpenStreetMap crossings that have LTA zigzag lines and no traffic light | Position is mapped. The bars are ours |
@@ -13,6 +14,7 @@
 | Height of a kerbstone | 13 cm everywhere | **Estimate** |
 | Grain of asphalt and paving | Scans "Asphalt 01" and "Concrete Pavement" from [Poly Haven](https://polyhaven.com), CC0 | Real surfaces, though not from Singapore |
 | Wear, cracks and patches | Painted from noise by `pipeline/textures.py` | Decoration |
+| Tyre tracks, oil, skid marks, sealed patches and cracks along each lane | Drawn along the lanes that traffic drives in (`wear()` in `streets.ts`, `WORN` in `street-layer.ts`). Nobody publishes the state of the asphalt | Decoration, in lanes that are measured |
 | Kerb channels, drain gratings and manhole covers | No open record. Gratings stand every 18 m along the kerb, covers on a scattered grid | Decoration |
 
 Markings on flyovers are told from those on the road below by their direction, because LTA does not publish the level of a marking.

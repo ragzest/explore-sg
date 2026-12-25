@@ -50,9 +50,27 @@ def solid(g):
     return parts[(shapely.get_type_id(parts) == 3) & (shapely.area(parts) > 0.05)]
 
 
+def minus(a, b):
+    """a without b. GEOS gives up on some shapes unless they are rounded to a millimetre."""
+    try:
+        return shapely.difference(a, b)
+    except shapely.GEOSException:
+        return shapely.difference(a, b, grid_size=0.001)
+
+
 def lines(g):
     parts = shapely.get_parts(shapely.line_merge(shapely.union_all(np.atleast_1d(g))))
     return parts[(shapely.get_type_id(parts) == 1) & (shapely.length(parts) > 0.2)] if len(parts) else parts
+
+
+def bridged(kerb):
+    """Short lines over the gaps that the survey left in a kerb, up to 3 m between two loose ends."""
+    ends = np.concatenate([shapely.get_point(kerb, 0), shapely.get_point(kerb, -1)])
+    line = np.tile(np.arange(len(kerb)), 2)
+    i, j = STRtree(kerb).query(ends, predicate="dwithin", distance=0.005)
+    loose = ends[(np.bincount(i, minlength=len(ends)) < 2) & ~shapely.is_closed(kerb)[line]]
+    i, j = STRtree(loose).query(loose, predicate="dwithin", distance=3)
+    return shapely.linestrings(np.stack([shapely.get_coordinates(loose[k]) for k in (i[i < j], j[i < j])], axis=1))
 
 
 class Layers:
@@ -84,6 +102,11 @@ class Layers:
         code = np.array([r["TYP_CD"] for r in rows])[row]
         self.lane, self.lane_style = STRtree(g), np.array([STYLES.get(c, 0) for c in code])
         self.lane_road = np.isin(code, list(LANES))
+        self.painted = STRtree(g[self.lane_road])
+        # Posts stand beside a road, never on it. Lights on an arm hang over it, so those don't count
+        rows, light = geojson("lta_signal")
+        self.post = STRtree(np.concatenate([geojson("lta_lamp")[1], light[[any(k in (r["TYP_NAM"] or "") for k in ("Ground", "Pedestrian")) for r in rows]]]))
+        self.island = STRtree(self.islands(low, g))
         self.zigzag = STRtree(g[code == "K"])
         rows, g = geojson("lta_arrow")
         self.arrow = STRtree(g)
@@ -97,6 +120,61 @@ class Layers:
         _, g = geojson("hdb_carparks")
         area = shapely.get_parts(shapely.polygonize([shapely.unary_union(shapely.set_precision(shapely.get_parts(g), 0.01))]))
         self.park = STRtree(area[shapely.area(area) > 60])
+
+
+    def islands(self, kerb, paint):
+        """What a closed kerb goes round, without lane paint inside: traffic islands, medians, planted corners."""
+        kerb = shapely.union_all(shapely.set_precision(np.concatenate([kerb, bridged(kerb)]), 0.01))
+        ring = shapely.get_parts(shapely.polygonize([kerb]))
+        ring = ring[(shapely.area(ring) > 1.5) & (shapely.area(ring) < 6000)]
+        i, j = STRtree(paint).query(ring, predicate="intersects")
+        ring = ring[np.bincount(i, shapely.length(shapely.intersection(ring[i], paint[j])), len(ring)) < 3]
+        # A mapped road that runs right through is a yard or a lane between kerbs. A public road may only seem to,
+        # because it is drawn a few metres off: so it is where the ring is narrow and a lamp or a light stands inside
+        i, j = self.road.query(ring, predicate="intersects")
+        run = shapely.length(shapely.intersection(ring[i], self.road.geometries[j]))
+        yard = np.array([p["cls"] == 6 for p, _ in self.roads])[j]
+        size = 0.6 * np.sqrt(shapely.area(ring)) + 3
+        k, _ = self.post.query(shapely.buffer(ring, -0.3), predicate="contains")
+        lit = np.isin(np.arange(len(ring)), k) & (shapely.area(ring) < 5 * shapely.length(ring))
+        keep = (np.bincount(i, run * yard, len(ring)) < size) & (lit | (np.bincount(i, run * ~yard, len(ring)) < size))
+        # A short road mostly inside a median is a gap for turning, newer than the survey, unless something stands on it
+        road = self.road.geometries[j]
+        ends = np.minimum(*(shapely.distance(ring[i], shapely.get_point(road, e)) for e in (0, -1)))
+        gap = (run > 6) & (run > 0.4 * shapely.length(road)) & (shapely.length(road) < 80) & (ends > 0)
+        gap[gap] = shapely.distance(road[gap], self.post.geometries[self.post.nearest(road[gap])]) > 2
+        for k in np.unique(i[gap]):
+            ring[k] = shapely.difference(ring[k], shapely.union_all(shapely.buffer(road[gap & (i == k)], 3)))
+        return ring[keep]
+
+
+def stray(L, box, points, road):
+    """True for points of a mapped road that lie on the wrong side of a kerb, beside a painted road that has no line of its own there."""
+    out = np.zeros(len(points), bool)
+    p, paint = shapely.points(points), near(L.painted, box)
+    if not len(paint):
+        return out
+    i, j = STRtree(paint).query_nearest(p, max_distance=9, all_matches=False)
+    way = shapely.shortest_line(p[i], paint[j])
+    crossed = np.unique(L.kerb.query(way, predicate="intersects")[0])
+    i, foot = i[crossed], shapely.get_point(way[crossed], 1)
+    # Does that painted road have a mapped line of its own there, on its side of the kerb? One that only starts further along does not count
+    k, r = L.road.query(foot, predicate="dwithin", distance=14)
+    across = shapely.get_coordinates(foot)[k] - points[i[k]]
+    across /= np.maximum(np.hypot(*across.T), 1e-6)[:, None]
+    there = shapely.get_coordinates(shapely.get_point(shapely.shortest_line(p[i[k]], L.road.geometries[r]), 1)) - points[i[k]]
+    other = np.array([L.roads[n][0]["cls"] <= 5 for n in r], bool) & (np.abs(across[:, 0] * there[:, 1] - across[:, 1] * there[:, 0]) < 4) & ((across * there).sum(1) > 0.5)
+    k, r = k[other], r[other]
+    free = np.ones(len(k), bool)
+    free[np.unique(L.kerb.query(shapely.shortest_line(foot[k], L.road.geometries[r]), predicate="intersects")[0])] = False
+    own = np.isin(np.arange(len(i)), k[free])
+    # Nor is it off when another road runs between it and the paint: then it is a carriageway that the survey does not know yet
+    k, r = L.road.query(shapely.line_interpolate_point(way[crossed], 0.5, normalized=True), predicate="dwithin", distance=5)
+    other = np.array([L.roads[n][0]["cls"] <= 5 for n in r], bool) & (r != road[i[k]])
+    k, r = k[other], r[other]
+    own[k[shapely.crosses(way[crossed][k], L.road.geometries[r])]] = True
+    out[i[~own]] = True
+    return out
 
 
 def unmapped(L, box, road):
@@ -125,6 +203,13 @@ def unmapped(L, box, road):
     return shapely.buffer(shapely.buffer(shapely.union(road, bed), 1, quad_segs=2), -1, quad_segs=2)
 
 
+def kept(off):
+    """(start, end) of each stretch of at least two points that are not `off`. One or two in a row are forgiven."""
+    off = off & np.convolve(off, np.ones(3), "same").astype(int).clip(0, 3) >= 3 if len(off) > 2 else np.zeros(len(off), bool)
+    edge = np.flatnonzero(np.diff(np.r_[True, off, True].astype(int)))
+    return [(a, b) for a, b in edge.reshape(-1, 2) if b - a > 1]
+
+
 def near(tree, box):
     return tree.geometries[np.sort(tree.query(box, predicate="intersects"))]
 
@@ -132,18 +217,25 @@ def near(tree, box):
 def asphalt(L, box):
     """Road surface inside `box`, grown from each centreline out to its kerbs."""
     walls = near(L.kerb, box)
-    hits = [L.roads[i] for i in np.sort(L.road.query(box, predicate="intersects"))]
-    if not hits:
-        return shapely.Polygon(), walls
-    parts, axis = [], []
-    for p, xy in hits:
+    hits = np.sort(L.road.query(box, predicate="intersects"))
+    parts, axis, runs = [], [], []
+    for r in hits:
+        p, xy = L.roads[r]
         xy = shapely.get_coordinates(shapely.segmentize(shapely.LineString(xy), 5))
         inside = np.flatnonzero(shapely.contains_xy(box, xy[:, 0], xy[:, 1]))
         if not len(inside):
             continue
         xy = xy[max(inside[0] - 1, 0):inside[-1] + 2]
-        if len(xy) < 2:
-            continue
+        if len(xy) > 1:
+            runs.append((r, xy))
+    if not runs:
+        return shapely.Polygon(), walls
+    # A line drawn a few metres off runs over the verge. The road itself is then found by its paint, in unmapped()
+    off = stray(L, box, np.concatenate([xy for _, xy in runs]), np.repeat([r for r, _ in runs], [len(xy) for _, xy in runs]))
+    off = np.split(off, np.cumsum([len(xy) for _, xy in runs])[:-1])
+    pairs = [(r, xy[a:b]) for (r, xy), o in zip(runs, off) for a, b in kept(o & (L.roads[r][0]["cls"] < 6))]
+    for r, xy in pairs:
+        p = L.roads[r][0]
         w = p["width"] * (0.6 if p["link"] else 1)
         # Aisles and driveways rarely have kerbs of their own: a ray would find somebody else's
         if p["cls"] == 6:
@@ -159,6 +251,7 @@ def asphalt(L, box):
     if not axis:
         return shapely.Polygon(), walls
     axis = shapely.union_all(np.array(axis, object))
+    yards = shapely.union_all(np.array([shapely.LineString(xy) for r, xy in pairs if L.roads[r][0]["cls"] == 6], object))
     parts = np.concatenate(parts)
     try:
         body = shapely.union_all(parts, grid_size=0.01)
@@ -167,7 +260,20 @@ def asphalt(L, box):
     wall = shapely.union_all(shapely.buffer(walls, 0.03, cap_style="flat", quad_segs=1)) if len(walls) else shapely.Polygon()
     cut = solid(shapely.difference(body, wall))
     shapely.prepare(axis)
-    core = cut[shapely.intersects(cut, axis) | ((shapely.area(cut) > 60) & (shapely.area(cut) / shapely.length(cut) > 1.2))]
+    # A piece that no centreline runs through is road only if it has lane paint. Without, it is a median or a verge
+    paint = shapely.union_all(near(L.painted, box))
+    shapely.prepare(paint)
+    painted = lambda g: shapely.length(shapely.intersection(g, paint)) > 3
+    broad = ~shapely.intersects(cut, axis) & (shapely.area(cut) > 60) & (shapely.area(cut) / shapely.length(cut) > 1.2)
+    broad[broad] = painted(cut[broad])
+    held = np.bincount(L.post.query(shapely.buffer(cut, -0.5), predicate="contains")[0], minlength=len(cut))
+    core = shapely.intersects(cut, axis) | broad
+    # A road drawn too close to its kerb spills over onto the verge: there posts stand all along, beside the painted road
+    for k in np.flatnonzero(core & (held * 120 > shapely.length(cut))):
+        if not painted(cut[k:k + 1])[0] and not yards.intersects(cut[k]):
+            rest = shapely.union_all(near(STRtree(cut[core & (np.arange(len(cut)) != k)]), cut[k].envelope.buffer(1)))
+            core[k] = shapely.length(shapely.intersection(shapely.boundary(cut[k]), shapely.buffer(rest, 0.12, quad_segs=1))) < 0.3 * shapely.length(cut[k])
+    core = cut[core]
     whole = shapely.union_all(core)
     # What lies between that and the kerbs: rounded corners, bays, wide mouths
     reach = shapely.buffer(whole, 8, quad_segs=3)
@@ -180,6 +286,11 @@ def asphalt(L, box):
         shapely.prepare(edge)
         share = shapely.length(shapely.intersection(shapely.boundary(rest), edge)) / shapely.length(rest)
         rest = rest[share > 0.22]
+        # Medians and verges touch the road too, but only across a kerb
+        gate = shapely.buffer(whole, 0.03, quad_segs=1)
+        shapely.prepare(gate)
+        rest = rest[(shapely.length(shapely.intersection(shapely.boundary(rest), gate)) > 1.5) | painted(rest)] if len(rest) else rest
+        rest = rest[~np.isin(np.arange(len(rest)), L.post.query(shapely.buffer(rest, -0.5), predicate="contains")[0]) | painted(rest)] if len(rest) else rest
     whole = shapely.union_all(np.concatenate([core, rest]))
     # Close the hairlines left by the cuts, which kerb lines cross only where two roads share them
     whole = shapely.buffer(shapely.buffer(whole, 0.12, quad_segs=2, join_style="mitre"), -0.12, quad_segs=2, join_style="mitre")
@@ -211,7 +322,7 @@ def pavement(L, box, road):
         # A mapped path nearby is the pavement, except in town where the whole roadside is paved
         guess = shapely.union_all([shapely.difference(guess, shapely.union(shapely.buffer(mapped, 6, quad_segs=1), TOWN)),
                                    shapely.intersection(shapely.difference(guess, mapped), TOWN)])
-    tidy = lambda g: shapely.make_valid(shapely.simplify(shapely.buffer(shapely.buffer(shapely.difference(g, road), -0.25, quad_segs=1), 0.25, quad_segs=1), 0.08))
+    tidy = lambda g: shapely.make_valid(shapely.simplify(shapely.buffer(shapely.buffer(minus(g, road), -0.25, quad_segs=1), 0.25, quad_segs=1), 0.08))
     mapped, guess = tidy(mapped), tidy(guess)
     # Traffic islands: small ones are concrete, the rest is planted. So is the strip between kerb and footpath
     holes = [shapely.Polygon(r) for q in solid(road) for r in q.interiors]
@@ -308,7 +419,7 @@ def cut(tile):
             part = shapely.box(x0 + i, y0 + j, x0 + i + 500, y0 + j + 500)
             wide = shapely.buffer(part, MARGIN, join_style="mitre")
             a, w = asphalt(L, wide)
-            a = unmapped(L, wide, a)
+            a = minus(unmapped(L, wide, a), shapely.union_all(near(L.island, wide)))
             road.append(shapely.intersection(a, part))
             lots = near(L.park, wide)
             lots = shapely.buffer(shapely.union_all(lots), -0.4, quad_segs=1) if len(lots) else None

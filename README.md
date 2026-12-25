@@ -88,7 +88,7 @@ React and three.js in the browser, Vite for the build, and Python scripts that t
 - [Architecture and performance](docs/ARCHITECTURE.md)
 - [Data sources, licences and how to refresh them](docs/DATA.md)
 - [Building standards, and how to add a part of the city](docs/STANDARDS.md)
-- [Checks against official registers](docs/CHECKS.md): results and known errors
+- [Checks](docs/CHECKS.md): against official registers, and that everything stands and moves where it can
 - [Streets](docs/STREETS.md), [landmarks](docs/LANDMARKS.md), and a note for each [city part](docs/city)
 - [Logo and title screen](docs/BRAND.md)
 
