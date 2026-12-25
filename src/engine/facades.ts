@@ -117,7 +117,9 @@ const FRAG_PARS = /* glsl */ `
 const FRAG = /* glsl */ `
   vec3 col = vBase; gGlow = vec3(0.); gN = vWorldN; gSun = 1.; gAo = 1.;
   int st = int(vStyle.x + .5), role = int(vStyle.y + .5), cat = int(vMeta.x + .5);
-  float u = vW.x, y = vW.y, top = vW.z, tint = vW.w, seed = vStyle.w / 255., L = max(vSpan, .1), start = vMeta.z;
+  // Height and length are the same across a wall, but reach each pixel with a tiny error. A 14 m mall then passes "over 14 m" at some
+  // pixels only, and its posters flicker, so both are rounded back to what the map says.
+  float u = vW.x, y = vW.y, top = floor(vW.z * 10. + .5) / 10., tint = vW.w, seed = vStyle.w / 255., L = max(floor(vSpan * 100. + .5) / 100., .1), start = vMeta.z;
   float ink = 1. - uData, px = max(fwidth(u), fwidth(y)), fine = 1. - smoothstep(.015, .09, px), mid = 1. - smoothstep(.12, .6, px);
   vec3 accent = uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
   bool hdb = st >= 1 && st <= 4;
