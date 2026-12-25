@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { hulls } from '../city/airport/aircraft';
+import { step, type Craft } from '../travel/drive';
+import { MODES } from '../travel/modes';
+import { F, Network, NetworkCourse, type Edge } from '../travel/network';
+import { depth, solids, type Solid } from '../travel/solids';
+
+const car = MODES.find((m) => m.id === 'car')!.body, bike = MODES.find((m) => m.id === 'bicycle')!.body;
+/** One straight road to the north, 600 m long. */
+function road(half: number, lift = 0) {
+  const p = new Float32Array(122), d = new Float32Array(61);
+  for (let i = 0; i <= 60; i++) { p[i * 2 + 1] = i * 10; d[i] = i * 10; }
+  const e: Edge = { id: 'a', a: 1, b: 2, p, d, cls: 3, half, limit: 50, flags: F.CAR | F.BIKE | F.FWD | F.BACK | (lift ? F.BRIDGE : 0), level: lift ? 1 : 0, name: 'Test Road' };
+  const net = new Network((q) => q, 1500, { ground: () => 0, deck: () => lift });
+  net.load = () => Promise.resolve(); net.edges.set(e.id, e); net.at.set(1, [e]); net.at.set(2, [e]);
+  return net;
+}
+const box = (x: number, y: number, w = 1.9, l = 4.5, z0 = 0, z1 = 1.4): Solid => ({ x, y, heading: 0, w, l, z0, z1 });
+async function drive(half: number, things: Solid[], body = car, steer = 0, lift = 0, seconds = 30) {
+  undo.push(solids.add(things));
+  const course = new NetworkCourse(road(half, lift), body === car ? F.CAR : F.BIKE, { oneWay: false }), at = (await course.place(0, 60, 0))!, c: Craft = { ...at, speed: 0, steer: 0, side: 0 };
+  let deep = 0;
+  for (let t = 0; t < seconds; t += 0.02) { step(c, { throttle: 1, brake: 0, steer }, body, course, 0.02); deep = Math.max(deep, depth(things, c, body)); }
+  return { c, deep };
+}
+const undo: (() => void)[] = [];
+afterEach(() => { for (const f of undo.splice(0)) f(); });
+
+describe('solid things on the road', () => {
+  it('lets a car steer round a parked one by itself', async () => {
+    const { c, deep } = await drive(5, [box(-2.6, 150), box(-2.6, 156)]);
+    expect(deep).toBeLessThan(0.15);
+    expect(c.y).toBeGreaterThan(250);
+  });
+  it('stops before something that fills the road, even with the wheel held over', async () => {
+    for (const steer of [0, 0.4, -0.4]) {
+      const { c, deep } = await drive(4, [box(0, 150, 12, 3)], car, steer);
+      expect(c.y).toBeLessThan(148);
+      expect(deep).toBeLessThan(0.15);
+    }
+  });
+  it('passes under what is overhead, and over what stands below a flyover', async () => {
+    expect((await drive(4, [box(0, 150, 12, 3, 4.9, 6)])).c.y).toBeGreaterThan(200);
+    expect((await drive(4, [box(0, 150, 12, 3)], car, 0, 7)).c.y).toBeGreaterThan(200);
+  });
+  it('stops a bicycle at an aircraft, but not under its wing', async () => {
+    const plane = hulls('wide', 0, 170, Math.PI / 2);
+    expect((await drive(4, plane, bike)).c.y).toBeLessThan(170);
+    undo.pop()!();
+    expect((await drive(3, hulls('wide', -20, 170, 0), bike)).c.y).toBeGreaterThan(220);
+  });
+  it('leads a bicycle round a pier that stands on a narrow path', async () => {
+    const net = road(0.9), e = net.edges.get('a')!, pier = box(0.2, 150, 1.6, 1.6, 0, 5);
+    e.cls = 7;
+    undo.push(solids.add([pier]));
+    const course = new NetworkCourse(net, F.BIKE, { oneWay: false }), c: Craft = { ...(await course.place(0, 60, 0))!, speed: 0, steer: 0, side: 0 };
+    let deep = 0, jump = 0;
+    for (let t = 0; t < 40; t += 0.02) { const x = c.x; step(c, { throttle: 1, brake: 0, steer: 0 }, bike, course, 0.02); deep = Math.max(deep, depth([pier], c, bike)); jump = Math.max(jump, Math.abs(c.x - x)); }
+    expect(c.y).toBeGreaterThan(200);
+    expect(deep).toBeLessThan(0.1); expect(jump).toBeLessThan(0.2);
+    expect(Math.abs(c.x)).toBeLessThan(0.6);
+  });
+  it('does not hold anyone who is already inside something', async () => {
+    expect((await drive(4, [box(-1.9, 60, 6, 6)])).c.y).toBeGreaterThan(100);
+  });
+  it('forgets things that are taken away', () => {
+    const before = solids.size, off = solids.add([box(0, 0)]);
+    expect(solids.near(0, 0, 5).size).toBe(1);
+    off(); off();
+    expect(solids.size).toBe(before); expect(solids.near(0, 0, 5).size).toBe(0);
+  });
+});

@@ -1,5 +1,6 @@
 import { loadContainer } from '../data/container';
 import { wrap } from './path';
+import { HEAD, STEP, depth, slide, solids } from './solids';
 import type { Body, Context, Course, Guide, Move, Pose } from './types';
 
 /** Flag bits, as in pipeline/nav.py. */
@@ -173,9 +174,32 @@ export class NetworkCourse implements Course {
     if (e) this.enter(e);
     return !!e;
   }
-  private room(e: Edge, body: Body) { return Math.max(0.12, e.half - body.width / 2 - 0.1); }
+  /** Metres beside a footpath that may be used just now, to get round something that stands on it. */
+  private verge = 0;
+  private room(e: Edge, body: Body) { return Math.max(0.12, e.half - body.width / 2 - 0.1) + (e.cls > 6 ? this.verge : 0); }
 
+  /** What stands in the way at the height of the road we are on. Flyovers pass over things on the ground. */
+  private things(x: number, y: number, reach: number, body: Body) {
+    const all = solids.near(x, y, reach);
+    if (!all.size) return [];
+    const up = this.net.surface ? this.height(x, y) - this.net.surface.ground(x, y) : 0;
+    return [...all].filter((s) => s.z0 < up + (body.tall ?? HEAD) && s.z1 > up + STEP);
+  }
+  /** Along the road, but not through anything that stands on it. */
   move(from: Pose, to: Pose, body: Body): Move {
+    const near = this.things(to.x, to.y, body.length / 2 + 3, body), path = this.now && this.now.cls > 6 ? this.now : null;
+    const shut = path && near.some((s) => { const n = nearest(path, s.x, s.y); return depth([s], { x: n.x, y: n.y, heading: Math.atan2(n.dx, n.dy) }, body) > 0; });
+    // Back to the path little by little once it is past
+    this.verge = shut ? 1.8 : Math.max(0, this.verge - 0.02);
+    const m = this.stay(from, to, body);
+    if (!near.length) return m;
+    const s = slide(near, from, { x: m.x, y: m.y, heading: to.heading }, body);
+    if (!s.hit) return m;
+    // Pushed aside, but still on the road and clear of the rest, or not moved at all
+    const kept = this.stay(from, { x: s.x, y: s.y, heading: to.heading }, body), free = Math.hypot(kept.x - s.x, kept.y - s.y) < 0.02 && depth(s.hard, { x: s.x, y: s.y, heading: to.heading }, body) < 0.03;
+    return free ? { ...kept, hit: Math.max(m.hit, s.hit), along: m.along } : { ...m, x: from.x, y: from.y, hit: Math.max(m.hit, Math.hypot(to.x - from.x, to.y - from.y)), along: undefined };
+  }
+  private stay(from: Pose, to: Pose, body: Body): Move {
     if (!this.now) return { x: from.x, y: from.y, hit: 0 };
     let inside: Near | null = null, score = Infinity, out: Near | null = null, over = Infinity;
     const hx = Math.sin(to.heading), hy = Math.cos(to.heading);
@@ -205,6 +229,29 @@ export class NetworkCourse implements Course {
 
   /** Follows the road ahead, through junctions, taking the branch the user leans towards. */
   guide(at: Pose, speed: number, steer: number, body: Body): Guide | null {
+    const g = this.follow(at, speed, steer, body);
+    return g && !steer ? this.dodge(at, speed, g, body) : g;
+  }
+  /** Steers round what stands in the lane if there is room beside it, and stops in time if there is not. */
+  private dodge(at: Pose, speed: number, g: Guide, body: Body): Guide {
+    const dx = g.x - at.x, dy = g.y - at.y, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, far = Math.max(l, body.length + 3 + Math.abs(speed) * 1.1), list = this.things(at.x + (dx / l) * far * 0.5, at.y + (dy / l) * far * 0.5, far * 0.5 + 3, body);
+    if (!list.length) return g;
+    /** Metres that can be driven towards the aim, moved aside by `o`, before something is in the way. */
+    const free = (o: number) => {
+      const ex = dx + nx * o, ey = dy + ny * o, heading = Math.atan2(ex, ey);
+      for (let s = Math.min(1.2, far); s <= far; s += 1.2) {
+        const t = Math.min(1, s / l), p = { x: at.x + (dx / l) * s + nx * o * t, y: at.y + (dy / l) * s + ny * o * t, heading: s < l ? heading : Math.atan2(dx, dy) };
+        if (depth(list, p, body, 0.15) > 0) return s;
+        if (o && !this.near.some((e) => nearest(e, p.x, p.y).dist <= this.room(e, body))) return 0;
+      }
+      return Infinity;
+    };
+    let best = 0, room = free(0);
+    for (let k = 1; k <= 7 && room < Infinity; k++) for (const o of [-k * 0.6, k * 0.6]) { const f = free(o); if (f > room + 1) { room = f; best = o; } }
+    if (room === Infinity) return { ...g, x: g.x + nx * best, y: g.y + ny * best, maxSpeed: best ? Math.min(g.maxSpeed, Math.max(5, speed * 0.9)) : g.maxSpeed };
+    return { x: g.x + nx * best, y: g.y + ny * best, maxSpeed: Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.4 * Math.max(0, room - 1.5))) };
+  }
+  private follow(at: Pose, speed: number, steer: number, body: Body): Guide | null {
     if (!this.now) return null;
     const n = nearest(this.now, at.x, at.y), hx = Math.sin(at.heading), hy = Math.cos(at.heading);
     let e = this.now, way = n.dx * hx + n.dy * hy >= 0 ? 1 : -1, s = n.at;

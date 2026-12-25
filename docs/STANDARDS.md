@@ -36,6 +36,7 @@ const open: Open = (city) => ({
 - Models are in metres, stand on y = 0 and face -z.
 - **Ground height is never stored.** It comes from `Terrain`, and the map stretches it (`uLift`). Use `grounded(material)`, `city.stand()` or `city.ground()`. On a flyover, ask `Decks.at()`.
 - The ground is a painted surface with no thickness. Anything flat on it needs a real height of at least 3 cm, or has to join the painted roads (streets thread).
+- **Solid things.** Whatever a rider would run into is solid, see `src/travel/solids.ts`. Boxes made with `Builder.box()` or `post()` count by themselves if they start below head height and rise above 35 cm. For any other model, put a list of `{ x, y, heading, w, l, z0, z1 }` (metres, heights from the ground) in `userData.solids` of the object that `block()` returns, or of the part's `root`. Things that move give a function to `solids.moving`. Keep them off the middle of roads and paths, or nobody gets past.
 
 ## Street level
 

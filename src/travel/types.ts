@@ -7,6 +7,8 @@ export interface Pose { x: number; y: number; heading: number }
 /** How a craft moves. Metres, seconds. */
 export interface Body {
   length: number; width: number;
+  /** Metres up to which things block it. 1.75 when left out, which is a person's height. */
+  tall?: number;
   /** Distance between axles. Longer means wider turns. */
   wheelbase: number;
   maxSpeed: number; maxReverse: number;

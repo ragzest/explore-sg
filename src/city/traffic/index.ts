@@ -5,6 +5,7 @@ import { network } from '../../travel/network';
 import type { Open } from '../types';
 import { Traffic, type Kind } from './drive';
 import { MODELS, block, model } from './models';
+import { solids, type Solid } from '../../travel/solids';
 import { changes, standing, type Standing } from './standing';
 
 type Name = keyof typeof MODELS;
@@ -124,6 +125,11 @@ const open: Open = (city) => {
   let lift = U.uLift.value, load = 0, scan = 0, seen = -1, n = 0, t = 0, lit = 0, fine = 0;
   /** The parked vehicles around a point, nearest first, with the height and slope of the ground they stand on. */
   let still: { s: Standing; d: number; z: number; pitch: number }[] = [];
+  // Riders cannot pass through vehicles. The ones that move count from the height of their own road
+  solids.moving.add(function* (x, y): Generator<Solid> {
+    for (const { s } of still) if (Math.abs(s.x - x) < 60 && Math.abs(s.y - y) < 60) yield { ...s, w: SIZE[s.name].width, l: SIZE[s.name].length, z0: 0, z1: 1.4 };
+    for (const v of flow.all) if (Math.abs(v.x - x) < 60 && Math.abs(v.y - y) < 60) { const up = Math.max(0, v.z - city.ground(v.x, v.y)); yield { x: v.x, y: v.y, heading: v.heading, w: KINDS[v.kind].width, l: v.length, z0: up, z1: up + 1.4 }; }
+  });
   const gather = (x: number, y: number) => {
     const reach = city.lite ? 160 : 330, found: typeof still = [];
     for (const list of standing.values()) for (const s of list) { const d = Math.hypot(s.x - x, s.y - y); if (d < reach) found.push({ s, d, z: 0, pitch: 0 }); }

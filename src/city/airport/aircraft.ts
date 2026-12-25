@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Solid } from '../../travel/solids';
 
 /**
  * Aircraft made in code: x right, y up, nose at -z, wheels on y = 0, in metres. Sizes are those of common types. No model
@@ -147,3 +148,18 @@ export const PAINT = {
     if (vDo.x > 2.5) outgoingLight += diffuseColor.rgb * uNight * 2.5;
   }`,
 };
+
+/**
+ * What a rider at ground level runs into: the body, the engines and the wheels. Wings and tail are
+ * overhead. The body counts from 1 m up, so nobody rides under its belly either. */
+export function hulls(kind: Plane, x: number, y: number, heading: number, up = 0): Solid[] {
+  const s = SHAPES[kind], sin = Math.sin(heading), cos = Math.cos(heading);
+  /** `across` to the right, from `a` to `b` metres behind the nose. */
+  const part = (across: number, a: number, b: number, w: number, z0: number, z1: number): Solid => { const f = s.length / 2 - (a + b) / 2; return { x: x + cos * across + sin * f, y: y - sin * across + cos * f, heading, w, l: b - a, z0: up + z0, z1: up + z1 }; };
+  const both = (across: number) => (across ? [across, -across] : [0]);
+  return [
+    part(0, s.nose * 0.15, s.length - s.tail, s.radius * 1.7, 1, s.middle + s.tall),
+    ...s.engines.flatMap(([o, h, a, b, r]) => both(o).map((v) => part(v, a, b, r * 2, h - r, h + r))),
+    ...s.gear.flatMap(([a, o, r]) => both(o).map((v) => part(v, a - r - 0.3, a + r + 0.3, 1.2, 0, s.middle - s.tall + 0.3))),
+  ];
+}
