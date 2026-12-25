@@ -7,6 +7,7 @@ import type { Open, Spot } from '../types';
 import { PAINT, SHAPES, aircraft, type Plane } from './aircraft';
 import { field, lamps } from './field';
 import { place, type Timetable, timetables } from './flights';
+import { BEACON, tower } from './tower';
 import { VEHICLES, type Vehicle } from './vehicles';
 
 // Keep in step with pipeline/city/airport.py
@@ -81,13 +82,14 @@ function bridges(s: Sections) {
 
 const open: Open = async (city) => {
   const root = new THREE.Group(), [arms, ground, loops] = await Promise.all([city.load('bridges.bin').then(bridges), city.load('field.bin').then(field), city.load('flights.bin').then(timetables)]);
-  root.add(ground.root, arms);
+  const cab = tower(wall);
+  root.add(ground.root, arms, cab);
   const levels = ([0, 1, 2] as const).map((detail) => PLANES.map((k) => new Set(aircraft(k, detail), metal, [240, 90, 24][detail], true, true)));
   const crew = SERVICE.map((k) => new Set(VEHICLES[k], plain, 150, true, false)), sets = [...levels.flat(), ...crew];
   root.add(...sets.map((s) => s.mesh));
 
   // Landing light, beacon and strobe of every moving aircraft
-  const all = loops.reduce((n, l) => n + l.count, 0), bulbs = new THREE.BufferGeometry(), where = new THREE.BufferAttribute(new Float32Array(all * 9), 3), what = new THREE.BufferAttribute(new Float32Array(all * 6), 2);
+  const all = loops.reduce((n, l) => n + l.count, 0), bulbs = new THREE.BufferGeometry(), where = new THREE.BufferAttribute(new Float32Array(all * 9 + 3), 3), what = new THREE.BufferAttribute(new Float32Array(all * 6 + 2), 2);
   bulbs.setAttribute('position', where); bulbs.setAttribute('aLamp', what);
   const shine = new THREE.Points(bulbs, lamps);
   shine.frustumCulled = false; shine.renderOrder = 2;
@@ -129,6 +131,7 @@ const open: Open = async (city) => {
         }
       }
     });
+    where.setXYZ(n, BEACON[0], city.ground(BEACON[0], BEACON[1]) + BEACON[2], -BEACON[1]); what.setXY(n, 13, 0);
     where.needsUpdate = what.needsUpdate = true;
   };
 
@@ -141,6 +144,7 @@ const open: Open = async (city) => {
       ground.glow.visible = city.night > 0.02;
       for (const o of ground.root.children) if (o.userData.reach) { const b = (o as THREE.Mesh).geometry.boundingSphere!; o.visible = Math.hypot(o.position.x - eye.x, o.position.z - eye.z, eye.y) - b.radius < o.userData.reach; }
       arms.visible = Math.hypot(arms.position.x - eye.x, arms.position.z - eye.z, eye.y) < 5000;
+      cab.visible = Math.hypot(cab.position.x - eye.x, cab.position.z - eye.z, eye.y) < 5000;
       const fly = loops.some((l) => Math.hypot(l.x - eye.x, l.y + eye.z, eye.y) < 14000), changed = shown.size !== blocks || lift !== U.uLift.value || last.distanceToSquared(eye) > 900 || fly !== flying;
       shine.visible = fly;
       if (changed) { blocks = shown.size; lift = U.uLift.value; last.copy(eye); flying = fly; parked(); }

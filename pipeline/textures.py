@@ -1,11 +1,14 @@
 """Paints the tiling surface textures in public/textures. Usage: python pipeline/textures.py
 
-All of them are made here from noise, so there is nothing to license. Each is grey: the shader adds the colour.
+Asphalt and paving are scans from Poly Haven (CC0): "Asphalt 01" and "Concrete Pavement". Red holds how light the surface
+is, green and blue which way it leans. The rest is made here from noise, in grey. The shader adds the colour.
 """
+import urllib.request
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from config import ROOT
+from config import RAW, ROOT
 
 OUT = ROOT / "public" / "textures"
 N = 1024
@@ -41,13 +44,26 @@ def wander(length, step, bend):
     return out
 
 
+def scan(name, asset, spread, even):
+    """A scanned surface, about 2 m across. `spread` is the deviation of its tone, and tones wider than `even` pixels are levelled so that the repeat does not show."""
+    def get(part):
+        path = RAW / f"{asset}_{part}_2k.jpg"
+        if not path.exists():
+            ask = urllib.request.Request(f"https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/{asset}/{path.name}", headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(ask) as r:
+                path.write_bytes(r.read())
+        return Image.open(path)
+    tone = np.asarray(get("diff").convert("L").resize((N, N), Image.LANCZOS), float)
+    f = np.hypot(np.fft.fftfreq(N)[:, None], np.fft.rfftfreq(N)[None])
+    tone = np.fft.irfft2(np.fft.rfft2(tone) * (1 - np.exp(-((f * even) ** 2))), (N, N))
+    lean = np.asarray(get("nor_gl").convert("RGB").resize((N, N), Image.LANCZOS))[..., :2]
+    grey = np.clip(128 + tone / tone.std() * spread, 0, 255).astype(np.uint8)
+    Image.fromarray(np.dstack([grey, lean])).save(OUT / f"{name}.webp", quality=86, method=6)
+
+
 def asphalt():
-    """Stones in bitumen, 3 m across."""
-    fine, stone = noise(1.6), noise(3.2)
-    base = 128 + 15 * fine + 13 * np.clip(stone, -1, 2.5) + 5 * noise(60, 1.6)
-    base[stone > 1.75] += 34    # pale chippings
-    base[stone < -1.9] -= 30    # pits
-    save("asphalt", base)
+    """Fine stones in bitumen, 2.08 m across."""
+    scan("asphalt", "asphalt_01", 21, 160)
 
 
 def wear():
@@ -75,21 +91,8 @@ def wear():
 
 
 def paving():
-    """Concrete flags, 4.8 m across, eight to a side and laid in half bond."""
-    k = N // 8
-    out = 134 + 7 * noise(1.5) + 6 * noise(26, 1.5)
-    yy, xx = np.mgrid[:N, :N]
-    row = yy // k
-    x = (xx + (row % 2) * k // 2) % N
-    tone = rng.normal(0, 7, (8, 8))
-    out += tone[row, x // k]
-    gap = np.minimum(np.minimum(x % k, k - 1 - x % k), np.minimum(yy % k, k - 1 - yy % k))
-    out -= 46 * np.exp(-((gap / 1.7) ** 2))
-    for _ in range(140):
-        px, py, r = *rng.uniform(0, N, 2), rng.uniform(2, 6)
-        q = np.hypot((xx - px + N / 2) % N - N / 2, (yy - py + N / 2) % N - N / 2)
-        out -= rng.uniform(5, 26) * np.exp(-((q / r) ** 2))
-    save("paving", out)
+    """Concrete slabs of 60 by 30 cm, 1.8 m across."""
+    scan("paving", "concrete_pavement", 24, 260)
 
 
 def grass():
