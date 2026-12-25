@@ -22,7 +22,7 @@ MOST = {
     "people-walls": 0,
     "people-water": 152,
     "people-road": 58,
-    "boats": 3,
+    "boats": 0,
     "lots-walls": 116,
     "lots-lots": 12,
     "lots-lanes": 0,
