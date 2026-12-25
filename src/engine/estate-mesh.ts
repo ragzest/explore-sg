@@ -21,7 +21,7 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
   const m = patch(new THREE.MeshLambertMaterial(), 'estate', {
     vertPars: `${PLACE} uniform vec4 uInside; uniform vec2 uFacing; varying vec3 vTone, vBox, vSize, vN; flat varying int vPart; varying float vSeed;`, vert: VERT,
     vertEnd: `${HIDE} ${GONE} vTone = aCol.rgb / 255.; vPart = int(aCol.w + .5); vBox = position; vSize = aSize.xyz; vN = normal; vSeed = fract(aAt.x * .37 + aAt.y * .61 + aAt.z * .23);`,
-    fragPars: 'varying vec3 vTone, vBox, vSize, vN; flat varying int vPart; varying float vSeed; uniform float uNight, uData; uniform sampler2D uPlaster;',
+    fragPars: 'varying vec3 vTone, vBox, vSize, vN; flat varying int vPart; varying float vSeed; uniform float uNight, uData, uStreet; uniform sampler2D uPlaster;',
     frag: /* glsl */ `
       vec3 col = vTone, at = vBox * vSize; bool face = abs(vN.z) > .5, side = abs(vN.x) > .5;
       vec2 flat_ = face ? at.xy : side ? at.zy : at.xz;
@@ -55,8 +55,11 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
         col *= vN.y > .5 ? .5 : mix(.62, .25 + .95 * smoothstep(.1, .6, slat), 1. - smoothstep(.03, .09, px));
       } else if (vPart == 5) {
         vec3 q = (vBox - vec3(0., .5, .5)) * 2.;
-        if (length(vec2(face ? q.x : side ? q.z : q.x, side || face ? q.y : q.z)) > .72 + .5 * vnoise(flat_ * 22. + vSeed * 90.)) discard;
-        col *= .45 + 1.1 * vnoise(flat_ * 31. + vSeed * 70.);
+        // The crown is round: its top and sides are only as wide as it still is there, or they would hang beside it
+        float edge = length(vec2(face ? q.x : side ? q.z : q.x, side || face ? q.y : q.z)) - (face ? .72 : .30) - (face ? .5 : .35) * vnoise(flat_ * 22. + vSeed * 90.), leaf = vnoise(flat_ * 31. + vSeed * 70.);
+        if (edge > 0.) discard;
+        col *= (.35 + 1.2 * leaf) * mix(.6, 1.1, vBox.y);
+        if (vSeed > .6) col = mix(col, vSeed > .8 ? vec3(.62, .06, .22) : vec3(.80, .74, .62), smoothstep(.74, .80, vnoise(flat_ * 37. + vSeed * 31.))); // bougainvillea and other flowers
       } else if (vPart == 8 && face) {
         // Letterboxes: rows of steel doors, each with a slot, a number and a lock
         vec2 q = (at.xy + vec2(1.2, 0.)) / vec2(.3, .16), id = floor(q), f = (fract(q) - .5) * vec2(.3, .16);
@@ -68,7 +71,8 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
         col = mix(col, vec3(.75, .68, .45), (1. - smoothstep(.010, .010 + px, length(f - vec2(.10, -.02)))) * s);
       }
       col = mix(col, vec3(dot(col, vec3(.33))), uData);
-      diffuseColor.rgb = mix(col, col * vec3(.50, .56, .74), uNight);`,
+      diffuseColor.rgb = mix(col, col * mix(vec3(.50, .56, .74), vec3(.60, .58, .56), uStreet), uNight); // as the walls behind`,
+    fragEnd: 'if (vPart == 8) outgoingLight += diffuseColor.rgb * vec3(1., .9, .7) * .5 * uNight;',
   }), inner = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => { inner.call(m, s, r); Object.assign(s.uniforms, skins, { uInside: INSIDE, uFacing: FACING }); s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = onWall(normal);'); };
   return m;
@@ -83,7 +87,8 @@ const unit = () => {
 const STANDS = 'attribute float aFloor; uniform float uShow[14];', STAND = 'transformed.y = (transformed.y + aFloor) * uLift;';
 const kit = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'estate-kit', {
   vertPars: `${STANDS} varying vec3 vAt;`, vert: `vAt = position; ${STAND}`, vertEnd: HIDE,
-  fragPars: 'varying vec3 vAt; uniform float uNight;', frag: 'diffuseColor.rgb *= (.82 + .36 * vnoise(vAt.xz * 23. + vAt.y * 17.)) * mix(vec3(1.), vec3(.62, .60, .58), uNight);',
+  fragPars: 'varying vec3 vAt; uniform float uNight;', frag: 'diffuseColor.rgb *= (.90 + .20 * vnoise(vAt.xz * 23. + vAt.y * 17.)) * mix(vec3(1.), vec3(.62, .60, .58), uNight);',
+  fragEnd: 'outgoingLight += diffuseColor.rgb * vec3(1., .9, .7) * .35 * uNight;', // under the lamps of void decks and corridors
 });
 const tint = (g: THREE.BufferGeometry, colour: string) => {
   const c = new THREE.Color(colour), n = g.getAttribute('position').count, a = new Float32Array(n * 3);
@@ -131,10 +136,23 @@ function board() {
 
 /** Cars on the decks of car parks. White paint takes the colour of each car. */
 function car() {
-  const p = [box(1.72, 0.55, 4.3, 0, 0.28, 0, '#ffffff'), box(1.4, 0.06, 1.7, 0, 1.4, 0.35, '#ffffff'), box(1.5, 0.12, 0.05, 0, 0.62, -2.16, '#c9ced2'), box(1.5, 0.12, 0.05, 0, 0.66, 2.16, '#7a1616')];
-  const cabin = new THREE.CylinderGeometry(0.5, 0.72, 0.6, 4, 1, true).rotateY(Math.PI / 4).scale(1.68, 1, 2.9).translate(0, 1.12, 0.3);
-  p.push(tint(cabin, '#1b2126'));
-  for (const z of [-1.32, 1.32]) p.push(tint(new THREE.CylinderGeometry(0.31, 0.31, 1.76, 8).rotateZ(Math.PI / 2).translate(0, 0.31, z), '#141516'));
+  // Between two level outlines, each given as half its width, front and back, and height
+  const loft = ([w, f, b, y]: number[], [W, F, B, Y]: number[], colour: string, lid = false) => {
+    const lo = [[-w, y, f], [w, y, f], [w, y, b], [-w, y, b]], hi = [[-W, Y, F], [W, Y, F], [W, Y, B], [-W, Y, B]], v: number[] = [];
+    const quad = (a: number[], c: number[], d: number[], e: number[]) => v.push(...a, ...c, ...d, ...a, ...d, ...e);
+    for (let i = 0; i < 4; i++) { const k = (i + 1) % 4; quad(lo[k], lo[i], hi[i], hi[k]); }
+    if (lid) quad(hi[3], hi[2], hi[1], hi[0]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((v.length / 3) * 2), 2));
+    return tint(g, colour);
+  };
+  const p = [
+    loft([0.8, -2.05, 2.05, 0.2], [0.87, -2.17, 2.17, 0.48], '#ffffff'), loft([0.87, -2.17, 2.17, 0.48], [0.83, -2.02, 2.12, 0.74], '#ffffff'), loft([0.83, -2.02, 2.12, 0.74], [0.77, -0.95, 1.95, 0.95], '#ffffff', true),
+    loft([0.76, -0.98, 1.86, 0.93], [0.6, -0.22, 1.38, 1.4], '#1b2126'), loft([0.62, -0.3, 1.42, 1.39], [0.55, -0.12, 1.25, 1.46], '#ffffff', true),
+    box(0.36, 0.11, 0.05, -0.6, 0.62, -2.1, '#dfe3e6'), box(0.36, 0.11, 0.05, 0.6, 0.62, -2.1, '#dfe3e6'), box(0.3, 0.14, 0.05, -0.64, 0.64, 2.14, '#8a1515'), box(0.3, 0.14, 0.05, 0.64, 0.64, 2.14, '#8a1515'),
+    box(0.7, 0.12, 0.03, 0, 0.36, -2.15, '#17191b'), box(0.46, 0.1, 0.02, 0, 0.5, 2.17, '#eeeeea'),
+  ];
+  for (const x of [-0.6, 0.6]) p.push(box(0.05, 0.05, 1.7, x * 1.12, 0.93, 0.45, '#ffffff'));
+  for (const z of [-1.32, 1.32]) p.push(tint(new THREE.CylinderGeometry(0.31, 0.31, 1.75, 10).rotateZ(Math.PI / 2).translate(0, 0.31, z), '#141516'), tint(new THREE.CylinderGeometry(0.18, 0.18, 1.77, 8).rotateZ(Math.PI / 2).translate(0, 0.31, z), '#9ba0a4'));
   return mergeGeometries(p);
 }
 const PAINT = ['#e4e5e5', '#e4e5e5', '#b7babd', '#84898d', '#50555a', '#1b1d20', '#1b1d20', '#26364f', '#7c1f1f', '#2f5a68'].map((c) => new THREE.Color(c));
