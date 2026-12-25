@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Waters, type BoatKind } from '../../data/waters';
-import { between, others } from '../fleet';
+import { between } from '../fleet';
 import { wrap } from '../path';
+import { solids } from '../solids';
 import { hiss, noise, outdoors } from '../sounds';
 import type { Context, Course, Eyes, Model, Motion, Move, Pose, Route, Sound, TravelMode } from '../types';
 import { HULLS, Wake, buildBoat } from './boats';
@@ -72,9 +73,11 @@ export class WaterCourse implements Course {
     const p = w.settle(now.area, from, to, HULLS[now.kind]), name = w.name(now.area, p.x, p.y);
     // Never through another boat. Moving apart is always allowed, so nobody gets stuck
     const me = { x: p.x, y: p.y, heading: to.heading }, hull = HULLS[now.kind];
-    for (const o of others) {
-      const gap = between(me, hull, o, o.hull);
-      if (gap < 0 && gap < between(from, hull, o, o.hull)) return { x: from.x, y: from.y, hit: Math.max(0.01, Math.hypot(from.x - to.x, from.y - to.y)), along: o.heading, name, warning: 'Another boat, keep clear' };
+    // Everything that stands still is cut out of the water map, so only boats can be in the way here
+    for (const o of solids.movers) {
+      if (o.kind !== 'boat' || o.id === 'me') continue;
+      const its = { length: o.l / 2, beam: o.w / 2 }, gap = between(me, hull, o, its);
+      if (gap < 0 && gap < between(from, hull, o, its)) return { x: from.x, y: from.y, hit: Math.max(0.01, Math.hypot(from.x - to.x, from.y - to.y)), along: o.heading, name, warning: 'Another boat, keep clear' };
     }
     if (!p.bank) { this.near = ''; return { x: p.x, y: p.y, hit: 0, name }; }
     const left = Math.atan2(p.bank.y, -p.bank.x), along = Math.cos(left - to.heading) > 0 ? left : wrap(left + Math.PI);

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { U } from '../engine/materials';
 import type { BoatKind, Hull, Pose, WatersMeta } from '../data/waters';
 import { HULLS, Wake, buildBoat } from './modes/boats';
+import { solids, type Mover, type Source } from './solids';
 import { buildShip, shipLamps, vesselMaterial, weld, type ShipKind } from './ships';
 
 /** Boats on each lane, and their speed in m/s. */
@@ -106,8 +107,19 @@ export class Sailing {
 
 /** Metres from the camera within which small boats are drawn and moved smoothly. Further off they are a few pixels. */
 const SEEN = 2500;
-/** The boats sailing now. The water course reads it to keep the traveller from passing through them. */
-export let others: readonly Other[] = [];
+/** Height of each boat above the water, canopy or wheelhouse included. */
+const TALL: Record<BoatKind, number> = { bumboat: 3.3, launch: 7.7, electric: 2.5 };
+
+/** Puts boats on the shared list of things that move. It fills in the same records each time. */
+export function report(boats: readonly Other[]): Source {
+  const list = boats.map((b): Mover => ({ id: b, kind: 'boat', x: 0, y: 0, heading: 0, speed: 0, w: b.hull.beam * 2, l: b.hull.length * 2, z0: 0, z1: TALL[b.kind] }));
+  return (x, y, reach, see) => boats.forEach((b, i) => {
+    if (Math.abs(b.x - x) > reach || Math.abs(b.y - y) > reach) return;
+    const m = list[i];
+    m.x = b.x; m.y = b.y; m.heading = b.heading; m.speed = b.speed;
+    see(m);
+  });
+}
 
 /** Everything afloat that the user does not steer: ships at anchor and small boats on their rounds. */
 export class Fleet {
@@ -146,11 +158,12 @@ export class Fleet {
       mesh.frustumCulled = false;
       this.meshes.set(kind, mesh); this.root.add(mesh);
     }
+    const seen = report(boats);
+    solids.moving.add((x, y, reach, see) => { if (this.root.visible) seen(x, y, reach, see); });
     this.wakes = boats.map((b) => { const w = new Wake(b.hull.beam * 0.9); w.mesh.visible = false; this.root.add(w.mesh); return w; });
   }
   /** `me` is the user's own boat, when there is one. */
   update(dt: number, eye: THREE.Vector3, me: Traveller | null) {
-    others = me && this.root.visible ? this.sailing.boats : [];
     if (!this.root.visible) return;
     if (me) { if (!(Math.hypot(me.x - this.spot.x, me.y - this.spot.y) < 30)) this.sailing.clear(me); this.spot.set(me.x, me.y, 0); } else this.spot.x = NaN;
     this.sailing.update(dt, me);
