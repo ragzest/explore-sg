@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { U } from '../../engine/materials';
 import { grounded } from '../kit';
 import type { Open, Spot } from '../types';
+import { solids } from '../../travel/solids';
+import { trunks, type Block } from './trunks';
 import { baker, card, cardDepth, near as nearMaterial, tint, RIDER } from './materials';
 import { leafSheet } from './leaves';
 import { SHAPES, SIZES, model } from './species';
@@ -48,9 +50,11 @@ const open: Open = async (city) => {
     root.add(o);
     return o;
   }));
-  const blocks = new Set<{ x0: number; x1: number; z0: number; z1: number; t: Float32Array }>();
+  const blocks = new Set<Block>();
   const last = new THREE.Vector3(Infinity, 0, 0), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   let stale = true;
+  // Riders cannot pass through a trunk. Only those around the rider are in the shared list, because there are two million
+  let firm = () => {}, felt = { x: Infinity, y: Infinity }, grown = true;
 
   /** Chooses which trees near the camera are drawn in full. */
   const choose = () => {
@@ -95,13 +99,17 @@ const open: Open = async (city) => {
       // Heights are added in the shader, stretched by up to five times
       o.boundingSphere = new THREE.Sphere(new THREE.Vector3((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2), Math.hypot(b.x1 - b.x0, b.z1 - b.z0) / 2 + 60 + 165 * U.uLift.value);
       o.customDepthMaterial = shade; o.castShadow = true; o.receiveShadow = true;
-      blocks.add(b); stale = true;
-      o.addEventListener('dispose', () => { blocks.delete(b); stale = true; });
+      blocks.add(b); stale = grown = true;
+      o.addEventListener('dispose', () => { blocks.delete(b); stale = grown = true; });
       return o;
     },
     tick() {
       const who = city.rider;
       if (who) RIDER.value.set(who.x, city.ground(who.x, who.y) + 1.5, -who.y, 1); else RIDER.value.w = 0;
+      if (who && (grown || Math.hypot(who.x - felt.x, who.y - felt.y) > 25)) {
+        grown = false; felt = { x: who.x, y: who.y };
+        firm(); firm = solids.add(trunks(blocks, who.x, who.y, 60));
+      }
       if (!stale && last.distanceToSquared(city.eye) < STEP * STEP * 0.6) return;
       stale = false; last.copy(city.eye);
       choose();
