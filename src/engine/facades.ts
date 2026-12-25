@@ -281,7 +281,7 @@ const FRAG = /* glsl */ `
           } else if (kind == SHOP) {
             vec2 g = q.xy; vec4 in_ = vec4(.0, .0, w, box.w); ao = 1.; sun *= .25;
             float hs = h21(vec2(id.x, seed * 53. + 3.));
-            view = shop(g, in_, hs);
+            view = interior(g, in_, hs, TRADE[int(floor(hs * (st == 13 ? 15.99 : 31.99))) + (st == 13 ? 32 : 0)]);
             vec3 lampShop = view * mix(.55, 1.05, uNight); gGlow += lampShop; view *= .25;
             // Glass front: frames, a door, reflections
             float door = box.x + (box.z - box.x) * (.2 + .6 * fract(hs * 7.));
