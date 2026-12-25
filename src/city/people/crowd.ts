@@ -73,9 +73,9 @@ export function free(e: Path, from: number, to: number, lane: number) {
   }
   return best;
 }
-/** The way past vehicles that stand on a path: the place across it, nearest to `off`, that is clear of them between two points along it. On a road people may walk up to {@link ASIDE} metres out of line. */
+/** The way past vehicles that stand on a path: the place across it, nearest to `off`, that is clear of them between two points along it. On a road people may walk up to {@link ASIDE} metres out of line, and less near the kerb. */
 function past(e: Path, s: number, way: number, off: number, cars: readonly Car[]) {
-  const road = e.kind !== K.PATH, p = along(e, s), px = p.x, py = p.y, dx = p.dx * way, dy = p.dy * way, l = road ? ASIDE : way > 0 ? e.left : e.right, r = road ? ASIDE : way > 0 ? e.right : e.left;
+  const road = e.kind !== K.PATH, p = along(e, s), px = p.x, py = p.y, dx = p.dx * way, dy = p.dy * way, most = Math.min(ASIDE, 0.8 + Math.min(s, e.long - s)), l = road ? most : way > 0 ? e.left : e.right, r = road ? most : way > 0 ? e.right : e.left;
   let lo = Infinity, hi = -Infinity;
   for (const c of cars) {
     const vx = c.x - px, vy = c.y - py;
@@ -254,7 +254,7 @@ export class Crowd {
       // Out of a bicycle or a car that stands there, or a bus where the path runs on the road, by the shortest way. The way round it comes from past()
       if (w.up < LEVEL) for (const c of cars) {
         const dx = w.x - c.x, dy = w.y - c.y;
-        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
+        if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
         const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, a = c.l / 2 + BODY - Math.abs(f), b = c.w / 2 + BODY - Math.abs(side);
         if (a <= 0 || b <= 0) continue;
         // One that stands along the path is passed at its side
