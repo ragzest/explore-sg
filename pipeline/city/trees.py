@@ -173,6 +173,23 @@ def clear_of_walls(c, build, tall):
     return out
 
 
+def in_the_way(c, tx, ty):
+    """Trees whose trunk leaves no room for a bicycle in the middle of a road or path of public/data/nav."""
+    lines = []
+    for x in (tx - 1, tx, tx + 1):
+        for y in (ty - 1, ty, ty + 1):
+            p = OUT / "nav" / f"{x}_{y}.bin"
+            if p.exists():
+                _, s = unpack(p.read_bytes())
+                n = s["e_n"].astype(int)
+                g = shapely.linestrings(s["e_xy"].reshape(-1, 2) / 10 + (np.array([x, y]) + .5) * TILE_M, indices=np.repeat(np.arange(len(n)), n))
+                lines.append(g[(s["e_flags"] & 16 == 0) & (s["e_level"] == 5)])      # on the ground: levels are stored with 5 added
+    out = np.zeros(len(c), bool)
+    if lines:
+        out[STRtree(np.concatenate(lines)).query(shapely.points(c[:, :2]), predicate="dwithin", distance=.4 + .07 * c[:, 3])[0]] = True
+    return out & (c[:, 4] != 1)
+
+
 def tile(key):
     tx, ty = key
     side = TILE_M + 2 * MARGIN
@@ -238,10 +255,12 @@ def tile(key):
     solid = np.concatenate([A.build, A.road, A.beside[np.isin(A.beside_kind, (0, 1)) & ~shapely.is_empty(A.beside)]])
     if len(solid):
         wall = np.concatenate([np.full(len(A.build), .9), np.full(len(A.road), .9), np.full(len(solid) - len(A.build) - len(A.road), .35)])
+        # A thick trunk needs more room beside a path, or it would stand in the way of whoever uses it
+        room = lambda q, hit: np.maximum(wall[hit], np.clip(.07 * c[q, 3] + .1, 0, .9))
         T = STRtree(solid)
         for _ in range(3):
             q, hit = T.query(P, predicate="dwithin", distance=.9)
-            bad = shapely.distance(P[q], solid[hit]) < wall[hit] - .02
+            bad = shapely.distance(P[q], solid[hit]) < room(q, hit) - .02
             q, hit = q[bad], hit[bad]
             if not len(q):
                 break
@@ -253,7 +272,7 @@ def tile(key):
             length = np.hypot(*way.T)
             within = shapely.contains(solid[hit], P[q])
             unit = way / np.maximum(length, 1e-6)[:, None] * np.where(within, 1, -1)[:, None]
-            c[q, :2] = to[:, 1] + unit * (wall[hit] + .05)[:, None]
+            c[q, :2] = to[:, 1] + unit * (room(q, hit) + .05)[:, None]
             ok[q[length > np.where(within, 1.6 + .55 * c[q, 3], 9)]] = False
             P = shapely.points(c[:, :2])
         q, hit = T.query(P, predicate="dwithin", distance=.9)
@@ -324,7 +343,7 @@ def tile(key):
     covered = np.sqrt(np.bincount(back, weights=c[order, 3] ** 2))
     c[keep, 3] = np.minimum(covered, np.maximum(c[keep, 3], room[keep] * .55))
     c[:, :2] = np.where((c[:, 4] == 1)[:, None], c[:, :2], np.floor(c[:, :2] * 2) / 2 + .25)
-    keep.sort()
+    keep = np.sort(keep[~in_the_way(c[keep], tx, ty) | (kind[keep] & CLUMP > 0)])
     one = keep[kind[keep] & CLUMP == 0]
     c[one, 3] = clear_of_walls(c[one], walls, tall)
     return key, c[keep, :4], kind[keep], plain[keep], c[keep, 4], zone[keep]
