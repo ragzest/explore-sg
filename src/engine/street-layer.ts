@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Chunk, Mesh } from './geometry';
 import { CLOSER, NEARER, SURFACE, U, patch } from './materials';
+import { picture } from './picture';
 import { RoadsideKit } from './roadside-layer';
 import type { StreetTile } from './worker';
 
@@ -89,12 +90,11 @@ export class StreetLayer {
   private eye = new THREE.Vector3();
 
   constructor(private from: Source, private most: number) {
-    const loader = new THREE.TextureLoader();
     for (const [u, name] of [[U.uGrain, 'asphalt'], [U.uWear, 'wear'], [U.uPaving, 'paving'], [U.uGrass, 'grass']] as const) {
-      loader.load(new URL(`../textures/${name}.webp`, from.url('')).href, (t) => {
+      void picture(new URL(`../textures/${name}.webp`, from.url('')).href).then((t) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = most > 4 ? 8 : 4; t.minFilter = THREE.LinearMipmapLinearFilter;
         u.value = t;
-      });
+      }, () => console.warn(`The ${name} texture did not load`));
     }
     void fetch(from.url('streets/index.json')).then((r) => r.json()).then((l: string[]) => { this.have = new Set(l); }).catch(() => {});
   }
