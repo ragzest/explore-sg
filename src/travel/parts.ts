@@ -13,7 +13,7 @@ export const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y
 
 /** A round bar between two points. */
 export function bar(a: THREE.Vector3Like, b: THREE.Vector3Like, r: number, m: THREE.Material, r2 = r) {
-  const o = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, 1, 8), m);
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, 1, r > 0.012 ? 16 : 8), m);
   span(o, a, b);
   return o;
 }
@@ -96,4 +96,39 @@ export function reflection() {
   sky = new THREE.CanvasTexture(c);
   sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace;
   return sky;
+}
+
+/** Paint that reflects the painted sky a little, for metal and lacquer. */
+export const gloss = (color: string, reflectivity = 0.12) => paint(color, { shininess: 100, specular: '#777777', envMap: reflection(), combine: THREE.MixOperation, reflectivity });
+
+/** A tube through some points: cables, bent bars. */
+export const tube = (points: [number, number, number][], r: number, m: THREE.Material, steps = 24) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), steps, r, r > 0.008 ? 12 : 6), m);
+
+/** A strip bent round a wheel, from angle `a` to `b`, measured from straight up towards the back. */
+export function mudguard(r: number, w: number, a: number, b: number, m: THREE.Material, thick = 0.006) {
+  const rings: [number, number, number][][] = [];
+  for (let i = 0; i <= 20; i++) {
+    const t = a + ((b - a) * i) / 20, end = Math.min(1, 0.55 + Math.min(i, 20 - i) * 0.15);
+    // Rounded over the top, with the edges turned down past the tyre
+    const at = (x: number, d: number): [number, number, number] => [x * w * end, Math.cos(t) * (r + d), Math.sin(t) * (r + d)];
+    rings.push([at(-0.5, -0.03), at(-0.47, 0), at(-0.3, 0.016), at(0, 0.021), at(0.3, 0.016), at(0.47, 0), at(0.5, -0.03), at(0.46, -0.03), at(0.28, 0.016 - thick), at(0, 0.021 - thick), at(-0.28, 0.016 - thick), at(-0.46, -0.03)]);
+  }
+  return loft(rings, m, { closed: true });
+}
+
+/** Fine speckle that reads as grip tape, asphalt grit or woven cloth. */
+export function grain(color: string, spread = 22, repeat = 6) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!, img = x.createImageData(128, 128), base = new THREE.Color(color).getHex(THREE.SRGBColorSpace);
+  let seed = 11;
+  for (let i = 0; i < img.data.length; i += 4) {
+    seed = (seed * 16807) % 2147483647;
+    const v = (seed / 2147483647 - 0.5) * spread;
+    img.data[i] = ((base >> 16) & 255) + v; img.data[i + 1] = ((base >> 8) & 255) + v; img.data[i + 2] = (base & 255) + v; img.data[i + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
+  return new THREE.MeshPhongMaterial({ map: t, shininess: 6, specular: '#111111' });
 }
