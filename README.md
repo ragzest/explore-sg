@@ -33,6 +33,7 @@ Pick **Bicycle**, **Electric scooter** or **Car** on the left to travel at stree
 - [Data sources, licences and how to refresh them](docs/DATA.md)
 - [Architecture and performance](docs/ARCHITECTURE.md)
 - [Building standards, and how to add a part of the city](docs/STANDARDS.md)
+- [What is checked against official registers, and known errors](docs/CHECKS.md)
 
 ## Credits
 
