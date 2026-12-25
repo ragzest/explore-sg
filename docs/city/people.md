@@ -43,9 +43,11 @@ People use the escalators at 181 of the 308 MRT entrances that have a glass hous
 
 People look at shop windows and at the goods outside. `pipeline/shoppers.py` finds the places: a side of the window away from the door, clear of the road, walls, parked cars, posts, crates and the footpath. The shops are the made-up ones of the [shopfronts](shopfronts.md) part. Three in ten of the free places are kept, 24 people at most are shown within 90 m, and who stands there changes every 150 seconds, out of sight. All of that is invented. Shops with steps up to the door have nobody, and neither have malls.
 
-After new footpaths run `gardens.py`, `shopfronts.py` and then `people.py shops`.
+After new footpaths run `fences.py`, `gardens.py`, `pools.py`, `shopfronts.py` and then `people.py shops`.
 
-Footpaths that lie in the way of a bus line are left out (5.7 km).
+Footpaths that lie in the way of a bus line are left out (6 km), and so are those through the ramps of road bridges, which are walls with a road on top, and over the seats at the back of bus shelters.
+
+People use the drawn bridges, park connectors and boardwalks that a path leads to within 25 m, with no wall, road or water between. On a deck longer than 60 m they stroll even where no path is mapped near its end.
 
 ## Gaps
 
