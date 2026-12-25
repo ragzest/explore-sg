@@ -84,6 +84,14 @@ function discs(body: Body) {
   const r = body.width / 2, span = Math.max(0, body.length / 2 - r), n = Math.max(2, Math.ceil(span / r) + 1);
   return { r, at: Array.from({ length: n }, (_, i) => span * (1 - (2 * i) / (n - 1))) };
 }
+const moved = {} as Solid;
+/** Where something that crosses the way will be after `t` seconds. What drives along it counts where it is, and keeps the one behind at a distance. */
+export function later(s: Solid, heading: number, t: number): Solid {
+  const v = (s as Partial<Mover>).speed;
+  if (!v || Math.abs(Math.cos(s.heading - heading)) > 0.75) return s;
+  const d = v * Math.min(3, t);
+  return Object.assign(moved, s, { x: s.x + Math.sin(s.heading) * d, y: s.y + Math.cos(s.heading) * d });
+}
 /** The deepest a vehicle is inside any of these. */
 export function depth(list: Iterable<Solid>, p: Pose, body: Body, wider = 0) {
   const { r, at } = discs(body), hx = Math.sin(p.heading), hy = Math.cos(p.heading);

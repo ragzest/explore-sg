@@ -3,5 +3,6 @@ shapely>=2
 pyproj
 numpy
 pytest
+pytest-xdist
 rasterio
 scipy

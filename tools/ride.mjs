@@ -46,7 +46,8 @@ const ride = async (hash) => {
     // Halfway, jump to the other end of the island
     let jumped = false, landed = null;
     const jump = () => { jumped = true; const t = sg.travel; t.follow(null); const x = t.pose.x > -4000 ? -17000 : 12419; void t.jumpTo(t.mode, { x, y: x < 0 ? -6500 : -345, heading: 0 }).then(() => { landed = Math.hypot(t.pose.x - x, t.pose.y - (x < 0 ? -6500 : -345)); }); };
-    while (performance.now() < end) {
+    // A slow machine draws few frames, so give the jump time to land. The ceiling makes a real hang fail
+    while (performance.now() < end || (landed === null && performance.now() < end + 60000)) {
       drawing = 0; inside = {};
       if (!jumped && performance.now() > (from + end) / 2) jump();
       const t = performance.now(); sg.tick(); const script = performance.now() - t - drawing;
