@@ -1,0 +1,78 @@
+"""What grows on ground that the map leaves blank: grass, trees or bare soil. Usage: python pipeline/city/cover.py
+
+Reads the ESA WorldCover map of 2021 straight from its public bucket and writes one picture, public/city/cover/cover.webp.
+Red is the share of each 20 m cell under grass and shrubs, green under trees, blue bare soil. What is left is built up.
+"""
+import json
+
+import numpy as np
+import rasterio
+import rasterio.features
+import scipy.ndimage as ndi
+import shapely
+from common import DEST, OUT_LAND, publish
+from PIL import Image
+from rasterio.transform import from_origin
+from rasterio.warp import Resampling, reproject
+
+from config import CRS_SG, CRS_WGS84, ORIGIN_E, ORIGIN_N, RAW
+from container import unpack
+
+URL = "/vsicurl/https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/map/ESA_WorldCover_10m_2021_v200_N00E102_Map.tif"
+X0, Y1, W, H, CELL = -26400, 13200, 2784, 1800, 20     # keep in step with coverAt() in src/engine/materials.ts
+FINE = CELL // 2
+GRASS, TREE, SOIL = (20, 30, 40, 90), (10, 95), (60,)  # classes of the product; 40 is cropland, 90 wetland, 95 mangrove
+
+
+def classes():
+    """The class of every 10 m cell in scene metres. Downloaded once."""
+    path = RAW / "worldcover.npy"
+    if not path.exists():
+        a = np.zeros((H * 2, W * 2), "u1")
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"), rasterio.open(URL) as src:
+            window = src.window(103.55, 1.1, 104.15, 1.5).round_offsets().round_lengths()
+            reproject(src.read(1, window=window), a, src_transform=src.window_transform(window), src_crs=CRS_WGS84,
+                      dst_transform=from_origin(X0 + ORIGIN_E, Y1 + ORIGIN_N, FINE, FINE), dst_crs=CRS_SG, resampling=Resampling.nearest)
+        RAW.mkdir(parents=True, exist_ok=True)
+        np.save(path, a)
+    return np.load(path)
+
+
+def blank():
+    """Cells of plain land, where no park, water, estate or other mapped area lies on top."""
+    _, s = unpack(OUT_LAND.read_bytes())
+    xy, counts, shapes, c, r = s["a_xy"].reshape(-1, 2), s["a_n"].astype(int), {True: [], False: []}, 0, 0
+    for kind, rings in zip(s["a_kind"], s["a_rings"].astype(int)):
+        parts = []
+        for _ in range(rings):
+            parts.append(xy[c:c + counts[r]].astype(float))
+            c += counts[r]
+            r += 1
+        if kind != 1:                                  # Johor and Batam
+            shapes[bool(kind == 0)].append(shapely.make_valid(shapely.Polygon(parts[0], parts[1:])))
+    land, over = (rasterio.features.rasterize(shapes[k], (H, W), transform=from_origin(X0, Y1, CELL, CELL), dtype="u1").astype(bool) for k in (True, False))
+    return land & ~over
+
+
+def main():
+    a, show = classes(), blank()
+    share = np.dstack([np.isin(a, k).reshape(H, 2, W, 2).mean((1, 3)) for k in (GRASS, TREE, SOIL)])
+    # Two cells more than needed, so blending at the edges does not pull in black
+    share *= ndi.binary_dilation(show, iterations=2)[..., None]
+    out = publish(
+        "cover", "Ground cover", [],
+        sources=[dict(name="WorldCover 10 m 2021 v200", publisher="European Space Agency", url="https://esa-worldcover.org/en", licence="CC BY 4.0", date="2021-12-31",
+                      credit="© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium")],
+        measured="Where grass, trees, bare soil and built-up ground lie, from Sentinel satellite pictures of 2021, in 10 m cells averaged to 20 m.",
+        estimated="The look of the grass and soil. Edges are soft, because the cells are 20 m wide. Land changed since 2021 is not shown.",
+        checks=[])
+    picture = DEST / "cover" / "cover.webp"
+    Image.fromarray(np.rint(share * 255).astype("u1")).save(picture, quality=50, method=6)
+    out["bytes"] = picture.stat().st_size
+    (DEST / "cover" / "manifest.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
+    green, trees, soil = share[show].mean(0)
+    print(f"cover.webp {out['bytes'] // 1024} KB; {show.sum() * CELL ** 2 / 1e6:.0f} km² of blank land: {green:.0%} grass, {trees:.0%} trees, {soil:.0%} soil")
+
+
+if __name__ == "__main__":
+    main()
