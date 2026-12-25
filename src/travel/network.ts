@@ -13,29 +13,33 @@ export interface Edge {
   id: string; a: number; b: number;
   /** x, y pairs in scene metres, and metres along at each point. */
   p: Float32Array; d: Float32Array;
+  /** At each point: clear metres to each side, where the ground or the deck may end before `half`, and metres above the ground on a footbridge. */
+  w: Float32Array; up: Float32Array;
   cls: number; half: number; limit: number; flags: number; level: number; name: string;
 }
-interface Near { e: Edge; x: number; y: number; dist: number; at: number; dx: number; dy: number }
+interface Near { e: Edge; x: number; y: number; dist: number; at: number; dx: number; dy: number; half: number; up: number }
 
 /** Closest point on an edge, with the direction of travel there. */
 export function nearest(e: Edge, x: number, y: number): Near {
-  const { p, d } = e;
-  let best = Infinity, out: Near = { e, x: p[0], y: p[1], dist: Infinity, at: 0, dx: 0, dy: 1 };
+  const { p, d, w, up } = e;
+  let best = Infinity, out: Near = { e, x: p[0], y: p[1], dist: Infinity, at: 0, dx: 0, dy: 1, half: w[0], up: up[0] };
   for (let i = 2; i < p.length; i += 2) {
     const ax = p[i - 2], ay = p[i - 1], ex = p[i] - ax, ey = p[i + 1] - ay, l2 = ex * ex + ey * ey;
     if (!l2) continue;
     const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / l2)), px = ax + ex * t, py = ay + ey * t, q = (x - px) ** 2 + (y - py) ** 2;
-    if (q < best) { best = q; const l = Math.sqrt(l2); out = { e, x: px, y: py, dist: Math.sqrt(q), at: d[i / 2 - 1] + l * t, dx: ex / l, dy: ey / l }; }
+    if (q < best) { best = q; const l = Math.sqrt(l2), k = i / 2; out = { e, x: px, y: py, dist: Math.sqrt(q), at: d[k - 1] + l * t, dx: ex / l, dy: ey / l, half: w[k - 1] + (w[k] - w[k - 1]) * t, up: up[k - 1] + (up[k] - up[k - 1]) * t }; }
   }
   return out;
 }
 function along(e: Edge, at: number) {
-  const { p, d } = e;
+  const { p, d, w } = e;
   let i = 1;
   while (i < d.length - 1 && d[i] < at) i++;
   const l = d[i] - d[i - 1] || 1, f = Math.max(0, Math.min(1, (at - d[i - 1]) / l)), dx = p[i * 2] - p[i * 2 - 2], dy = p[i * 2 + 1] - p[i * 2 - 1], n = Math.hypot(dx, dy) || 1;
-  return { x: p[i * 2 - 2] + dx * f, y: p[i * 2 - 1] + dy * f, dx: dx / n, dy: dy / n };
+  return { x: p[i * 2 - 2] + dx * f, y: p[i * 2 - 1] + dy * f, dx: dx / n, dy: dy / n, half: w[i - 1] + (w[i] - w[i - 1]) * f };
 }
+/** Level a road is drawn at. */
+const levelOf = (e: Edge) => (e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level));
 const PATHS = ['Shared path', 'Cycling path'];
 
 /** Roads and paths as a graph, streamed in 1.5 km tiles. */
@@ -50,7 +54,7 @@ export class Network {
   private tiles = new Map<string, Promise<void>>();
   private held = new Map<string, Edge[]>();
   private list?: Promise<{ tiles: Set<string>; names: string[] }>;
-  constructor(private url: (p: string) => string, private size: number, readonly surface?: Pick<Context, 'ground' | 'deck'>) {}
+  constructor(private url: (p: string) => string, private size: number, readonly surface?: Pick<Context, 'ground' | 'deck' | 'barrier'>) {}
 
   private index() {
     if (!this.list) (this.list = get(this.url('nav/index.json')).then((r) => { if (!r.ok) throw new Error(`nav: HTTP ${r.status}`); return r.json(); }).then((j) => ({ tiles: new Set<string>(j.tiles), names: j.names }))).catch(() => { this.list = undefined; });
@@ -84,22 +88,33 @@ export class Network {
   add(key: string, tx: number, ty: number, s: Awaited<ReturnType<typeof loadContainer>>, names: string[]) {
     const ox = (tx + 0.5) * this.size, oy = (ty + 0.5) * this.size, es: Edge[] = [];
     for (let i = 0, c = 0; i < s.e_n.length; i++) {
-      const n = s.e_n[i], p = new Float32Array(n * 2), d = new Float32Array(n);
+      const n = s.e_n[i], p = new Float32Array(n * 2), d = new Float32Array(n), half = s.e_half[i] / 10, w = new Float32Array(n).fill(half), up = new Float32Array(n);
+      if (s.e_room) for (let j = 0; j < n; j++) { w[j] = s.e_room[c / 2 + j] / 10; up[j] = s.e_up[c / 2 + j] / 10; }
       for (let j = 0; j < n; j++) {
         p[j * 2] = s.e_xy[c++] / 10 + ox; p[j * 2 + 1] = s.e_xy[c++] / 10 + oy;
         if (j) d[j] = d[j - 1] + Math.hypot(p[j * 2] - p[j * 2 - 2], p[j * 2 + 1] - p[j * 2 - 1]);
       }
-      const e: Edge = { id: `${key}:${i}`, a: s.e_a[i], b: s.e_b[i], p, d, cls: s.e_cls[i], half: s.e_half[i] / 10, limit: s.e_limit[i], flags: s.e_flags[i], level: s.e_level[i] - 5, name: names[s.e_name[i]] };
+      const e: Edge = { id: `${key}:${i}`, a: s.e_a[i], b: s.e_b[i], p, d, w, up, cls: s.e_cls[i], half, limit: s.e_limit[i], flags: s.e_flags[i], level: s.e_level[i] - 5, name: names[s.e_name[i]] };
+      if (!s.e_room) this.fence(e);
       es.push(e); this.edges.set(e.id, e);
       for (const v of e.a === e.b ? [e.a] : [e.a, e.b]) { const l = this.at.get(v); if (l) l.push(e); else this.at.set(v, [e]); }
     }
     this.held.set(key, es);
   }
+  /** The mapped width of a road can reach beyond the bridge it runs over, so there it ends at the barriers. Looked at every 5 m. */
+  private fence(e: Edge) {
+    const barrier = this.surface?.barrier;
+    if (!barrier || !(e.flags & F.BRIDGE) || e.cls > 6) return;
+    const p: number[] = [], d: number[] = [], w: number[] = [], last = e.d.length - 1;
+    for (let i = 0; i <= last; i++) for (let s = e.d[i], end = i < last ? e.d[i + 1] : s + 0.1; s < end - 0.01; s += 5) {
+      const q = i < last ? along(e, s + 0.001) : along(e, s), room = barrier(q.x, q.y, q.dx, q.dy, levelOf(e));
+      p.push(q.x, q.y); d.push(s); w.push(room === null ? e.half : Math.max(0, Math.min(e.half, room)));
+    }
+    e.p = Float32Array.from(p); e.d = Float32Array.from(d); e.w = Float32Array.from(w); e.up = new Float32Array(d.length);
+  }
 }
 
 /** Keeps a bicycle or car on the network. Shared by every mode that uses roads. */
-/** Level a road is drawn at. */
-const levelOf = (e: Edge) => (e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level));
 
 const one: Solid[] = [];
 export class NetworkCourse implements Course {
@@ -113,8 +128,9 @@ export class NetworkCourse implements Course {
   height(x: number, y: number) {
     const s = this.net.surface, e = this.now;
     if (!s) return 0;
-    if (!e || e.cls > 6) return s.ground(x, y);
+    if (!e) return s.ground(x, y);
     const n = nearest(e, x, y), level = levelOf(e);
+    if (e.cls > 6) return n.up ? s.ground(n.x, n.y) + n.up : s.ground(x, y);
     const lift = s.deck(n.x, n.y, n.dx, n.dy, level) || (level ? s.deck(n.x, n.y, n.dx, n.dy, 0) : 0);
     const under = this.under(e, n);
     if (under) return s.ground(n.x, n.y) - under.down;
@@ -141,7 +157,7 @@ export class NetworkCourse implements Course {
     if (!best) return null;
     // Start in the lane, not on a corner, facing the way traffic goes
     const len = best.e.d[best.e.d.length - 1], q = along(best.e, Math.max(Math.min(4, len / 2), Math.min(len - Math.min(4, len / 2), best.at)));
-    const h = Math.atan2(q.dx, q.dy), way = this.way(best.e, heading === undefined ? h : heading, h), side = this.lane(best.e);
+    const h = Math.atan2(q.dx, q.dy), way = this.way(best.e, heading === undefined ? h : heading, h), side = this.lane(best.e, q.half);
     this.enter(best.e);
     return { x: q.x - q.dy * way * side, y: q.y + q.dx * way * side, heading: wrap(way > 0 ? h : h + Math.PI) };
   }
@@ -152,11 +168,11 @@ export class NetworkCourse implements Course {
     return Math.cos(heading - line) >= 0 ? 1 : -1;
   }
   /** Metres left of the centre line to keep to. Singapore drives on the left. */
-  private lane(e: Edge) {
+  private lane(e: Edge, half: number) {
     const both = (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK);
-    if (e.cls > 6) return Math.min(0.5, e.half * 0.3);
-    if (this.bit === F.BIKE) return Math.max(0, e.half - 1);
-    return both ? e.half * 0.5 : e.cls < 5 && e.half > 4 ? e.half * 0.3 : 0;
+    if (e.cls > 6) return Math.min(0.5, half * 0.3);
+    if (this.bit === F.BIKE) return Math.max(0, half - 1);
+    return both ? half * 0.5 : e.cls < 5 && half > 4 ? half * 0.3 : 0;
   }
   /** Remembers the edges that can be reached from here, so a road crossing overhead is never picked up by mistake. */
   private enter(e: Edge) {
@@ -208,7 +224,7 @@ export class NetworkCourse implements Course {
       for (const e of edges) {
         if (!(e.flags & this.bit) || Math.hypot(e.p[0] - at.x, e.p[1] - at.y) > e.d[e.d.length - 1] + 12) continue;
         const n = nearest(e, at.x, at.y);
-        if (n.dist > e.half + 1.5) continue;
+        if (n.dist > n.half + 1.5) continue;
         const s = n.dist + (1 - Math.abs(n.dx * hx + n.dy * hy)) * 12 + (level !== undefined && levelOf(e) !== level ? 5 : 0) - (e === this.now ? 0.3 : 0);
         if (s < score) { score = s; best = e; }
       }
@@ -220,7 +236,7 @@ export class NetworkCourse implements Course {
   }
   /** Metres beside a footpath that may be used just now, to get round something that stands on it. */
   private verge = 0;
-  private room(e: Edge, body: Body) { return Math.max(0.12, e.half - body.width / 2 - 0.1) + (e.cls > 6 ? this.verge : 0); }
+  private room({ e, half }: Near, body: Body) { return Math.max(0.12, half - body.width / 2 - 0.1) + (e.cls > 6 && half > e.half - 0.1 ? this.verge : 0); }
 
   /** What stands in the way at the height of the road we are on. Flyovers pass over things on the ground. */
   private things(x: number, y: number, reach: number, body: Body) {
@@ -248,7 +264,7 @@ export class NetworkCourse implements Course {
     let inside: Near | null = null, score = Infinity, out: Near | null = null, over = Infinity;
     const hx = Math.sin(to.heading), hy = Math.cos(to.heading);
     for (const e of this.near) {
-      const n = nearest(e, to.x, to.y), room = this.room(e, body), s = n.dist - room;
+      const n = nearest(e, to.x, to.y), room = this.room(n, body), s = n.dist - room;
       if (s <= 0) {
         // Of the roads underneath, take the one that points where the craft points
         const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0) + (e.d[e.d.length - 1] < 10 && !this.goes(e, Math.sign(n.dx * hx + n.dy * hy) || 1) ? 1.5 : 0);
@@ -259,7 +275,7 @@ export class NetworkCourse implements Course {
     if (!n) return { x: from.x, y: from.y, hit: 1 };
     let { x, y } = to, hit = 0;
     if (!inside) {
-      const k = this.room(n.e, body) / n.dist;
+      const k = this.room(n, body) / n.dist;
       x = n.x + (to.x - n.x) * k; y = n.y + (to.y - n.y) * k; hit = over;
       // A long way out means the data moved under us, not a kerb
       if (Math.hypot(x - from.x, y - from.y) > 4) return { x: from.x, y: from.y, hit: 1 };
@@ -286,7 +302,7 @@ export class NetworkCourse implements Course {
   private clear(at: Pose, to: { x: number; y: number }, body: Body) {
     for (const t of [0.3, 0.6]) {
       const x = at.x + (to.x - at.x) * t, y = at.y + (to.y - at.y) * t;
-      if (!this.near.some((e) => nearest(e, x, y).dist <= this.room(e, body) + 0.02)) return false;
+      if (!this.near.some((e) => { const n = nearest(e, x, y); return n.dist <= this.room(n, body) + 0.02; })) return false;
     }
     return true;
   }
@@ -301,7 +317,7 @@ export class NetworkCourse implements Course {
       for (let s = Math.min(1.2, far); s <= far; s += 1.2) {
         const t = Math.min(1, s / l), p = { x: at.x + (dx / l) * s + nx * o * t, y: at.y + (dy / l) * s + ny * o * t, heading: s < l ? heading : Math.atan2(dx, dy) };
         for (const o of list) { one[0] = later(o, at.heading, s / Math.max(2, speed)); if (depth(one, p, body, 0.15) > 0) { hit = o; return s; } }
-        if (o && !this.near.some((e) => nearest(e, p.x, p.y).dist <= this.room(e, body))) return 0;
+        if (o && !this.near.some((e) => { const n = nearest(e, p.x, p.y); return n.dist <= this.room(n, body); })) return 0;
       }
       return Infinity;
     };
@@ -387,7 +403,7 @@ export class NetworkCourse implements Course {
       // Slow enough to take the bend that starts here
       if (turn > 0.03) max = Math.min(max, Math.sqrt((body.grip * 0.5 * Math.max(4, go + body.wheelbase * 1.2)) / turn + 2 * body.brake * 0.35 * Math.max(0, gone - 4)));
       h = nh;
-      if (!aim && left <= 0.01) { const o = this.lane(e); aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
+      if (!aim && left <= 0.01) { const o = this.lane(e, q.half); aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
       if (go >= room - 1e-3) {
         const end = way > 0 ? e.b : e.a;
         const on = this.onward(e, end, h, steer, seen);
@@ -410,7 +426,7 @@ export class NetworkCourse implements Course {
   /** Faces the other way in the opposite lane. */
   turn(at: Pose): Pose {
     if (!this.now) return at;
-    const n = nearest(this.now, at.x, at.y), h = Math.atan2(n.dx, n.dy), way = Math.cos(at.heading - h) >= 0 ? -1 : 1, o = Math.min(this.lane(this.now), Math.max(0, this.now.half - 0.5));
+    const n = nearest(this.now, at.x, at.y), h = Math.atan2(n.dx, n.dy), way = Math.cos(at.heading - h) >= 0 ? -1 : 1, o = Math.min(this.lane(this.now, n.half), Math.max(0, n.half - 0.5));
     return { x: n.x - n.dy * way * o, y: n.y + n.dx * way * o, heading: wrap(way > 0 ? h : h + Math.PI) };
   }
 }

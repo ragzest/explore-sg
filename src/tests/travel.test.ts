@@ -3,11 +3,12 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { parseContainer } from '../data/container';
 import type { Index } from '../data/schema';
+import { Decks } from '../engine/decks';
 import { pointInRing, polygons } from '../engine/geometry';
 import { skyAt } from '../engine/hours';
 import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
-import { F, Network, NetworkCourse, nearest } from '../travel/network';
+import { F, Network, NetworkCourse, nearest, type Edge } from '../travel/network';
 import { Path } from '../travel/path';
 import { route as toRoute } from '../travel/tours';
 import type { Route } from '../travel/types';
@@ -52,11 +53,43 @@ describe('riding and driving', () => {
           const wall = boxes.findIndex((b, k) => m.x > b[0] && m.x < b[1] && m.y > b[2] && m.y < b[3] && pointInRing(walls[k], walls[k].length / 2, m.x, m.y));
           expect(wall, `inside a building at ${m.x}, ${m.y}`).toBe(-1);
           let gap = Infinity;
-          for (const e of net.edges.values()) if (e.flags & bit) gap = Math.min(gap, nearest(e, m.x, m.y).dist - e.half);
+          for (const e of net.edges.values()) if (e.flags & bit) { const n = nearest(e, m.x, m.y); gap = Math.min(gap, n.dist - n.half); }
           expect(gap).toBeLessThan(0.2);
         }
       }
       expect(far).toBeGreaterThan(600);
+    }, 60000);
+  }
+
+  // Bridges with a gap, a median or a lower road beside them
+  const bridges: [string, number, number][] = [['Esplanade Drive', 2310, -7960], ['Dunearn Road', 650, -5150], ['Lornie Viaduct', 250, -2050], ['Bartley Road East', 9550, -1550]];
+  for (const mode of MODES.filter((m) => ['car', 'bicycle', 'scooter'].includes(m.id))) for (const [name, x, y] of bridges) {
+    it(`${mode.name} never gets past the barriers on ${name}`, async () => {
+      const decks = new Decks(read('decks.bin')), { net } = around(x, y, { ground: () => 0, deck: () => 0, barrier: (...a) => decks.room(...a) }), course = new NetworkCourse(net, mode.id === 'car' ? F.CAR : F.BIKE, { oneWay: mode.id === 'car' });
+      const near = decks.stretches.flatMap((s) => Array.from({ length: s.n - 1 }, (_, i) => s.from + i)).filter((k) => Math.hypot(decks.x[k] - x, decks.y[k] - y) < 1200);
+      /** Is a point on a bridge of this height, from edge to edge? */
+      const carried = (px: number, py: number, up: number) => near.some((k) => {
+        const ax = decks.x[k], ay = decks.y[k], ex = decks.x[k + 1] - ax, ey = decks.y[k + 1] - ay, e = Math.hypot(ex, ey) || 1, t = ((px - ax) * ex + (py - ay) * ey) / e, off = ((py - ay) * ex - (px - ax) * ey) / e, f = Math.max(0, Math.min(1, t / e));
+        return t > -3 && t < e + 3 && off < decks.left[k] + (decks.left[k + 1] - decks.left[k]) * f + 0.05 && -off < decks.right[k] + (decks.right[k + 1] - decks.right[k]) * f + 0.05 && Math.abs(decks.lift[k] + (decks.lift[k + 1] - decks.lift[k]) * f - up) < 1.2;
+      });
+      let seed = 11, crossed = 0;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let trip = 0; trip < 10; trip++) {
+        const c: Craft = { ...(await course.place(x + (rnd() - 0.5) * 60, y + (rnd() - 0.5) * 60, rnd() * 6))!, speed: 0, steer: 0, side: 0 };
+        // Leaning on one barrier all the way, then on the other, then anyhow
+        let steer = trip < 4 ? 1 : trip < 8 ? -1 : 0;
+        for (let i = 0; i < 900; i++) {
+          if (i % 30 === 0) steer = trip < 8 ? (rnd() < 0.5 ? steer || (trip < 4 ? 1 : -1) : 0) : Math.round(rnd() * 2 - 1);
+          step(c, { throttle: 1, brake: 0, steer }, mode.body, course, 0.033);
+          if (i % 100 === 99 && Math.abs(c.speed) < 0.2) Object.assign(c, course.turn(c), { speed: 0 });
+          const e = (course as unknown as { now: Edge }).now;
+          if (i % 4 || !(e.flags & F.BRIDGE) || e.cls > 6) continue;
+          crossed++;
+          const n = nearest(e, c.x, c.y);
+          expect(carried(c.x, c.y, decks.at(n.x, n.y, n.dx, n.dy, Math.max(1, e.level))), `off the bridge at ${c.x}, ${c.y}`).toBe(true);
+        }
+      }
+      expect(crossed).toBeGreaterThan(20);
     }, 60000);
   }
 

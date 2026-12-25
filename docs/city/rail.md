@@ -19,6 +19,7 @@ Overture joins OpenStreetMap ways and records which part of the joined line is a
 ## How it is drawn
 
 - `track.ts` makes one mesh for each 3 km square: deck, parapets, piers, embankments. `material.ts` paints rails, sleepers and the third rail on it.
+- **Noise barriers.** They stand where LTA's releases of [December 2018](https://www.lta.gov.sg/content/ltagov/en/newsroom/2018/12/2/railway-noise-barriers-at-16-more-locations.html) and [October 2019](https://www.lta.gov.sg/content/ltagov/en/newsroom/2019/10/1/contract_for_phase3_railway_noise_barrier.html), and news reports about them, name a station: Jurong East, Yew Tee, Marsiling, Admiralty, Sembawang, Ang Mo Kio, Bishan, Eunos, Clementi, Lakeside and Pioneer, and all the way from Yio Chu Kang to Ang Mo Kio and from Lakeside to Boon Lay. We could read summaries only, not the tables with exact places. So 450 m to either side of a named station, a height of 2.3 m, and both sides of the track are estimates. More barriers exist than are drawn.
 - **Tunnel ramps:** the ground has no thickness and cannot be cut open. The shader follows the view through a flat strip down to the walls and floor of the ramp. Trains sink through the strip.
 - **Heights stretch with the land** (`tall()`), like flyovers, so what clears a road in one map style clears it in all.
 

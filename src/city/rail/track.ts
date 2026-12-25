@@ -3,7 +3,7 @@ import type { Sections } from '../../data/schema';
 import { FACE } from './material';
 
 /** Bits of k_flag, set by pipeline/city/rail.py */
-const OPEN_L = 1, OPEN_R = 2, BRIDGE = 4, LIGHT = 8, BEAM = 16;
+const OPEN_L = 1, OPEN_R = 2, BRIDGE = 4, LIGHT = 8, BEAM = 16, QUIET = 32;
 export const CELL = 3000;
 
 class Build {
@@ -44,6 +44,8 @@ export function section(l: number, r: number, lift: number, flag: number): Strip
       const web = w - (light ? 0.9 : 1.1);
       out.push([s * (w - 0.22), top, s * (w - 0.22), wall, 0, true], [s * (w - 0.22), wall, s * w, wall, 0, true], [s * w, wall, s * w, top - 0.35, 0],
         [s * w, top - 0.35, s * web, top - 0.55, 0, true], [s * web, top - 0.55, s * (w - (light ? 1.2 : 1.5)), bottom, 0]);
+      // A noise barrier that leans in over the track at its top
+      if (flag & QUIET) out.push([s * (w - 0.1), wall, s * (w - 0.1), wall + 1.7, FACE.PANEL], [s * (w - 0.1), wall + 1.7, s * (w - 0.55), wall + 2.3, FACE.PANEL, true]);
     }
     return out;
   }
@@ -119,6 +121,9 @@ function pier(b: Build, x: number, y: number, heading: number, lift: number, wid
   const shape = (hw: number, hd: number) => { const c = Math.min(hw, hd) * 0.4; return [[-hw + c, -hd], [hw - c, -hd], [hw, -hd + c], [hw, hd - c], [hw - c, hd], [-hw + c, hd], [-hw, hd - c], [-hw, -hd + c]]; };
   const ids = rings.map(([hw, hd, h]) => shape(hw, hd).map(([u, v]) => b.add(x + sx * u + fx * v, h, y + sy * u + fy * v, [u, 4, 0, 0], [1, 1, 1, 0])));
   for (let k = 0; k < 3; k++) for (let i = 0; i < 8; i++) b.quad(ids[k][i], ids[k][(i + 1) % 8], ids[k + 1][i], ids[k + 1][(i + 1) % 8], 'near');
+  // The drain pipe down one side
+  const pipe = [[-0.1, 0], [0, 0.16], [0.1, 0]].map(([u, v]) => [-1, cap - 1.7].map((h) => b.add(x + sx * u + fx * (d + v), h, y + sy * u + fy * (d + v), [u, 4, FACE.PIPE, 0], [1, 1, 1, 0])));
+  for (const i of [0, 1]) b.quad(pipe[i][0], pipe[i + 1][0], pipe[i][1], pipe[i + 1][1], 'near');
   for (let k = 0; k < 2; k++) for (let i = 0; i < 8; i += 2) b.quad(ids[k][i], ids[k][(i + 2) % 8], ids[k + 1][i], ids[k + 1][(i + 2) % 8], 'far');
 }
 /** Leaves out the inside of parapets and simplifies the piers in a square that is far away. */

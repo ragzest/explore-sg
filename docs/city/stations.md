@@ -19,6 +19,7 @@ A few follow published descriptions:
 | Chinese Garden, Lakeside | Curved, with raised eaves | same |
 | Jurong East | Flat space frame | same |
 | Expo | A long ellipse, and a disc 38 m wide over the hall | same, and [State of Buildings](https://stateofbuildings.sg/places/expo-mrt-station) |
+| Ang Mo Kio | Flat, with dark panels | [Photo of November 2024](https://commons.wikimedia.org/wiki/File:View_of_Ang_Mo_Kio_MRT_Station_202411_2.jpg) |
 | Canberra | Waves | [Indesign Live](https://www.indesignlive.com/singapore/project-news/canberra-mrt-station-goes-nautical) |
 
 All other roofs are estimates: a low pitched roof, or a rounded one for Tuas, Sengkang and Punggol.

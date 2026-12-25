@@ -12,7 +12,7 @@ const car = MODES.find((m) => m.id === 'car')!.body, bike = MODES.find((m) => m.
 function road(half: number, lift = 0) {
   const p = new Float32Array(122), d = new Float32Array(61);
   for (let i = 0; i <= 60; i++) { p[i * 2 + 1] = i * 10; d[i] = i * 10; }
-  const e: Edge = { id: 'a', a: 1, b: 2, p, d, cls: 3, half, limit: 50, flags: F.CAR | F.BIKE | F.FWD | F.BACK | (lift ? F.BRIDGE : 0), level: lift ? 1 : 0, name: 'Test Road' };
+  const e: Edge = { id: 'a', a: 1, b: 2, p, d, w: new Float32Array(61).fill(half), up: new Float32Array(61), cls: 3, half, limit: 50, flags: F.CAR | F.BIKE | F.FWD | F.BACK | (lift ? F.BRIDGE : 0), level: lift ? 1 : 0, name: 'Test Road' };
   const net = new Network((q) => q, 1500, { ground: () => 0, deck: () => lift });
   net.load = () => Promise.resolve(); net.edges.set(e.id, e); net.at.set(1, [e]); net.at.set(2, [e]);
   return net;
