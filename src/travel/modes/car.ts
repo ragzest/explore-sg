@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { F, NetworkCourse, network } from '../network';
-import { bar, beam, box, glow, hull, loft, mesh, paint, plate, reflection } from '../parts';
+import { bar, beam, box, fuse, glow, hull, loft, mesh, paint, plate, reflection } from '../parts';
 import { engineSound } from '../sounds';
 import { tours } from '../tours';
 import type { Model, TravelMode } from '../types';
@@ -16,7 +16,7 @@ function wheel() {
     spin.add(mesh(new THREE.TorusGeometry(0.212, 0.014, 8, 36).rotateY(Math.PI / 2), alloy, s * 0.094));
     for (let i = 0; i < 10; i++) { const a = (Math.floor(i / 2) * Math.PI * 2) / 5 + (i % 2 ? 0.13 : -0.13); spin.add(bar({ x: s * 0.09, y: Math.cos(a) * 0.03, z: Math.sin(a) * 0.03 }, { x: s * 0.093, y: Math.cos(a) * 0.21, z: Math.sin(a) * 0.21 }, 0.014, alloy)); }
   }
-  g.add(spin);
+  g.add(fuse(spin));
   return { g, spin };
 }
 
@@ -76,6 +76,7 @@ function model(): Model {
   const back = plate('SGX 1965 S', 0.52, 0.12), front = back.clone();
   back.position.set(0, 0.62, 2.14); front.position.set(0, 0.45, -2.146); front.rotation.y = Math.PI;
   root.add(back, front);
+  fuse(root, [body, glass, clear, tails]);
   const wheels = [[-0.8, -AXLE], [0.8, -AXLE], [-0.8, AXLE], [0.8, AXLE]].map(([x, z]) => { const w = wheel(); w.g.position.set(x * 1.025, R, z); root.add(w.g); return w; });
   const light = beam(9, 24), light2 = light.clone();
   light.position.z -= 2.1; light2.position.z -= 2.1;
@@ -91,9 +92,10 @@ function model(): Model {
   const screen = mesh(new THREE.PlaneGeometry(0.26, 0.15), glow('#17323a'), 0, 1.0, -0.42, -0.2); cockpit.add(screen);
   for (const s of [1, -1]) cockpit.add(bar({ x: s * 0.8, y: 0.92, z: -0.98 }, { x: s * 0.66, y: 1.5, z: -0.2 }, 0.035, trim), box(0.08, 0.12, 1.6, trim, s * 0.84, 0.92, 0.1), box(0.16, 0.12, 0.09, body, s * 0.98, 1.0, -0.62));
   cockpit.add(box(1.5, 0.05, 0.3, soft, 0, 1.535, -0.12), box(0.2, 0.055, 0.03, trim, 0, 1.425, -0.4));
+  fuse(cockpit, [body]);
   const helm = new THREE.Group(), rim = new THREE.Group();
   rim.add(mesh(new THREE.TorusGeometry(0.185, 0.017, 10, 40), trim), box(0.35, 0.035, 0.02, trim), box(0.035, 0.18, 0.02, trim, 0, -0.09), mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.03, 20).rotateX(Math.PI / 2), soft));
-  helm.add(rim); helm.position.set(0.38, 0.93, -0.22); helm.rotation.x = -0.42; cockpit.add(helm);
+  helm.add(fuse(rim)); helm.position.set(0.38, 0.93, -0.22); helm.rotation.x = -0.42; cockpit.add(helm);
   cockpit.add(light2);
 
   const shiny = [[body, body.reflectivity], [glass, glass.reflectivity], [clear, clear.reflectivity]] as const;

@@ -136,24 +136,25 @@ export function grain(color: string, spread = 22, repeat = 6) {
 
 /**
  * Joins everything inside a rigid group into one mesh per kind of surface, so that a detailed craft costs few draw calls.
- * Plain colours move into the vertices. Things that turn or change colour on their own belong in a group of their own.
+ * Plain colours move into the vertices. Things that turn on their own belong in a group of their own.
+ * `live` surfaces keep their own material, because their colour or shine changes later.
  */
-export function fuse<T extends THREE.Object3D>(root: T): T {
+export function fuse<T extends THREE.Object3D>(root: T, live: THREE.Material[] = []): T {
   root.updateMatrixWorld(true);
   const back = root.matrixWorld.clone().invert(), kinds = new Map<string, { m: THREE.Material; parts: THREE.BufferGeometry[] }>(), done: THREE.Mesh[] = [];
   root.traverse((o) => {
     const it = o as THREE.Mesh, m = it.material as THREE.MeshPhongMaterial;
     if (!it.isMesh || Array.isArray(it.material) || m.transparent) return;
-    const g = it.geometry.clone().applyMatrix4(it.matrixWorld.clone().premultiply(back)), n = g.attributes.position.count, plain = !m.map;
+    const g = it.geometry.clone().applyMatrix4(it.matrixWorld.clone().premultiply(back)), n = g.attributes.position.count, own = live.includes(m), plain = !m.map && !own;
     if (!g.index) g.setIndex([...Array(n).keys()]);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
-    const tint = new Float32Array(n * 3), own = m.vertexColors ? g.attributes.color : undefined;
-    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) tint[i * 3 + k] = (plain ? m.color.toArray()[k] : 1) * (own ? own.array[i * 3 + k] : 1);
+    const tint = new Float32Array(n * 3), had = m.vertexColors ? g.attributes.color : undefined;
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) tint[i * 3 + k] = (plain ? m.color.toArray()[k] : 1) * (had ? had.array[i * 3 + k] : 1);
     g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
     for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(a)) g.deleteAttribute(a);
-    const key = plain ? [m.type, m.shininess, m.specular?.getHex(), m.envMap?.uuid, m.reflectivity, m.side].join() : m.uuid;
+    const key = plain ? [m.type, m.shininess, m.specular?.getHex(), m.envMap?.uuid, m.reflectivity, m.emissive?.getHex(), m.side].join() : m.uuid;
     let kind = kinds.get(key);
-    if (!kind) { const c = m.clone(); c.vertexColors = true; if (plain) c.color.set('#ffffff'); kinds.set(key, (kind = { m: c, parts: [] })); }
+    if (!kind) { const c = own ? m : m.clone(); if (!own) c.vertexColors = true; if (plain) c.color.set('#ffffff'); kinds.set(key, (kind = { m: c, parts: [] })); }
     kind.parts.push(g); done.push(it);
   });
   for (const o of done) o.removeFromParent();
