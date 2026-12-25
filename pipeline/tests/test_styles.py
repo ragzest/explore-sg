@@ -47,3 +47,19 @@ def test_roads_stay_open_under_buildings():
     assert len(walls) == 2 and not any(g.intersects(shapely.box(44, 0, 56, 10)) for g in walls)
     assert (tall["solids"][-1][1], tall["solids"][-1][2]) == (5.5, 30)
     assert canopy["solids"][0][1:] == (5, 6) and len(clear["solids"]) == 1
+
+
+def test_footbridge_pieces_inside_a_carriageway_are_lifted():
+    road = [(1, 20, False, shapely.LineString([(0, 0), (200, 0)]), "")]
+    piece = dict(solids=[(shapely.box(50, 2, 55, 6), 0, 7)], height=7)
+    beside = dict(solids=[(shapely.box(50, 11, 55, 15), 0, 7)], height=7)
+    B.open_passages([piece, beside], road)
+    assert piece["solids"][0][1] == 5 and beside["solids"][0][1] == 0
+
+
+def test_mapped_domes_leave_their_walls_below():
+    drum = shapely.Point(0, 0).buffer(5)
+    walls, dome = B.roofed(drum, 10, 30, "onion", 12, "#EFC68D")
+    assert walls[1:4] == (10, 18, 1) and dome[1:4] == (18, 30, S.ONION) and dome[4]
+    assert B.roofed(drum, 0, 30, None, None, None) == [(drum, 0, 30, 0, 0)]
+    assert len(B.roofed(drum, 18, 30, "onion", 12, None)) == 1

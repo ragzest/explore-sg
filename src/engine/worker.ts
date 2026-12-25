@@ -6,7 +6,7 @@ import { Decks } from './decks';
 import { buildRoadside } from './roadside';
 import { buildStreets } from './streets';
 import { FOLLOW, Terrain } from './terrain';
-import { chunks, ground, packedLines, polygons, ribbons, type Line } from './geometry';
+import { chunks, ground, packedLines, polygons, ribbons, type Line, type Mesh } from './geometry';
 import { blockNumbers, extrude } from './solids';
 
 export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
@@ -87,7 +87,10 @@ async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number
 
 async function streets({ url, x, y }: Extract<Job, { url: string; x: number }>) {
   const [s, r, land, decks] = await Promise.all([loadContainer(url), loadContainer(url.replace('/streets/', '/roadside/')), terrain, flyovers]);
-  return { ...buildStreets(s, land, decks, x, y), roadside: buildRoadside(r, land, decks, x, y) };
+  const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y);
+  // Squares of half a kilometre, so what is out of view or too fine to see from there is skipped
+  const cut = (m: Mesh) => ({ mesh: m, parts: m.index.length ? chunks(m, 500) : [] });
+  return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
 }
 
 export type OverviewData = Awaited<ReturnType<typeof overview>>;

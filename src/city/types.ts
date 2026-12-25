@@ -30,6 +30,10 @@ export interface City {
   /** 0 by day, 1 at night. */
   readonly night: number;
   readonly eye: THREE.Vector3;
+  /** Where the camera looks, radians clockwise from north. */
+  readonly facing: number;
+  /** Where a part may play sound. Never open an AudioContext of your own. It can become null at any time, when the sound is switched off or the trip ends: stop your nodes then. */
+  readonly speaker: { readonly audio: AudioContext; readonly out: AudioNode } | null;
   /** Address of a file in this part's own folder. */
   url(path: string): string;
   load(path: string): Promise<Sections>;

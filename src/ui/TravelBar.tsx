@@ -97,7 +97,7 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
       )}
       {message && <p className={`panel say ${state.warning ? 'warn' : ''}`} role="status">{message}</p>}
       <div className="panel tools" role="group" aria-label={`${mode.name} controls`}>
-        {mode.routes && (r ? <button className="text" onClick={() => t.follow(null)}>Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => setOpen(!open)}><Icon name="route" />Routes</button>)}
+        {mode.routes && (r ? <button className="text" title="Leave the route" aria-label="Explore freely" onClick={() => t.follow(null)}><Icon name="close" />Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => setOpen(!open)}><Icon name="route" />Routes</button>)}
         {r && tool(r.paused ? 'play' : 'pause', r.paused ? 'Continue the route' : 'Wait here', 'P', () => t.pause())}
         {tool('eye', state.view === 'first' ? 'View from behind' : 'View from the seat', 'C', () => t.setView(state.view === 'first' ? 'third' : 'first'), state.view === 'first')}
         {tool(state.sound ? 'sound' : 'mute', state.sound ? 'Turn sound off' : 'Turn sound on', 'N', () => t.setSound(!state.sound))}

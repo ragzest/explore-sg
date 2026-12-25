@@ -12,6 +12,7 @@ import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMat
 import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
+import { buildSky } from './sky';
 import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
@@ -78,6 +79,7 @@ export class Engine {
   private snap = true;
   private railLine?: THREE.Mesh;
   private viaducts: THREE.Object3D[] = [];
+  private dome!: THREE.Mesh;
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
   private skyTo: Sky = SKIES.day;
   private dataTo = 0;
@@ -120,6 +122,7 @@ export class Engine {
     this.sun.shadow.radius = 2.5;
     this.scene.add(this.sun, this.sun.target, this.hemi, this.rail, this.borders);
     this.scene.fog = new THREE.Fog('#fff', 1, 2);
+    this.scene.add((this.dome = buildSky(this.sky.top, this.sky.horizon, this.sky.sun)));
     this.borders.visible = false;
 
     this.controls = new MapControls(this.camera, canvas);
@@ -169,8 +172,11 @@ export class Engine {
       this.scene.add(o);
       return o;
     };
-    const sea = new THREE.PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2);
-    sea.setAttribute('aKind', new THREE.Float32BufferAttribute([14, 14, 14, 14], 1));
+    // Fine cells where people sail: across one huge triangle, shadows land metres away from the boats that cast them
+    const sea = new THREE.PlaneGeometry(2, 2, 64, 64).rotateX(-Math.PI / 2), at = sea.getAttribute('position');
+    const spread = (v: number) => { const k = Math.round(v * 32), a = Math.abs(k); return Math.sign(k) * (a <= 28 ? a * 1000 : [45000, 75000, 120000, 200000][a - 29]); };
+    for (let i = 0; i < at.count; i++) at.setXYZ(i, spread(at.getX(i)), 0, spread(at.getZ(i)));
+    sea.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(14), 1));
     flat(sea, this.mat.ground, -20);
     const shore = geometry(o.shore);
     flat(shore, shoreMaterial(15, 620), -19);
@@ -220,7 +226,7 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, night: () => this.sky.night, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, night: () => this.sky.night, speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -418,8 +424,9 @@ export class Engine {
     // Keep a few spare tiles so small moves do not reload, but free the rest
     const spare = [...this.tiles].filter(([i]) => !wanted.includes(i) && i !== this.highlight?.userData.tile).sort((a, b) => b[1].used - a[1].used);
     for (const [i] of spare.slice(dist < 14000 ? 6 : 0)) this.dropTile(i);
-    const t = this.travel.active ? this.camera.position : this.controls.target;
-    const streets = this.streets?.stream(t.x, -t.z, dist < 3200 && this.mode !== 'data' ? THREE.MathUtils.clamp(dist * 0.8, 700, 1800) : 0) ?? 0;
+    const trip = this.travel.active, t = trip ? this.camera.position : this.controls.target;
+    const streets = this.streets?.stream(t.x, -t.z, (trip || dist < 1400) && this.mode !== 'data' ? 800 : 0, this.camera.position) ?? 0;
+    for (const [i, { group }] of this.tiles) for (const o of group.children) if (o.userData.road) o.visible = this.layers.roads && !this.streets?.has(this.index.tiles[i][0], this.index.tiles[i][1]);
     return streets + wanted.filter((i) => !this.tiles.has(i) && !this.failed.has(i)).length;
   }
 
@@ -647,8 +654,11 @@ export class Engine {
   }
 
   private shadows() {
-    const dist = this.controls.getDistance(), t = this.controls.target, R = THREE.MathUtils.clamp(dist * 0.62, this.travel.active ? 170 : 420, 26000), cam = this.sun.shadow.camera;
+    const trip = this.travel.active, dist = this.controls.getDistance(), R = trip ? 210 : THREE.MathUtils.clamp(dist * 0.62, 170, 26000), cam = this.sun.shadow.camera;
     const size = this.sun.shadow.mapSize.x, texel = (2 * R) / size, step = Math.max(texel * 24, R * 0.08);
+    const t = this.controls.target.clone();
+    // On the street, spend the map on what lies ahead
+    if (trip) { const a = this.travel.pose.heading; t.x += Math.sin(a) * R * 0.55; t.z -= Math.cos(a) * R * 0.55; }
     // Move in coarse steps so the map is only redrawn when the view has really changed
     const q = (v: number) => Math.round(v / step) * step, r = 2 ** (Math.ceil(Math.log2(R) * 4) / 4);
     const y = Math.round(t.y / (r * 0.1)) * r * 0.1, key = `${q(t.x)},${y},${q(t.z)},${r}`;
@@ -717,7 +727,12 @@ export class Engine {
     // Lines read as an overlay from afar, and tuck behind buildings up close
     // The coloured line is a map sign. At street level only the viaducts are there to see
     if (this.railLine) { (this.railLine.material as THREE.Material).depthTest = dist < 9000; this.railLine.visible = !this.travel.active; }
-    this.look(dt); this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
+    this.look(dt);
+    // Hard tropical light on the street, softer light on the map
+    const street = U.uStreet.value * (1 - this.sky.night);
+    this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street);
+    this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
+    this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(this.travel.halted ? 0 : dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);
     const now = performance.now();

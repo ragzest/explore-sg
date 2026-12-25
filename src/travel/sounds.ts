@@ -15,11 +15,13 @@ export function hiss(a: AudioContext, out: AudioNode, type: BiquadFilterType, fr
   n.connect(f).connect(g).connect(out); n.start();
   return { set(gain: number, frequency = freq) { g.gain.setTargetAtTime(gain, a.currentTime, 0.1); f.frequency.setTargetAtTime(frequency, a.currentTime, 0.1); }, stop() { n.stop(); } };
 }
-/** Birds by day, crickets by night. */
+/** Set while src/city plays the real surroundings, so birds are not heard twice. */
+export const surroundings = { on: false };
+/** Birds by day, crickets by night. A stand-in for when the surroundings are not playing. */
 export function outdoors(a: AudioContext, out: AudioNode) {
   let next = a.currentTime + 2;
   return (m: Motion) => {
-    if (a.currentTime < next || a.state !== 'running') return;
+    if (surroundings.on || a.currentTime < next || a.state !== 'running') return;
     const night = m.night > 0.5, t = a.currentTime + 0.05, g = a.createGain(), o = a.createOscillator(), pan = a.createStereoPanner();
     pan.pan.value = Math.random() * 1.6 - 0.8; o.type = 'sine';
     o.connect(g).connect(pan).connect(out); g.gain.value = 0;
