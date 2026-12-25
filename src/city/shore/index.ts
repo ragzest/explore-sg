@@ -99,7 +99,7 @@ const surf = patch(new THREE.MeshLambertMaterial({ transparent: true, depthWrite
       reach = max(reach, 1. - smoothstep(.0, .5, at - out_));
     }
     foam = max(foam, (1. - smoothstep(.2, 2.8, abs(out_ + .2 + bend * .2))) * smoothstep(.52, .74, froth) * .8);
-    foam *= mix(.5, 1., vSwash) * (1. - smoothstep(10., 13., out_)) * smoothstep(-3.8, -2.5, out_) * (1. - uData);
+    foam *= mix(.5 * smoothstep(-.3, .6, out_), 1., vSwash) * (1. - smoothstep(10., 13., out_)) * smoothstep(-3.8, -2.5, out_) * (1. - uData);
     float wet = vSwash * (1. - smoothstep(-.5, 1.2, out_)) * smoothstep(-3.6, -1.6, out_ + bend * .15) * .42 * (1. - uData);
     diffuseColor.rgb = mix(vec3(.30, .235, .145), vec3(.93, .96, .95), foam / max(foam + wet, .001));
     diffuseColor.a = clamp(foam * .92 + wet, 0., 1.);`,

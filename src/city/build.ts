@@ -18,12 +18,19 @@ export class Builder {
   private ox = 0; private oy = 0;
   private col = new THREE.Color('#fff');
   private shine = 0;
+  /** Corners at height 0 stand on their own ground instead of the anchor's. */
+  private feet = false;
   constructor(private cx: number, private cy: number) {}
 
   /** Following shapes stand on the ground at this point. */
   at(x: number, y: number) { this.ox = x; this.oy = y; return this; }
   /** Colour of the following shapes, and how much they light up at night. */
   paint(colour: THREE.ColorRepresentation, shine = 0) { this.col.set(colour); this.shine = shine; return this; }
+  /**
+   * An upright post from the ground below it up to `z1` above the anchor, such as a column under a level roof. The ground
+   * hides nothing that is less than half a metre under it, so never sink a shape into it to be safe: use this.
+   */
+  post(x: number, y: number, heading: number, w: number, d: number, z1: number) { this.feet = true; this.box(x, y, heading, w, d, 0, z1); this.feet = false; }
   get size() { return this.p.length / 9; }
 
   /** One triangle. It faces the side that `n` points to, whatever the order of its corners. */
@@ -34,7 +41,7 @@ export class Builder {
       const v = k === 0 ? a : k === 1 ? b : c, t = uv ? uv[k] : [PLAIN[0], PLAIN[1]];
       this.p.push(v[0] - this.cx, v[2], this.cy - v[1]); this.n.push(n[0] * 127, n[2] * 127, -n[1] * 127, 0);
       this.c.push(this.col.r, this.col.g, this.col.b); this.g.push(this.shine);
-      if (own) this.a.push(v[0] - this.cx, this.cy - v[1]); else this.a.push(this.ox - this.cx, this.cy - this.oy);
+      if (own || (this.feet && v[2] === 0)) this.a.push(v[0] - this.cx, this.cy - v[1]); else this.a.push(this.ox - this.cx, this.cy - this.oy);
       this.u.push(t[0], t[1]);
     }
   }
