@@ -4,7 +4,7 @@ import { patch } from '../../engine/materials';
 import type { Open, Spot } from '../types';
 
 /** What the edge of the water is made of. Keep in step with pipeline/city/shore.py */
-const BUND = 1, ROCKS = 2, BEACH = 3, WALL = 4, BANK = 5, PROMENADE = 6;
+const BUND = 1, ROCKS = 2, BEACH = 3, WALL = 4, BANK = 5, PROMENADE = 6, CANAL = 7, GATE = 8;
 /** Every model is one step of the shore: 9 m along x, land at +z, water at -z. */
 const STEP = 9;
 
@@ -65,13 +65,32 @@ function bank() {
   for (let i = 0; i < 12; i++) { const h = rnd(0.6, 1.5); parts.push(tinted(new THREE.ConeGeometry(rnd(0.12, 0.26), h, 3, 1, true).rotateZ(rnd(-0.25, 0.25)).translate(rnd(-STEP / 2, STEP / 2), h / 2 - 0.1, rnd(-0.5, 1.4)), ['#6f8a3c', '#587a35', '#8a9a4c'][i % 3], 0.15)); }
   return mergeGeometries(parts)!;
 }
+/** Low concrete wall with a grass verge behind it, a sloping side down to the water and the green railing of every town canal. */
+function canal(near: boolean) {
+  const side = tinted(new THREE.PlaneGeometry(STEP + 0.1, 1.5).rotateX(-Math.PI / 2 - 0.36).translate(0, 0.27, -0.75), '#a7a397'), w = STEP + 0.1;
+  const parts = [side, box(w, 0.7, 0.35, 0, 0.23, 0.12, '#bdb8ac')];
+  if (!near) return mergeGeometries([...parts, box(w, 0.5, 0.05, 0, 1.2, 0.12, '#7d9184')])!;
+  for (let x = -STEP / 2 + 0.75; x < STEP / 2; x += 1.5) parts.push(box(0.06, 1, 0.06, x, 1.05, 0.12, '#56705f'));
+  for (const y of [0.8, 1.05, 1.3, 1.55]) parts.push(box(w, y > 1.5 ? 0.06 : 0.035, y > 1.5 ? 0.06 : 0.035, 0, y, 0.12, '#6a8674'));
+  return mergeGeometries(parts)!;
+}
+/** One bay of a tidal gate: a concrete pier, a steel gate, a walkway and the hoist above. */
+function gate(near: boolean) {
+  const w = STEP + 0.05, parts = [box(1.3, 5.2, 9, -STEP / 2, 2, 0, '#bbb5a8'), box(STEP - 1.3, 3, 0.4, 0, 1, 0, '#4f6f86'), box(w, 0.45, 3.2, 0, 4.6, 2.2, '#cbc6ba'), box(w, 0.6, 1.4, 0, 7.4, 0, '#8f9aa0'), box(0.5, 3, 0.9, -STEP / 2, 6, 0, '#8f9aa0')];
+  if (near) {
+    parts.push(box(2, 1.3, 1.5, 0, 8.3, 0, '#d9d6cc'));
+    for (const z of [0.7, 3.7]) { parts.push(box(w, 0.06, 0.06, 0, 5.9, z, '#6b7276'), box(w, 0.04, 0.04, 0, 5.4, z, '#6b7276')); for (let x = -4; x <= 4; x += 2) parts.push(box(0.06, 1.1, 0.06, x, 5.35, z, '#4d5458')); }
+    for (const y of [0.4, 1.2, 2]) parts.push(box(STEP - 1.4, 0.2, 0.7, 0, y, 0, '#435f73'));
+  }
+  return mergeGeometries(parts)!;
+}
 const wall = () => mergeGeometries([box(STEP + 0.1, 2.6, 1.2, 0, -0.9, -0.3, '#a9a499'), box(STEP + 0.1, 0.35, 1.5, 0, 0.42, -0.3, '#c6c1b6')])!;
 
 const NEAR: Record<number, THREE.BufferGeometry> = {
-  [BUND]: heap(GRANITE, 4, 1.05, 6, 0.9), [ROCKS]: heap(NATURAL, 5, 0.8, 8, 0.5), [WALL]: wall(), [BANK]: bank(), [PROMENADE]: promenade(),
+  [BUND]: heap(GRANITE, 4, 1.05, 6, 0.9), [ROCKS]: heap(NATURAL, 5, 0.8, 8, 0.5), [WALL]: wall(), [BANK]: bank(), [PROMENADE]: promenade(), [CANAL]: canal(true), [GATE]: gate(true),
 };
 const FAR: Record<number, THREE.BufferGeometry> = {
-  [BUND]: slope('#97928a', 6, 1.2), [ROCKS]: slope('#8a7159', 8, 0.7), [WALL]: box(STEP + 0.1, 2.9, 1.4, 0, -0.85, -0.3, '#c0bbb0'), [PROMENADE]: box(STEP + 0.1, 2.6, 1.3, 0, -0.95, -0.2, '#d2cdc2'),
+  [BUND]: slope('#97928a', 6, 1.2), [ROCKS]: slope('#8a7159', 8, 0.7), [WALL]: box(STEP + 0.1, 2.9, 1.4, 0, -0.85, -0.3, '#c0bbb0'), [PROMENADE]: box(STEP + 0.1, 2.6, 1.3, 0, -0.95, -0.2, '#d2cdc2'), [CANAL]: canal(false), [GATE]: gate(false),
 };
 
 /** Every corner follows the ground below it, so the pieces join up on a slope. */
@@ -117,7 +136,7 @@ const open: Open = ({ lite }) => ({
   rings: [170, 900],
   block(spots, tile, lod) {
     const g = new THREE.Group(), size = tile.p_len, models = lod ? FAR : NEAR;
-    for (const kind of [BUND, ROCKS, WALL, BANK, PROMENADE]) {
+    for (const kind of [BUND, ROCKS, WALL, BANK, PROMENADE, CANAL, GATE]) {
       const own = spots.filter((s) => s.kind === kind);
       if (own.length && models[kind]) g.add(lay(models[kind], solid, own, size, !lod && !lite));
     }

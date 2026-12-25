@@ -1,0 +1,18 @@
+# Street furniture
+
+`pipeline/city/furniture.py`, drawn by `src/city/furniture`. Official registers come first. An OpenStreetMap record of the same thing close by is dropped.
+
+| What | Count | Source |
+| --- | --- | --- |
+| Recycling bins | 10,626 | NEA list of HDB blocks with a bin. It gives the block, not the spot, so the bin stands beside the block on the side of the nearest lane |
+| Notice boards, map boards | 1,910 and 587 | NParks Park Facilities, OpenStreetMap |
+| Benches | 1,176 | OpenStreetMap |
+| Bicycle racks | 528 | LTA Bicycle Rack with number of places and shelter, OpenStreetMap |
+| Litter bins, bollards | 426 and 418 | OpenStreetMap |
+| Vending machines, guideposts, fire hydrants | 300, 162 and 145 | OpenStreetMap |
+| Drinking fountains, post boxes | 124 and 82 | NParks, OpenStreetMap |
+
+- **Left out:** anything inside a mapped building or tagged as indoors, and anything whose position falls on a road.
+- **Made up:** the look of everything, the way it faces (towards the nearest path), and the parked bicycles, which fill about half of the places. A rack shows at most 42 places, fewer where a building is in the way.
+- **Checked:** five MRT stations by their Wikipedia positions, each within 300 m of an item. The registers cannot be checked item by item.
+- **Gaps:** most benches and litter bins in Singapore are not mapped. LTA's rack file was last updated in June 2024.
