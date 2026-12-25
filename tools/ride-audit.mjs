@@ -12,7 +12,7 @@ const PLACES = {
   Bugis: [2700, -6300], 'Toa Payoh': [1634, -2834], Tampines: [12451, -700], 'Raffles Quay': [2290, -8135],
 };
 /** Limits for all places together. When you fix something, lower its limit. Never raise one. */
-const LIMITS = { offRoad: 4.6, inBuilding: 1.5, touching: 48, overPeople: 12, onRoad: 7, peopleInside: 0.2, red: 0.2 };
+const LIMITS = { offRoad: 4.6, inBuilding: 1.5, touching: 48, overPeople: 12, onRoad: 1.5, peopleInside: 0.2, red: 0.2 };
 const LABELS = {
   offRoad: '% of vehicles over a quarter off the asphalt', inBuilding: '% of vehicles in a building', touching: 'pairs of vehicles inside each other, per 1000 vehicles',
   overPeople: 'vehicles over a person, per 10,000 vehicles', onRoad: '% of people on a footpath who stand on asphalt', peopleInside: '% of people in a building', red: '% of stop lines passed on red',
@@ -106,7 +106,7 @@ function audit(place, [x, y]) {
   for (let f = 0; f < seconds / STEP; f++) {
     const time = f * STEP, before = flow.all.map((v) => [v, v.stops[0], v.s]);
     flow.update(STEP, time, x, y, 350, 90, crowd.crossing().map((p) => ({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true })));
-    crowd.update(STEP, time, x, y, 170, 160, 1, null);
+    crowd.update(STEP, time, x, y, 170, 160, 1, flow.all.map((v) => ({ x: v.x, y: v.y, heading: v.heading, speed: v.speed, w: KINDS[v.kind].width, l: v.length })));
     for (const [v, stop, s] of before) if (stop && s < stop.at && v.s >= stop.at) { n.stops++; if (signal(time, stop.group, stop.phase) === RED && v.speed > 1) n.red++; }
     if (time < 10 || f % 15) continue;
     const cars = flow.all.map((v) => ({ v, k: KINDS[v.kind], box: corners(v, KINDS[v.kind]), ground: grounded(v) }));
