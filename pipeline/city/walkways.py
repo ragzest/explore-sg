@@ -36,6 +36,10 @@ PLACES = [("Alexandra Arch", 1.27614, 103.80294), ("Cavenagh Bridge", 1.28657, 1
           ("Punggol Waterway Kelong Bridge", 1.41222, 103.90449), ("Henderson Waves", 1.27597, 103.81533)]
 
 
+HEAD = 4.2                                      # lower than this, a stair or a ramp is in the way of traffic
+STEEP = 7.5                                     # metres of stair for one level, at the least
+
+
 def flags(r, name):
     return [tuple(f["between"] or (0, 1)) for f in r["road_flags"] or [] if name in f["values"]]
 
@@ -100,7 +104,36 @@ def boardwalks(rows, bridges):
     return out
 
 
+def dry_run(space, at, run, top, least):
+    """The longest stair or ramp, up to `run` metres, that is not in the way on a road. `at` gives points for distances from the top, a list for each."""
+    d = np.arange(.25, run + .01, .5)
+    points = [(k, q) for k in d for q in at(k)]
+    if not points:
+        return run
+    where = np.array([k for k, _ in points])
+    wet = where[space.road(np.array([q for _, q in points]), .8)]
+    for r in np.arange(run, least - .01, -.5):
+        if not ((wet < r) & (top * (1 - wet / r) < HEAD)).any():
+            return r
+    return None
+
+
+def turned(space, start, heading, top, high):
+    """A straight flight from the same landing that ends beside the road, as near to the mapped direction as there is room."""
+    for length in (11., 9., STEEP):
+        d = np.arange(.5, length + .1, .5)
+        for a in sorted(np.arange(-165, 181, 15), key=abs):
+            h = heading + np.radians(a)
+            q = start + d[:, None] * [np.sin(h), np.cos(h)]
+            low = top * (1 - d / length) < HEAD
+            if space.road(q[low], 1.).any() or space.built(q, 1.1).any() or len(high.query(shapely.points(q[d > 3]), predicate="dwithin", distance=2.3)[0]):
+                continue
+            return LineString([start, q[-1]])
+    return None
+
+
 def main():
+    space = Space()
     rows = layer("segment", ["class", "names", "road_flags", "level_rules", "sources"], lambda t: pc.is_in(t["class"], pa.array(list(WIDE))))
     water = [w["shape"] for w in layer("water", ["class", "subtype"]) if w["shape"].geom_type != "Point"]
     wet = shapely.STRtree(water)
@@ -163,7 +196,7 @@ def main():
         near = [(lines[i]["shape"], HALF_WIDTH[lines[i]["class"]]) for i in road_tree.query(g.buffer(16)) if i not in tunnels]
         for d in np.arange(0, g.length, 1.):
             at = g.interpolate(g.length - d if far else d)
-            if any(s.distance(at) < h for s, h in near):
+            if any(s.distance(at) < h for s, h in near) or space.road(np.array(at.coords), .8)[0]:
                 return d
         return g.length * .42
 
@@ -204,6 +237,12 @@ def main():
             for s in spans(part.coords, f, step, [abs(b - base) for b in breaks]):
                 span_rows.append(s); kinds.append(kind); widths.append(wide * 10)
 
+    def off_road(g):
+        """The parts of a low deck that are not on the drawn road."""
+        d = np.arange(.25, g.length, .5)
+        on = space.road(shapely.get_coordinates(g.interpolate(d)), .5) if len(d) else np.zeros(0, bool)
+        return g.difference(shapely.union_all(shapely.points(shapely.get_coordinates(g.interpolate(d[on])))).buffer(.3)) if on.any() else g
+
     replaces = {}
     for p in pieces:
         g, top = p["shape"], p["top"]
@@ -213,7 +252,12 @@ def main():
             ra, rb = ra * L / (ra + rb), rb * L / (ra + rb)
         z = lambda t, za=za, zb=zb, ra=ra, rb=rb, L=L, top=top: za + (top - za) * t / ra if t < ra - 1e-3 else zb + (top - zb) * max(0, L - t) / rb if L - t < rb - 1e-3 else top
         kind = (ROOF if p["roof"] else 0) | (GREEN if p["high"] and not p["cls"] == "cycleway" else 0)
-        put(g, z, [ra, L - rb], 12, WIDE[p["cls"]], kind)
+        if top > LOW:
+            put(g, z, [ra, L - rb], 12, WIDE[p["cls"]], kind)
+        else:
+            for q in shapely.get_parts(off_road(g)):
+                if q.length > .5:
+                    put(q, lambda t: LOW, [], 12, WIDE[p["cls"]], kind)
         for flag, e in ((ta, 0), (tb, -1)):
             at = np.array(g.coords[e])
             if flag and not any(np.hypot(*(at - t[0])) < 6 for t in towers) and not any(lines[i]["shape"].distance(Point(at)) < HALF_WIDTH[lines[i]["class"]] - 1 for i in road_tree.query(Point(at).buffer(20))):
@@ -261,19 +305,46 @@ def main():
                     queue.append((m, 0 if Point(link[m].coords[0]).distance(far) < .3 else -1, d + g.length))
         # Both ends on a bridge: a flight between two levels, or a bridge mapped as steps
         both = {h for e, h in starts}
+        flat = {e for e, _ in starts} == {0, -1}
+        done |= {k for k in seen if k < len(steps)}
+        lifts["flights"] += 1
+        if not flat:
+            along = lambda x: [link[k].interpolate(x - d if e == 0 else link[k].length - x + d).coords[0] for k, (e, d) in seen.items() if d <= x <= d + link[k].length]
+            fits, aside = dry_run(space, along, run, top, STEEP), (0., 0.)
+            if fits is None:
+                # A step aside, still on the same landing
+                for by, a in ((by, a) for by in (.6, 1.2) for a in np.arange(0, 2 * np.pi, np.pi / 6)):
+                    aside = (by * np.sin(a), by * np.cos(a))
+                    fits = dry_run(space, lambda x: np.add(along(x), aside) if along(x) else [], run, top, STEEP)
+                    if fits is not None:
+                        lifts["moved aside"] += 1
+                        break
+            if fits is None:
+                a, b = np.array(along(.01)[0]), np.array(along(min(run, 3.))[0])
+                g = turned(space, a, np.arctan2(*(b - a)), top, high_tree)
+                lifts["turned" if g else "no room"] += 1
+                if g:
+                    put(g, lambda t, L=g.length: max(.05, top * (1 - t / L)), [], 30, 2.2, STAIRS | (ROOF if s["roof"] else 0))
+                else:
+                    towers.append((a, np.arctan2(*(b - a)) % (2 * np.pi), top))
+                continue
+            lifts["shortened"] += int(fits < run)
+            run = fits
         for k, (e, d) in seen.items():
             g = link[k]
-            flat = k == i0 and {e for e, _ in starts} == {0, -1}
-            f = (lambda t, tops=dict(starts), L=g.length: tops[0] + (tops[-1] - tops[0]) * t / L) if flat else \
+            if d >= run - .3:
+                continue
+            if not flat:
+                g = shapely.transform(g, lambda c: c + aside)
+            if d + g.length > run + .01:
+                g = substring(g, 0, run - d) if e == 0 else substring(g, g.length - run + d, g.length)
+            f = (lambda t, tops=dict(starts), L=g.length: tops[0] + (tops[-1] - tops[0]) * t / L) if flat and k == i0 else \
                 (lambda t, e=e, d=d, L=g.length: max(.05, top * (1 - (d + (t if e == 0 else L - t)) / run)))
             put(g, f, [], 30, 2.2, STAIRS | (ROOF if s["roof"] else 0))
-            if k < len(steps):
-                done.add(k)
-        lifts["flights"] += 1
 
     # ---- piers, never on a road
     carriage = shapely.STRtree([r["shape"] for r in lines])
-    piers, space = [], Space()
+    piers = []
     for p in high:
         g = p["shape"]
         (za, ra, _), (zb, rb, _) = ends(p)
@@ -308,7 +379,7 @@ def main():
             replaces=list(replaces), stands="any")
     print(len(jets), "jet bridges left out")
     print(len(pieces), "bridge pieces in", n, "groups;", collections.Counter("road" if p["high"] else "boats" if p["top"] == OVER_BOATS else "raised" if p["top"] > 2 else "low" for p in pieces),
-          "stairs", lifts["flights"], "piers", len(piers), "towers", len(towers), "replaced", len(replaces), "km", round(sum(np.hypot(*r[1]) * 2 for r in span_rows) / 1000, 1))
+          "stairs", dict(lifts), "piers", len(piers), "towers", len(towers), "replaced", len(replaces), "km", round(sum(np.hypot(*r[1]) * 2 for r in span_rows) / 1000, 1))
 
 
 if __name__ == "__main__":
