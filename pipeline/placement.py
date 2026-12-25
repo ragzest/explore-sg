@@ -50,13 +50,16 @@ def base():
         poly = lambda k: polygons(s[f"{k}_xy"].reshape(-1, 2) / 10, s[f"{k}_n"], s[f"{k}_rings"], at)
         parts.append(dict(geom=poly("b"), base=s["b_base"] / 10, top=s["b_top"] / 10, cat=s["b_cat"], style=s["b_style"], id=s["b_id"].astype(np.int64) + i * 10**7))
         water.append(poly("a")[s["a_kind"] == WATER])
+    # Water of more than 2,500 square metres is in the overview: Marina Bay, the reservoirs and the wide rivers
+    s = unpack((OUT / "overview.bin").read_bytes())[1]
+    water.append(polygons(s["a_xy"].reshape(-1, 2).astype(float), s["a_n"], s["a_rings"], np.zeros(2))[s["a_kind"] == WATER])
     b = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
     gone = [json.loads(p.read_text()).get("replaces", []) for p in CITY.glob("*/manifest.json")]
     gone += [json.loads((HERE.parent / "src/engine/shapes.json").read_text())["gone"]]
     gone = shapely.points(np.concatenate([np.reshape(g, (-1, 2)) for g in gone]))
     hit = STRtree(b["geom"]).query(gone, predicate="intersects")[1]
     keep = ~np.isin(b["id"], b["id"][hit]) & (shapely.area(b["geom"]) > .5)      # a building in several pieces goes as a whole
-    return {k: v[keep] for k, v in b.items()}, np.concatenate(water)
+    return {k: v[keep] for k, v in b.items()}, shapely.make_valid(np.concatenate(water))
 
 
 @cache
@@ -290,6 +293,11 @@ def ground_paths():
     return line[(flags & BRIDGE) == 0]
 
 
+def adrift():
+    from footing import adrift        # it builds on this file
+    return adrift()
+
+
 # name: (what it finds, how bad an item has to be to count, function)
 CHECKS = {
     "roads-walls": ("roads for cars that run through a building, over .5 m", .5, lambda: (roads(True), metres_in(roads(True), walls(), -SLACK))),
@@ -297,6 +305,7 @@ CHECKS = {
     "roads-blocked": ("buildings that stand in a public road, over 3 m²", 3, blocking),
     "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
+    "riders-water": ("roads and paths where a rider or driver could get over water or off a deck, over 3 m", 3, adrift),
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
     "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),

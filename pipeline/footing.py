@@ -1,0 +1,400 @@
+"""What riders and drivers have under their wheels: decks, footbridges, streets and land, but never water or the gap beside a deck.
+
+Usage: python pipeline/footing.py, after nav.py, decks.py, streets.py, and city/walkways.py and city/piers.py.
+
+Reads only files that the app loads, and changes public/data/nav in place: the clear width of each road and path (e_half) ends
+where the ground or the deck ends, stretches that lie on open water are closed, paths that run along the edge of a canal are moved onto its bank, and paths over a bridge get its height.
+Two sections are added, with a tenth of a metre for every point of e_xy: e_room, the clear width to each side, and e_up, the height.
+The number and order of the roads stay as they are, so what is made from them stays valid. Running it twice changes nothing more.
+"""
+import collections
+import json
+from functools import cache
+
+import numpy as np
+import shapely
+from shapely.strtree import STRtree
+
+from config import OUT, TILE_M
+from container import pack, unpack
+from placement import BRIDGE, CITY, base, files, firm, lines, polygons, walls
+
+RIDE = 3                       # e_flags of roads that anyone may use
+STEP = .25                     # metres between two points that are looked at, across the road
+SAME = 1.2                     # metres between two surfaces that count as one
+EDGE = .15                     # metres of the edge of a deck or bank that are forgiven
+REACH, SLOPE = 5, .4           # metres that a path may be moved to get off the water, and how fast it bends away
+DRAIN = 3                      # metres of a drain that a path may cross without a deck. Such drains are lines in the map, and their width is an estimate
+WALL = -9                      # where a path that was moved would run into a building
+
+
+@cache
+def decks():
+    """Pieces of the road bridges as drawn, with metres above the ground at both ends, direction, and whether they are open below."""
+    _, s = unpack((OUT / "decks.bin").read_bytes())
+    n = s["d_n"].astype(int)
+    xy, of = s["d_xy"].reshape(-1, 2) / 10, np.repeat(np.arange(len(n)), n)
+    first = np.cumsum(n) - n
+    k = np.arange(len(xy))
+    way = xy[np.minimum(k + 1, (first + n - 1)[of])] - xy[np.maximum(k - 1, first[of])]
+    way /= np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+    left = np.column_stack([-way[:, 1], way[:, 0]])
+    a, b = xy + left * (s["d_left"] / 10)[:, None], xy - left * (s["d_right"] / 10)[:, None]
+    i = np.flatnonzero(of[:-1] == of[1:])
+    shape = shapely.make_valid(shapely.polygons(np.stack([a[i], a[i + 1], b[i + 1], b[i]], 1)))
+    return surfaces(shape, xy[i], xy[i + 1], s["d_lift"][i] / 100, s["d_lift"][i + 1] / 100, s["d_open"][of[i]] == 1)
+
+
+@cache
+def footbridges():
+    """The same for footbridges and low decks of the walkways part, without their stairs, piers and lifts."""
+    got = []
+    for at, s in files(CITY / "walkways"):
+        use = (s["p_kind"] & 50) == 0
+        mid, half = s["p_xy"].reshape(-1, 2) / 40 + at, np.column_stack([s["p_dx"], s["p_dy"]]) / 40
+        got.append([v[use] for v in (mid - half, mid + half, s["p_za"] / 10, s["p_zb"] / 10, s["p_w"] / 20)])
+    a, b, za, zb, half = (np.concatenate(v) for v in zip(*got))
+    # Square ends, so that two spans meet without a gap where a path bends
+    shape = np.concatenate([shapely.buffer(shapely.linestrings(np.stack([a, b], 1))[half == h], h, cap_style="square") for h in np.unique(half)])
+    order = np.concatenate([np.flatnonzero(half == h) for h in np.unique(half)])
+    return surfaces(shape, a[order], b[order], za[order], zb[order], np.ones(len(a), bool))
+
+
+def surfaces(shape, a, b, za, zb, bridge):
+    way = b - a
+    long = np.maximum(np.hypot(*way.T), 1e-6)
+    return dict(tree=STRtree(shapely.buffer(shape, EDGE, quad_segs=1)), a=a, way=way / long[:, None], long=long, za=za, zb=zb, bridge=bridge)
+
+
+def heights(s, xy):
+    """(which point, which surface, metres above the ground) for every surface at each point."""
+    i, j = s["tree"].query(shapely.points(xy), predicate="intersects")
+    t = np.clip(((xy[i] - s["a"][j]) * s["way"][j]).sum(1) / s["long"][j], 0, 1)
+    return i, j, s["za"][j] * (1 - t) + s["zb"][j] * t
+
+
+@cache
+def land():
+    """Islands as drawn in the overview."""
+    _, s = unpack((OUT / "overview.bin").read_bytes())
+    g = polygons(s["a_xy"].reshape(-1, 2).astype(float), s["a_n"], s["a_rings"], np.zeros(2))
+    return shapely.make_valid(g[s["a_kind"] == 0])
+
+
+def cells(shapes, most=60):
+    """The same area in pieces with few corners each, which makes looking up a point a thousand times faster."""
+    out, todo = [], list(shapes)
+    while todo:
+        g = todo.pop()
+        if g.geom_type != "Polygon":
+            todo += [p for p in shapely.get_parts(g) if p.geom_type in ("Polygon", "MultiPolygon")]
+        elif shapely.get_num_coordinates(g) <= most:
+            out.append(g)
+        else:
+            a, b, c, d = g.bounds
+            x, y = (a + c) / 2, (b + d) / 2
+            todo += [shapely.clip_by_rect(g, *box) for box in (((a, b, x, d), (x, b, c, d)) if c - a > d - b else ((a, b, c, y), (a, y, c, d)))]
+    return np.array(out, object)
+
+
+@cache
+def trees():
+    """Land, open water, what covers it, and walls."""
+    return [STRtree(cells(shapely.make_valid(g))) for g in (land(), base()[1], firm())] + [STRtree(walls())]
+
+
+def dry(xy):
+    """Is there ground at a point, or something on the ground that covers the water? The last metre before a bank is forgiven."""
+    p = shapely.points(xy)
+    hit = lambda tree, far=0: np.isin(np.arange(len(p)), tree.query(p, **(dict(predicate="dwithin", distance=far) if far else dict(predicate="intersects")))[0])
+    ground, water, cover, _ = trees()
+    return hit(ground) & ~hit(water) | hit(cover, EDGE)
+
+
+def under_wheel(xy, up):
+    """Does a point carry a wheel that is `up` metres above the ground?"""
+    good = np.zeros(len(xy), bool)
+    for s in (decks(), footbridges()):
+        i, _, h = heights(s, xy)
+        good[i[np.abs(h - up[i]) < SAME]] = True
+    low = np.flatnonzero(~good & (up < SAME))
+    good[low] = dry(xy[low])
+    return good
+
+
+def sampled(line):
+    """Points every 2 m along each line: (which line, metres along, position, direction)."""
+    long = shapely.length(line)
+    many = np.maximum(np.ceil(long / 2).astype(int), 1) + 1
+    of = np.repeat(np.arange(len(line)), many)
+    s = (np.arange(len(of)) - np.repeat(np.cumsum(many) - many, many)) / (many[of] - 1) * long[of]
+    at = lambda t: shapely.get_coordinates(shapely.line_interpolate_point(line[of], np.clip(t, 0, long[of])))
+    way = at(s + .2) - at(s - .2)
+    return of, s, at(s), way / np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+
+
+def surface(xy, way, over, path, level):
+    """Metres above the ground of the bridge that a road runs on: the one that points the same way and is nearest in level, as in Decks.at."""
+    up, found = np.zeros(len(xy)), np.zeros(len(xy), bool)
+    for s, use in ((footbridges(), over & path), (decks(), over)):
+        k = np.flatnonzero(use & ~found)
+        i, j, h = heights(s, xy[k])
+        i = k[i]
+        ok = (np.abs((s["way"][j] * way[i]).sum(1)) > .7) & (s["bridge"][j] | (h < SAME))
+        i, h = i[ok], h[ok]
+        order = np.lexsort((np.abs(h - 6.2 * np.maximum(level[i], 1)), i))
+        first = order[np.unique(i[order], return_index=True)[1]]
+        up[i[first]], found[i[first]] = h[first], True
+    return up
+
+
+def clear(xy, way, up, half):
+    """Metres to each side of a point that carry a wheel, up to `half`. -1 where the point itself does not."""
+    side, out, going = np.column_stack([-way[:, 1], way[:, 0]]), np.full(len(xy), -1.), np.arange(len(xy))
+    for d in np.arange(0, half.max() + STEP, STEP):
+        for sign in (1, -1) if d else (1,):
+            going = going[under_wheel(xy[going] + side[going] * d * sign, up[going])]
+        out[going] = d
+        going = going[d < half[going]]
+        if not len(going):
+            break
+    return np.minimum(out, half)
+
+
+def watched(line, flags):
+    """Roads on bridges and near water. All others have ground on both sides."""
+    over = (flags & BRIDGE) > 0
+    near = np.zeros(len(line), bool)
+    i = np.flatnonzero(~over)
+    for tree in (trees()[1], STRtree(cells_of_shore())):
+        near[i[np.unique(tree.query(line[i], predicate="dwithin", distance=8)[0])]] = True
+    return np.flatnonzero((over | near) & ((flags & RIDE) > 0))
+
+
+def cells_of_shore():
+    xy, of = shapely.get_coordinates(shapely.boundary(land()), return_index=True)
+    k = np.flatnonzero(of[:-1] == of[1:])
+    return shapely.linestrings(np.stack([xy[k], xy[k + 1]], 1))
+
+
+def aside(xy, way, up):
+    """Metres to the left (or right, below 0) to the nearest place with half a metre of ground on both sides. nan where there is none."""
+    o = np.arange(-REACH - .5, REACH + .51, STEP)
+    side = np.column_stack([-way[:, 1], way[:, 0]])
+    q = (xy[:, None] + side[:, None] * o[None, :, None]).reshape(-1, 2)
+    good = under_wheel(q, np.repeat(up, len(o)))
+    good[np.unique(trees()[3].query(shapely.points(q), predicate="intersects")[0])] = False
+    good = good.reshape(-1, len(o))
+    good = good[:, :-4] & good[:, 1:-3] & good[:, 2:-2] & good[:, 3:-1] & good[:, 4:]
+    cost = np.where(good, np.abs(o[2:-2]), np.inf)
+    best = cost.argmin(1)
+    return np.where(np.isfinite(cost.min(1)), o[2:-2][best], np.nan)
+
+
+def eased(s, o):
+    """Sideways shifts along one path, spread so that it bends and does not jump."""
+    know = np.flatnonzero(np.isfinite(o))
+    if not len(know):
+        return np.zeros(len(o))
+    o = np.interp(s, s[know], o[know])
+    gap = np.abs(s[:, None] - s[None, :]) * SLOPE
+    right, left = (np.maximum(np.maximum(sign * o, 0)[None, :] - gap, 0).max(1) for sign in (1, -1))
+    return right - left
+
+
+def shifted(line, ends, move, e, s, xy, way, up, room):
+    """The points of paths that leave the ground, moved onto it. Paths that meet stay together, and do not move where they meet a road."""
+    long = shapely.length(line)
+    want = np.zeros(len(xy))
+    bad = np.flatnonzero(move[e] & (room < .5))
+    want[bad] = aside(xy[bad], way[bad], up[bad])
+    out, node = xy.copy(), {}
+    first = np.flatnonzero(np.r_[True, e[1:] != e[:-1]])
+    last = np.r_[first[1:], len(e)]
+    fixed = {n for k in np.flatnonzero(~move) for n in ends[k]}
+    own = {}
+    for a, b in zip(first, last):
+        if not move[e[a]] or not (want[a:b] != 0).any():
+            continue
+        v = np.column_stack([-way[a:b, 1], way[a:b, 0]]) * eased(s[a:b], want[a:b])[:, None]
+        own[e[a]] = v
+        for n, w in zip(ends[e[a]], (v[0], v[-1])):
+            if n not in fixed and np.hypot(*w) > np.hypot(*node.get(n, (0, 0))):
+                node[n] = w
+    for a, b in zip(first, last):
+        k = e[a]
+        if not move[k] or not (k in own or ends[k][0] in node or ends[k][1] in node):
+            continue
+        v, far = own.get(k, np.zeros((b - a, 2))), max(min(8, long[k] / 2), .1)
+        zero = np.zeros(2)
+        for n, w, d in ((ends[k][0], v[0].copy(), s[a:b]), (ends[k][1], v[-1].copy(), long[k] - s[a:b])):
+            v = v + (node.get(n, zero) - w) * np.maximum(1 - d / far, 0)[:, None]
+        out[a:b] = xy[a:b] + v
+    return out
+
+
+def thinned(v, keep, most=.1):
+    """Which rows of a line are needed to stay within `most` of all of them, in every column."""
+    need, todo = np.zeros(len(v), bool), []
+    corner = np.unique(np.r_[0, np.flatnonzero(keep), len(v) - 1])
+    need[corner] = True
+    todo = list(zip(corner[:-1], corner[1:]))
+    t = np.r_[0, np.cumsum(np.hypot(*np.diff(v[:, :2], axis=0).T))]
+    while todo:
+        a, b = todo.pop()
+        if b - a < 2:
+            continue
+        f = ((t[a:b + 1] - t[a]) / max(t[b] - t[a], 1e-6))[:, None]
+        gone = np.abs(v[a:b + 1] - (v[a] * (1 - f) + v[b] * f)).max(1)
+        k = a + int(gone.argmax())
+        if gone.max() > most and a < k < b:
+            need[k] = True
+            todo += [(a, k), (k, b)]
+    return need
+
+
+def read():
+    """Every road of public/data/nav with the file it is in."""
+    got, where = collections.defaultdict(list), []
+    for f in sorted((OUT / "nav").glob("*_*.bin")):
+        _, s = unpack(f.read_bytes())
+        at = (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M
+        got["line"].append(lines(s["e_xy"].reshape(-1, 2) / 10 + at, s["e_n"].astype(int)))
+        for k in ("a", "b", "flags", "cls", "level", "half"):
+            got[k].append(s[f"e_{k}"].astype(int))
+        where.append((f, s, at))
+    g = {k: np.concatenate(v) for k, v in got.items()}
+    return where, g["line"], np.column_stack([g["a"], g["b"]]), g["flags"], g["cls"], g["level"] - 5, g["half"] / 10
+
+
+def ways(xy, of):
+    """Direction of travel at each point of many lines."""
+    k = np.arange(len(of))
+    before, after = np.maximum(k - 1, 0), np.minimum(k + 1, len(k) - 1)
+    before, after = np.where(of[before] == of, before, k), np.where(of[after] == of, after, k)
+    v = xy[after] - xy[before]
+    return v / np.maximum(np.hypot(*v.T), 1e-6)[:, None]
+
+
+def dry_part(room, s):
+    """(first, last + 1) of the longest part of a path that never runs over water for more than a drain's width."""
+    off = np.flatnonzero(room < 0)
+    if not len(off):
+        return 0, len(room)
+    parts = np.split(off, np.flatnonzero(np.diff(off) > 1) + 1)
+    wide = [(p[0], p[-1]) for p in parts if s[p[-1]] - s[p[0]] > DRAIN or room[p].min() <= WALL]
+    start, stop = [0] + [b + 1 for _, b in wide], [a for a, _ in wide] + [len(room)]
+    return max(zip(start, stop), key=lambda v: s[max(v[1] - 1, v[0])] - s[v[0]] if v[1] > v[0] else -1)
+
+
+def adrift():
+    """(roads and paths, metres of each where a vehicle that keeps to the clear width would be over water or beside a deck)."""
+    where, line, ends, flags, cls, level, half = read()
+    wide = np.concatenate([s["e_room"] / 10 for _, s, _ in where])
+    own = np.repeat(np.arange(len(line)), shapely.get_num_coordinates(line))
+    pick = watched(line, flags)
+    of, s, xy, way = sampled(line[pick])
+    e = pick[of]
+    # The width at each point, between the points of the map. Every line gets its own stretch of one long ruler
+    corner = shapely.get_coordinates(line)
+    far = np.r_[0, np.cumsum(np.where(own[1:] == own[:-1], np.hypot(*np.diff(corner, axis=0).T), 1.))]
+    start = far[np.r_[0, np.flatnonzero(own[1:] != own[:-1]) + 1]]
+    room = np.interp(start[e] + s, far, wide)
+    up = surface(xy, way, (flags[e] & BRIDGE) > 0, cls[e] > 6, level[e])
+    side, ok = np.column_stack([-way[:, 1], way[:, 0]]), np.ones(len(xy), bool)
+    for part in (0, -1, -.5, .5, 1):
+        ok &= under_wheel(xy + side * (np.maximum(room - .3, 0) * part)[:, None], up)
+    # Drains that a path crosses are left out, as in main()
+    off = np.flatnonzero(~ok)
+    bad = np.zeros(len(line))
+    for run in np.split(off, np.flatnonzero((np.diff(off) > 1) | (e[off[1:]] != e[off[:-1]])) + 1):
+        long = s[run[-1]] - s[run[0]] if len(run) else 0
+        if long > DRAIN:
+            bad[e[run[0]]] += long
+    return line, bad
+
+
+def main():
+    where, line, ends, flags, cls, level, half = read()
+    pick = watched(line, flags)
+    of, s, xy, way = sampled(line[pick])
+    e, path, old = pick[of], cls > 6, xy
+    look = lambda: surface(xy, way, (flags[e] & BRIDGE) > 0, path[e], level[e])
+
+    def width():
+        room = clear(xy, way, up, half[e])
+        i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
+        room[i[path[e[i]] & (np.hypot(*(xy - old)[i].T) > .1)]] = WALL
+        return room
+
+    up = look()
+    room = width()
+    stats = dict(looked_at=len(pick), path_km_over_water=round(2 * ((room < 0) & path[e]).sum() / 1000, 1))
+    for _ in range(3):
+        xy = shifted(line, ends, path, e, s, xy, way, up, room)
+        way = ways(xy, of)
+        up = look()
+        room = width()
+    far = np.hypot(*(xy - old).T)
+    stats["moved_km"] = round(2 * (far > .1).sum() / 1000, 1)
+    # Measured afresh on the new lines, because a path that was pulled aside is longer
+    moved = np.zeros(len(pick))
+    np.maximum.at(moved, of, far)
+    here = np.where(moved > .05, shapely.linestrings(xy, indices=of), line[pick])
+    line[pick] = here
+    of, s, xy, way = sampled(here)
+    e, moved = pick[of], moved > .05
+    up = look()
+    room = clear(xy, way, up, half[e])
+    i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
+    room[i[moved[of[i]]]] = WALL
+    stats["left_km"] = round(2 * ((room < 0) & path[e]).sum() / 1000, 1)
+
+    # Between two points the width is never more than at either of them
+    k = np.arange(len(e))
+    p, q = np.maximum(k - 1, 0), np.minimum(k + 1, len(k) - 1)
+    safe = np.minimum(room, np.minimum(np.where(e[p] == e, room[p], np.inf), np.where(e[q] == e, room[q], np.inf)))
+    first = np.flatnonzero(np.r_[True, e[1:] != e[:-1]])
+    last = np.r_[first[1:], len(e)]
+    spare, done = int(ends.max()) + 1, {}
+    for a, b in zip(first, last):
+        k, d, i, j = e[a], s[a:b], 0, b - a
+        if cls[k] > 5:
+            i, j = dry_part(room[a:b], d)
+            if (i, j) != (0, b - a) and d[max(j - 1, i)] - d[i] < 4:
+                flags[k] &= ~RIDE
+                stats["closed"] = stats.get("closed", 0) + 1
+                continue
+            stats["cut_short"] = stats.get("cut_short", 0) + ((i, j) != (0, b - a))
+            if i:
+                ends[k, 0], spare = spare, spare + 1
+            if j < b - a:
+                ends[k, 1], spare = spare, spare + 1
+        high = up[a:b] * path[k]
+        if (i, j) == (0, b - a) and not moved[of[a]] and safe[a:b].min() > half[k] - .06 and high.max() < .05:
+            continue
+        # The points of the line stay, with more between them where the width or the height changes
+        own = shapely.get_coordinates(line[k])
+        at = np.r_[0, np.cumsum(np.hypot(*np.diff(own, axis=0).T))]
+        t = np.unique(np.r_[d, at].round(3))
+        t = t[(t >= d[i] - .001) & (t <= d[j - 1] + .001)]
+        v = np.column_stack([np.interp(t, x, y) for x, y in ((at, own[:, 0]), (at, own[:, 1]), (d, np.maximum(safe[a:b], 0)), (d, high))])
+        done[k] = v[thinned(v, np.isin(t, at.round(3)) & ~path[k])]
+    stats["changed"] = len(done)
+
+    k = 0
+    for f, sec, at in where:
+        n = len(sec["e_n"])
+        got = [done.get(i) for i in range(k, k + n)]
+        got = [np.column_stack([shapely.get_coordinates(line[i]), np.full(shapely.get_num_coordinates(line[i]), half[i]), np.zeros(shapely.get_num_coordinates(line[i]))]) if v is None else v for i, v in zip(range(k, k + n), got)]
+        v = np.concatenate(got)
+        new = dict(e_xy=("i2", np.rint((v[:, :2] - at) * 10).ravel()), e_n=("u2", [len(g) for g in got]), e_a=("u4", ends[k:k + n, 0]), e_b=("u4", ends[k:k + n, 1]), e_flags=("u1", flags[k:k + n]),
+                   e_room=("u1", np.floor(v[:, 2] * 10 + .01)), e_up=("u1", np.rint(v[:, 3] * 10)))
+        kind = {"uint8": "u1", "uint16": "u2", "int16": "i2", "uint32": "u4"}
+        f.write_bytes(pack({**{q: (kind[str(sec[q].dtype)], sec[q]) for q in sec}, **new}))
+        k += n
+    print(json.dumps({q: int(v) if v == int(v) else float(v) for q, v in stats.items()}))
+
+
+if __name__ == "__main__":
+    main()
