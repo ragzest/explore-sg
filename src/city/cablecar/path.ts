@@ -1,5 +1,23 @@
+import type { Sections } from '../../data/schema';
+
 export type P3 = [number, number, number];
-export interface Loop { /** x east, y north, z metres above sea level */ at(d: number, out: P3): P3; length: number; sides: P3[][] }
+export interface Loop { /** x east, y north, z metres above sea level */ at(d: number, out: P3): P3; length: number; sides: P3[][]; ring: P3[]; /** Distance along the loop nearest to a point, and how far away that is. */ nearest(x: number, y: number): { d: number; off: number } }
+
+/** Half the distance between the two cables, and how far the cabin floor hangs below its cable. */
+export const HALF = 2.9, HANG = 3.4;
+export interface Line { supports: P3[]; stations: number[]; ground: number[]; path: Loop; cabins: number; speed: number }
+/** Reads lines.bin. The order of lines and stations is that of pipeline/city/cablecar.py. */
+export function readLines(s: Sections): Line[] {
+  let k = 0;
+  return Array.from(s.l_n, (n, l) => {
+    const supports = Array.from({ length: n }, (_, i): P3 => [s.l_xyz[(k + i) * 3], s.l_xyz[(k + i) * 3 + 1], s.l_xyz[(k + i) * 3 + 2]]);
+    const stations = supports.flatMap((_, i) => (s.l_kind[k + i] ? [] : [i])), ground = Array.from(s.l_ground.subarray(k, k + n));
+    k += n;
+    return { supports, stations, ground, path: loop(supports, HALF), cabins: s.l_cabins[l], speed: s.l_speed[l] };
+  });
+}
+/** The cabin the user rides in, so the others keep out of it. Stale after half a second. */
+export const aboard = { x: 0, y: 0, at: -1e9 };
 
 /** How far a cable hangs below the straight line between its supports, in the middle of a span. */
 export const sag = (span: number) => Math.min(16, span * 0.03);
@@ -31,7 +49,16 @@ export function loop(supports: P3[], half: number, step = 12): Loop {
   ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; far.push(far[i] + Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2])); });
   const length = far[ring.length];
   return {
-    length, sides: [right, left],
+    length, ring, sides: [right, left],
+    nearest(x, y) {
+      let best = { d: 0, off: Infinity };
+      ring.forEach((p, i) => {
+        const q = ring[(i + 1) % ring.length], dx = q[0] - p[0], dy = q[1] - p[1];
+        const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1))), off = Math.hypot(p[0] + dx * t - x, p[1] + dy * t - y);
+        if (off < best.off) best = { d: far[i] + (far[i + 1] - far[i]) * t, off };
+      });
+      return best;
+    },
     at(d, out) {
       d = ((d % length) + length) % length;
       let lo = 0, hi = ring.length;
