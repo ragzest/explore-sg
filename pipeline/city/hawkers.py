@@ -17,6 +17,8 @@ from common import data_gov, open_data, publish, scene
 from config import OUT, TILE_M
 from container import unpack
 from mapped import OSM, layer, title
+from obstacles import discs
+from placement import footpaths
 from space import Space, polygons
 
 REGISTER, COUNTS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_68a42f09f350881996d83f9cd73ab02f"
@@ -35,7 +37,8 @@ STALL, DEEP, BACK = 2.7, 2.6, 5.2      # a cooked food stall is 2.7 m wide and 2
 SLAB, SPAN = 2.3, 6.4                  # a market stall, and the distance from one double row to the next
 SEAT, QUEUE = 2.55, 1.05               # from table to table, and the room kept free in front of a stall
 UNIT = .025
-COOKED, FRESH, TABLE, POST, TRAYS = range(5)
+COOKED, FRESH, TABLE, POST, TRAYS, YARD = range(6)
+OPEN_AIR = ("Newton",)                 # centres that also seat people in the open, between their wings
 
 
 def buildings():
@@ -128,6 +131,20 @@ def halls():
 
 def turn(g, angle, at):
     return affinity.rotate(affinity.translate(g, -at[0], -at[1]), -angle, origin=(0, 0), use_radians=True)
+
+
+def outside(shape, blocked):
+    """Places for tables in the open between the wings of a hall, clear of everything in `blocked`."""
+    yard = shape.convex_hull.difference(shape.buffer(1.9)).buffer(-3).buffer(3)
+    yard = max(getattr(yard, "geoms", [yard]), key=lambda g: g.area)
+    r = np.array(yard.minimum_rotated_rectangle.exterior.coords)
+    a, b = r[1] - r[0], r[3] - r[0]
+    n, m = (int(np.hypot(*v) // 3.7) for v in (a, b))
+    at = np.array([r[0] + a * (i + .5) / n + b * (j + .5) / m for i in range(n) for j in range(m) if i % 5 != 2])     # every fifth row stays free to walk
+    p = shapely.points(at)
+    free = shapely.contains(yard, shapely.buffer(p, 1.3))
+    free[shapely.STRtree(blocked).query(p, predicate="dwithin", distance=1.35)[0]] = False
+    return at[free]
 
 
 def lay(h, road):
@@ -285,6 +302,9 @@ def lay(h, road):
     to = lambda g: np.asarray(g, float).reshape(-1, 2)
     pack = lambda p: np.rint(to(p) / UNIT).astype(int).ravel()
     yards = [np.array(q.coords)[:-1] for q in local.interiors if Polygon(q).area > 30]
+    if len(h["yard"]):
+        c, s = np.cos(-angle), np.sin(-angle)
+        items += [(YARD, u, v, 0) for u, v in (h["yard"] - mid) @ np.array([[c, s], [-s, c]])]
     items.sort(key=lambda i: i[0])
     file = {"ring": ("i2", pack(ring[:-1])), "tri": ("i2", pack(np.concatenate(tri))),
             "at": ("i2", pack([i[1:3] for i in items])), "kind": ("u1", np.array([i[0] for i in items])), "dir": ("u1", np.array([i[3] for i in items])),
@@ -297,6 +317,9 @@ def lay(h, road):
 def main():
     found, date, older = halls()
     space = Space(without=False)
+    # What tables in the open keep clear of: other buildings, paths, trees and posts
+    spot, radius, _ = discs()
+    blocked = np.concatenate([[g for g in buildings()[0] if not any(g.equals(h["shape"]) for h in found if any(k in h["name"] for k in OPEN_AIR))], footpaths()[0], shapely.buffer(shapely.points(spot), radius, quad_segs=2)])
     xy, heading, replaces, extra, short, total = [], [], [], {}, [], np.zeros(5, int)
     shell = {k: [] for k in ("n", "xy", "top", "ridge", "mid", "ang", "wet", "cooked", "storeys", "open", "dine", "yards", "yard_n", "yard_xy")}
     for i, h in enumerate(found):
@@ -305,6 +328,9 @@ def main():
         streets = np.concatenate([space._streets((t[0] + a, t[1] + b)) for a in (-1, 0, 1) for b in (-1, 0, 1)])
         near = streets[shapely.STRtree(streets).query(h["shape"].buffer(60), predicate="intersects")]
         road = shapely.union_all(near).intersection(h["shape"].buffer(60)) if len(near) else Point(c.x + 100, c.y)
+        h["yard"] = outside(h["shape"], np.concatenate([near, blocked])) if any(k in h["name"] for k in OPEN_AIR) else []
+        if len(h["yard"]):
+            print(h["sign"], len(h["yard"]), "tables in the open")
         file, mid, angle, count, yards = lay(h, road)
         extra[f"hall{i}.bin"] = file
         xy.append(mid)

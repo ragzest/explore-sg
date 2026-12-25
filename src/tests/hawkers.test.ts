@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Builder } from '../city/build';
-import { TABLE, core, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs } from '../city/hawkers/hall';
+import { TABLE, YARD, core, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs } from '../city/hawkers/hall';
 import { parseContainer } from '../data/container';
 import { pointInRing } from '../engine/geometry';
 
@@ -17,11 +17,11 @@ const build = (i: number, near: boolean) => {
 };
 
 describe('hawker centres', () => {
-  it('keeps everything inside the hall', () => {
+  it('keeps everything inside the hall, but for tables in the open', () => {
     for (let i = 0; i < all.length; i++) {
       const { list, h } = build(i, false), flat = h.ring.flatMap(([u, v]) => place(h, u, v));
       expect(list.length).toBeGreaterThan(20);
-      for (const t of list) expect(pointInRing(flat, h.ring.length, t.x, t.y)).toBe(true);
+      for (const t of list) expect(pointInRing(flat, h.ring.length, t.x, t.y)).toBe(t.kind !== YARD);
     }
   });
   it('stays within the triangles one hall may use', () => {

@@ -7,7 +7,7 @@ import type { Guest } from '../people/guests';
 import ATLAS from './atlas.json';
 
 /** What pipeline/city/hawkers.py puts into a hall. */
-export const COOKED = 0, FRESH = 1, TABLE = 2, POST = 3, TRAYS = 4;
+export const COOKED = 0, FRESH = 1, TABLE = 2, POST = 3, TRAYS = 4, YARD = 5;
 export type P = [number, number];
 const UNIT = 0.025;
 
@@ -263,6 +263,19 @@ export function table(b: Builder, t: Omit<Item, 'kind'>, F: number, top: string,
   }
 }
 
+/** A parasol through the middle of a table in the open. */
+function parasol(b: Builder, t: Omit<Item, 'kind'>, colour: string, sides: number) {
+  const at = (k: number, r: number, z: number): V3 => { const a = t.face + (k / sides) * Math.PI * 2; return [t.x + Math.cos(a) * r, t.y + Math.sin(a) * r, z]; };
+  b.paint('#d9d6cc', 0.2); leg(b, t.x, t.y, 0.03, 0.7, 2.6);
+  b.paint(colour, 0.25);
+  for (let k = 0; k < sides; k++) {
+    const a = t.face + ((k + 0.5) / sides) * Math.PI * 2, n: V3 = [Math.cos(a) * 0.35, Math.sin(a) * 0.35, 0.94];
+    b.tri(at(k, 1.25, 2.15), at(k + 1, 1.25, 2.15), at(0, 0, 2.62), n);
+    b.tri(at(k + 1, 1.25, 2.15), at(k, 1.25, 2.15), at(0, 0, 2.6), [-n[0], -n[1], -n[2]]);
+    b.quad(at(k, 1.25, 2), at(k + 1, 1.25, 2), at(k + 1, 1.25, 2.15), at(k, 1.25, 2.15), [n[0] * 2.8, n[1] * 2.8, 0]);
+  }
+}
+
 /** Draws one thing, on the floor below it. `near` adds everything smaller than half a metre. */
 export function furnish(b: Builder, h: Hall, t: Item, near: boolean) {
   const { clear } = heights(h), [fascia, wall] = look(h), F = FLOOR, f: P = [Math.sin(t.face), Math.cos(t.face)], r: P = [f[1], -f[0]];
@@ -279,6 +292,9 @@ export function furnish(b: Builder, h: Hall, t: Item, near: boolean) {
   } else if (t.kind === TABLE) {
     const top = TABLETOPS[Math.floor(h.seed * 31) % 6], stool = STOOLS[Math.floor(h.seed * 53) % 6];
     table(b, t, F, top, stool, near);
+  } else if (t.kind === YARD) {
+    table(b, t, 0, TABLETOPS[Math.floor(h.seed * 31) % 6], STOOLS[Math.floor(h.seed * 53) % 6], near);
+    if (pick(5, 7) < 3) parasol(b, t, ['#b8352c', '#2f6d4f', '#e8e1cf'][pick(3, 11)], near ? 8 : 4);
   } else if (t.kind === COOKED) {
     const shut = t.seed < 0.1, sign = part('sign', pick(SIGNS, 3)), tile = part('wall');
     b.paint('#ffffff', 0.3); upright(-1.33, -1.3, 1.3, 2.75, 1, tile); upright(1.33, -1.3, 1.3, 2.75, -1, tile);

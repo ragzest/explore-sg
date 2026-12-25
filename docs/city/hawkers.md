@@ -6,6 +6,7 @@
 - **Recorded:** where each centre is, its name, its outline, and how many stalls it has. 105 halls of 96 centres. Centres under construction are left out.
 - **Checked:** against food centres and markets named in OpenStreetMap, each within 60 m.
 - **Laid out by rule:** nobody publishes where the stalls are. The hall is split between market and cooked food by what the registered stalls need, with the cooked food nearer the road. Stalls stand back to back in as few islands as hold them all, tables fill the space between, and nothing overlaps. In 15 halls the outline is too small or crooked for the last few stalls, and `hawkers.py` prints which.
+- **Tables in the open** stand in the courtyard of Newton, clear of trees, paths and bins. Their number, places and parasols are made up. Other centres may have some too, but are not drawn with them.
 - **People** at the nearest tables, counters and queues are made up, at most 78 at a time. They are drawn by the part [people](people.md).
 - **Made up:** what each stall sells and its sign (common dishes, no real stall names), which stalls are shut, colours, roof shape, fans, lamps, the people behind the counters and in the queues. The letters on the front are plain, not the centre's real sign.
 - **Upper floor:** where the map gives a height for two storeys and nothing else is known, the ground floor is open and the upper one is a closed wall with windows.
@@ -35,5 +36,4 @@
 
 - 27 centres are inside larger buildings, or nothing was found that says which floor they are on, such as Chinatown Complex (food upstairs, shops on the ground), Albert Centre and Holland Village. They keep the painted front of the base map.
 - Upper floors have no stairs outside, no diners and no parked cars.
-- Newton's tables in the open courtyard are missing.
 - Riders cannot go in: the mapped outline still counts as solid.
