@@ -27,6 +27,7 @@ About two million trees, each at a real spot. `pipeline/city/trees.py` finds the
 
 - Trees give way to the rider: whatever stands within about 3 m of the line from the camera to the rider fades out, trunk and branches too, and so do leaves hanging lower than about 3 m close by. The ground does not hide what lies below it, so trunks are cut off at ground level.
 - A casuarina far wider than the species grows is drawn as a broad-leaved tree instead.
+- In the Realistic view, forest ground away from the street is shaded as a closed canopy of crowns about ten metres wide (`canopy()` in `src/engine/materials.ts`). The crowns there are a pattern, not measured trees.
 - Bark is scanned: Bark Brown 02 for trunks and Palm Tree Bark for palms (Poly Haven, CC0, 138 KB together), made grey by `pipeline/city/scans.py` and coloured per species. These are general scans, not bark of the Singapore species. Leaves are painted in code. The sheet is 2048 px, or 1024 px on small machines.
 - Up to 26 trees within 38 m in full, 1,000 to 5,600 triangles each, up to 230 within 120 m simpler, and flat cards out to 1.5 km. The base map's trees take over after that.
 - The cards are pictures of the full models from three heights, taken when the part opens. The same cards, turned to the sun, cast every tree's shadow.

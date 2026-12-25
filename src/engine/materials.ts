@@ -50,6 +50,18 @@ export const U = {
 };
 
 /** Grass, trees and soil from pipeline/city/cover.py. p is x and z in scene metres. */
+const CANOPY = /* glsl */ `
+// A closed forest from above: crowns about ten metres wide, lit from the sun's side, with dark gaps between them. 1 is the plain colour
+vec3 canopy(vec2 p, vec2 sun){
+  vec2 q = p / 10., id = floor(q), at = vec2(0.), who = id; float best = 9., w = max(fwidth(q.x), fwidth(q.y));
+  if (w < 1.2) for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+    vec2 c = id + vec2(i, j), o = c + .2 + .6 * vec2(h21(c + 1.7), h21(c + 9.2)) - q;
+    float d = dot(o, o) * (.7 + .7 * h21(c + 4.4)); if (d < best) { best = d; at = o; who = c; }
+  }
+  float r = h21(who + 5.1), sharp = 1. - smoothstep(.3, 1.1, w), patchy = vnoise(p * .018) * .6 + vnoise(p * .0052) * .4;
+  float lit = (1.12 - .95 * smoothstep(.05, .75, best) - .55 * dot(at, sun)) * (.72 + .5 * r);
+  return mix(.78, lit, sharp) * (.72 + .56 * patchy) * mix(vec3(1.), mix(vec3(.86, .97, .9), vec3(1.22, 1.08, .8), r), sharp * .8);
+}`;
 const LITTER = /* glsl */ `uniform sampler2D uLitter;
 // Fallen leaves with thin grass coming through. Two scales, so the scan does not show as tiles
 vec3 forestFloor(vec2 p, float away){
@@ -156,7 +168,7 @@ export function groundMaterial() {
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
     vertEnd: NEARER,
     vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER} ${COVER} ${LITTER}`,
+    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER} ${COVER} ${CANOPY} ${LITTER}`,
     normal: 'if (gWet > .99) slope = vec2(0.);',
     fragEnd: /* glsl */ `
       if (gWet > 0.) {
@@ -197,6 +209,8 @@ export function groundMaterial() {
         // Greenery brightens towards the hilltops, so high ground reads even with the sun behind it
         if (g > .1) col *= mix(vec3(1.), vec3(1.16, 1.10, .88), smoothstep(25., 150., terra(vGround).x) * (1. - uData));
         float close = uStreet * (1. - smoothstep(350., 1600., dist));
+        float wood = (k == 3 || k == 11 ? 1. : grown.g) * uGlass * (1. - uData) * (1. - close);
+        if (wood > 0.) col = mix(col, uAreaCol[3] * vec3(.62, .68, .60) * canopy(vWp.xz, normalize(uSunDir.xz + 1e-4)), wood);
         if (close > 0.) {
           vec2 p = vec2(vGround.x, -vGround.y);
           vec3 real;
@@ -312,8 +326,10 @@ const TREE_VERT = /* glsl */ `
   vShade = clamp(dot(normalize(vec3(-land.y, 1., -land.z)), uSunDir) / max(uSunDir.y, .2), .35, 1.35);`;
 export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ flatShading: true }), 'tree', {
   vertPars: TREE_PARS, vert: TREE_VERT,
-  fragPars: 'varying float vT, vShade; uniform vec3 uAreaCol[18]; uniform float uData;',
-  frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData)) * mix(1., vShade, .75);`,
+  fragPars: 'varying float vT, vShade; uniform vec3 uAreaCol[18]; uniform float uData, uGlass;',
+  // Pink trees belong to the miniature. In the realistic view crowns are as dark as the forest around them
+  frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData) * (1. - uGlass)) * mix(1., vShade, .75);
+    diffuseColor.rgb = mix(uAreaCol[3] * vec3(.62, .68, .60) * (.75 + .6 * vT) * mix(1., vShade, .5), diffuseColor.rgb, max(1. - uGlass, uData));`,
 });
 export const treeDepth = () => patch(new THREE.MeshDepthMaterial(), 'treeDepth', { vertPars: TREE_PARS, vert: TREE_VERT });
 
