@@ -60,9 +60,12 @@ const ride = async (hash) => {
     }
     // Stand still at a busy corner, then open the menu. The city has to go on by itself. Nothing is drawn, so this runs faster than life
     const t = sg.travel, moved = (kinds) => {
-      // By where they are, because whatever is frozen still has a speed
-      let all = 0, go = 0, was = new Map();
-      return { see() { const now = new Map(); for (const m of sg.city.movers) if (m.id !== 'me' && !m.parked && kinds.includes(m.kind)) { const o = was.get(m.id); now.set(m.id, [m.x, m.y]); if (o) { all++; if (Math.hypot(m.x - o[0], m.y - o[1]) > 0.3) go++; } } was = now; }, get share() { return all ? go / all : 0; } };
+      // By where they are, because whatever is frozen still has a speed. Whoever went anywhere in all that time counts, so pauses do not
+      const all = new Map();
+      return {
+        see() { for (const m of sg.city.movers) if (m.id !== 'me' && !m.parked && kinds.includes(m.kind)) { const o = all.get(m.id); if (!o) all.set(m.id, { x: m.x, y: m.y, n: 1, far: 0 }); else { o.n++; o.far = Math.max(o.far, Math.hypot(m.x - o.x, m.y - o.y)); } } },
+        get share() { const long = [...all.values()].filter((o) => o.n >= 10); return long.length ? long.filter((o) => o.far > 1).length / long.length : 0; },
+      };
     };
     r.render = () => {};
     await t.jumpTo(t.mode, { x: 2536, y: -6543, heading: 0 });
@@ -73,7 +76,7 @@ const ride = async (hash) => {
     };
     out.live = {};
     for (let k = 0; k < 40; k++) { sg.tick(0.05); await wait(50); } // people and roads arrive
-    await live('standing', 90); t.setMenu(true); await live('menu', 40); t.setMenu(false);
+    await live('standing', 90); t.setMenu(true); await live('menu', 90); t.setMenu(false);
     // The third longest, because a busy machine can hold up any single step
     [out.script, out.slowest] = steps.sort((a, b) => b[0] - a[0])[2] ?? [0, ''];
     out.landed = landed; out.waited = sg.gate.stalled; out.shadows /= (performance.now() - from) / 1000; out.failed = sg.city.cost().filter((p) => p.failed).map((p) => p.id);
