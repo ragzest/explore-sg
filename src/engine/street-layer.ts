@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Mesh } from './geometry';
+import type { Chunk, Mesh } from './geometry';
 import { CLOSER, NEARER, SURFACE, U, patch } from './materials';
 import { RoadsideKit } from './roadside-layer';
 import type { StreetTile } from './worker';
@@ -81,6 +81,7 @@ export class StreetLayer {
   private mat = { ground: surfaceMaterial(), kerb: kerbMaterial(), paint: paintMaterial(false), deckPaint: paintMaterial(true) };
   private kit = new RoadsideKit();
   private frame = 0;
+  private eye = new THREE.Vector3();
 
   constructor(private from: Source, private most: number) {
     const loader = new THREE.TextureLoader();
@@ -92,10 +93,14 @@ export class StreetLayer {
     }
     void fetch(from.url('streets/index.json')).then((r) => r.json()).then((l: string[]) => { this.have = new Set(l); }).catch(() => {});
   }
+  /** True once a tile draws its own streets, so the ribbon roads there are not needed. */
+  has(tx: number, ty: number) { return this.tiles.has(`${tx}_${ty}`); }
   get busy() { return this.loading.size > 0; }
 
   /** Loads the tiles nearest to a scene position. `reach` is how far out they matter, in metres. */
-  stream(x: number, y: number, reach: number) {
+  stream(x: number, y: number, reach: number, eye: THREE.Vector3) {
+    this.eye.copy(eye);
+    for (const t of this.tiles.values()) this.thin(t.group);
     const s = this.from.size, want: { key: string; tx: number; ty: number; d: number }[] = [];
     this.frame++;
     if (reach > 0) for (let tx = Math.floor((x - reach) / s); tx <= Math.floor((x + reach) / s); tx++) for (let ty = Math.floor((y - reach) / s); ty <= Math.floor((y + reach) / s); ty++) {
@@ -117,22 +122,37 @@ export class StreetLayer {
     const s = this.from.size, x = (tx + 0.5) * s, y = (ty + 0.5) * s;
     try {
       const d = await this.from.load(this.from.url(`streets/${key}.bin`), x, y), group = new THREE.Group();
-      const lay = (m: Mesh, material: THREE.Material, order: number) => {
-        if (!m.index.length) return;
-        const o = new THREE.Mesh(this.from.shape(m), material);
-        o.geometry.computeBoundingSphere();
-        o.geometry.boundingSphere!.radius += 60; // the land is stretched a little when drawn
-        o.renderOrder = order; o.receiveShadow = true;
-        group.add(o);
+      const lay = ({ mesh, parts }: { mesh: Mesh; parts: Chunk[] }, material: THREE.Material, order: number, far: number) => {
+        if (!parts.length) return;
+        const whole = this.from.shape(mesh);
+        for (const c of parts) {
+          const g = new THREE.BufferGeometry();
+          for (const [k, a] of Object.entries(whole.attributes)) g.setAttribute(k, a);
+          g.setIndex(new THREE.BufferAttribute(c.index, 1));
+          g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + 60); // the land is stretched a little when drawn
+          const o = new THREE.Mesh(g, material);
+          o.renderOrder = order; o.receiveShadow = true; o.userData.far = far;
+          group.add(o);
+        }
       };
-      lay(d.ground, this.mat.ground, -12.5); lay(d.marks, this.mat.paint, -12);
-      lay(d.kerbs, this.mat.kerb, -9.5); lay(d.deckMarks, this.mat.deckPaint, -7.5);
+      lay(d.ground, this.mat.ground, -12.5, Infinity); lay(d.marks, this.mat.paint, -12, 900);
+      lay(d.kerbs, this.mat.kerb, -9.5, 300); lay(d.deckMarks, this.mat.deckPaint, -7.5, 900);
       this.kit.build(d.roadside, group, lay, s);
       group.position.set(x, 0, -y);
       this.root.add(group);
       this.tiles.set(key, { group, used: this.frame });
       this.mark(tx, ty, 255);
+      this.thin(group);
     } catch { this.failed.add(key); } finally { this.loading.delete(key); }
+  }
+  /** Hides what is too small to see from the camera. */
+  private thin(group: THREE.Group) {
+    const eye = this.eye, c = new THREE.Vector3(), half = this.from.size / 2, night = U.uNight.value > 0.02;
+    for (const o of group.children as THREE.Mesh[]) {
+      const { far, dark } = o.userData, tile = o instanceof THREE.InstancedMesh, s = o.geometry.boundingSphere;
+      const d = tile || !s ? Math.hypot(Math.max(0, Math.abs(eye.x - group.position.x) - half), Math.max(0, Math.abs(eye.z - group.position.z) - half), eye.y) : c.copy(s.center).add(group.position).distanceTo(eye) - s.radius;
+      o.visible = d < far && (!dark || night);
+    }
   }
   private drop(key: string) {
     const t = this.tiles.get(key)!, [tx, ty] = key.split('_').map(Number);
