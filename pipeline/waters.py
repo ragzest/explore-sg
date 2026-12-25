@@ -66,6 +66,10 @@ class Sources:
             if c in ("pier", "breakwater", "dam", "weir"):
                 built.append(q if q.geom_type.endswith("Polygon") else q.buffer({"pier": 2, "weir": 2}.get(c, 5)))
         self.built = union(built + moored())
+        # Some houses stand out over a river. Boats keep a little more than a fender's width from the wall
+        g = load("building", ["geometry"])[1]
+        g = shapely.make_valid(g[np.unique(shapely.STRtree(g).query(self.water, predicate="intersects")[1])])
+        self.houses = union(shapely.buffer(g, 1.5))
         self.named = []      # smallest last, so a bay wins over the strait it opens into
         for r, q in zip(rows, water_g):
             n = name_of(r["names"])
@@ -335,7 +339,7 @@ def build_grids(src):
             if a.get("activity"):
                 # URA leaves gaps under bridges, and the two surveys differ by a few metres
                 water = water.buffer(.5).intersection(src.activity.buffer(40))
-            blocked, why = [src.built.intersection(frame)], []
+            blocked, why = [src.built.intersection(frame), src.houses.intersection(frame)], []
         g = Grid(box, a["cell"]).fill(water, blocked, a["seeds"])
         if a["id"] == "sea":
             ships = anchor(g, src.ferries)
