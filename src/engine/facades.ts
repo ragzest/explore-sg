@@ -417,6 +417,7 @@ const FRAG = /* glsl */ `
     if (role == 9) {
       // Flat roofs: concrete and waterproofing in sheets, dark where rain stands and dries, patched here and there
       float sort = fract(seed * 13.7);
+      if (hdb) sort = sort < .6 ? .1 : .8; // HDB roofs are bare slabs: only the two grey concretes
       vec3 cover = sort < .38 ? vec3(.40, .40, .38) : sort < .60 ? vec3(.29, .30, .30) : sort < .76 ? vec3(.27, .34, .30) : sort < .90 ? vec3(.52, .51, .48) : vec3(.40, .29, .23);
       col = mix(col, cover * .86, .85 * ink) * (.86 + .24 * grain) * (.88 + .20 * fract(seed * 7.3));
       vec2 g = abs(fract(xz / 3.) - .5), sheet = floor(xz / vec2(6., 3.)); col *= 1. - .10 * close * step(.488, max(g.x, g.y));
