@@ -70,7 +70,14 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
   // Two palettes: the map's own colours from above, and true ones at street level
   float real = max(uGlass, uStreet) * (1. - uData), big = vnoise(p * .0011 + uTime * .004) * .6 + vnoise(p * .0004) * .4;
   vec3 deep, shoal, mud;
-  if (pool) return mix(uAreaCol[8], vec3(.10, .48, .56), real);
+  if (pool) {
+    // Tiles seen through the ripples, and the net of light that the sun throws on the floor
+    float close = 1. - smoothstep(25., 130., away);
+    vec2 q = p + slope * 1.6, e = abs(fract(q / .5) - .5) * .5, w = q * 1.7 + slope * 6.;
+    float line = smoothstep(.235, .25, max(e.x, e.y)) * (1. - smoothstep(8., 45., away)), web = 1. - abs(vnoise(w + uTime * .35) + vnoise(w * 1.9 - uTime * .28) - 1.) * 2.;
+    vec3 floor_ = vec3(.10, .47, .56) * (.94 + .12 * vnoise(p * .09)) * (1. - .16 * line);
+    return mix(uAreaCol[8], floor_ + vec3(.10, .17, .16) * pow(max(web, 0.), 5.) * close * (1. - uNight), real);
+  }
   if (lake) {
     // Wide water is a reservoir: clear and dark green. Narrow water is a river or a canal, and carries silt
     float wide = smoothstep(18., 130., s.x);
