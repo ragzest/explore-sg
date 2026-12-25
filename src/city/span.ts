@@ -6,7 +6,7 @@ import type { Spot } from './types';
 export interface Span { x: number; y: number; half: number; dir: readonly [number, number]; za: number; zb: number; ja: number; jb: number }
 export function spanOf(s: Spot, t: Sections): Span {
   const dx = t.p_dx[s.i] / 40, dy = t.p_dy[s.i] / 40, half = Math.hypot(dx, dy) || 0.01;
-  return { x: s.x, y: s.y, half, dir: [dx / half, dy / half], za: t.p_za[s.i] / 10, zb: t.p_zb[s.i] / 10, ja: (t.p_ja[s.i] - 128) / 100, jb: (t.p_jb[s.i] - 128) / 100 };
+  return { x: s.x, y: s.y, half, dir: [dx / half, dy / half], za: (t.p_za?.[s.i] ?? 0) / 10, zb: (t.p_zb?.[s.i] ?? 0) / 10, ja: (t.p_ja[s.i] - 128) / 100, jb: (t.p_jb[s.i] - 128) / 100 };
 }
 
 /** A point `off` metres to the left of the line, `t` from 0 at its start to 1 at its end, `up` above it. Corners are mitred. */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CITY } from './facades-city';
 import { patch } from './materials';
 import { signAtlas } from './signs';
+import { WALLS, wallTextures } from './walls';
 
 /**
  * Buildings are plain walls. The fragment shader gives them depth: each wall is divided into bays, each bay has an
@@ -111,7 +112,7 @@ const FRAG_PARS = /* glsl */ `
     float x = (at.x - box.x) / (box.z - box.x);
     if (at.y < 1.05 && at.y > 0. && x > .12 + .3 * fract(h * 3.) && x < .62 + .3 * fract(h * 3.) && q.z > 1.7) col = mix(theme * vec3(.62, .48, .36), theme, step(.97, at.y)) * .8;
     return col * mix(1., .62, clamp(q.z / 4.5, 0., 1.));
-  }${CITY}`;
+  }${CITY}${WALLS}`;
 
 const FRAG = /* glsl */ `
   vec3 col = vBase; gGlow = vec3(0.); gN = vWorldN; gSun = 1.; gAo = 1.;
@@ -223,6 +224,8 @@ const FRAG = /* glsl */ `
     }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
+    if (!hdb && st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
+
     // ---------------- what is seen through the opening
     vec3 view = wall; float mask = 0.;
     float near = 1. - smoothstep(.16, .5, px / 1.1);
@@ -259,7 +262,9 @@ const FRAG = /* glsl */ `
             else if (f > 2. && f < 2. * w - .5 && q.y > .95 && q.y < 2.15) { view = mix(vec3(.12, .14, .15), vec3(.5, .55, .57), .5 * step(.5, fract(q.y * 8.))); gGlow += vec3(1., .75, .45) * uNight * step(.6, d) * .5; }
           } else if (kind == BALCONY) {
             view = hdb ? mix(wall * .8, vec3(.12, .14, .15), step(box.x + .5, q.x) * step(q.x, box.z - .5) * step(q.y, 2.3)) : pane(q.xy, box, r, .12, T);
-            if (!hdb) { float m = abs(q.x - (box.x + box.z) * .5); view = mix(view, vec3(.3), 1. - smoothstep(.03, .03 + px, m)); }
+            bool home = (st == 8 || st == 9) && id.y < .5;
+            if (home && start < .1 && fract(rc * 5.) < .55) { view = frontDoor(q.xy - vec2(w * .5, 0.), .8, fract(rc * 31.), wall, px); gGlow = keepGlow; }
+            else if (!hdb) { float m = abs(q.x - (box.x + box.z) * .5); view = mix(view, vec3(.3), 1. - smoothstep(.03, .03 + px, m)); }
             else if (r > .45) { float cl = floor(q.x / .35); view = mix(view, .35 + .4 * cos(6.283 * (h21(vec2(cl, r * 90.)) + vec3(0., .33, .67))), step(1.45, q.y) * step(q.y, 2.25) * step(.15, fract(q.x / .35)) * fine); }
           } else if (kind == DECK) {
             view = vec3(.10); float c = fract(q.x / 2.5), k = h21(vec2(floor(q.x / 2.5) + id.x * 3., id.y + seed * 60.));
@@ -292,12 +297,13 @@ const FRAG = /* glsl */ `
             view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f;
             vec3 metal = mix(vec3(.10), vec3(.42, .27, .15), step(.5, fract(hs * 11.)));
             view = mix(view, metal, bars); gGlow *= 1. - bars; view = mix(view, vec3(.75, .6, .35), handle);
+            if (st == 10 && fract(hs * 23.) < .2) { view = shut(g, fract(hs * 61.), px); gGlow = keepGlow; sun = sunny(q, box); ao = .8; }
           }
         } else if (kind == SHOP && st == 10) { view = face == 3 ? mix(vec3(.55, .30, .24), vec3(.62, .58, .5), step(.5, fract(floor(q.x / .3) * .5 + floor(q.z / .3) * .5))) : wall * .8; gGlow += vec3(1., .8, .5) * view * .25 * uNight; }
         if (kind == DECK) { view *= face == 4 ? .5 : 1.; }
         gGlow += vec3(1., .93, .78) * view * lampOn * (kind == DECK ? .35 : .75) * (face == 4 ? 1.4 : 1.);
         // Glass balustrade on private balconies
-        if (kind == BALCONY && !hdb && p.y < box.y + 1.1 && box.y < .5) { float f = .16 + .6 * pow(1. - abs(dot(V, vWorldN)), 4.); view = mix(view * .85, skyIn(reflect(V, vWorldN)), f); view = mix(view, vec3(.7), line(p.y, box.y + 1.1, .03, px)); }
+        if (kind == BALCONY && !hdb && p.y < box.y + 1.1 && box.y < .5 && !((st == 8 || st == 9) && id.y < .5)) { float f = .16 + .6 * pow(1. - abs(dot(V, vWorldN)), 4.); view = mix(view * .85, skyIn(reflect(V, vWorldN)), f); view = mix(view, vec3(.7), line(p.y, box.y + 1.1, .03, px)); }
       }
       // Pixels that are part wall, part opening
       gGlow = mix(keepGlow, gGlow, mask);
@@ -330,6 +336,12 @@ const FRAG = /* glsl */ `
       col = mix(col, face_, board * near); gGlow = mix(gGlow, face_ * (.10 + .75 * uNight), board * near);
       if (board > .5) { gN = vWorldN; gSun = 1.; gAo = 1.; }
       col *= 1. - .45 * near * band(p.y, lo - .18, lo, .02) * (1. - board);
+    }
+    // Close up: window grilles on homes, and lamps beside the ways in
+    if ((st == 8 || st == 9 || (st == 10 && id.y < 1.)) && kind == WINDOW && seed > .25) { float bars = grille(p, box, fract(seed * 9.), px) * mask; col = mix(col, fract(seed * 13.) < .6 ? vec3(.80, .79, .76) : vec3(.07), bars); gGlow *= 1. - bars; }
+    if (fits && start < .1 && ((kind == LOBBY && mod(id.x, 4.) == 1.) || ((st == 8 || st == 9) && id.y < .5 && kind == BALCONY) || (st == 10 && ground_ && mod(id.x, 2.) < 1.))) {
+      vec4 lamp = wallLamp(p, min(box.x * .5, .16), st == 10 ? 2.75 : 2.2, px);
+      col = mix(col, lamp.rgb, lamp.a);
     }
     // Air-conditioning units under some HDB windows
     if (hdb && kind == WINDOW && !ground_ && role == 0 && fine > 0. && r > .35 && box.y > .5) {
@@ -373,10 +385,10 @@ const FRAG = /* glsl */ `
 
 export function buildingMaterial() {
   const m = patch(new THREE.MeshLambertMaterial(), 'building', { vertPars: VERT_PARS, vert: VERT, vertEnd: CULL, fragPars: FRAG_PARS, frag: FRAG, fragEnd: 'outgoingLight += gGlow;' });
-  const inner = m.onBeforeCompile, signs = { value: signAtlas() };
+  const inner = m.onBeforeCompile, signs = { value: signAtlas() }, skins = wallTextures();
   m.onBeforeCompile = (s, r) => {
     inner.call(m, s, r);
-    s.uniforms.uSigns = signs;
+    s.uniforms.uSigns = signs; Object.assign(s.uniforms, skins);
     s.fragmentShader = s.fragmentShader
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
       .replace('#include <aomap_fragment>', 'reflectedLight.directDiffuse *= gSun; reflectedLight.indirectDiffuse *= gAo;');
