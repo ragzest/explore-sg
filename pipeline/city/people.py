@@ -27,6 +27,7 @@ from container import unpack
 from nav import solids
 from obstacles import CITY, DECK, UNIT, discs, fences, tiles
 from overhead import overhead
+from placement import SLACK, asphalt, metres_in, walls
 from roads import geojson, pieces, project
 from roadside import signals
 from space import polygons as shapes
@@ -692,6 +693,12 @@ def walk_files(d):
     d = {k: d[k][keep] for k in ("kind", "group", "phase", "room", "left", "right", "busy")}
     # Footbridges are tied to these paths, which are cut where the stairs come down
     line, d, rise = with_bridges(line, d)
+    # What still ends up in a building, or for the most part on the asphalt
+    long, flat = shapely.length(line), np.array([r is None for r in rise])
+    wrong = metres_in(line, walls(), -SLACK) > .5
+    wrong[flat] |= ((metres_in(line, asphalt(), -SLACK) > np.maximum(4, long / 2)) & (d["kind"] == PATH))[flat]
+    print(f"{wrong.sum()} paths in a building or on the asphalt left out", flush=True)
+    line, d, rise = line[~wrong], {k: d[k][~wrong] for k in d}, [r for r, w in zip(rise, wrong) if not w]
     mid = shapely.get_coordinates(shapely.line_interpolate_point(line, .5, normalized=True))
     tile = np.floor(mid / TILE_M).astype(int)
     out, (spot, radius, soft) = {}, discs()

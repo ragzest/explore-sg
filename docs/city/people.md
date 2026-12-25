@@ -15,7 +15,7 @@ Sixteen different people walk on Singapore's mapped footpaths, wait for the gree
 | Bodies, faces, hair, clothes | MakeHuman's base assets, CC0 | A mix of ages, builds and of Chinese, Malay, Indian and other looks, dressed for the heat. The shares and colours in `looks.ts` are a guess and not census figures |
 | How they walk | Typical hip, knee and ankle angles of adults over a stride, as gait textbooks show them | Approximate: a few points on each curve, set by hand. No motion capture |
 
-The items of this part are the 11,901 stretches where a mapped crossing runs over a road. 1,488 mapped crossings are moved between the dots that LTA painted for them (`lta_lane`, type A4), because people cross there. By how much: 1.9 m in the middle. They are checked against five MRT exits from LTA.
+The items of this part are the 10,641 stretches where a mapped crossing runs over a road. 1,488 mapped crossings are moved between the dots that LTA painted for them (`lta_lane`, type A4), because people cross there. By how much: 1.9 m in the middle. They are checked against five MRT exits from LTA.
 
 ## How it runs
 

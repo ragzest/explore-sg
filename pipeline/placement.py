@@ -156,7 +156,7 @@ def buses():
 
 @cache
 def footpaths():
-    """The paths people walk on, and their kinds: 0 is a pavement or path, 1 to 5 cross or share a road."""
+    """The paths people walk on, and their kinds: 0 is a pavement or path, 1 to 5 cross or share a road, 9 is a footbridge or its stairs."""
     got = []
     for at, s in files(CITY / "people", "walk_*_*.bin"):
         n = s["e_n"].astype(int)
@@ -165,7 +165,9 @@ def footpaths():
         move = (s["e_step"].astype(int) + s["e_more"].astype(int) * 256).reshape(2, -1).T      # zigzag numbers
         step[np.setdiff1d(np.arange(len(step)), first)] = np.where(move & 1, -(move + 1) // 2, move // 2)
         step[first] = s["e_at"].reshape(2, -1).T              # from the end of the path before
-        got.append((lines(np.cumsum(step, 0) / 10 + at, n), s["e_kind"]))
+        kind = s["e_kind"].copy()
+        kind[s["u_edge"]] = 9
+        got.append((lines(np.cumsum(step, 0) / 10 + at, n), kind))
     return [np.concatenate(v) for v in zip(*got)]
 
 
