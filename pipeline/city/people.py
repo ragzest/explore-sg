@@ -705,7 +705,7 @@ def walk_files(d):
     # What still ends up in a building, or for the most part on the asphalt
     long, flat = shapely.length(line), np.array([r is None for r in rise])
     wrong = metres_in(line, walls(), -SLACK) > .5
-    wrong[flat] |= ((metres_in(line, asphalt(), -SLACK) > np.maximum(4, long / 2)) & (d["kind"] == PATH))[flat]
+    wrong[flat] |= ((metres_in(line, asphalt(), -SLACK) > np.clip(long / 2, 4, 6)) & (d["kind"] == PATH))[flat]
     print(f"{wrong.sum()} paths in a building or on the asphalt left out", flush=True)
     line, d, rise = line[~wrong], {k: d[k][~wrong] for k in d}, [r for r, w in zip(rise, wrong) if not w]
     mid = shapely.get_coordinates(shapely.line_interpolate_point(line, .5, normalized=True))

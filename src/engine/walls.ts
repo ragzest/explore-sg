@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { picture } from './picture';
 
-/** What walls are made of, seen from the pavement: textures from pipeline/walls.py (scans from Poly Haven), relief, weathering, sills and lamps. */
-const names = { uPlaster: 'plaster', uBrick: 'brick', uGranite: 'granite' } as const;
+/** What walls are made of, seen from the pavement: textures from pipeline/walls.py (scans from Poly Haven), the shops from pipeline/shopart.py, relief, weathering, sills and lamps. */
+const names = { uPlaster: 'plaster', uBrick: 'brick', uGranite: 'granite', uSigns: 'shops' } as const;
 
 export function wallTextures() {
   const out: Record<string, { value: THREE.Texture }> = {};
@@ -11,7 +11,7 @@ export function wallTextures() {
     blank.needsUpdate = true;
     const slot = (out[u] = { value: blank as THREE.Texture });
     if (typeof document !== 'undefined') void picture(`${import.meta.env.BASE_URL}textures/${name}.webp`).then((t) => {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (name === 'shops') t.colorSpace = THREE.SRGBColorSpace;
       slot.value = t;
     }, () => console.warn(`The ${name} texture did not load`));
   }

@@ -142,6 +142,8 @@ export interface Context {
   ground(x: number, y: number): number;
   /** Drawn height of a flyover above that ground, for a road running along (dx, dy). See Decks.at. */
   deck(x: number, y: number, dx: number, dy: number, level: number): number;
+  /** Metres from a point on a flyover or bridge to its nearer barrier, or null when none is there. */
+  barrier?(x: number, y: number, dx: number, dy: number, level: number): number | null;
 }
 
 export interface TravelMode {

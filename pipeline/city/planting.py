@@ -17,9 +17,11 @@ import canopy
 import cover
 import trees
 from common import DEST, TILE_M, UNIT, publish
+from config import OUT
 from container import unpack
 
-PIT, SHRUB, HEDGE, FLOWER, FERN = range(5)
+PIT, SHRUB, HEDGE, FLOWER, FERN, BRIDGE = range(6)
+ESPLANADE = [(2288, -8100), (2340, -7815)]   # the middle of the bridge
 STEP = 5.5                                   # one plant per square of this side
 GREEN = (2, 3, 4, 11, 12)                    # park, forest, grass, wetland, golf
 ESTATE = 17                                  # estate ground, painted as grass and paving mixed
@@ -55,6 +57,24 @@ def soil(q, A, green):
     x, y = ((q - [cover.X0, cover.Y1]) / [cover.CELL, -cover.CELL]).astype(int).T
     seen = GROWN[np.clip(y, 0, cover.H - 1), np.clip(x, 0, cover.W - 1)] > .5
     return np.isin(kind, green) | (kind == 0) & seen | inside(P, A.beside[A.beside_kind == 2])
+
+
+def bridges():
+    """Bougainvillea in the median of Esplanade Bridge, one bed every 2 m, as photos show it. Medians come from decks.bin."""
+    _, s = unpack((OUT / "decks.bin").read_bytes())
+    p, start, out = s["d_xy"].reshape(-1, 2) / 10, np.concatenate([[0], np.cumsum(s["d_n"].astype(int))]), []
+    near = shapely.dwithin(shapely.LineString(ESPLANADE), shapely.points(p), 14) & (s["d_midr"] > 0) & (s["d_fit"] & 2 > 0)
+    for a, b in zip(start[:-1], start[1:]):
+        k = np.arange(a, b)[near[a:b]]
+        if len(k) < 2 or p[k[-1], 1] < p[k[0], 1]:                  # the northbound deck, so that the bed is planted once
+            continue
+        way = np.gradient(p[k], axis=0)
+        way /= np.hypot(*way.T)[:, None]
+        line = shapely.LineString(p[k] + way @ [[0, -1], [1, 0]] * ((s["d_right"][k] + s["d_midr"][k]) / 10 + .35)[:, None])
+        at = np.arange(1, line.length - 1, 2)
+        q, ahead = (shapely.get_coordinates(shapely.line_interpolate_point(line, at + d)) for d in (0, .5))
+        out.append(np.column_stack([q, np.arctan2(*(ahead - q).T) % (2 * np.pi), np.full(len(q), BRIDGE), np.full(len(q), 8)]))
+    return np.concatenate(out)
 
 
 def tile(key):
@@ -151,13 +171,13 @@ def main():
     if len(sys.argv) > 1:
         keys = [tuple(map(int, a.split(","))) for a in sys.argv[1:]]
     with multiprocessing.get_context("fork").Pool(4) as pool:
-        c = np.concatenate([r for r in pool.imap(tile, keys, chunksize=2) if len(r)])
-    print(dict(zip(("pit", "shrub", "hedge", "flower", "fern"), np.bincount(c[:, 3].astype(int), minlength=5).tolist())))
+        c = np.concatenate([*(r for r in pool.imap(tile, keys, chunksize=2) if len(r)), bridges()])
+    print(dict(zip(("pit", "shrub", "hedge", "flower", "fern", "bridge"), np.bincount(c[:, 3].astype(int), minlength=6).tolist())))
     old = json.loads((DEST / "trees" / "manifest.json").read_text())
     publish(
         "planting", "Shrubs and tree pits", c[:, :2], heading=np.rint(c[:, 2] / (2 * np.pi) * 32) % 32 / 32 * 2 * np.pi, kind=c[:, 3].astype(int), items={"p_h": ("u1", np.rint(c[:, 4] / 2).astype(int) * 2)},
         measured="where low plants grow and how tall they are, worked out from satellite pictures taken between 2015 and 2019",
-        estimated="what kind of plant each one is, the undergrowth along forest roads and paths, and the pits around trees that stand on paved ground",
+        estimated="what kind of plant each one is (only the bougainvillea on Esplanade Bridge is known, from a photo of 2012), the undergrowth along forest roads and paths, and the pits around trees that stand on paved ground",
         sources=[s for s in old["sources"] if s["name"].startswith(("Canopy", "OpenStreetMap"))],
         checks=[dict(name=n, lat=lat, lon=lon, within=120, url=f"https://www.openstreetmap.org/#map=18/{lat}/{lon}") for n, lat, lon in trees.CHECKS if n != "Sungei Buloh"])
 

@@ -11,3 +11,5 @@
 - **Gaps:** plants under tall trees cannot be seen from above. Lawns that nobody mapped still count as paved ground, so some trees there get a pit.
 
 Low plants only stand where the app paints something they can grow in: parks, lawns, forest, verges, estate ground, and plain land that the satellites of the `cover` part saw green. Bare paving, plazas and built-up plots have none, also where the canopy map shows something low, which may be a parasol or a planter.
+
+Esplanade Bridge has bougainvillea in its median: 134 beds of 2 m, placed by `bridges()` along the median of `decks.bin` and raised to the deck in `src/city/planting/`. That pink bougainvillea grows there is known from [a photo of 2012](https://commons.wikimedia.org/wiki/File:Transcab_taxi_on_Esplanade_Bridge,_Singapore_-_20121027.jpg). Its colour, height of 0.7 m and density are estimates. Run `planting.py` again if the median moves.
