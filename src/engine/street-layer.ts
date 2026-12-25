@@ -31,20 +31,54 @@ function surfaceMaterial() {
   });
 }
 
+/**
+ * What years of traffic leave along a lane: tracks polished by the tyres, oil between them, skid marks, sealed patches where
+ * somebody dug, and cracks. `u` is metres along the lane and `x` metres to its side. Invented: nobody maps the state of the asphalt.
+ */
+const WORN = /* glsl */ `
+vec4 lay(vec4 under, vec3 c, float a){ float t = a + under.a * (1. - a); return t < .001 ? vec4(c, 0.) : vec4((c * a + under.rgb * under.a * (1. - a)) / t, t); }
+float hair(float d, float half_, float px){ return (1. - smoothstep(half_, half_ + px, abs(d))) * min(1., half_ * 2.2 / px); }
+vec4 used(vec2 p, float u, float x, float seed, float away){
+  float px = max(.006, length(fwidth(p)) * .5), wide = texture2D(uWear, p / 47.).r, mid = texture2D(uWear, p.yx / 11.).r, fine = texture2D(uGrain, p / 1.3).r;
+  float rim = 1. - smoothstep(1.1, 1.5, abs(x)), t = (abs(x) - .8) / .3, m = x / .3;
+  vec4 c = vec4(vec3(.05), rim * exp(-t * t) * (.12 + .42 * smoothstep(.3, .75, wide)) * (.75 + .5 * fine));
+  c = lay(c, vec3(.028), exp(-m * m) * smoothstep(.42, .75, mid) * .5);
+  // Somebody braked hard here
+  float id = floor(u / 37.), h = h21(vec2(id, seed + 2.)), q = u - (id + .5) * 37.;
+  if (h < .3) { float far = 4. + 30. * h, w = x + q * q * (h - .15) * .012 - (h * 6. - 1.) * .3; c = lay(c, vec3(.018), (hair(w - .72, .07, px) + hair(w + .72, .07, px)) * (1. - smoothstep(far * .3, far, abs(q))) * .6 * (.4 + fine)); }
+  // A sealed patch
+  id = floor(u / 23.); h = h21(vec2(id, seed + 5.)); q = u - (id + .5) * 23.;
+  if (h < .34) {
+    float k = h21(vec2(id + 9., seed)), jog = (vnoise(p * 1.7) - .5) * .025; vec2 size = vec2(1. + 7. * k * k, .45 + .85 * h21(vec2(seed, id))), e = abs(vec2(q, x - (k - .5) * 1.2)) - size + jog;
+    float d = max(e.x, max(e.y, abs(x) - 1.45));
+    c = lay(c, vec3(h < .22 ? .062 : .175) * (.4 + 1.2 * fine), (1. - smoothstep(-px, px, d)) * .6);
+    c = lay(c, vec3(.02), hair(d, .022, px) * .6);
+  }
+  // Cracks across the lane and along its edge, some of them filled with tar
+  id = floor(u / 9.); h = h21(vec2(id, seed + 11.)); float old = smoothstep(.45, .62, vnoise(p * .035 + 7.));
+  float run = u - (id + .3 + .4 * h) * 9. + (vnoise(vec2(x * 1.6, id + seed)) - .5) * 1.1 + (vnoise(vec2(x * 7., id)) - .5) * .16;
+  c = lay(c, vec3(.022), hair(run, h > .75 ? .028 : .007, px) * step(.35, h) * old * (1. - smoothstep(.7, 1.5, abs(x + (h - .5) * 2.))) * .85);
+  float side = x - 1.3 * (seed < 48. ? 1. : -1.) + (vnoise(vec2(u * .45, seed)) - .5) * .5 + (vnoise(vec2(u * 2.6, seed)) - .5) * .12;
+  c = lay(c, vec3(.022), hair(side, .008 + .02 * step(.6, vnoise(vec2(u * .05, seed))), px) * old * smoothstep(.4, .55, vnoise(vec2(u * .11, seed + 3.))) * .85);
+  c.a *= 1. - smoothstep(60., 135., away);
+  return c;
+}`;
+
 /** Paint on the road. Thin lines are widened to about a pixel and faded by the same factor, so they never flicker. */
 function paintMaterial(deck: boolean) {
-  const m = new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  const m = new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); // the picture itself stays solid
   return patch(m, `street-paint-${deck}`, {
     flat: true,
-    vertPars: 'attribute vec2 aOff; attribute vec4 aRoad; uniform float uPx; varying vec4 vM; varying float vFade; flat varying float vTint;',
+    vertPars: 'attribute vec2 aOff; attribute vec4 aRoad; uniform float uPx, uStreet; varying vec4 vM; varying float vFade, vSide; flat varying float vTint;',
     vert: /* glsl */ `
       transformed.y *= uLift;
       float half_ = abs(aRoad.y), gone = distance((modelMatrix * vec4(transformed, 1.)).xyz, cameraPosition), wide = max(half_, .55 * uPx * gone);
       transformed.xz += aOff * wide;
       vec2 dash = vec2(mod(aRoad.z, 256.), floor(aRoad.z / 256.)) / 20.;
-      vM = vec4(aRoad.x, dash, gone); vFade = min(1., half_ / wide * 1.15) * (1. - smoothstep(900., 1500., gone)); vTint = aRoad.w;`,
+      vM = vec4(aRoad.x, dash, gone); vFade = min(1., half_ / wide * 1.15) * (1. - smoothstep(900., 1500., gone)); vTint = aRoad.w; vSide = aRoad.y;
+      if (vTint > 5.5) { vM.y = aRoad.z; vM.z = 0.; vFade = gone < 140. ? uStreet : 0.; }`,
     vertEnd: (deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER) + 'if (vFade <= 0.) gl_Position = vec4(0., 0., 2., 1.);',
-    fragPars: `varying vec4 vM; varying float vFade; flat varying float vTint; uniform float uNight; ${SURFACE}`,
+    fragPars: `varying vec4 vM; varying float vFade, vSide; flat varying float vTint; uniform float uNight; ${SURFACE}${WORN}`,
     fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
     frag: /* glsl */ `
       float on = 1.;
@@ -59,7 +93,8 @@ function paintMaterial(deck: boolean) {
       vec3 col = vTint < .5 ? vec3(.80, .80, .77) : vTint < 1.5 ? vec3(.80, .50, .06) : vTint < 2.5 ? vec3(.55, .08, .06) : vTint < 3.5 ? vec3(.012) : vTint < 4.5 ? vec3(.235, .23, .22) * (.55 + .9 * texture2D(uGrain, p / 2.).r) : vec3(.12, .118, .115);
       // The channel, 4, and its gratings, 3 and 5, only show from close by and do not wear off
       float solid = vTint > 2.5 ? uStreet * (1. - smoothstep(60., 125., vM.w)) * (vTint > 3.5 && vTint < 4.5 ? .75 : 1.) : worn * mix(.8, .95, uStreet);
-      diffuseColor = vec4(col, on * vFade * solid);`,
+      diffuseColor = vec4(col, on * vFade * solid);
+      if (vTint > 5.5) { diffuseColor = used(vec2(p.x, -p.y), vM.x, vSide, floor(vM.y + .5), vM.w); diffuseColor.a *= vFade; gTar = uStreet; }`,
   });
 }
 

@@ -7,6 +7,7 @@ import { buildRoadside } from '../engine/roadside';
 import { RED, signal } from '../engine/signals';
 import { STREET, buildStreets } from '../engine/streets';
 import { Terrain } from '../engine/terrain';
+import { readLanes } from '../city/traffic/lanes';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
 const bin = (f: string) => { const b = gunzipSync(read(f)); return parseContainer(new Uint8Array(b).buffer as ArrayBuffer); };
@@ -49,6 +50,22 @@ describe('street surfaces', () => {
     expect(Math.max(...above(d.kerbs.position).slice(0, 60000))).toBeLessThan(0.4);
     const high = above(d.deckMarks.position);
     expect(high.filter((h) => h > 1).length / high.length).toBeGreaterThan(0.6);
+  });
+});
+
+describe('wear', () => {
+  const lanes = readLanes(parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL('../../public/city/traffic/lanes_1_-5.bin', import.meta.url)))).buffer as ArrayBuffer));
+  const used = buildStreets(bin('streets/1_-5.bin'), land, decks, ox, oy, { nav: bin('nav/1_-5.bin'), lanes });
+  it('lies on the lanes, close to the ground, for few triangles', () => {
+    const { position: P, aRoad: M, index } = used.detail;
+    let on = 0, all = 0;
+    for (let i = 0; i < M.length / 4; i++) {
+      if (M[i * 4 + 3] !== 6) continue;
+      expect(Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2]))).toBeLessThan(0.6);
+      if (i % 40 === 0) { all++; if (kindAt(P[i * 3] + ox, oy - P[i * 3 + 2]) === STREET.ROAD) on++; }
+    }
+    expect(all).toBeGreaterThan(50); expect(on / all).toBeGreaterThan(0.85);
+    expect((index.length - d.detail.index.length) / 3).toBeLessThan(40000);
   });
 });
 

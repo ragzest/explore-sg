@@ -26,10 +26,15 @@ def polygons(xy, n, rings, mid):
     if not len(rings):
         return np.empty(0, object)
     n3 = np.maximum(n, 3)          # GEOS wants closed rings, so the first point is added again at the end
-    start = np.concatenate([[0], np.cumsum(n)[:-1]])
-    pick = np.concatenate([start[i] + np.append(np.arange(n3[i]) % max(n[i], 1), 0) for i in range(len(n))])
-    lines = shapely.linearrings(xy[pick] + mid, indices=np.repeat(np.arange(len(n)), n3 + 1))
-    return shapely.polygons(lines, indices=np.repeat(np.arange(len(rings)), rings))      # the first ring of each is the outer one
+    start, size = np.cumsum(n) - n, n3 + 1
+    ring = np.repeat(np.arange(len(n)), size)
+    step = np.arange(len(ring)) - np.repeat(np.cumsum(size) - size, size)
+    pick = start[ring] + np.where(step < n3[ring], step % np.maximum(n, 1)[ring], 0)
+    lines = shapely.linearrings(xy[pick] + mid, indices=ring)
+    out = shapely.polygons(lines, indices=np.repeat(np.arange(len(rings)), rings))      # the first ring of each is the outer one
+    bad = ~shapely.is_valid(out)
+    out[bad] = shapely.make_valid(out[bad])
+    return out
 
 
 class Space:
@@ -39,14 +44,13 @@ class Space:
         gone = [json.loads(p.read_text()).get("replaces", []) for p in DEST.glob("*/manifest.json")] if without else []
         gone = np.concatenate([np.reshape(g, (-1, 2)) for g in gone]) if gone else np.empty((0, 2))
         self.gone = shapely.points(gone)
-        self._buildings, self._streets = lru_cache(64)(self._read_buildings), lru_cache(16)(self._read_streets)
+        self._buildings, self._streets = lru_cache(None)(self._read_buildings), lru_cache(None)(self._read_streets)
 
     def _read_buildings(self, tile):
         if tile not in self.tiles:
             return np.empty(0, object)
         _, s = unpack((OUT / "tiles" / f"{self.tiles[tile]}.bin").read_bytes())
         g = polygons(s["b_xy"].reshape(-1, 2) / 10, s["b_n"], s["b_rings"], (np.array(tile) + .5) * TILE_M)
-        g = shapely.make_valid(g)
         # A point takes away the whole building, all its parts, as in src/city/cut.ts
         hit = shapely.STRtree(g).query(self.gone, predicate="intersects")[1] if len(g) and len(self.gone) else []
         return g[(s["b_base"] < CLEAR) & ~np.isin(s["b_id"], s["b_id"][hit])]
@@ -56,7 +60,7 @@ class Space:
         if not f.exists():
             return np.empty(0, object)
         _, s = unpack(f.read_bytes())
-        return shapely.make_valid(polygons(s["a_xy"].reshape(-1, 2) / STREET, s["a_n"], s["a_rings"], (np.array(tile) + .5) * TILE_M))
+        return polygons(s["a_xy"].reshape(-1, 2) / STREET, s["a_n"], s["a_rings"], (np.array(tile) + .5) * TILE_M)
 
     def _hits(self, xy, find, margin):
         xy = np.asarray(xy, float).reshape(-1, 2)
@@ -85,14 +89,15 @@ class Space:
 
 
 def items(part):
-    """Positions of everything in a part, in scene metres, with the kind of each. "roadside" is lamps (0), traffic lights (1) and signs (2, 3)."""
+    """Positions of everything in a part, in scene metres, with the kind of each. "roadside" is lamps (0), traffic lights (1) and signs (2)."""
     if part == "roadside":
         xy, kind = [], []
         for f in sorted((OUT / "roadside").glob("*_*.bin")):
             _, s = unpack(f.read_bytes())
-            for k, name in enumerate("lsiw"):
+            for k, name in enumerate("lsi"):
                 on = s[f"{name}_up"] == 0      # not the ones that stand on a flyover
-                xy.append((s[f"{name}_xy"].reshape(-1, 2) / STREET + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[on])
+                at = "s_base" if name == "s" else f"{name}_xy"      # lights hang over the road, their posts stand beside it
+                xy.append((s[at].reshape(-1, 2) / STREET + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[on])
                 kind.append(np.full(on.sum(), k))
         return np.concatenate(xy), np.concatenate(kind)
     xy, kind = [np.empty((0, 2))], [np.empty(0, int)]

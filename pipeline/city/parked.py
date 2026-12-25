@@ -12,6 +12,7 @@ from config import OUT, TILE_M
 from container import unpack
 from lots import KINDS, LOTS, boxes, outlines
 from nearroads import Roads
+from space import Space
 
 # Middles of streets with kerbside lots, from OpenStreetMap
 STREETS = [("Joo Chiat Road", 1.31022, 103.90181), ("Keong Saik Road", 1.28, 103.84154), ("Desker Road", 1.30887, 103.85545),
@@ -43,6 +44,11 @@ def driven():
     return np.array(out, object)
 
 
+def corners(g):
+    """The four corners of the box round each lot."""
+    return shapely.get_coordinates(shapely.minimum_rotated_rectangle(g)).reshape(-1, 5, 2)[:, :4].transpose(1, 0, 2)
+
+
 def main():
     g, kind = outlines()
     xy, way, wide, long = boxes(g)
@@ -61,7 +67,17 @@ def main():
     lanes = STRtree(driven())
     shut = np.zeros(len(xy), np.uint8)
     shut[lanes.query(shapely.points(xy), predicate="dwithin", distance=1.95)[0]] = 1
+    shut[lanes.query(shapely.buffer(g, -.3), predicate="intersects")[0]] = 1
     print(f"{shut.mean():.1%} of lots stay empty because traffic passes through them")
+    # Nothing parks in a wall, nor in a lot that covers another one: the first of the two stays
+    space = Space()
+    shut[np.any([space.built(c, -.3) for c in corners(g)], axis=0) | space.built(xy)] = 1
+    i, j = STRtree(g).query(g, predicate="intersects")
+    pick = (i < j) & (shut[i] == 0) & (shut[j] == 0)
+    i, j = i[pick], j[pick]
+    for a, b in zip(*(k[shapely.area(shapely.intersection(g[i], g[j])) > 1] for k in (i, j))):
+        shut[b] |= not shut[a]
+    print(f"{shut.mean():.1%} with those in buildings and in one another")
     angle = np.arctan2(*way.T) % (2 * np.pi)
     _, date = data_gov(LOTS, "ura_lots.geojson")
     publish(

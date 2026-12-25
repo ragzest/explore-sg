@@ -50,6 +50,17 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
   useEffect(() => { if (open && !routes && mode) t.routes(mode).then(setRoutes).catch(() => setRoutes([])); }, [open, routes, mode, t]);
   // Hints: first how to move, then what else there is
   useEffect(() => { setHelp(0); const a = setTimeout(() => setHelp(1), 9000), b = setTimeout(() => setHelp(2), 20000); return () => { clearTimeout(a); clearTimeout(b); }; }, [state.mode]);
+  // On the move the buttons step aside. They are back as soon as the mouse moves, a button has the focus, or the craft stops
+  const moving = state.speed > 1 && !state.paused && !open && !coarse;
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!moving) return;
+    let id = 0;
+    const show = () => { delete root.dataset.quiet; clearTimeout(id); id = window.setTimeout(() => { root.dataset.quiet = ''; }, 3000); };
+    show();
+    addEventListener('pointermove', show); addEventListener('pointerdown', show);
+    return () => { clearTimeout(id); delete root.dataset.quiet; removeEventListener('pointermove', show); removeEventListener('pointerdown', show); };
+  }, [moving]);
   const photo = useCallback(async () => {
     const b = await engine.photo();
     if (!b) return;
@@ -103,7 +114,7 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
         {tool(state.sound ? 'sound' : 'mute', state.sound ? 'Turn sound off' : 'Turn sound on', 'N', () => t.setSound(!state.sound))}
         {tool('menu', 'Menu', 'Esc', () => t.setMenu(true))}
       </div>
-      <div className={`speed ${over ? 'over' : ''}`}><b>{kmh}</b> km/h{state.limit ? <small>{state.limitGuess ? 'typical limit' : 'limit'} {Math.round(state.limit * 3.6)}</small> : null}</div>
+      <div className={`speed ${over ? 'over' : ''}`}><b>{kmh}</b> km/h{state.limit ? <small>{state.limitGuess ? 'typical limit' : 'limit'} {Math.round(state.limit * 3.6)}</small> : null}{state.distance ? <small className="far">{(state.distance / 1000).toFixed(1)} km so far</small> : null}</div>
       {!coarse && help < 2 && (
         <p className="keys-hint">{help === 0 && mode.fixed
           ? <><Key k="drag" /> look around <Key k="C" /> your own eyes <Key k="P" /> wait here <Key k="G" /> other lines</>
