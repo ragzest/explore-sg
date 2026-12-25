@@ -12,7 +12,7 @@ const REACH = [900];
 
 interface Block { object: THREE.Object3D | null; lod: number }
 interface Live { m: Manifest; on: boolean; root: THREE.Group; part?: Part; failed?: boolean; has: Set<string>; tiles: Map<string, Promise<{ s: Sections; blocks: Map<string, Spot[]> }>>; blocks: Map<string, Block>; busy: Set<string>; settled: boolean }
-interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void }
+interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void; ready(o: THREE.Object3D): Promise<void> }
 
 /** Fetches what each part says about itself. A part that is broken is left out, and the city goes on without it. */
 export async function manifests(base = '/city/'): Promise<Manifest[]> {
@@ -51,6 +51,7 @@ export class Parts {
         stand: (o, x, y) => { this.standing.set(o, [x, y]); o.position.set(x, h.ground(x, y), -y); return o; },
       };
       const part = await (await CODE[`./${l.m.id}/index.ts`]()).default(city);
+      if (part.root) await h.ready(part.root);
       if (this.dead) return;
       l.part = part;
       if (part.root) l.root.add(part.root);
@@ -93,6 +94,7 @@ export class Parts {
       const { s, blocks } = await this.tile(l, t);
       if (this.dead) return;
       const spots = blocks.get(k), object = spots?.length ? await l.part!.block!(spots, s, lod) : null;
+      if (object) await this.h.ready(object);
       if (this.dead) return;
       this.drop(l, k);
       l.blocks.set(k, { object, lod });
