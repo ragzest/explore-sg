@@ -3,7 +3,7 @@ import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Crowd, K, mayCross, Paths, readPaths, type Path } from '../city/people/crowd';
-import { bake, BONES, CLIPS, ROWS, WIDTH } from '../city/people/gait';
+import { bake, BONES, CLIPS, ROWS, SEAT, WIDTH } from '../city/people/gait';
 import { LOOKS } from '../city/people/looks';
 import { jointsOf, slices } from '../city/people/rider';
 import { parseContainer } from '../data/container';
@@ -32,11 +32,26 @@ describe('people', () => {
       const ankle = joints[BONES.indexOf('foot.R')], f = CLIPS.walk.frames;
       const z = [4, 6, 8, 10].map((i) => at(i, 'foot.R', ankle).z - (stride * i) / f);
       expect(Math.max(...z) - Math.min(...z)).toBeLessThan(0.05);
-      for (let row = 0; row < ROWS; row++) {
+      for (let row = 0; row < CLIPS.sit.from; row++) {
         const head = at(row, 'head', joints[4]);
         expect(head.y).toBeGreaterThan(joints[4].y * 0.93); expect(Math.abs(head.x)).toBeLessThan(0.1);
         const toe = joints[BONES.indexOf('toe.R')];
         expect(at(row, 'foot.R', new THREE.Vector3(toe.x, 0, toe.z)).y).toBeGreaterThan(-0.001);
+      }
+    }
+  });
+  it('sit on a seat with their feet on the floor', () => {
+    for (let n = 0; n < LOOKS.length; n++) {
+      if (LOOKS[n].child) continue;
+      const joints = jointsOf(casts[n >> 2], n % 4), { data } = bake(joints);
+      for (let row = CLIPS.sit.from; row < ROWS; row++) {
+        const at = (bone: string, p: THREE.Vector3) => { const o = (row * WIDTH + BONES.indexOf(bone) * 3) * 4, r = (k: number) => data[o + k * 4] * p.x + data[o + k * 4 + 1] * p.y + data[o + k * 4 + 2] * p.z + data[o + k * 4 + 3]; return new THREE.Vector3(r(0), r(1), r(2)); };
+        const hip = joints[BONES.indexOf('upperLeg.R')], knee = joints[BONES.indexOf('lowerLeg.R')], foot = joints[BONES.indexOf('foot.R')], hand = joints[BONES.indexOf('hand.L')];
+        expect(at('upperLeg.R', hip).y).toBeGreaterThan(SEAT + 0.03); expect(at('upperLeg.R', hip).y).toBeLessThan(SEAT + 0.16);
+        expect(at('upperLeg.R', knee).z).toBeLessThan(-0.3); expect(at('lowerLeg.R', foot).y).toBeLessThan(0.16);
+        // Hands lie on the table or the lap, not in it
+        if (row >= CLIPS.eat.from) expect(at('lowerArm.L', hand).y).toBeGreaterThan(0.75);
+        else expect(at('lowerArm.L', hand).y).toBeGreaterThan(SEAT + 0.1);
       }
     }
   });
@@ -47,6 +62,28 @@ describe('people', () => {
     expect(p.at.size).toBeGreaterThan(1000);
     expect(loose / p.at.size).toBeLessThan(0.45);
     expect([...p.at.values()].some((l) => new Set(l.map((e) => Math.floor(e.p[0] / 1500))).size > 1)).toBe(true);
+  });
+  it('use footbridges without meeting those below', () => {
+    const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), low = straight(1, 2, 0, 80, K.PATH, 20), high = { ...straight(3, 4, 0, 80, K.PATH, 20), up: new Float32Array([0, 6, 6]) };
+    paths.add('0_0', [low, high]);
+    let above = 0, close = 0;
+    for (let t = 0; t < 60; t += 0.05) {
+      crowd.update(0.05, t, 40, 0, 170, 30, 1);
+      for (const a of crowd.all) if (a.up > 3) { above++; expect(a.e).toBe(high); if (crowd.all.some((b) => b.e === low && Math.hypot(a.x - b.x, a.y - b.y) < 0.3)) close++; } else if (a.e === low) expect(a.up).toBe(0);
+    }
+    expect(above).toBeGreaterThan(100); expect(close).toBeGreaterThan(0);
+  });
+  it('walk round a bicycle or a car that stands on the crossing', () => {
+    for (const car of [{ w: 0.7, l: 1.8 }, { w: 1.8, l: 4.6 }]) {
+      const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.PLAIN, 60);
+      paths.add('0_0', [straight(1, 2, 0, 40, K.PATH), over, straight(3, 4, 56, 96, K.PATH)]);
+      let on = 0, held = 0, inside = 0;
+      for (let t = 0; t < 200; t += 0.05) {
+        crowd.update(0.05, t, 48, 0, 170, 14, 1, [{ x: 48, y: 0.4, heading: 0, speed: 0, ...car }]);
+        for (const w of crowd.all) if (w.e === over) { on++; if (w.speed < 0.2) held++; if (Math.abs(w.x - 48) < car.w / 2 + 0.05 && Math.abs(w.y - 0.4) < car.l / 2 + 0.05) inside++; }
+      }
+      expect(on).toBeGreaterThan(1000); expect(held / on).toBeLessThan(0.03); expect(inside / on).toBeLessThan(0.01);
+    }
   });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);

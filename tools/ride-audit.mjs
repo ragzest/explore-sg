@@ -123,6 +123,7 @@ function audit(place, [x, y]) {
       if (on < all * 0.75) { n.offRoad++; mark('offRoad', place, v.x, v.y); }
       if (built) { n.inBuilding++; mark('inBuilding', place, v.x, v.y); }
       for (const w of crowd.all) {
+        if (w.up > 1.6) continue;
         const dx = w.x - v.x, dy = w.y - v.y, s = Math.sin(v.heading), c = Math.cos(v.heading);
         if (Math.abs(dx * s + dy * c) < k.length * 0.47 && Math.abs(dx * c - dy * s) < k.width * 0.47) { n.overPeople++; mark('overPeople', place, v.x, v.y); }
       }
@@ -136,6 +137,7 @@ function audit(place, [x, y]) {
     }
     if (f % 30) continue;
     for (const w of crowd.all) {
+      if (w.up > 1.6) continue;                    // on a footbridge
       const c = look(w.x, w.y); n.people++;
       if (w.e.kind === K.PATH) { n.walking++; if (c & ASPHALT) { n.onRoad++; mark('onRoad', place, w.x, w.y); } }
       if (c & BUILT) { n.peopleInside++; mark('peopleInside', place, w.x, w.y); }

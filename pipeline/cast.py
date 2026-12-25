@@ -306,6 +306,14 @@ def hull(points, colours, w, part, size=.055, blur=1.25, level=.16, budget=1., s
     return Piece(v, f, w[tree.query(v, 4)[1]].mean(1), colour, part, budget)
 
 
+def around(q, out):
+    """How far a cloth wrapped tightly round points `q` is from the middle, in each of the directions `out`."""
+    a = np.linspace(0, 2 * np.pi, 48, endpoint=False)
+    o = np.column_stack([np.sin(a), np.cos(a)])
+    side, turn = (q @ o.T).max(0), out @ o.T
+    return np.where(turn > .05, side / np.maximum(turn, .05), np.inf).min(1)
+
+
 def tube(body, w, top, bottom, ease, part, tint=(1, 1, 1), flare=0., rows=14, round_=26):
     """A skirt: the outline of the hips and legs at each height, with room to walk."""
     use = body[:, 1]
@@ -317,12 +325,18 @@ def tube(body, w, top, bottom, ease, part, tint=(1, 1, 1), flare=0., rows=14, ro
         near = np.abs(use - y) < .25
         q = body[near][:, [0, 2]]
         c = np.array([0, q[:, 1].mean()])
-        r = np.array([((q - c) @ o).max() for o in out]) + ease + flare * k / rows
-        r = np.minimum.reduce([r, np.roll(r, 1) + .12, np.roll(r, -1) + .12])
-        last = r if last is None else np.maximum(r, last * .94)
-        ring = c + out * last[:, None]
+        r = around(q - c, out) + ease + flare * k / rows
+        # Cloth hangs: below the widest part it falls straight down
+        ring = c + out * r[:, None]
+        r = r if last is None else np.maximum(r, around(last - c, out) * .994)
+        ring = c + out * r[:, None]
+        last = ring
         rings.append(np.column_stack([ring[:, 0], np.full(round_, y), ring[:, 1]]))
-    v = np.concatenate(rings)
+    v = np.array(rings)
+    for _ in range(3):
+        v[1:-1, :, ::2] = (v[:-2, :, ::2] + 2 * v[1:-1, :, ::2] + v[2:, :, ::2]) / 4
+        v[:, :, ::2] = (np.roll(v, 1, 1) + 2 * v + np.roll(v, -1, 1))[:, :, ::2] / 4
+    v = v.reshape(-1, 3)
     i = np.arange(rows - 1)[:, None] * round_ + np.arange(round_)
     j = np.arange(rows - 1)[:, None] * round_ + (np.arange(round_) + 1) % round_
     tri = np.concatenate([np.stack([i, i + round_, j], -1).reshape(-1, 3), np.stack([j, i + round_, j + round_], -1).reshape(-1, 3)])
@@ -335,6 +349,12 @@ def tube(body, w, top, bottom, ease, part, tint=(1, 1, 1), flare=0., rows=14, ro
     both[:, 1] += both[:, 2] + both[:, 3]
     both[:, 2:] = 0
     ww[:, L], ww[:, R] = both * side, both * (1 - side)
+    # Cloth bends in wide curves, not at a joint
+    ww = ww.reshape(rows, round_, -1)
+    for _ in range(max(2, rows // 5)):
+        ww[1:-1] = (ww[:-2] + 2 * ww[1:-1] + ww[2:]) / 4
+        ww = (np.roll(ww, 1, 1) + 2 * ww + np.roll(ww, -1, 1)) / 4
+    ww = ww.reshape(rows * round_, -1)
     fold = lambda t, b: np.repeat((.86 + .1 * np.sin((v[tri[t]] * b[..., None]).sum(1)[:, 0] * 5 + (v[tri[t]] * b[..., None]).sum(1)[:, 2] * 4))[:, None], 3, 1) * np.array(tint)
     n = np.cross(v[tri[0, 1]] - v[tri[0, 0]], v[tri[0, 2]] - v[tri[0, 0]])
     if n @ (v[tri[0, 0]] - v[:round_].mean(0)) < 0:
@@ -507,11 +527,15 @@ def dress(p):
             push = v + trimesh.Trimesh(v, tri, process=False).vertex_normals * .07
             pieces.append(Piece(push, tri[keep], w, lambda t_, b: np.tile(hexa(p.get("sole", "#26323c")), (len(t_), 1)), FIXED))
     if p.get("skirt"):
+        # Legs under a long skirt never show, except near its hem
+        low = min(joint(v, k["bottom"][0] + "____head")[1] + k["bottom"][1] for k in p["skirt"])
+        hide |= (w[:, [i for i, b in enumerate(BONES) if b.startswith(("upperLeg", "lowerLeg"))]].sum(1) > .5) & (v[:, 1] > low + .5)
         for k in p["skirt"]:
             y = lambda q: joint(v, q[0] + "____head")[1] + q[1]
-            legs = v[:13380][np.abs(v[:13380, 0]) < 2.4 * scale]
-            lw = w[:13380][np.abs(v[:13380, 0]) < 2.4 * scale]
-            pieces.append(tube(legs, lw, y(k["top"]), y(k["bottom"]), k["ease"], k["part"], hexa(k.get("colour", "#ffffff")), k.get("flare", 0)))
+            # Without the arms, which are spread
+            legs = np.abs(v[:13380, 0]) < np.where(v[:13380, 1] > joint(v, "spine04____head")[1], 1.45, 3.4) * scale
+            legs, lw = v[:13380][legs], w[:13380][legs]
+            pieces.append(tube(legs, lw, y(k["top"]), y(k["bottom"]), k["ease"], k["part"], hexa(k.get("colour", "#ffffff")), k.get("flare", 0), k.get("rows", 14)))
     # Skin, with eyebrows painted on
     _, _, ea = wear(f"eyebrows_{p.get('brows', 'eyebrow001')}", v, scale)
     bp, _, _ = wear(f"eyebrows_{p.get('brows', 'eyebrow001')}", v, scale)
@@ -607,16 +631,20 @@ def scarf(v, tri, w, tint):
     front = .5 + .5 * np.cos(a)
     hem = bust + (neck - bust) * (1 - front) * .62
     f = rng.uniform(0, 1, len(a)) ** .8
-    y = chin - .1 * front + (hem - chin) * f
+    # Behind, it falls from the back of the head
+    high = chin - .1 * front + np.clip(.6 - front, 0, .6) * 1.6
+    y = high + (hem - high) * f
     spine = J("spine01")[2] + .15
     o = np.column_stack([np.sin(a), np.cos(a)])
     r = np.zeros(len(a))
     for k in np.unique(np.rint(y * 5)):
         here = np.rint(y * 5) == k
         q = torso[np.abs(torso[:, 1] - k / 5) < .22][:, [0, 2]] - [0, spine]
-        r[here] = (o[here] @ q.T).max(1) if len(q) else 0
-    r = np.minimum(r + .16, 1.05 + 1.25 * np.maximum(chin - y, 0) * (.75 + .25 * front))
+        r[here] = around(q, o[here]) if len(q) else 0
+    r = np.minimum(r + .12, 1.05 + 1.25 * np.maximum(chin - y, 0) * (.75 + .25 * front))
     r = np.maximum(r, np.interp(y, [neck, chin], [.95, .86]))
+    skull = v[:13380][(np.abs(v[:13380, 1] - eyes[1]) < .5) & (np.abs(v[:13380, 0]) < 1.2)][:, [0, 2]] - [0, spine]
+    r = np.maximum(r, around(skull, o) * np.interp(y, [neck - .3, neck, chin, eyes[1]], [0, .98, .92, .8]) * np.clip((.6 - front) * 3, 0, 1))
     r += .05 * np.sin(a * 9 + y * 2) + rng.uniform(-.05, .05, len(a))
     pts.append(np.column_stack([o[:, 0] * r, y, spine + o[:, 1] * r]))
     k = np.clip((y - neck) / (chin - neck), 0, 1)[:, None]
@@ -718,7 +746,7 @@ PEOPLE = [
     dict(id="casual", sex="female", ages={"young": 1}, race=_CHINESE, height=1.61, skin={"young_asian_female": 1}, hair=("long01", _DARK), brows="eyebrow009", outfit=dict(name="female_casualsuit02", texture="_dye", top=dict(part=TOP), bottom=dict(part=BOTTOM, style="weave", mean=.6)), shoes=("shoes05", "white"), socks=True, extras=["phone", "tote"]),
     dict(id="executive", sex="female", ages={"young": .85, "old": .15}, race=_CHINESE, height=1.62, skin={"young_asian_female": .6, "middleage_asian_female": .4}, hair=("toigo_inverted_bob", _BLACK), brows="eyebrow009", outfit=dict(name="female_elegantsuit01", top=dict(part=TOP, cuts=[("arm", .8)]), bottom=None), skirt=[dict(top=("root", 1.0), bottom=("lowerleg01.L", .1), ease=.09, flare=0, part=BOTTOM)], shoes=("shoes03", None), extras=["phone", "tote"]),
     dict(id="kakak", sex="female", ages={"young": .8, "old": .2}, race=_MALAY, height=1.57, weight={"averageweight": .7, "maxweight": .3}, skin={"young_asian_female": .75, "young_african_female": .25}, hair=(None, _BLACK), brows="eyebrow009", scarf="#e9e2da", outfit=dict(name="female_elegantsuit01", top=dict(part=TOP), bottom=None),
-         skirt=[dict(top=("upperleg01.L", .9), bottom=("foot.L", .35), ease=.12, flare=.35, part=BOTTOM), dict(top=("spine04", .6), bottom=("lowerleg01.L", 1.6), ease=.24, flare=.35, part=TOP)], shoes=("shoes03", None), extras=["phone"]),
+         skirt=[dict(top=("upperleg01.L", .9), bottom=("foot.L", .3), ease=.16, flare=.6, part=BOTTOM), dict(top=("spine02", .95), bottom=("lowerleg01.L", .5), ease=.14, flare=.7, part=TOP, rows=22)], shoes=("shoes03", None), extras=["phone"]),
     dict(id="commuter", sex="female", ages={"young": 1}, race=_INDIAN, height=1.6, skin={"young_african_female": .42, "young_caucasian_female": .58}, tone=(.94, .87, .81), hair=("braid01", _BLACK), brows="eyebrow009", outfit=_WTEE(), shoes=("shoes05", "#8c8f94"), extras=["phone", "tote"]),
     dict(id="auntie", sex="female", ages={"old": .75, "young": .25}, race=_CHINESE, height=1.55, weight={"averageweight": .6, "maxweight": .4}, skin={"old_asian_female": 1}, tone=(.95, 1, 1.04), hair=("toigo_curled_under_bob", "#5d5550"), brows="eyebrow009", outfit=_WTEE(cuts=[("leg", 1.35)]), sole="#5b4a40", extras=["tote"]),
     dict(id="weekend", sex="female", ages={"young": 1}, race={"asian": .8, "caucasian": .2}, height=1.64, skin={"young_asian_female": 1}, hair=("ponytail01", _DARK), brows="eyebrow009", outfit=dict(name="female_casualsuit01", top=dict(part=TOP), bottom=None), skirt=[dict(top=("root", 1.0), bottom=("lowerleg01.L", -.5), ease=.1, flare=.55, part=BOTTOM)], shoes=("shoes03", "#cdb79c"), extras=["phone"]),

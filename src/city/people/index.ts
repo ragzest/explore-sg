@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { afoot } from '../traffic/standing';
 import { solids, type Mover } from '../../travel/solids';
 import type { Open } from '../types';
+import { Benches } from './benches';
 import { Crowd, Paths, readPaths, type Walker } from './crowd';
 import { Bodies, type Pose } from './draw';
 import { CLIPS, type Clip } from './gait';
@@ -12,14 +13,16 @@ import { LOOKS } from './looks';
 const NEAR = [11, 30, 75], FULL = 16;
 /** How far shadows are drawn. */
 const SHADED = 60;
+/** Guests who do not reduce the number of walkers. */
+const SOME = 40;
 const COLOURS = LOOKS.map((l) => ({ tops: l.tops.map((c) => new THREE.Color(c)), bottoms: l.bottoms.map((c) => new THREE.Color(c)) }));
 
-type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still'>;
+type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still'> & { pose?: Guest['pose'] };
 const GROWN = LOOKS.flatMap((l, i) => (l.child ? [] : [i])), part = (v: number, k: number) => (v * k) % 1;
 /** The looks of somebody whom another part moves. */
-const seen = ({ id }: Guest): Seen => {
+const seen = ({ id, pose }: Guest): Seen => {
   const look = GROWN[Math.floor(part(id, 7919) * GROWN.length)];
-  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: 0.95 + 0.1 * part(id, 31), top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false };
+  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false };
 };
 const poseOf = (clip: Clip, share: number, out: Pose) => {
   const c = CLIPS[clip], v = (share - Math.floor(share)) * c.frames, i = Math.floor(v) % c.frames;
@@ -38,15 +41,18 @@ const open: Open = (city) => {
   const vehicles = () => { cars.length = 0; for (const m of solids.movers) if (m.kind === 'car' || m.kind === 'bus' || m.kind === 'cycle') cars.push(m); return cars; };
   solids.moving.add((x, y, reach, see) => {
     if (!root.visible) return;
-    const show = (w: { x: number; y: number; heading: number; speed: number }, tall: number) => {
+    const show = (w: { x: number; y: number; heading: number; speed: number }, tall: number, up = 0) => {
       if (Math.abs(w.x - x) > reach || Math.abs(w.y - y) > reach) return;
       let m = records.get(w);
       if (!m) records.set(w, (m = { id: w, kind: 'person', x: 0, y: 0, heading: 0, speed: 0, w: 0.45, l: 0.45, z0: 0, z1: 1.7 * tall }));
-      m.x = w.x; m.y = w.y; m.heading = w.heading; m.speed = w.speed; see(m);
+      m.x = w.x; m.y = w.y; m.heading = w.heading; m.speed = w.speed; m.z0 = up; m.z1 = up + 1.7 * tall; see(m);
     };
-    for (const w of crowd.all) show(w, w.tall);
+    for (const w of crowd.all) show(w, w.tall, w.up);
     if (city.riding) for (const list of guests.values()) for (const g of list) show(g, 1);
   });
+  const benches = new Benches(city);
+  /** Guests drawn in the last frame. Walkers make room for those above {@link SOME}. */
+  let sat = 0;
   let bodies: Bodies | null = null, asked = false, load = 0;
 
   const tick = (dt: number, time: number) => {
@@ -59,21 +65,23 @@ const open: Open = (city) => {
     if ((load -= dt) <= 0) { load = 1; paths.prepare(x, y, 260); }
     if (!bodies) return;
     // Fewer people are out late
-    if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, most, 1 - 0.45 * city.night, vehicles());
+    if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, Math.max(most / 2, most - Math.max(0, sat - SOME)), 1 - 0.45 * city.night, vehicles());
+    if (city.riding) benches.update(dt); else benches.clear();
     // Traffic brakes for whoever is on the road
     afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);
     order.length = 0;
-    for (const w of crowd.all) order.push({ w, d: Math.hypot(w.x - camera.x, w.y - camera.y, high) });
+    for (const w of crowd.all) order.push({ w, d: Math.hypot(w.x - camera.x, w.y - camera.y, high - w.up), up: w.up ? city.ground(w.x, w.y) + w.up + 0.02 : undefined });
     const own = order.length;
     // Whoever keeps such a list keeps it only while somebody travels
     if (city.riding) for (const list of guests.values()) for (const g of list) {
       let w = known.get(g);
       if (!w) known.set(g, (w = seen(g)));
-      w.x = g.x; w.y = g.y; w.heading = g.heading; w.speed = g.speed;
+      w.x = g.x; w.y = g.y; w.heading = g.heading; w.speed = g.speed; w.pose = g.pose;
       order.push({ w, d: Math.hypot(g.x - camera.x, g.y - camera.y, high), up: g.up });
     }
     if (order.length > own + MOST_GUESTS) order.push(...order.splice(own).sort((a, b) => a.d - b.d).slice(0, MOST_GUESTS));
+    sat = order.length - own;
     order.sort((a, b) => a.d - b.d);
     let full = 0, shadows = 0;
     order.forEach(({ w, d, up }, n) => {
@@ -81,9 +89,9 @@ const open: Open = (city) => {
       if (!w.still) w.phase += (w.speed * Math.min(dt, 0.1)) / step;
       const level = d < NEAR[0] && full < (city.lite ? FULL / 2 : FULL) ? (full++, 0) : d < NEAR[1] ? 1 : d < NEAR[2] ? 2 : 3;
       if (d < SHADED && n < 40) shadows = n + 1;
-      const seconds = CLIPS[w.phone ? 'phone' : 'stand'].seconds;
-      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(w.phone ? 'phone' : 'stand', time / seconds + w.skin, stand), 1 - moves,
-        w.phone, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
+      const still: Clip = w.pose === 'eat' ? 'eat' : w.pose ? (w.phone ? 'sitPhone' : 'sit') : w.phone ? 'phone' : 'stand', phone = w.phone && still !== 'eat', seconds = CLIPS[still].seconds;
+      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), w.pose ? 1 : 1 - moves,
+        phone, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
     });
     bodies.finish(order.length, shadows);
   };
