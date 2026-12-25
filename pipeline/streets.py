@@ -16,7 +16,7 @@ import shapely
 from shapely.strtree import STRtree
 
 from config import OUT, TILE_M
-from container import pack
+from container import pack, unpack
 from decks import kerbs, on_ground, raised, stations, steady, widths
 from roads import geojson, pieces
 
@@ -29,6 +29,9 @@ STYLES = {"F": 1, "J": 2, "M": 3, "B": 4, "C": 5, "B1": 6, "A": 7, "A2": 8, "A5"
           "C1": 25, "Q": 26, "Q1": 26, "Q2": 26, "A8": 27, "U": 1, "X": 1, "Z": 1, "V": 28, "Y": 17, "A6": 19, "A7": 20}
 LANES = ("B", "C", "M", "B2", "C1", "F", "I", "A")     # drawn along a carriageway
 ARROWS = {c: i for i, c in enumerate("ABCDEFGHIJKL")}
+BICYCLE = 12       # the mark on a cycling path, numbered on from the arrows
+LOGO_EVERY = 50    # metres, as in LTA's Standard Details of Road Elements
+RED = 5            # p_kind of a cycling path that LTA coats in red. 0 to 3 are the parts that pavement() returns first, 4 is the road
 # class -> (grass verge, pavement) in metres beside a road, where no footpath was mapped
 BESIDE = {2: (1.5, 1.8), 3: (1.5, 1.8), 4: (1.2, 1.6), 5: (0, 1.5)}
 TOWN = shapely.Point(1500, -8200).buffer(2600)     # the city centre, where paving runs from the kerb to the buildings
@@ -93,7 +96,7 @@ class Layers:
             self.deck_way.append(way / np.maximum(np.hypot(*way.T), 1e-6)[:, None])
         self.deck, self.deck_way = STRtree(np.concatenate(deck)), np.concatenate(self.deck_way)
         self.tunnel = STRtree(np.array([p["geom"] for p in ps if p["tunnel"] and p["cls"] <= 6], object))
-        paths = [p for p in ps if p["cls"] == 7 and not p["tunnel"] and not p["covered"] and not p["bridge"] and p["level"] == 0]
+        paths = [p for p in ps if p["cls"] == 7 and not p["tunnel"] and not p["bridge"] and (p["level"] == 0 or p["kind"] == "cycleway" and p["level"] < 0)]
         self.cross = STRtree(np.array([p["geom"] for p in paths if p["sub"] == "crosswalk"], object))
         self.paths = [p for p in paths if p["sub"] not in ("crosswalk", "cycle_crossing")]
         self.path = STRtree(np.array([p["geom"] for p in self.paths], object))
@@ -115,12 +118,38 @@ class Layers:
         rows, g = geojson("lta_signal")
         self.signal = STRtree(g)
         rows, g = geojson("lta_cycling")
-        self.cycle = STRtree(g)
+        self.red, self.logo, self.logo_turn = self.coated(shapely.get_parts(g))
+        # Station entrances as the exits part draws them. No road runs through one, except where a mapped line does
+        halls = OUT.parent / "city" / "exits" / "entrances.bin"
+        halls = unpack(halls.read_bytes())[1] if halls.exists() else dict(e_n=[], e_xy=np.zeros(0))
+        corners = np.split(halls["e_xy"].reshape(-1, 2) / 100, np.cumsum(np.array(halls["e_n"], int))[:-1])
+        halls = shapely.make_valid(np.array([shapely.Polygon(c) for c in corners if len(c) > 2], object))
+        half = np.array([p["width"] / 2 if p["cls"] <= 5 else 1.75 for p, _ in self.roads])
+        i, j = self.road.query(halls, predicate="dwithin", distance=half.max())
+        close = shapely.distance(halls[i], self.road.geometries[j]) < half[j]
+        i, j = i[close], j[close]
+        through = {k: shapely.union_all(shapely.buffer(self.road.geometries[j[i == k]], half[j[i == k]])) for k in np.unique(i)}
+        self.hall = STRtree(np.array([minus(h, through[k]) if k in through else h for k, h in enumerate(halls)], object))
         # HDB's own car parks, whose driveways have no kerbs or verges
         _, g = geojson("hdb_carparks")
         area = shapely.get_parts(shapely.polygonize([shapely.unary_union(shapely.set_precision(shapely.get_parts(g), 0.01))]))
         self.park = STRtree(area[shapely.area(area) > 60])
 
+
+    def coated(self, planned):
+        """LTA's cycling paths as red strips of 2 m, and where a bicycle is painted on them. They lie on OpenStreetMap's line
+        where that has the same path, because bicycles in the app follow that one."""
+        mapped = shapely.union_all(np.array([p["geom"] for p in self.paths if p["kind"] == "cycleway"], object))
+        planned = shapely.union_all(planned)
+        line = np.concatenate([lines(shapely.intersection(mapped, shapely.buffer(planned, 8, quad_segs=2))), lines(shapely.difference(planned, shapely.buffer(mapped, 8, quad_segs=2)))])
+        line = line[shapely.length(line) > 4]
+        at, turn = [], []
+        for g in line[shapely.length(line) > 12]:
+            for k, d in enumerate(np.arange(min(g.length / 2, 8), g.length - 3, LOGO_EVERY)):
+                way = heading(g, g.interpolate(d).coords[0]) * (1 if k % 2 else -1)
+                at.append(g.interpolate(d))
+                turn.append(math.atan2(*way) % (2 * math.pi))
+        return STRtree(shapely.buffer(line, 1, quad_segs=2, cap_style="flat")), STRtree(np.array(at, object)), np.array(turn)
 
     def islands(self, kerb, paint):
         """What a closed kerb goes round, without lane paint inside: traffic islands, medians, planted corners."""
@@ -299,11 +328,12 @@ def asphalt(L, box):
 
 
 def pavement(L, box, road):
-    """(mapped footpaths, estimated pavements, estimated grass, concrete islands), all without the road itself."""
+    """(mapped footpaths, estimated pavements, estimated grass, concrete islands, red cycling paths), all without the road itself."""
     width = lambda p: {"cycleway": 2.2, "pedestrian": 4.0, "path": 1.3, "steps": 2.0}.get(p["kind"], 1.9 if p["sub"] == "sidewalk" else 1.7)
     hit = np.sort(L.path.query(box, predicate="intersects"))
     ways = [shapely.buffer(L.path.geometries[i], width(L.paths[i]) / 2, quad_segs=2) for i in hit]
-    ways += list(shapely.buffer(near(L.cycle, box), 1.2, quad_segs=2))
+    red = near(L.red, box)
+    ways += list(red)
     mapped = shapely.intersection(shapely.union_all(np.array(ways, object)), box) if ways else shapely.Polygon()
     rings = []
     for cls, (verge, wide) in BESIDE.items():
@@ -322,8 +352,16 @@ def pavement(L, box, road):
         # A mapped path nearby is the pavement, except in town where the whole roadside is paved
         guess = shapely.union_all([shapely.difference(guess, shapely.union(shapely.buffer(mapped, 6, quad_segs=1), TOWN)),
                                    shapely.intersection(shapely.difference(guess, mapped), TOWN)])
+    # Below a roof the ground is paved like a pavement, and the walkway above it is drawn elsewhere
+    roofed = [w for w, i in zip(ways, hit) if L.paths[i]["covered"] and L.paths[i]["kind"] != "cycleway"]
+    if roofed:
+        roofed = shapely.intersection(shapely.union_all(np.array(roofed, object)), box)
+        open_ = [w for w, i in zip(ways, hit) if not L.paths[i]["covered"] or L.paths[i]["kind"] == "cycleway"] + list(red)
+        mapped = shapely.intersection(shapely.union_all(np.array(open_, object)), box) if open_ else shapely.Polygon()
+        guess = shapely.union(guess, roofed)
     tidy = lambda g: shapely.make_valid(shapely.simplify(shapely.buffer(shapely.buffer(minus(g, road), -0.25, quad_segs=1), 0.25, quad_segs=1), 0.08))
     mapped, guess = tidy(mapped), tidy(guess)
+    red = tidy(shapely.intersection(shapely.union_all(red), box)) if len(red) else shapely.Polygon()
     # Traffic islands: small ones are concrete, the rest is planted. So is the strip between kerb and footpath
     holes = [shapely.Polygon(r) for q in solid(road) for r in q.interiors]
     holes = np.array([h for h in holes if h.area < 6000 and h.area < 6.5 * h.length], object)
@@ -336,7 +374,7 @@ def pavement(L, box, road):
         green.append(shapely.difference(verge, TOWN) if shapely.intersects(TOWN, box) else verge)
     paved = shapely.union(mapped, guess)
     green = tidy(shapely.difference(shapely.union_all(np.array(green, object)), paved)) if green else shapely.Polygon()
-    return mapped, guess, green, shapely.union_all(np.array([*holes[size <= 0.8]], object))
+    return mapped, guess, green, shapely.union_all(np.array([*holes[size <= 0.8]], object)), red
 
 
 def lifted(L, geoms):
@@ -413,18 +451,18 @@ def cut(tile):
     box = shapely.box(x0, y0, x0 + TILE_M, y0 + TILE_M)
     s = collections.defaultdict(list)
     units = lambda xy: np.rint((xy - mid) * SCALE).astype(int)
-    road, walls, beside = [], [], [[], [], [], []]
+    road, walls, beside = [], [], [[], [], [], [], []]
     for i in range(0, TILE_M, 500):
         for j in range(0, TILE_M, 500):
             part = shapely.box(x0 + i, y0 + j, x0 + i + 500, y0 + j + 500)
             wide = shapely.buffer(part, MARGIN, join_style="mitre")
             a, w = asphalt(L, wide)
-            a = minus(unmapped(L, wide, a), shapely.union_all(near(L.island, wide)))
+            a = minus(unmapped(L, wide, a), shapely.union_all(np.concatenate([near(L.island, wide), near(L.hall, wide)])))
             road.append(shapely.intersection(a, part))
             lots = near(L.park, wide)
             lots = shapely.buffer(shapely.union_all(lots), -0.4, quad_segs=1) if len(lots) else None
             for k, (some, g) in enumerate(zip(beside, pavement(L, wide, a))):
-                some.append(shapely.intersection(shapely.difference(g, lots) if lots is not None and k else g, part))
+                some.append(shapely.intersection(shapely.difference(g, lots) if lots is not None and k in (1, 2, 3) else g, part))
             # Kerbs follow the edge of the road, but not where the road runs on under a bridge ramp or out of the square
             if not a.is_empty:
                 rim = shapely.intersection(shapely.boundary(shapely.orient_polygons(a)), part)
@@ -447,7 +485,7 @@ def cut(tile):
                             s[f"{name}_rings"].append(len(rings))
                             s[f"{name}_n"] += [len(r.coords) - 1 for r in rings]
                             s[f"{name}_xy"] += [units(np.array(r.coords)[:-1]) for r in rings]
-                            s[f"{name}_kind"].append(kind)
+                            s[f"{name}_kind"].append(RED if kind == 4 else kind)
     # Merging can turn a line round, so put the road back on the left of every kerb
     kerb = lines(np.array(walls, object))
     sample = shapely.get_coordinates(shapely.line_interpolate_point(kerb, shapely.length(kerb) / 2))
@@ -467,7 +505,9 @@ def cut(tile):
     hit = hit[shapely.intersects(box, shapely.centroid(L.lane.geometries[hit])) & (L.lane_style[hit] > 0)]
     geoms = L.lane.geometries[hit]
     lift = lifted(L, geoms)
-    keep = lift | ~buried(L, geoms, whole)
+    indoors = np.zeros(len(geoms), bool)
+    indoors[L.hall.query(shapely.line_interpolate_point(geoms, .5, normalized=True), predicate="within")[0]] = True
+    keep = (lift | ~buried(L, geoms, whole)) & ~indoors
     hit, geoms, lift = hit[keep], geoms[keep], lift[keep]
     order = np.lexsort([L.lane_style[hit], lift])
     for style in np.unique(L.lane_style[hit]):
@@ -494,6 +534,13 @@ def cut(tile):
     s["g_turn"] += np.rint(turn * 1000).astype(int).tolist()
     s["g_type"] += L.arrow_type[hit].tolist()
     s["g_up"] += lifted(L, shapely.linestrings(np.stack([at - way, at + way], axis=1))).astype(int).tolist()
+    # Bicycles on the cycling paths, but not where one crosses a road
+    hit = np.sort(L.logo.query(box, predicate="contains"))
+    hit = hit[~shapely.dwithin(L.logo.geometries[hit], whole, 1.2)]
+    s["g_xy"].append(units(shapely.get_coordinates(L.logo.geometries[hit])))
+    s["g_turn"] += np.rint(L.logo_turn[hit] * 1000).astype(int).tolist()
+    s["g_type"] += [BICYCLE] * len(hit)
+    s["g_up"] += [0] * len(hit)
     s["z_xy"].append(units(zebra(L, box, whole).reshape(-1, 2)))
     cat = lambda k: np.concatenate(s[k]).ravel() if s[k] else []
     kinds = {"xy": "i2", "n": "u2", "rings": "u2", "kind": "u1", "style": "u1", "up": "u1", "type": "u1", "turn": "i2"}

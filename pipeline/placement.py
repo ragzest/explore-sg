@@ -74,7 +74,7 @@ def asphalt():
 @cache
 def firm():
     """What covers water at street level: roads, pavements, verges, piers, and the footbridges and low decks of the walkways part."""
-    made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[s["p_kind"] > 0] for at, s in files(OUT / "streets")]
+    made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[~np.isin(s["p_kind"], (0, 5))] for at, s in files(OUT / "streets")]
     s = unpack((CITY / "piers" / "decks.bin").read_bytes())[1]
     made.append(polygons(s["d_xy"].reshape(-1, 2) / 10, s["d_n"], s["d_rings"], np.zeros(2)))
     for at, s in files(CITY / "walkways"):

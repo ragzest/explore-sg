@@ -25,6 +25,7 @@ function surfaceMaterial() {
       vec3 near, far;
       if (k == 4) { near = asphalt(p, away); far = uRoadCol[4]; }
       else if (k == 2) { near = lawn(p, away); far = uAreaCol[4]; }
+      else if (k == 5) { float g = texture2D(uGrain, p / 1.7).r, rub = texture2D(uWear, p / 6.).r; near = vec3(.2, .066, .046) * (.55 + .9 * g) * (.8 + .45 * rub); far = uRoadCol[7]; }
       else { near = paving(p, away, k == 3); far = uRoadCol[7]; }
       diffuseColor.rgb = mix(far, near, uStreet);`,
     fragEnd: `outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet * (int(vKind + .5) == 2 ? .35 : 1.);`,
@@ -55,11 +56,11 @@ vec4 used(vec2 p, float u, float x, float seed, float away){
     c = lay(c, vec3(.02), hair(d, .022, px) * .6);
   }
   // Cracks across the lane and along its edge, some of them filled with tar
-  id = floor(u / 9.); h = h21(vec2(id, seed + 11.)); float old = smoothstep(.45, .62, vnoise(p * .035 + 7.));
+  id = floor(u / 9.); h = h21(vec2(id, seed + 11.)); float old = smoothstep(.56, .72, vnoise(p * .035 + 7.));
   float run = u - (id + .3 + .4 * h) * 9. + (vnoise(vec2(x * 1.6, id + seed)) - .5) * 1.1 + (vnoise(vec2(x * 7., id)) - .5) * .16;
-  c = lay(c, vec3(.022), hair(run, h > .75 ? .028 : .007, px) * step(.35, h) * old * (1. - smoothstep(.7, 1.5, abs(x + (h - .5) * 2.))) * .85);
+  c = lay(c, vec3(.022), hair(run, h > .85 ? .014 : .004, px) * step(.5, h) * old * (1. - smoothstep(.7, 1.5, abs(x + (h - .5) * 2.))) * .7);
   float side = x - 1.3 * (seed < 48. ? 1. : -1.) + (vnoise(vec2(u * .45, seed)) - .5) * .5 + (vnoise(vec2(u * 2.6, seed)) - .5) * .12;
-  c = lay(c, vec3(.022), hair(side, .008 + .02 * step(.6, vnoise(vec2(u * .05, seed))), px) * old * smoothstep(.4, .55, vnoise(vec2(u * .11, seed + 3.))) * .85);
+  c = lay(c, vec3(.022), hair(side, .004 + .009 * step(.7, vnoise(vec2(u * .05, seed))), px) * old * smoothstep(.4, .55, vnoise(vec2(u * .11, seed + 3.))) * .7);
   c.a *= 1. - smoothstep(60., 135., away);
   return c;
 }`;

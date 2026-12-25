@@ -7,8 +7,8 @@ import type { Terrain } from './terrain';
 
 /** Units per metre in public/data/streets. Keep in step with pipeline/streets.py */
 const SCALE = 1 / 40;
-/** Kinds of street ground. Order follows pipeline/streets.py, with the road itself last. */
-export const STREET = { PATH: 0, PAVEMENT: 1, VERGE: 2, ISLAND: 3, ROAD: 4 } as const;
+/** Kinds of street ground. Order follows pipeline/streets.py, where the road is 4 and a red cycling path 5. */
+export const STREET = { PATH: 0, PAVEMENT: 1, VERGE: 2, ISLAND: 3, ROAD: 4, CYCLE: 5 } as const;
 
 interface Paint { /** Metres painted, then metres from one dash to the next. */ dash?: [number, number]; wide: number; tint?: number; twin?: boolean; zig?: boolean }
 const WHITE = 0, YELLOW = 1, RED = 2;
@@ -29,10 +29,21 @@ const AHEAD = [...box(-0.08, -2, 0.08, 0.8), [-0.32, 0.8, 0.32, 0.8, 0, 2]];
 const RIGHT = [...box(-0.08, -2, 0.08, 0.5), ...box(-0.08, 0.5, 0.42, 0.8), [0.42, 0.05, 0.95, 0.65, 0.42, 1.25]];
 const BEND = [...box(0.08, -0.7, 0.42, -0.4), [0.42, -1.15, 0.95, -0.55, 0.42, 0.05]];
 const MERGE = [[-0.5, -2, -0.3, -2, 0.35, 0.9], [-0.5, -2, 0.35, 0.9, 0.15, 0.9], [-0.1, 0.75, 0.7, 0.75, 0.55, 2]];
-/** Order follows ARROWS in pipeline/streets.py: A to L. */
+const ring = (x: number, y: number, out: number, inn: number) => Array.from({ length: 12 }, (_, i) => {
+  const a = (i * Math.PI) / 6, b = a + Math.PI / 6, p = (r: number, t: number) => [x + r * Math.cos(t), y + r * Math.sin(t)];
+  return [[...p(inn, a), ...p(out, a), ...p(out, b)], [...p(inn, a), ...p(out, b), ...p(inn, b)]];
+}).flat();
+const bar = (x0: number, y0: number, x1: number, y1: number, w = 0.03) => {
+  const l = Math.hypot(x1 - x0, y1 - y0), nx = (-(y1 - y0) / l) * w, ny = ((x1 - x0) / l) * w;
+  return [[x0 - nx, y0 - ny, x1 - nx, y1 - ny, x1 + nx, y1 + ny], [x0 - nx, y0 - ny, x1 + nx, y1 + ny, x0 + nx, y0 + ny]];
+};
+// A bicycle seen from its side, 1.3 m long, as it is painted on cycling paths
+const BICYCLE = [...ring(-0.4, -0.25, 0.27, 0.21), ...ring(0.4, -0.25, 0.27, 0.21), ...bar(-0.4, -0.25, -0.05, -0.25), ...bar(-0.4, -0.25, -0.17, 0.12), ...bar(-0.05, -0.25, -0.2, 0.25),
+  ...bar(-0.05, -0.25, 0.27, 0.12), ...bar(-0.17, 0.12, 0.27, 0.12), ...bar(0.4, -0.25, 0.24, 0.3), ...bar(0.24, 0.3, 0.4, 0.33), ...bar(-0.32, 0.25, -0.1, 0.25, 0.04)];
+/** Order follows ARROWS in pipeline/streets.py: A to L, then the bicycle. */
 const ARROWS = [
   RIGHT, [...AHEAD, ...flip(BEND)], [...AHEAD, ...BEND], AHEAD, flip(RIGHT), [...RIGHT, ...flip(RIGHT)], flip(MERGE), MERGE,
-  [...AHEAD, ...BEND, ...flip(BEND)], [...AHEAD, ...BEND], [...AHEAD, ...BEND], RIGHT,
+  [...AHEAD, ...BEND, ...flip(BEND)], [...AHEAD, ...BEND], [...AHEAD, ...BEND], RIGHT, BICYCLE,
 ];
 
 /** The lanes of a tile: its edges as in data/nav, and where traffic drives on them. */
@@ -41,14 +52,14 @@ export interface Used { nav: Sections; lanes: LaneSet[] }
 /** Street surfaces of one tile. Everything is relative to the tile centre (ox, oy); heights are metres above the sea. */
 export function buildStreets(s: Sections, land: Terrain, decks: Decks, ox: number, oy: number, used?: Used) {
   const lay: Lay = (x, y) => land.at(x + ox, y + oy), detail = new Marks(), high = new Marks();
-  if (used) wear(used, lay, detail, high, land, decks, ox, oy); // first, so that everything else is drawn over it
+  if (used) wear(used, edges(s), lay, detail, high, land, decks, ox, oy); // first, so that everything else is drawn over it
   channels(s, lay, detail);
   return { ground: surfaces(s, land, ox, oy), kerbs: kerbs(s, lay), detail: detail.done(), ...markings(s, lay, land, decks, ox, oy, high) };
 }
 
 function surfaces(s: Sections, land: Terrain, ox: number, oy: number): Mesh {
   const P = new Buf(new Float32Array(3 << 14)), K = new Buf(new Uint8Array(1 << 14));
-  const X = [2, 3, 1, 0, 4].map((kind) => ({ kind, x: new Buf(new Uint32Array(3 << 12)) })); // painted in this order
+  const X = [2, 3, 1, 0, 5, 4].map((kind) => ({ kind, x: new Buf(new Uint32Array(3 << 12)) })); // painted in this order
   let v = 0;
   for (const name of ['p', 'a']) {
     const xy = s[`${name}_xy`], counts = s[`${name}_n`], rings = s[`${name}_rings`];
@@ -146,8 +157,32 @@ function channels(s: Sections, lay: Lay, out: Marks) {
   }
 }
 
+/** How far a strip may reach to either side of the line from (ax, ay) to (bx, by) before it meets a kerb. */
+type Reach = (ax: number, ay: number, bx: number, by: number, most: number) => [left: number, right: number];
+function edges(s: Sections): Reach {
+  const CELL = 6, cells = new Map<number, number[]>(), key = (i: number, j: number) => (i + 512) * 1024 + j + 512;
+  for (let i = 0, c = 0; i < s.k_n.length; i++) {
+    const raw: number[] = [];
+    for (let k = s.k_n[i] * 2; k > 0; k--) raw.push(s.k_xy[c++] * SCALE);
+    const xy = dense(raw, 2);
+    for (let k = 0; k < xy.length; k += 2) { const q = key(Math.floor(xy[k] / CELL), Math.floor(xy[k + 1] / CELL)), l = cells.get(q); if (l) l.push(xy[k], xy[k + 1]); else cells.set(q, [xy[k], xy[k + 1]]); }
+  }
+  return (ax, ay, bx, by, most) => {
+    const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, out: [number, number] = [most, most];
+    for (let i = Math.floor((Math.min(ax, bx) - most) / CELL); i <= Math.floor((Math.max(ax, bx) + most) / CELL); i++) for (let j = Math.floor((Math.min(ay, by) - most) / CELL); j <= Math.floor((Math.max(ay, by) + most) / CELL); j++) {
+      const p = cells.get(key(i, j));
+      if (p) for (let k = 0; k < p.length; k += 2) {
+        const x = p[k] - ax, y = p[k + 1] - ay, along = x * ux + y * uy, side = ux * y - uy * x;
+        if (along < -1 || along > l + 1) continue;
+        if (side > 0) out[0] = Math.min(out[0], side); else out[1] = Math.min(out[1], -side);
+      }
+    }
+    return out;
+  };
+}
+
 /** What traffic leaves on the asphalt: a strip along every lane that the shader fills with tyre tracks, oil, patches and cracks. */
-function wear({ nav, lanes }: Used, lay: Lay, low: Marks, high: Marks, land: Terrain, decks: Decks, ox: number, oy: number) {
+function wear({ nav, lanes }: Used, reach: Reach, lay: Lay, low: Marks, high: Marks, land: Terrain, decks: Decks, ox: number, oy: number) {
   const CAR = 1, BRIDGE = 16, HALF = 1.5, STEP = 8, at: Lay = (x, y) => land.at(x, y);
   for (let i = 0, c = 0; i < nav.e_n.length; i++) {
     const n = nav.e_n[i], p = Float32Array.from(nav.e_xy.subarray(c, (c += n * 2)) as ArrayLike<number>, (v) => v / 10), flags = nav.e_flags[i], level = nav.e_level[i] - 5, set = lanes[i];
@@ -169,12 +204,17 @@ function wear({ nav, lanes }: Used, lay: Lay, low: Marks, high: Marks, land: Ter
         const a = Math.max(0, k - 1) * 2, b = Math.min(m - 1, k + 1) * 2;
         return decks.top(xy[k * 2] + ox, xy[k * 2 + 1] + oy, xy[b] - xy[a], xy[b + 1] - xy[a + 1], up ? Math.max(1, level) : 0, at);
       });
+      const wide = new Float32Array(m * 2).fill(HALF);
+      for (let k = 1; k < m; k++) {
+        const free = reach(xy[k * 2 - 2], xy[k * 2 - 1], xy[k * 2], xy[k * 2 + 1], HALF);
+        for (const j of [k - 1, k]) for (const e of [0, 1]) wide[j * 2 + e] = Math.min(wide[j * 2 + e], Math.max(0.05, free[e]));
+      }
       for (let from = 0, k = 1; k <= m; k++) {
         const raised = deck[from] !== null;
         if (k < m && (deck[k] !== null) === raised) continue;
         const z: number[] = [];
         for (let j = from; j < k; j++) for (const e of [HALF, -HALF]) z.push(deck[j] ?? lay(xy[j * 2] + side[j * 2] * e, xy[j * 2 + 1] + side[j * 2 + 1] * e));
-        if (k - from > 1 && (raised || !up)) (raised ? high : low).strip(xy.slice(from * 2, k * 2), z, side.subarray(from * 2, k * 2), HALF, seed, 6);
+        if (k - from > 1 && (raised || !up)) (raised ? high : low).strip(xy.slice(from * 2, k * 2), z, side.subarray(from * 2, k * 2), wide.subarray(from * 2, k * 2), seed, 6);
         from = k;
       }
     }
@@ -199,14 +239,14 @@ class Marks {
       this.v += 2;
     }
   }
-  /** A strip with a height for each side, and `code` where a line has its dash. */
-  strip(xy: ArrayLike<number>, z: number[], n: Float32Array, half: number, code: number, tint: number) {
+  /** A strip with a height and a width for each side, and `code` where a line has its dash. */
+  strip(xy: ArrayLike<number>, z: number[], n: Float32Array, half: Float32Array, code: number, tint: number) {
     for (let i = 0, u = 0; i < xy.length / 2; i++) {
       if (i) u += Math.hypot(xy[i * 2] - xy[i * 2 - 2], xy[i * 2 + 1] - xy[i * 2 - 1]);
       for (const side of [1, -1]) {
         this.P.push(xy[i * 2], z[i * 2 + (side < 0 ? 1 : 0)], -xy[i * 2 + 1]);
         this.O.push(n[i * 2] * side, -n[i * 2 + 1] * side);
-        this.M.push(u, half * side, code, tint);
+        this.M.push(u, half[i * 2 + (side < 0 ? 1 : 0)] * side, code, tint);
       }
       if (i) this.X.push(this.v - 2, this.v - 1, this.v, this.v, this.v - 1, this.v + 1);
       this.v += 2;

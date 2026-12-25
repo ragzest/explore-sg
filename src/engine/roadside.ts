@@ -63,7 +63,17 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
   const names = new TextDecoder().decode(s.names as Uint8Array).split('\n');
   for (let i = 0; i < s.w_turn.length; i++) {
     const x = s.w_xy[i * 2] * SCALE, y = s.w_xy[i * 2 + 1] * SCALE, text = names[s.w_name[i]];
-    (s.w_up[i] ? deckWords : words).add(x, foot(x, y, s.w_up[i]), -y, s.w_turn[i] / 1000, Math.min(2.7, 0.4 * text.length), 2.4, s.w_name[i]);
+    // Words of one phrase, such as PICK UP, follow each other closely and are painted smaller. Some words were surveyed twice
+    const t = s.w_turn[i] / 1000, sin = Math.sin(t), cos = Math.cos(t);
+    let long = 2.4, twice = false;
+    for (let j = 0; j < s.w_turn.length; j++) {
+      const dx = s.w_xy[j * 2] * SCALE - x, dy = s.w_xy[j * 2 + 1] * SCALE - y, along = Math.abs(dx * sin + dy * cos), across = Math.abs(dx * cos - dy * sin);
+      if (j === i || along > 2.6 || across > 1.2) continue;
+      if (along < 0.5) twice ||= j < i;
+      else long = Math.min(long, along - 0.15);
+    }
+    if (twice) continue;
+    (s.w_up[i] ? deckWords : words).add(x, foot(x, y, s.w_up[i]), -y, t, Math.min(2.7, 0.4 * text.length), long, s.w_name[i]);
   }
   return {
     lamps: lamps.map((l) => l.done()), pools: pools.done(), deckPools: deckPools.done(), posts: posts.done(), arms: arms.done(), heads: heads.done(),
