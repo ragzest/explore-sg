@@ -5,6 +5,7 @@ import { Boards } from '../stations/sign';
 import type { Open } from '../types';
 
 type P = [number, number];
+type Q = [number, number, number];
 interface Door { at: P; out: P; half: number }
 export interface Entrance { ring: P[]; doors: Door[] }
 
@@ -34,10 +35,10 @@ const HIGH = 3.5, FASCIA = 0.6, EAVES = 0.7, STEEL = '#59656a', PALE = '#dfe1dd'
 
 /** An entrance: glass on a low stone base, steel posts and a flat roof that reaches out over the pavement. */
 function raise({ ring, doors }: Entrance, ground: (x: number, y: number) => number, near: boolean, f: Faces, g: Faces) {
-  const n = ring.length, at = ring.map((p) => ground(...p)), base = Math.min(...at) - 0.6, floor = Math.max(...at) + 0.06, top = floor + HIGH;
+  const n = ring.length, at = ring.map((p) => ground(...p)), floor = Math.max(...at) + 0.06, top = floor + HIGH;
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]), d: P = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], q = (u: number, h: number): [number, number, number] => [a[0] + (b[0] - a[0]) * u, h, a[1] + (b[1] - a[1]) * u];
-    f.paint(STONE).quad(q(0, base), q(1, base), q(1, floor), q(0, floor));
+    f.paint(STONE).quad(q(0, at[i] - 0.05), q(1, at[(i + 1) % n] - 0.05), q(1, floor), q(0, floor)); // no deeper, or it shows through the pavement
     for (const [s, e] of walls(a, b, doors)) {
       f.paint(STONE, 0.1).quad(q(s, floor), q(e, floor), q(e, floor + 0.35), q(s, floor + 0.35));
       if (near) g.quad(q(s, floor + 0.35), q(e, floor + 0.35), q(e, top), q(s, top));
@@ -61,15 +62,24 @@ function raise({ ring, doors }: Entrance, ground: (x: number, y: number) => numb
   // Steps up to a door where the land falls away
   if (near) for (const { at: [x, y], out: o, half } of doors) {
     const rise = floor - ground(x + o[0], y + o[1]), k = Math.min(9, Math.ceil(rise / 0.16) - 1);
-    for (let j = 1; j <= k; j++) f.paint(STONE, 0.1).box(x + o[0] * (j * 0.3 - 0.15), y + o[1] * (j * 0.3 - 0.15), -o[1], o[0], half, 0.15, base, floor - (rise * j) / (k + 1));
+    for (let j = 1; j <= k; j++) f.paint(j % 2 ? '#a5a093' : STONE, 0.1).box(x + o[0] * (j * 0.3 - 0.15), y + o[1] * (j * 0.3 - 0.15), -o[1], o[0], half, 0.15, floor - rise - 0.05, floor - (rise * j) / (k + 1));
   }
-  // Stairs lead down behind the first door
+  // Stairs and escalators lead down behind the first door, in a pit that the shader draws
   if (near) for (const { at: [x, y], out: o, half } of doors.slice(0, 1)) {
-    const c: P = [x - o[0] * 3.6, y - o[1] * 3.6], w = Math.min(half, 1.5) * 0.8;
-    if (!inside(c, ring)) continue;
-    f.paint('#2b2f31').box(c[0], c[1], o[0], o[1], 2.1, w, floor + 0.01, floor + 0.03);
-    f.paint('#777f82', 0.2); for (let j = 0; j < 6; j++) f.box(c[0] + o[0] * (1.9 - j * 0.32), c[1] + o[1] * (1.9 - j * 0.32), -o[1], o[0], w, 0.03, floor + 0.03, floor + 0.045);
-    f.paint(STEEL); for (const s of [-1, 1]) f.box(c[0] - o[1] * s * (w + 0.06), c[1] + o[0] * s * (w + 0.06), o[0], o[1], 2.1, 0.05, floor, floor + 1);
+    const c = (a: number, r: number): P => [x - o[0] * a + o[1] * r, y - o[1] * a - o[0] * r], fits = (l: number, w: number) => [[1.6, w], [1.6, -w], [1.6 + l, w], [1.6 + l, -w]].every(([a, r]) => inside(c(a, r * 1.12), ring));
+    const size = [[6.4, 2.1], [6.4, 1.6], [5, 2.1], [5, 1.6], [4, 1.3], [3, 1]].find(([l, w]) => w <= half + 0.8 && fits(l, w));
+    if (!size) continue;
+    const [l, w] = size, h = (q: P, up: number): [number, number, number] => [q[0], floor + up, q[1]];
+    f.pit([c(1.6, w), c(1.6, -w), c(1.6 + l, -w), c(1.6 + l, w)].map((q) => h(q, 0.015)) as [Q, Q, Q, Q], [-o[0], -o[1]], l, w);
+    for (const [p, q] of [[c(1.6, w), c(1.6 + l, w)], [c(1.6 + l, w), c(1.6 + l, -w)], [c(1.6 + l, -w), c(1.6, -w)]]) {
+      g.quad(h(p, 0), h(q, 0), h(q, 1.05), h(p, 1.05));
+      const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      f.paint('#aeb5b7', 0.2).box((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (q[0] - p[0]) / d, (q[1] - p[1]) / d, d / 2, 0.04, floor + 1.05, floor + 1.12);
+    }
+    // Where the handrails of the escalators begin
+    if (w > 1.2) for (const r of [-0.36, 0.36]) { const q = c(1.6, w * r); f.paint('#9aa3a5', 0.15).box(q[0], q[1], o[0], o[1], 0.5, 0.025, floor, floor + 0.88, false); f.paint('#1d2123').box(q[0], q[1], o[0], o[1], 0.55, 0.05, floor + 0.88, floor + 0.95); }
+    // Lamps under the roof, along the way down
+    f.paint('#fffaf0', 1.3); for (const r of [-w * 0.6, w * 0.6]) f.quad(h(c(0.8, r - 0.07), HIGH - 0.03), h(c(0.8, r + 0.07), HIGH - 0.03), h(c(1.6 + l, r + 0.07), HIGH - 0.03), h(c(1.6 + l, r - 0.07), HIGH - 0.03));
   }
   return { floor, top };
 }
@@ -102,7 +112,7 @@ const open: Open = async (city) => {
         } else {
           // A post with the letter of the exit on both sides, in the colour of the line
           const h = ground(p.x, p.y), line = LINE_COLOURS[lineOfCode(text.stations[tile.p_station[p.i]][1][0] ?? '')];
-          f.paint('#4a5258', 0.1).box(p.x, p.y, along[0], along[1], 0.42, 0.1, h - 0.3, h + 3);
+          f.paint('#4a5258', 0.1).box(p.x, p.y, along[0], along[1], 0.42, 0.1, h - 0.05, h + 3);
           f.paint(line, 0.7).box(p.x, p.y, along[0], along[1], 0.44, 0.12, h + 3, h + 3.16);
           for (const k of [1, -1]) {
             const x = p.x + o[0] * 0.115 * k, y = p.y + o[1] * 0.115 * k, r = along.map((v) => v * k) as P;
