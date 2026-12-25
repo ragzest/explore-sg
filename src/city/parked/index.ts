@@ -35,7 +35,8 @@ export function guest(x: number, y: number, heading: number, kind: number, wide:
   return { name: name === 'bike' ? 'parked' : name, x: x + Math.cos(heading) * aside + Math.sin(heading) * along, y: y - Math.sin(heading) * aside + Math.cos(heading) * along, heading: heading + askew, colour: [c.r, c.g, c.b], tone: chance(x, y, 7) };
 }
 
-function paint(spots: (Spot & { way: number; wide: number; long: number })[]) {
+/** The lines around each lot, and the asphalt in it. */
+export function paint(spots: (Spot & { way: number; wide: number; long: number })[]) {
   const P = new Float32Array(spots.length * 12), L = new Float32Array(spots.length * 16), X = new Uint32Array(spots.length * 6);
   spots.forEach((s, i) => {
     const c = Math.cos(s.way), d = Math.sin(s.way), w = s.wide / 2, l = s.long / 2;

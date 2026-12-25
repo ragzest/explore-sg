@@ -27,7 +27,7 @@ CITY = PUBLIC / "city"
 SLACK = .3                     # metres that an outline may be out
 LOW = 3.5                      # a building part that starts above this leaves room below
 CANOPY, SHELTER = 20, 12       # b_style and b_cat of roofs on posts
-CAR, BRIDGE = 1, 16            # e_flags
+CAR, BIKE, FWD, BACK, BRIDGE = 1, 2, 4, 8, 16            # e_flags
 WATER = 5
 CAR_HALF, BUS_HALF = .9, 1.25
 
@@ -77,7 +77,7 @@ def asphalt():
 @cache
 def firm():
     """What covers water at street level: roads, pavements, verges, piers, and the footbridges and low decks of the walkways part."""
-    made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[s["p_kind"] > 0] for at, s in files(OUT / "streets")]
+    made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[~np.isin(s["p_kind"], (0, 5))] for at, s in files(OUT / "streets")]
     s = unpack((CITY / "piers" / "decks.bin").read_bytes())[1]
     made.append(polygons(s["d_xy"].reshape(-1, 2) / 10, s["d_n"], s["d_rings"], np.zeros(2)))
     for at, s in files(CITY / "walkways"):
@@ -200,6 +200,18 @@ def lots():
 
 
 # ---------------------------------------------------------------- checks. Each gives geometries and how bad each one is
+
+@cache
+def stops():
+    """Paving and roof of each bus shelter, as src/travel/stops.ts places them."""
+    place = json.loads((PUBLIC / "bus/shelters.json").read_text())
+    rows = [(r[5:8], place[r[0]]) for r in json.loads((PUBLIC / "bus/bus.json").read_text())["stops"] if place[r[0]][0] > 0]
+    x, y, way = np.array([r for r, _ in rows], float).T
+    ahead, left = np.column_stack([np.sin(way), np.cos(way)]), np.column_stack([-np.cos(way), np.sin(way)])
+    mid = np.column_stack([x, y]) + ahead * np.array([[p[1]] for _, p in rows]) + left * np.array([[p[2]] for _, p in rows])
+    long, deep = np.array([[0, 4.4, 7.8, 11.4][p[0]] + 1.5 for _, p in rows]) / 2, np.array([1.9 if len(p) > 3 else 2.8 for _, p in rows]) / 2
+    return shapely.polygons(np.stack([mid + ahead * (a * long)[:, None] + left * (b * deep)[:, None] for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))], 1))
+
 
 def metres_in(line, polys, half=0.):
     """Metres of each line that run through the polygons, or nearer to them than `half`. A negative one forgives the edge."""
@@ -326,6 +338,37 @@ def streets():
     return line[((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()]
 
 
+@cache
+def riding():
+    """The line that a bicycle keeps to on public roads at street level, 1 m inside the edge: a point about every 5 m. As `NetworkCourse` in src/travel/network.ts does."""
+    out = []
+    for at, s in files(OUT / "nav"):
+        n = s["e_n"].astype(int)
+        xy, room = s["e_xy"].reshape(-1, 2) / 10 + at, s["e_room"] / 10
+        edge = np.repeat(np.arange(len(n)), n)
+        i = np.flatnonzero(edge[1:] == edge[:-1])
+        flags, way = s["e_flags"].astype(int)[edge[i]], xy[i + 1] - xy[i]
+        long = np.hypot(*way.T)
+        use = ((flags & BIKE) > 0) & ((flags & BRIDGE) == 0) & (s["e_level"][edge[i]] == 5) & (s["e_cls"][edge[i]] <= 5) & (long > .5)
+        i, flags, way, long = i[use], flags[use], way[use], long[use]
+        left = np.column_stack([-way[:, 1], way[:, 0]]) / long[:, None]
+        many = np.ceil(long / 5).astype(int)
+        own = np.repeat(np.arange(len(i)), many)
+        step = np.arange(len(own)) - np.repeat(np.cumsum(many) - many, many)
+        for bit, side in ((FWD, 1), (BACK, -1)):
+            on = (flags[own] & bit) > 0
+            k, t = own[on], (step[on] + .5) / many[own[on]]
+            half = room[i[k]] + (room[i[k] + 1] - room[i[k]]) * t
+            out.append(xy[i[k]] + way[k] * t[:, None] + left[k] * (side * np.maximum(half - 1, 0))[:, None])
+    return shapely.points(np.concatenate(out))
+
+
+def uncovered(point, polys):
+    out = np.ones(len(point), bool)
+    out[STRtree(polys).query(point, predicate="intersects")[0]] = False
+    return point[out], np.ones(out.sum())
+
+
 def ground_paths():
     line, flags, *_ = network()
     return line[((flags & BRIDGE) == 0) & ~buried()]
@@ -344,11 +387,13 @@ CHECKS = {
     "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
     "riders-water": ("roads and paths where a rider or driver could get over water, off a deck, or into the stairs or piers of a footbridge, over 3 m", 3, adrift),
+    "riders-road": ("points, one every 5 m, where a bicycle at the edge of the road is off the asphalt", 0, lambda: uncovered(riding(), asphalt())),
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
     "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),
     "buses-walls": ("bus routes where a bus would scrape a building, over .5 m", .5, lambda: (buses(), metres_in(buses(), walls(), BUS_HALF - SLACK))),
     "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), asphalt()))),
+    "stops": ("bus shelters that stand on a road or in a building, over .1 m²", .1, lambda: (stops(), np.maximum(overlap(stops(), asphalt()), overlap(stops(), walls())))),
     "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
     "people-water": ("footpaths over open water without a deck, over 3 m", 3, lambda: (footpaths()[0], metres_wet(footpaths()[0]))),
     "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),

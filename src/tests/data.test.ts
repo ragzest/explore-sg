@@ -108,6 +108,15 @@ describe('terrain', () => {
     expect(sum).toBeCloseTo(area(tri, 2), 0);
     expect(off).toBeLessThan(1e-6);
   });
+  it('hides nothing that lies on the ground', () => {
+    const { position: P, index: X } = land.surface();
+    let above = 0;
+    for (let t = 0; t < X.length; t += 3) {
+      const at = [0, 1, 2].map((k) => X[t + k] * 3), mid = (o: number) => (P[at[0] + o] + P[at[1] + o] + P[at[2] + o]) / 3;
+      above = Math.max(above, mid(1) - land.at(mid(0), -mid(2)));
+    }
+    expect(above).toBeLessThan(0.1); // heights are stored in steps of 10 cm
+  });
   it('stands buildings on the slope with their foundations in the ground', () => {
     const slope = (x: number) => 20 + x;
     const s = { b_xy: Int16Array.from([0, 0, 100, 0, 100, 100, 0, 100]), b_n: [4], b_rings: [1], b_base: [0], b_top: [300], b_cat: [6], b_year: [0], b_levels: [9], b_src: [2] } as never;

@@ -3,17 +3,30 @@
 `pipeline/city/hawkers.py`, drawn by `src/city/hawkers`. The picture with signs, kitchens, dishes and produce is painted by `pipeline/hawkerart.py`.
 
 - **Sources:** NEA's register of hawker centres (place, name, cooked food stalls), NEA's List of Government Markets Hawker Centres (market stalls), and the building outlines of the base map.
-- **Recorded:** where each centre is, its name, its outline, and how many stalls it has. 97 halls of 88 centres. Centres under construction are left out.
+- **Recorded:** where each centre is, its name, its outline, and how many stalls it has. 105 halls of 96 centres. Centres under construction are left out.
 - **Checked:** against food centres and markets named in OpenStreetMap, each within 60 m.
 - **Laid out by rule:** nobody publishes where the stalls are. The hall is split between market and cooked food by what the registered stalls need, with the cooked food nearer the road. Stalls stand back to back in as few islands as hold them all, tables fill the space between, and nothing overlaps. In 15 halls the outline is too small or crooked for the last few stalls, and `hawkers.py` prints which.
+- **Tables in the open** stand in the courtyard of Newton, clear of trees, paths and bins. Their number, places and parasols are made up. Other centres may have some too, but are not drawn with them.
 - **People** at the nearest tables, counters and queues are made up, at most 78 at a time. They are drawn by the part [people](people.md).
 - **Made up:** what each stall sells and its sign (common dishes, no real stall names), which stalls are shut, colours, roof shape, fans, lamps, the people behind the counters and in the queues. The letters on the front are plain, not the centre's real sign.
-- **Upper floor:** where HDB records two storeys, the ground floor is open and the upper one is a closed wall with windows.
+- **Upper floor:** where the map gives a height for two storeys and nothing else is known, the ground floor is open and the upper one is a closed wall with windows.
+- **Centres on several floors:** eight have open upper floors or closed ones by what is published about them. Only the stalls on the ground floor are laid out one by one. Upstairs shows a row of stalls along the edge, which is made up.
+
+  | Centre | From the ground up | Known from |
+  | --- | --- | --- |
+  | Tiong Bahru | market, food | Time Out; its courtyard is on the map |
+  | Geylang Serai | market, food | MyGuide Singapore; Time Out puts the food upstairs too |
+  | Hougang Avenue 1 Block 105 | market, food, 2 car park decks | Time Out, sethlui.com; 4 floors and a car park in HDB's register |
+  | Taman Jurong | market, 2 of food, 2 car park decks | ourneighbourhood.jrtc.org.sg (3 floors of stalls, 2 of parking); which car park is where is a guess, and so is the height |
+  | Amoy Street | food, food | Wikipedia, stall numbers #01 and #02; the height is a guess |
+  | Berseh | food, food | stall numbers #01 and #02 |
+  | Golden Mile | food, 2 closed floors with the army market | Roots, johorkaki; half of the stalls are in the basement, a guess |
+  | Tekka | market and food, closed floor with shops | Wikipedia; 2 floors in HDB's register |
 - **On a slope** the floor follows the land and the roof stays level.
 
 ## How it runs
 
-- All roofs are one mesh that is always there. Within 300 m the inside of a hall is drawn and the dark core that stands for it folds away; within 90 m come stools, crockery, glass cases, fans and lamps.
+- All roofs are one mesh that is always there. Within 300 m the inside of a hall is drawn and the dark core that stands for it folds away; within 90 m come stools, crockery, glass cases, fans and lamps, for whatever is less than 18 m from the edge.
 - One material, which petrol stations use as well, and one picture. At most 60,000 triangles for the largest hall, and usually half of that.
 - `src/tests/hawkers.test.ts` holds those limits and checks that everything stands inside its hall.
 - People at the stalls are `guests` of the people part.
@@ -21,6 +34,6 @@
 
 ## Gaps
 
-- 25 centres are inside larger buildings or on upper floors, such as Tekka, Chinatown Complex, Albert Centre and Tiong Bahru. They keep the painted front of the base map.
-- Newton's tables in the open courtyard are missing.
+- 27 centres are inside larger buildings, or nothing was found that says which floor they are on, such as Chinatown Complex (food upstairs, shops on the ground), Albert Centre and Holland Village. They keep the painted front of the base map.
+- Upper floors have no stairs outside, no diners and no parked cars.
 - Riders cannot go in: the mapped outline still counts as solid.

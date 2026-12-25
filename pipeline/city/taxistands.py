@@ -1,10 +1,11 @@
-"""Taxi stops and stands. Usage, after pipeline/nav.py: python pipeline/city/taxistands.py"""
+"""Taxi stops and stands. Usage, after pipeline/nav.py and pipeline/streets.py: python pipeline/city/taxistands.py"""
 import json
 
 import numpy as np
 
 from common import data_gov, open_data, publish, scene
 from nearroads import Roads
+from space import Space
 
 DATASET = "d_fa1896e73ded89dd513788d501d45033"
 # Where the Overture places layer has them, which does not come from LTA
@@ -17,10 +18,14 @@ def main():
     xy = scene(*np.array([f["geometry"]["coordinates"][:2] for f in json.loads(path.read_text())["features"]]).T)
     roads = Roads()
     way = [roads.beside(p) for p in xy]
+    # LTA's points are the stop, often on the road or under the building behind it. The sign stands at the nearest free place
+    free, ok = Space().clear(xy, 25)
+    print("moved", int((np.hypot(*(free - xy).T) > 0).sum()), "by at most", round(np.hypot(*(free - xy).T).max(), 1), "m, no room for", int((~ok).sum()))
+    xy, way = free[ok], [w for w, k in zip(way, ok) if k]
     publish(
         "taxistands", "Taxi stands", xy, heading=np.array([0 if w is None else np.arctan2(*-w) for w in way]) % (2 * np.pi),
         sources=[open_data("LTA Taxi Stop", "Land Transport Authority", DATASET, date)],
-        measured="where each taxi stand and taxi stop is",
+        measured="where each taxi stand and taxi stop is. Where that is on the asphalt or in a building, the sign stands up to 25 m aside",
         estimated="the look of the sign and the way it faces",
         checks=[dict(name=n, lat=lat, lon=lon, within=60, url=f"https://www.openstreetmap.org/#map=18/{lat}/{lon}") for n, lat, lon in PLACES])
 

@@ -92,6 +92,6 @@ describe('beside the road', () => {
   });
   it('names real streets on its name plates', () => { expect(r.names).toEqual(expect.arrayContaining(['Orchard Road', 'Bencoolen Street', 'Fort Canning Road'])); });
   it('never shows green both ways', () => {
-    for (let t = 0; t < 200; t++) for (const g of [0, 5, 91]) expect(signal(t, g, 0) !== RED && signal(t, g, 1) !== RED).toBe(false);
+    for (let t = 0; t < 200; t++) for (const g of [0, 5, 91]) for (const phases of [[0, 1], [2, 3, 4]]) expect(phases.filter((p) => signal(t, g, p) !== RED).length).toBeLessThan(2);
   });
 });
