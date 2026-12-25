@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseContainer } from '../data/container';
 import type { Index } from '../data/schema';
 import { pointInRing, polygons } from '../engine/geometry';
+import { skyAt } from '../engine/hours';
 import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, nearest } from '../travel/network';
@@ -65,6 +66,20 @@ describe('riding and driving', () => {
     for (let i = 0; i < 1200; i++) { hits += step(c, { throttle: 1, brake: 0, steer: 0 }, car.body, course, 0.033).hit > 0.02 ? 1 : 0; far += c.speed * 0.033; }
     expect(far).toBeGreaterThan(250);
     expect(hits).toBeLessThan(60);
+  });
+});
+
+describe('time of day', () => {
+  it('moves smoothly from night to day and back', () => {
+    let last = skyAt(0);
+    expect(last.night).toBeCloseTo(1); expect(skyAt(13).night).toBeCloseTo(0);
+    for (let h = 0.05; h <= 24; h += 0.05) {
+      const s = skyAt(h);
+      expect(Math.abs(s.night - last.night)).toBeLessThan(0.12);
+      expect(Math.abs(s.sunPower - last.sunPower)).toBeLessThan(1);
+      if (s.dir.distanceTo(last.dir) > 0.3) expect(Math.min(s.sunPower, last.sunPower)).toBeLessThan(0.25);
+      last = s;
+    }
   });
 });
 

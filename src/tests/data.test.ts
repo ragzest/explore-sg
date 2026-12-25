@@ -5,8 +5,9 @@ import { parseContainer } from '../data/container';
 import type { BuildingMeta, Index, SearchEntry } from '../data/schema';
 import { SearchIndex, normalise } from '../data/search';
 import { toLatLon } from '../data/svy21';
-import { blockNumbers, dense, extrude, ground, packedLines, ribbons } from '../engine/geometry';
 import { Decks } from '../engine/decks';
+import { dense, ground, packedLines, ribbons } from '../engine/geometry';
+import { blockNumbers, extrude, runs } from '../engine/solids';
 import { Terrain } from '../engine/terrain';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
@@ -55,6 +56,19 @@ describe('geometry', () => {
       const out = [(a[0] + b[0] + c[0]) / 3 - 5, (a[1] + b[1] + c[1]) / 3 - 15, (a[2] + b[2] + c[2]) / 3 + 5];
       expect(n[0] * out[0] + n[1] * out[1] + n[2] * out[2]).toBeGreaterThan(0);
     }
+  });
+  it('opens the void deck under HDB flats and keeps shops closed', () => {
+    const block = (g: number) => extrude({ b_xy: Int16Array.from([0, 0, 600, 0, 600, 110, 0, 110]), b_n: [4], b_rings: [1], b_base: [0], b_top: [400], b_cat: [1], b_year: [80], b_levels: [13], b_src: [0], b_style: [2], b_ground: [g] } as never, 0.1, true);
+    // A walker's eye height, halfway along the front: is there a wall face spanning it?
+    const wall = (g: ReturnType<typeof block>) => { for (let t = 0; t < g.index.length; t += 3) { const v = [0, 1, 2].map((k) => g.index[t + k] * 3), xs = v.map((i) => g.position[i]), ys = v.map((i) => g.position[i + 1]), zs = v.map((i) => g.position[i + 2]); if (zs.every((z) => Math.abs(z) < 0.01) && Math.min(...xs) < 1 && Math.max(...xs) > 59 && Math.min(...ys) < 1.6) return true; } return false; };
+    expect(wall(block(0))).toBe(false);
+    expect(wall(block(1))).toBe(true);
+  });
+  it('measures walls from corner to corner, so windows never wrap one', () => {
+    const r = runs([0, 0, 10, 0, 20, 0.5, 20, 10, 0, 10], 0, 5);
+    expect(r.span[0]).toBeCloseTo(20.01, 1);
+    expect(r.u[1]).toBeCloseTo(10, 5);
+    expect(r.u[2]).toBe(0);
   });
   it('builds a ribbon with two vertices per point', () => {
     const r = ribbons([{ xy: [0, 0, 10, 0, 10, 10], cls: 2, half: 3 }]);

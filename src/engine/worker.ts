@@ -3,7 +3,8 @@ import { loadContainer } from '../data/container';
 import type { BuildingMeta, Sections } from '../data/schema';
 import { Decks } from './decks';
 import { FOLLOW, Terrain } from './terrain';
-import { blockNumbers, chunks, extrude, ground, packedLines, polygons, ribbons, type Line } from './geometry';
+import { chunks, ground, packedLines, polygons, ribbons, type Line } from './geometry';
+import { blockNumbers, extrude } from './solids';
 
 export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; tileSize: number; tiles: [number, number][] } | { type: 'tile'; url: string; x: number; y: number });
 
@@ -45,7 +46,7 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
 
 function splitByTile(s: Sections, n: number): Sections[] {
   const xy: number[][] = [], cnt: number[][] = [], rings: number[][] = [], attr: Record<string, number[]>[] = [];
-  const keys = ['b_base', 'b_top', 'b_cat', 'b_year', 'b_levels', 'b_src'];
+  const keys = ['b_base', 'b_top', 'b_cat', 'b_year', 'b_levels', 'b_src', 'b_style', 'b_ground', 'b_roof', 'b_wall', 'b_roofc'];
   for (let t = 0; t < n; t++) { xy.push([]); cnt.push([]); rings.push([]); attr.push(Object.fromEntries(keys.map((k) => [k, []]))); }
   let c = 0, r = 0;
   for (let i = 0; i < s.b_rings.length; i++) {
