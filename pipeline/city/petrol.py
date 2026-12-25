@@ -12,6 +12,7 @@ from shapely.geometry import LineString, Point, box
 
 from common import publish
 from mapped import HALF_WIDTH, OPEN, OSM, PLACES, drawn, layer, roads, title
+from space import Space
 
 BRANDS = ["Shell", "Esso", "Caltex", "SPC", "Sinopec", "Cnergy"]
 WORD = re.compile(r"\b(shell|esso|exxonmobil|mobil|caltex|spc|singapore petroleum|sinopec|cnergy)\b", re.I)
@@ -104,7 +105,7 @@ def main():
     lines, tree = roads()
     sites, xy, heading, kind, replaces = [], [], [], [], []
     cols = {k: [] for k in ("c_xy", "c_n", "u_xy", "u_n", "f_xy", "f_n", "g_xy", "g_dir", "h_xy", "h_dir")}
-    signed = []
+    signed, space = [], Space()
     for canopy, brand, _, _ in found:
         if canopy.geom_type != "Polygon":
             canopy = max(canopy.geoms, key=lambda g: g.area)
@@ -130,7 +131,7 @@ def main():
                 at = mid - face * back
                 r = box(-6.5, -3, 6.5, 3)
                 r = affinity.translate(affinity.rotate(r, np.degrees(np.arctan2(side[1], side[0])), origin=(0, 0)), *at)
-                if canopy.buffer(.5).contains(r):
+                if canopy.buffer(.5).contains(r) and not space.road(shapely.get_coordinates(r.segmentize(3)), .3).any():
                     shop = at
                     busy = shapely.union(busy, r.buffer(3.4))
                     break
@@ -143,7 +144,11 @@ def main():
                 island = LineString([at - side * 2.1, at + side * 2.1])
                 if inside.contains(island) and not busy.intersects(island):
                     pumps.append(at)
-        if not pumps and inside.contains(Point(mid)):
+        # Lanes run through many stations, and no pump may stand in one
+        if pumps:
+            ends = np.array([[at - side * 2.1, at, at + side * 2.1] for at in pumps])
+            pumps = [at for at, bad in zip(pumps, space.road(ends.reshape(-1, 2), .6).reshape(-1, 3).any(1)) if not bad]
+        if not pumps and not space.road([mid - side * 2.1, mid, mid + side * 2.1], .6).any() and inside.contains(Point(mid)):
             pumps.append(mid)
         court = canopy.buffer(5, join_style="mitre").difference(carriageway)
         court = court.difference(shapely.union_all([o.buffer(.05) for o in others]))
@@ -159,7 +164,7 @@ def main():
                 q = road["shape"].interpolate(road["shape"].project(p))
                 v = np.array(p.coords[0]) - np.array(q.coords[0])
                 at = np.array(q.coords[0]) + v / (np.hypot(*v) or 1) * (HALF_WIDTH[road["class"]] + 3.2)
-                if not drawn(Point(at).buffer(1.2)) and not carriageway.buffer(1).contains(Point(at)) and np.hypot(*(at - mid)) < 80:
+                if not drawn(Point(at).buffer(1.2)) and not carriageway.buffer(1).contains(Point(at)) and np.hypot(*(at - mid)) < 80 and not space.road(at, .9)[0]:
                     sign = at
                     break
             signed.append((mid, brand))

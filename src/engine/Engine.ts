@@ -32,8 +32,10 @@ import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, OverviewData, StreetTile, TileData } from './worker';
 
 /** Colour of a street lit by lamps, on what they do not shine at directly. */
-const LAMPS = new THREE.Color('#a8957c');
-const SHADE = new THREE.Color('#e4ecfa');
+const LAMPS = new THREE.Color('#938d8b');
+const SHADE = new THREE.Color('#edeef0');
+// Clouds over a city at night glow a dim, slightly warm grey
+const MOON = new THREE.Color('#c3c2c4');
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
@@ -842,8 +844,11 @@ export class Engine {
     const street = U.uStreet.value * (1 - this.sky.night) ** 2;
     // After dark, streets are lit from all sides by lamps and windows, so the shade there is grey rather than navy
     const lit = U.uStreet.value * this.sky.night;
+    // Up on the realistic map the night stays blue
+    const near = lit * (trip ? 1 : 1 - THREE.MathUtils.smoothstep(dist, 500, 1500));
     this.sun.intensity = this.sky.sunPower * (1 + street); this.hemi.intensity = this.sky.ambient * (1 - 0.48 * street + 0.5 * lit);
-    this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit).lerp(SHADE, 0.6 * street);
+    this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
+    this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(this.sky.sun).lerp(MOON, 0.9 * near);
     this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Index, SearchEntry } from './data/schema';
 import { SearchIndex, type Hit } from './data/search';
+import { entering, get, heading, outdated, renew } from './data/version';
 import { Engine, HOME, type Layer, type Status } from './engine/Engine';
 import { sunHeight } from './engine/hours';
 import type { DataKind, Mode, Time } from './engine/palette';
@@ -57,7 +58,7 @@ export default function App() {
   useEffect(() => {
     let dead = false;
     (async () => {
-      const json = async (f: string) => { const res = await fetch(DATA + f); if (!res.ok) throw new Error(`${f}: HTTP ${res.status}`); return res.json(); };
+      const json = async (f: string) => { const res = await get(DATA + f); if (!res.ok) throw new Error(`${f}: HTTP ${res.status}`); return res.json(); };
       // The list of stations is newer than the one inside index.json, which changes only with the tiles
       const [index, stations] = await Promise.all([json('index.json'), json('stations.json')]), ix: Index = { ...index, stations };
       if (dead || !canvas.current || !labels.current) return;
@@ -80,7 +81,11 @@ export default function App() {
         e.flyTo({ x: h[0], y: h[1], dist: h[2], polar: h[3], azimuth: h[4] }, true);
         if (h.length === 7) void e.selectBuilding(h[5], h[6]);
       }
-    })().catch((err) => { console.error(err); if (!dead) setError(String(err?.message ?? err)); });
+    })().catch(async (err) => {
+      console.error(err);
+      if (dead) return;
+      if (await outdated()) renew(); else setError(String(err?.message ?? err));
+    });
     return () => { dead = true; engine.current?.dispose(); engine.current = null; };
   }, [goLabel]);
 
@@ -99,7 +104,30 @@ export default function App() {
     addEventListener('explore-sg:title', open);
     return () => removeEventListener('explore-sg:title', open);
   }, []);
-  const gone = useCallback(() => setLanding(false), []);
+
+  // The site may be updated while this page is open, and then nothing more can be loaded into it
+  const landingRef = useRef(landing);
+  landingRef.current = landing;
+  useEffect(() => {
+    let old = 0, asked = 0;
+    const look = async () => {
+      if (document.hidden || performance.now() - asked < 20000) return;
+      asked = performance.now();
+      const what = await outdated(), t = engine.current?.travel;
+      // Unnoticed behind the title screen. New code alone never interrupts anybody
+      if (what && landingRef.current && !t?.active) renew();
+      else if (what === 'files') { old = performance.now(); t?.say('The city has been updated. The new version loads when you stop'); }
+    };
+    const every = setInterval(() => {
+      const t = engine.current?.travel;
+      if (!old) { if (performance.now() - asked > 60000) void look(); return; }
+      // A trip goes on where it is, once it stops or after two minutes, before the streets run out
+      if (!t?.active || t.pose.speed < 0.3 || performance.now() - old > 120000) { heading(t?.active || location.hash ? null : 'map'); renew(); }
+    }, 2000);
+    document.addEventListener('visibilitychange', look); addEventListener('focus', look);
+    return () => { clearInterval(every); document.removeEventListener('visibilitychange', look); removeEventListener('focus', look); };
+  }, []);
+  const gone = useCallback(() => { heading(null); setLanding(false); }, []);
 
   // Keep a shareable address of the current view
   useEffect(() => {
@@ -138,6 +166,8 @@ export default function App() {
   const enter = (to: Way) => {
     const e = engine.current;
     if (!e) return;
+    // The page may have been open since before an update. The red dot still covers the screen when this answers
+    void outdated().then((old) => { if (old === 'files') renew(); });
     clearTimeout(resting.current);
     e.rest(false);
     // The city opens in daylight unless they chose a sky themselves
@@ -221,6 +251,6 @@ export default function App() {
       {about && index && <About index={index} parts={engine.current?.city?.list.map((l) => l.m) ?? []} close={() => setAbout(false)} />}
       {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
     </main>
-    {landing && <Landing ready={ready} failed={!!error} time={sky} setTime={(t) => { picked.current = true; setSky(t); }} onEnter={enter} onGone={gone} />}
+    {landing && <Landing going={entering} ready={ready} failed={!!error} time={sky} setTime={(t) => { picked.current = true; setSky(t); }} onEnter={enter} onGone={gone} />}
   </>);
 }

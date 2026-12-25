@@ -88,7 +88,34 @@ const ride = async (hash) => {
   console.log(`${hash}: ${got.frames} frames, script ${got.script.toFixed(0)} ms in the third longest step (${got.slowest}), ${got.waited} shaders waited for, ${got.shadows.toFixed(1)} shadow redraws a second, ${got.calls} calls, ${got.triangles.toFixed(2)} M triangles; around a rider who stands ${Math.round(got.live.standing.people * 100)}% of people and ${Math.round(got.live.standing.traffic * 100)}% of traffic move, in the menu ${Math.round(got.live.menu.people * 100)}% and ${Math.round(got.live.menu.traffic * 100)}%${over.length ? `\n  TOO MUCH: ${over.join('; ')}` : ''}`);
   return over.length;
 };
-let bad = 0;
+/**
+ * Somebody opens the site for the first time and clicks at once. With `update`, a new version replaces the one they opened
+ * before they click, so that its files are gone: the page has to load the new one by itself.
+ */
+const visit = async (update) => {
+  const context = await browser.newContext({ viewport: { width: 320, height: 180 } }), page = await context.newPage(), url = `http://127.0.0.1:${port}/`, errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  // Only whether the ride starts counts here, and drawing without a graphics card takes minutes on a slow machine
+  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => {}; });
+  let gone = false, loads = 0;
+  await page.route(url, async (r) => {
+    const live = await r.fetch(), first = update && r.request().isNavigationRequest() && !loads++;
+    await r.fulfill({ response: live, body: first ? (await live.text()).replace(/(name="files" content=")/, '$1old-') : await live.text() });
+    if (!first) gone = false;
+  });
+  await page.route(/\/(data|city)-/, (r) => (gone ? r.fulfill({ status: 404, body: 'gone' }) : r.continue()));
+  await page.goto(url);
+  if (update) { await page.waitForSelector('main.ready', { timeout: 120000, state: 'attached' }); gone = true; }
+  await page.click('.landing .start');
+  const from = Date.now();
+  // Riding, with the title screen out of the way
+  const riding = await page.waitForFunction(() => location.hash.startsWith('#go=bicycle') && document.querySelector('main.trip') && !document.querySelector('.landing'), null, { timeout: 120000 }).then(() => true, () => false);
+  const name = update ? 'Start after an update' : 'Start on a first visit', ok = riding && !errors.length && (!update || loads > 1);
+  console.log(`${name}: ${riding ? `riding after ${((Date.now() - from) / 1000).toFixed(0)} s` : 'NEVER STARTED'}${update ? `, page loaded ${loads} times` : ''}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
+  await page.unrouteAll({ behavior: 'ignoreErrors' }); await context.close();
+  return ok ? 0 : 1;
+};
+let bad = (await visit(false)) + (await visit(true));
 for (const hash of rides) bad += await ride(hash);
 await browser.close(); await server.close();
 process.exit(bad ? 1 : 0);

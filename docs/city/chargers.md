@@ -9,3 +9,4 @@
 - **Checked:** five mapped sites against the listings, within 300 m. That is a loose check: the two sources seldom hold the same site.
 - **Made up:** two chargers per site, their look, the sign and the way they face.
 - **Gaps:** most chargers in Singapore are run by operators that neither source lists.
+- Sites on the drawn asphalt move to the nearest free spot: up to 5 m for a mapped one, 15 m for a listed one. 3 of 149 find none and are left out.

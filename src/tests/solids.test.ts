@@ -145,6 +145,24 @@ describe('solid things on a guided trip', () => {
     undo.pop()!();
     expect(trip(car, [], { ...box(1.7, 80), id: 1, kind: 'car', speed: 0 }, 20).s).toBeGreaterThan(120);
   });
+  it('stays beside what it goes round until there is room to come back', () => {
+    // The parked car drives off while it is being passed
+    const other: Mover = { ...box(-1.2, 60), id: 1, kind: 'car', speed: 0, settles: true };
+    const r = trip(car, [], other, 90, (t) => { if (t > 42 && other.speed < 2) other.speed += 0.02; });
+    expect(r.deep).toBeLessThan(0.1); expect(r.s).toBeGreaterThan(100);
+  });
+  it('obeys the traffic about who goes first, and tells it where it goes', () => {
+    const path = new Path({ id: 'a', name: 'a', points: [0, 0, 0, 300], speed: 10 } as never, car), ahead = new Ahead();
+    solids.movers.length = 0;
+    expect(ahead.look(path, 20, 8, car, 0, 0.02, 30, 4)).toBe(Infinity);
+    const { plan } = ahead;
+    expect(plan.held).toBe(30); expect(plan.way[1]).toBeCloseTo(20 + car.length / 2, 1); expect(plan.way[3]).toBeCloseTo(1); expect(plan.way[4]).toBe(4);
+    plan.gap = 0.1; plan.lead = 0;
+    expect(ahead.look(path, 20, 8, car, 0, 0.02)).toBe(0);
+    // Somebody faster who comes in just ahead: ease off, no emergency stop
+    plan.gap = 0.1; plan.lead = 9;
+    expect(ahead.look(path, 20, 8, car, 0, 0.02)).toBeCloseTo(7.95);
+  });
   it('is never stuck for good', () => {
     expect(trip(car, [box(0, 80, 30, 3)], undefined, 120).s).toBeGreaterThan(200);
   });

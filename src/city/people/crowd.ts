@@ -227,10 +227,10 @@ export class Crowd {
       if (!w.moved || w.still) continue;
       this.around(w, w.e); if (w.next) this.around(w, w.next);
       if (w.e.kind === K.PATH) {
-        // Out of a bicycle that stands on the footpath, by the shortest way. The step aside comes from step()
-        for (const c of this.bikes) {
+        // Out of a bicycle that stands on the footpath, or a bus where the path runs on the road, by the shortest way. The step aside comes from step()
+        for (const c of cars) {
           const dx = w.x - c.x, dy = w.y - c.y;
-          if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 3 || Math.abs(dy) > 3) continue;
+          if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
           const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, a = c.l / 2 + BODY - Math.abs(f), b = c.w / 2 + BODY - Math.abs(side);
           if (a <= 0 || b <= 0) continue;
           const go = Math.min(a, b, 0.12), u = a < b ? (f < 0 ? -go : go) : 0, v = a < b ? 0 : side < 0 ? -go : go;

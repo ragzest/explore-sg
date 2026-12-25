@@ -74,7 +74,9 @@ export interface Course {
   /** Is there a roof over the road here, as in a tunnel? */
   covered?(x: number, y: number): boolean;
   /** Metres to the stop line of a traffic light ahead that is not green. */
-  light?(at: Pose, speed: number, body: Body): number | null;
+  light?(at: Pose, speed: number, body: Body, /** Whatever its colour, and however late. */ any?: boolean, /** The middle of the road of a guided trip so many metres on. */ route?: (ahead: number) => Pose): number | null;
+  /** How minor the road is that the craft is on. The higher gives way to the lower. */
+  rank?(): number;
   /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
   track?(at: Pose, level?: number): boolean;
   /** Turn round where a U-turn does not fit. */

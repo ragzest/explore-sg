@@ -9,3 +9,5 @@
   - Undergrowth in mapped forest within 11 m of a road or path.
   - Tree pits: a square of soil under every tree that stands on paved ground near a road, on a pavement or on a square.
 - **Gaps:** plants under tall trees cannot be seen from above. Lawns that nobody mapped still count as paved ground, so some trees there get a pit.
+
+Low plants only stand where the app paints something they can grow in: parks, lawns, forest, verges, estate ground, and plain land that the satellites of the `cover` part saw green. Bare paving, plazas and built-up plots have none, also where the canopy map shows something low, which may be a parasol or a planter.
