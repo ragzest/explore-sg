@@ -3,7 +3,7 @@
 Usage: python pipeline/footing.py, after nav.py, decks.py, streets.py, and city/walkways.py and city/piers.py.
 
 Reads only files that the app loads, and changes public/data/nav in place: the clear width of each road and path (e_half) ends
-where the ground or the deck ends, stretches that lie on open water are closed, paths that run along the edge of a canal are moved onto its bank, roads in a tunnel end at its walls, and paths over a bridge get its height.
+where the ground or the deck ends, or the asphalt of a street does, stretches that lie on open water are closed, paths that run along the edge of a canal are moved onto its bank, roads in a tunnel end at its walls, and paths over a bridge get its height.
 Paths that run into the stairs, ramps, piers or lifts of a footbridge bend round them, or end there.
 Two sections are added, with a tenth of a metre for every point of e_xy: e_room, the clear width to each side, and e_up, the height.
 The number and order of the roads stay as they are, so what is made from them stays valid. Running it twice changes nothing more.
@@ -15,6 +15,7 @@ from functools import cache
 
 import numpy as np
 import shapely
+from PIL import Image, ImageDraw
 from shapely.strtree import STRtree
 
 from config import OUT, TILE_M
@@ -31,6 +32,11 @@ STAIRS = 2                     # bit of p_kind in city/walkways.py
 STEP_UP, HEAD = .5, 2.3        # metres. Whatever is between these heights above the wheels stops a rider, and stairs do from the first step. Low decks lie .4 above the water
 POSTS = {16: .5, 32: 1.4}      # half the size of a pier and a lift tower, by the bit of p_kind in city/walkways.py
 WALL_GAP = .3                  # metres that a vehicle keeps from the wall of a tunnel
+CELL = .25                     # metres of a square in the map of the asphalt
+KERB = .1                      # metres that a wheel keeps from the kerb
+TAPER = .25                    # how fast the clear width of a street may change, so that nobody swerves for a bay or a kerb that steps out
+ROOMY, LEAN = 1.8, .2          # metres of asphalt that a street needs on each side of its line, and how fast the line moves over to get them
+LOOSE = .3                     # metres that the clear width of a street may differ from the kerb, to save points
 WALL = -9                      # where a path that was moved would run into a building
 
 
@@ -226,6 +232,85 @@ def clear_part(points):
     return np.minimum(out, half)
 
 
+@cache
+def rings(key):
+    """The asphalt of a tile as drawn: (size, outer ring and holes) of each piece."""
+    f = OUT / "streets" / f"{key[0]}_{key[1]}.bin"
+    if not f.exists():
+        return []
+    s = unpack(f.read_bytes())[1]
+    parts = np.split(s["a_xy"].reshape(-1, 2) / 40 + (np.array(key) + .5) * TILE_M, np.cumsum(s["a_n"].astype(int))[:-1])
+    last = np.cumsum(s["a_rings"].astype(int))
+    return [(np.ptp(parts[a], axis=0).prod(), parts[a:b]) for a, b in zip(np.r_[0, last], last)]
+
+
+def kerbed_part(job):
+    """Metres of asphalt to the left and right of points in one tile, up to `half`. nan where the point itself is not on asphalt."""
+    key, xy, way, half = job
+    rim = half.max() + 1
+    origin, size = np.array(key) * TILE_M - rim, int((TILE_M + 2 * rim) / CELL)
+    img = Image.new("L", (size, size))
+    pen = ImageDraw.Draw(img)
+    near = [r for i in (-1, 0, 1) for j in (-1, 0, 1) for r in rings((key[0] + i, key[1] + j))]
+    for _, piece in sorted(near, key=lambda r: -r[0]):
+        for k, ring in enumerate(piece):
+            q = (ring - origin) / CELL
+            if len(q) > 2 and (q.max(0) > 0).all() and (q.min(0) < size).all():
+                pen.polygon([tuple(v) for v in q], fill=0 if k else 1)
+    road = np.asarray(img)
+    side, out = np.column_stack([-way[:, 1], way[:, 0]]), np.full((len(xy), 2), np.nan)
+    for k, sign in enumerate((1, -1)):
+        going = np.arange(len(xy))
+        for d in np.arange(0, half.max() + KERB + CELL, CELL):
+            c = np.clip(((xy[going] + side[going] * d * sign - origin) / CELL).astype(int), 0, size - 1)
+            going = going[road[c[:, 1], c[:, 0]] > 0]
+            out[going, k] = d
+            going = going[d < half[going] + KERB]
+            if not len(going):
+                break
+    return np.minimum(out - KERB, half[:, None])
+
+
+def kerbs_beside(xy, way, half):
+    """The same for streets all over the island."""
+    tile = np.floor(xy / TILE_M).astype(int)
+    order = np.lexsort(tile.T)
+    parts = [i for i in np.split(order, np.flatnonzero((np.diff(tile[order], axis=0) != 0).any(1)) + 1) if len(i)]
+    out = np.empty((len(xy), 2))
+    with multiprocessing.get_context("fork").Pool(4) as pool:
+        for i, room in zip(parts, pool.imap(kerbed_part, [(tuple(tile[i[0]].tolist()), xy[i], way[i], half[i]) for i in parts])):
+            out[i] = room
+    return out
+
+
+def centred(line, half):
+    """Streets whose line runs along one kerb, moved over until a car fits on both sides of it. Their ends stay, because other streets meet them there."""
+    of, s, xy, way = sampled(line)
+    room = kerbs_beside(xy, way, half[of])
+    less, more = np.nanmin(room, 1, initial=np.inf), np.nanmax(room, 1, initial=-np.inf)
+    want = np.where(np.isfinite(less) & (less < ROOMY), np.minimum(ROOMY - less, (more - less) / 2), 0) * np.where(room[:, 0] > room[:, 1], 1, -1)
+    out, first = line.copy(), np.searchsorted(of, np.arange(len(line) + 1))
+    for k in np.unique(of[np.abs(want) > .2]):
+        i = slice(first[k], first[k + 1])
+        rest = LEAN * np.minimum(s[i], s[i][-1] - s[i])
+        go = np.clip(eased(s[i], want[i], LEAN), -rest, rest)
+        if np.abs(go).max() > .2:
+            out[k] = shapely.simplify(shapely.linestrings(xy[i] + np.column_stack([-way[i, 1], way[i, 0]]) * go[:, None]), .05)
+    return out
+
+
+def kerbed(e, s, xy, way, half):
+    """Metres of asphalt to each side of streets, without sudden steps. `half` where a street has no asphalt under its middle."""
+    out = kerbs_beside(xy, way, half).min(1)
+    out = np.maximum(np.where(np.isnan(out), half, out), 0)
+    for step in range(1, 9):           # 2 m each
+        for a, b in ((slice(step, None), slice(None, -step)), (slice(None, -step), slice(step, None))):
+            same = e[a] == e[b]
+            limit = np.where(same, out[b] + TAPER * np.abs(s[a] - s[b]), np.inf)
+            out[a] = np.minimum(out[a], limit)
+    return out
+
+
 def watched(line, flags):
     """Roads on bridges, in tunnels, near water and near the stairs and piers of footbridges. All others have ground on both sides."""
     over = (flags & BRIDGE) > 0
@@ -259,13 +344,13 @@ def aside(xy, way, up):
     return np.where(np.isfinite(cost.min(1)), o[2:-2][best], np.nan)
 
 
-def eased(s, o):
+def eased(s, o, slope=SLOPE):
     """Sideways shifts along one path, spread so that it bends and does not jump."""
     know = np.flatnonzero(np.isfinite(o))
     if not len(know):
         return np.zeros(len(o))
     o = np.interp(s, s[know], o[know])
-    gap = np.abs(s[:, None] - s[None, :]) * SLOPE
+    gap = np.abs(s[:, None] - s[None, :]) * slope
     right, left = (np.maximum(np.maximum(sign * o, 0)[None, :] - gap, 0).max(1) for sign in (1, -1))
     return right - left
 
@@ -441,14 +526,23 @@ def main():
     np.maximum.at(moved, of, far)
     here = np.where(moved > .05, shapely.linestrings(xy, indices=of), line[pick])
     line[pick] = here
+    # And from here on also the streets that have kerbs, and nothing else beside them
+    paved = (cls < 6) & (level == 0) & ((flags & BRIDGE) == 0) & ((flags & RIDE) > 0)
+    streets = np.setdiff1d(np.flatnonzero(paved), pick)
+    count, pick, moved = len(pick), np.r_[pick, streets], np.r_[moved, np.zeros(len(streets))]
+    line[streets] = centred(line[streets], half[streets])
+    here = line[pick]
     of, s, xy, way = sampled(here)
     e, moved = pick[of], moved > .05
     up = look()
-    room = clear(xy, way, up, half[e])
+    room, first = half[e], of < count
+    room[first] = clear(xy[first], way[first], up[first], room[first])
     i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
     room[i[moved[of[i]]]] = WALL
     room[barred(xy, up)] = WALL
     room = tunnel(room)
+    i = np.flatnonzero(paved[e] & (room > 0) & np.isnan(walled(xy, way, level[e], path[e])))
+    room[i] = np.minimum(room[i], kerbed(e[i], s[i], xy[i], way[i], half[e[i]]))
     stats["left_km"] = round(2 * ((room < 0) & path[e]).sum() / 1000, 1)
 
     # Between two points the width is never more than at either of them
@@ -480,7 +574,7 @@ def main():
         t = np.unique(np.r_[d, at].round(3))
         t = t[(t >= d[i] - .001) & (t <= d[j - 1] + .001)]
         v = np.column_stack([np.interp(t, x, y) for x, y in ((at, own[:, 0]), (at, own[:, 1]), (d, np.maximum(safe[a:b], 0)), (d, high))])
-        done[k] = v[thinned(v, np.isin(t, at.round(3)) & ~path[k])]
+        done[k] = v[thinned(v / [1, 1, LOOSE / .1 if of[a] >= count else 1, 1], np.isin(t, at.round(3)) & ~path[k])]
     stats["changed"] = len(done)
 
     k = 0
