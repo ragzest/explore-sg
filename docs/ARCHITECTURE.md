@@ -54,6 +54,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **The bus follows records, not the user.** `busroute.ts` turns an LTA service into a guided `Route`: the middle of each road from `public/bus`, moved into the left lane and towards the kerb at stops. `TravelMode.begin` boards the nearest service at once, and `BusPanel.tsx` is the picker. A route that crosses bridges carries its mapped level at each point, so `Path.surface` can find the right deck. `stops.ts` draws the shelters for every mode. "Drive it yourself" hands the bus to `NetworkCourse`, like a car.
 
+`rider.ts` seats one person on the bicycle and the scooter: `pose.ts` bends the body so that hands and feet stay on grips, pedals, deck and road, and `gear.ts` adds the helmet and backpack. The body comes from `public/city/people/rider.bin`, made by `pipeline/cast.py` from MakeHuman's body, clothes and hair (CC0, MakeHuman project). It is an invented person. Pass the still parts of a vehicle through `fuse()` in `parts.ts`, which joins them into a few draw calls.
+
 **To add a mode:** write `src/travel/modes/<id>.ts`, add it to the array in `modes/index.ts`, and add an icon. The switcher, cameras, readout, sound button and route list need no changes.
 
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
