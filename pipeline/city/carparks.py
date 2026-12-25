@@ -12,6 +12,7 @@ from shapely import STRtree
 
 from common import RAW, TILE_M, data_gov, open_data, publish, scene
 from config import OVERTURE_RELEASE
+from space import Space
 
 KERBS, BLOCKS, REGISTER = "d_7e8ecc485c30c0f22eb323f02b9075f1", "d_16b157c52ed637edd6ba1232e026258d", "d_23f946fa557947f93a8043bbef41dd09"
 GAP = 16                    # metres: an opening in a kerb line that is still an entrance
@@ -82,6 +83,24 @@ def surfaces(kerbs, drives, mapped, hdb):
     return out[shapely.is_valid(out) & (shapely.get_type_id(out) == 3)], len(faces), len(extra)
 
 
+def clear(areas):
+    """Takes the buildings that the app draws out of the surfaces. One that is mostly building is a multi-storey car park, not an open one."""
+    space, tiles = Space(without=False), {tuple(t) for c in (shapely.bounds(areas)[:, :2], shapely.bounds(areas)[:, 2:]) for t in np.floor(c / TILE_M).astype(int).tolist()}
+    around = {(x + i, y + j) for x, y in tiles for i in (-1, 0, 1) for j in (-1, 0, 1)}
+    walls = np.concatenate([space._buildings(t) for t in sorted(around)])
+    tree, out = STRtree(walls), []
+    for a in areas:
+        near = tree.query(a, predicate="intersects")
+        if len(near):
+            whole, a = a.area, shapely.difference(a, shapely.buffer(shapely.union_all(walls[near]), .3, join_style="mitre"))
+            if a.area < .5 * whole:
+                continue
+            # Slivers between a kerb and a wall go too
+            a = shapely.simplify(shapely.buffer(shapely.buffer(a, -.6, join_style="mitre"), .6, join_style="mitre"), .12)
+        out += [p for p in shapely.get_parts(a) if p.area > 60 and p.is_valid and shapely.get_type_id(p) == 3]
+    return np.array(out), walls
+
+
 def rows(area, drives, walls):
     """Lots along the straight kerbs: (x, y, heading into the aisle, how many). Only where a car could really turn in."""
     inside = shapely.buffer(area, .12)
@@ -137,7 +156,10 @@ def main():
     areas, official, extra = surfaces(kerbs, drives, mapped, hdb)
     print(f"{official} car park surfaces from HDB kerbs, {extra} more from OpenStreetMap, {shapely.area(areas).sum() / 1e4:.0f} ha")
 
-    walls = np.concatenate([hdb, shapely.make_valid(overture("building"))])
+    before = shapely.area(areas).sum()
+    areas, drawn = clear(areas)
+    print(f"{len(areas)} left after taking out buildings, {(before - shapely.area(areas).sum()) / 1e4:.1f} ha less")
+    walls = np.concatenate([hdb, drawn, shapely.make_valid(overture("building"))])
     drive_tree, wall_tree, none = STRtree(drives), STRtree(walls), shapely.Point(1e7, 1e7)
     lots, open_ = [], []
     for a in areas:

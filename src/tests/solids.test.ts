@@ -134,3 +134,9 @@ describe('solid things on a guided trip', () => {
     expect(trip(car, [box(0, 80, 30, 3)], undefined, 120).s).toBeGreaterThan(200);
   });
 });
+
+it('a search that reaches kilometres away stays small', () => {
+  const t = performance.now();
+  for (let i = 0; i < 50; i++) solids.near(0, 0, 30000);
+  expect(performance.now() - t).toBeLessThan(500);
+});
