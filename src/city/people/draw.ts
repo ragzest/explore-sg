@@ -1,0 +1,164 @@
+import * as THREE from 'three';
+import type { Sections } from '../../data/schema';
+import { patch, U } from '../../engine/materials';
+import { bake, ROWS, WIDTH } from './gait';
+import { corners, jointsOf, metres, picture, slices, smooth } from './rider';
+
+const LEVELS = 4, TEXELS = 4;
+
+/** Reads the pose of a person out of the baked texture. The four texels per person are written by Bodies.set(). */
+const POSE = /* glsl */ `
+attribute vec3 aBone, aWeight, aRgb; attribute float aPart, aNear;
+uniform highp sampler2D uPose, uWho;
+mat4 bone(float row, float b){
+  ivec2 at = ivec2(int(b + .5) * 3, int(row + .5));
+  vec4 x = texelFetch(uPose, at, 0), y = texelFetch(uPose, at + ivec2(1, 0), 0), z = texelFetch(uPose, at + ivec2(2, 0), 0);
+  return mat4(x.x, y.x, z.x, 0., x.y, y.y, z.y, 0., x.z, y.z, z.z, 0., x.w, y.w, z.w, 1.);
+}
+mat4 skin(float row){ return bone(row, aBone.x) * aWeight.x + bone(row, aBone.y) * aWeight.y + bone(row, aBone.z) * aWeight.z; }
+vec4 who(int k){ return texelFetch(uWho, ivec2(k, int(getIndirectIndex(gl_DrawID))), 0); }
+mat4 posed(vec4 a, vec4 b){
+  mat4 m = skin(a.x) * (1. - a.z) + skin(a.y) * a.z;
+  return a.w > .001 ? m * (1. - a.w) + (skin(b.x) * (1. - b.z) + skin(b.y) * b.z) * a.w : m;
+}`;
+
+/** Where getIndirectIndex() is known. */
+const AFTER = '#include <batching_pars_vertex>';
+
+function body(uniforms: Record<string, THREE.IUniform>) {
+  const m = patch(new THREE.MeshLambertMaterial(), 'people', {
+    vertPars: `varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin;`,
+    vert: /* glsl */ `transformed = (pose * vec4(position, 1.)).xyz;
+      vec4 up = who(2), down = who(3);
+      if (aPart > 4.5 && wB.w < .5) transformed = vec3(0., .9, 0.);
+      vTint = vec4(aPart > .5 && aPart < 1.5 ? up.rgb : aPart > 1.5 && aPart < 2.5 ? down.rgb : aPart > 2.5 && aPart < 3.5 ? vec3(up.w) : vec3(1.), aNear);
+      vSkin = aPart > 2.5 && aPart < 3.5 ? 1. : 0.;
+      vRgb = pow(aRgb, vec3(2.2)); vAt = uv;`,
+    fragPars: 'uniform sampler2D uPicture; varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin; uniform vec3 uSunDir; uniform float uNight;',
+    frag: 'diffuseColor.rgb = (vTint.w > .5 ? texture2D(uPicture, vAt).rgb : vRgb) * vTint.rgb; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), .22 * vSkin);',
+    // By day light shines through skin and warms its shade. At night people stand in the light of street lamps, which comes from above, as the paving does
+    fragEnd: `outgoingLight += diffuseColor.rgb * vSkin * vec3(.10, .035, .02) * (1. - uNight);
+      outgoingLight += diffuseColor.rgb * vec3(1., .82, .58) * uNight * (.34 + .3 * (vec4(normal, 0.) * viewMatrix).y);`,
+  });
+  const own = m.onBeforeCompile.bind(m);
+  m.onBeforeCompile = (s, r) => {
+    own(s, r); Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader.replace(AFTER, `${AFTER}\n${POSE}`).replace('#include <beginnormal_vertex>', 'vec4 wA = who(0), wB = who(1); mat4 pose = posed(wA, wB); vec3 objectNormal = mat3(pose) * normal;');
+  };
+  return m;
+}
+/** The same bodies laid flat on the ground, away from the sun. The city's own shadow map is redrawn too seldom for people. */
+function shade(uniforms: Record<string, THREE.IUniform>) {
+  const m = patch(new THREE.MeshLambertMaterial({ transparent: true, depthFunc: THREE.LessDepth, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -8 }), 'people-shade', {
+    vertPars: 'attribute float aOrder; uniform vec3 uSunDir; varying float vFar;',
+    vert: /* glsl */ `vec4 wA = who(0), wB = who(1);
+      vec3 foot = batchingMatrix[3].xyz, land = terra(foot.xz), rel = mat3(batchingMatrix) * (posed(wA, wB) * vec4(position, 1.)).xyz;
+      float high = max(0., rel.y);
+      rel.xz -= uSunDir.xz / max(uSunDir.y, .22) * high;
+      // Paler away from the feet, by place and not by height, so parts of the body that fall on the same spot agree
+      vFar = length(rel.xz) / (1.8 * length(uSunDir.xz) / max(uSunDir.y, .22) + .4);
+      // On the slope under the feet, as one exact plane
+      rel.y = dot(land.yz, rel.xz) * uLift + .035;
+      transformed = inverse(mat3(batchingMatrix)) * rel;`,
+    // Every triangle lies a hair behind the ones drawn before it, so where shadows overlap only one of them counts. For that the
+    // plane has to be exact to a few micrometres, which numbers as large as the city's coordinates are not
+    vertEnd: /* glsl */ `mvPosition = viewMatrix * vec4(foot, 1.) + vec4(mat3(viewMatrix) * rel, 0.); gl_Position = projectionMatrix * mvPosition;
+      gl_Position.z -= max(0., 40. - float(gl_DrawID) - aOrder) * 3.2e-5 * gl_Position.w;`,
+    fragPars: 'varying float vFar; uniform float uNight;',
+    // Gone where a building already shades the ground
+    fragEnd: 'diffuseColor.a = (.5 - .16 * min(vFar, 1.)) * (1. - uNight) * getShadowMask(); outgoingLight = vec3(.01, .015, .03);',
+  });
+  const own = m.onBeforeCompile.bind(m);
+  m.onBeforeCompile = (s, r) => { own(s, r); Object.assign(s.uniforms, uniforms); s.vertexShader = s.vertexShader.replace(AFTER, `${AFTER}\n${POSE}`).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);'); s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>'); };
+  return m;
+}
+const spot = () => patch(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, color: '#05070a', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), 'people-spot', {
+  vertPars: 'varying vec2 vP;', vert: 'vP = uv * 2. - 1.;', fragPars: 'varying vec2 vP;', frag: 'diffuseColor.a = pow(max(0., 1. - dot(vP, vP)), 1.4) * .5;',
+});
+
+export interface Pose { /** Two rows of the pose texture within the person, and how far between them. */ a: number; b: number; f: number }
+
+/** Everybody in one draw call, their shadows in a second and a soft spot under their feet in a third. */
+export class Bodies {
+  readonly root = new THREE.Group();
+  /** Metres walked in a stride of two steps, by model. */
+  readonly stride: number[] = [];
+  private main: THREE.BatchedMesh; private flat: THREE.BatchedMesh; private spots: THREE.InstancedMesh;
+  private ids: number[][] = []; private low: number[] = [];
+  private who: Float32Array; private table: THREE.DataTexture; private shown = 0;
+  private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private p = new THREE.Vector3(); private k = new THREE.Vector3(); private up = new THREE.Vector3(0, 1, 0);
+
+  static async load(files: Promise<Sections>[], sheet: Promise<Sections>, most: number) {
+    const [map, ...casts] = await Promise.all([sheet.then(picture), ...files]);
+    return new Bodies(casts, map, most);
+  }
+  constructor(casts: Sections[], map: THREE.Texture, most: number) {
+    let v = 0, t = 0, v3 = 0, t3 = 0;
+    const all = casts.flatMap((s) => { const q = slices(s); return Array.from({ length: q.length / LEVELS }, (_, i) => ({ s, i, q: q.slice(i * LEVELS, i * LEVELS + LEVELS) })); });
+    for (const { q } of all) { for (const l of q) { v += l.corners; t += l.indices; } v3 += q[3].indices; t3 += q[3].indices; }
+    const pose = new Float32Array(all.length * ROWS * WIDTH * 4);
+    all.forEach(({ s, i }, n) => { const b = bake(jointsOf(s, i)); pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); });
+    const data = (a: Float32Array, w: number, h: number) => { const x = new THREE.DataTexture(a, w, h, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; return x; };
+    this.who = new Float32Array(most * TEXELS * 4); this.table = data(this.who, TEXELS, most);
+    const uniforms = { uPose: { value: data(pose, WIDTH, all.length * ROWS) }, uWho: { value: this.table }, uPicture: { value: map } };
+    this.main = new THREE.BatchedMesh(most, v, t, body(uniforms)); this.flat = new THREE.BatchedMesh(most, v3, t3, shade(uniforms));
+    all.forEach(({ s, q }, n) => {
+      const made = q.map((l, level) => geometry(s, l, n, level));
+      this.ids.push(made.map((g) => this.main.addGeometry(g))); this.low.push(this.flat.addGeometry(ordered(made[3])));
+      made.forEach((g) => g.dispose());
+    });
+    this.spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), spot(), most);
+    for (const m of [this.main, this.flat]) { for (let i = 0; i < most; i++) { m.addInstance(m === this.main ? this.ids[0][0] : this.low[0]); m.setVisibleAt(i, false); } m.sortObjects = false; m.frustumCulled = false; }
+    // A body can reach out of the shape it was modelled in, and its shadow lies beside it
+    this.flat.perObjectFrustumCulled = false;
+    this.main.receiveShadow = this.flat.receiveShadow = true;
+    this.spots.frustumCulled = false; this.spots.count = 0; this.spots.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.spots.renderOrder = 1; this.flat.renderOrder = 2;
+    this.root.add(this.main, this.flat, this.spots);
+  }
+
+  /** Puts person `n` somewhere. `mix` goes from pose `one` (0) to `two` (1). */
+  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, top: THREE.Color, bottom: THREE.Color, skin: number) {
+    const o = n * TEXELS * 4, r = model * ROWS;
+    this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, 0], o);
+    this.m4.compose(this.p.set(x, up, -y), this.q.setFromAxisAngle(this.up, -heading), this.k.setScalar(tall));
+    if (this.main.getGeometryIdAt(n) !== this.ids[model][level]) this.main.setGeometryIdAt(n, this.ids[model][level]);
+    if (this.flat.getGeometryIdAt(n) !== this.low[model]) this.flat.setGeometryIdAt(n, this.low[model]);
+    this.main.setMatrixAt(n, this.m4); this.flat.setMatrixAt(n, this.m4);
+    this.spots.setMatrixAt(n, this.m4.compose(this.p.setY(up + 0.03), this.q, this.k.set(0.85, 1, 0.85)));
+  }
+  /** Call after placing `count` people. */
+  finish(count: number, shadows: number) {
+    for (let i = Math.min(count, this.shown); i < Math.max(count, this.shown); i++) this.main.setVisibleAt(i, i < count);
+    for (let i = 0; i < Math.max(count, this.shown); i++) if (this.flat.getVisibleAt(i) !== i < shadows) this.flat.setVisibleAt(i, i < shadows);
+    this.shown = count; this.spots.count = count; this.spots.instanceMatrix.needsUpdate = true; this.table.needsUpdate = true;
+    this.main.visible = this.spots.visible = count > 0; this.flat.visible = shadows > 0 && U.uNight.value < 0.9;
+  }
+}
+
+/** Triangles with corners of their own that know their place in the drawing order, from 0 to 1. */
+function ordered(g: THREE.BufferGeometry) {
+  const o = g.toNonIndexed(), n = o.getAttribute('position').count;
+  o.setAttribute('aOrder', new THREE.BufferAttribute(Float32Array.from({ length: n }, (_, i) => Math.floor(i / 3) / (n / 3)), 1));
+  o.setIndex(new THREE.BufferAttribute(Uint32Array.from({ length: n }, (_, i) => i), 1));
+  for (const k of ['uv', 'aRgb', 'aNear']) o.deleteAttribute(k);
+  o.boundingBox = g.boundingBox; o.boundingSphere = g.boundingSphere;
+  return o;
+}
+/** One level of detail of one person. Only the first uses the picture, the others carry their colours. */
+function geometry(s: Sections, l: ReturnType<typeof slices>[number], person: number, level: number) {
+  const g = new THREE.BufferGeometry(), n = l.corners, a = l.corner, p = metres(s, l), index = Uint32Array.from(corners(s, l));
+  const some = (k: string, w: number) => s[k].slice(a * w, (a + n) * w) as Uint8Array;
+  const uv = new Float32Array(n * 2), weight = some('c_weight', 3);
+  for (let i = 0; i < n; i++) {
+    weight[i * 3] = 255 - weight[i * 3 + 1] - weight[i * 3 + 2];
+    uv[i * 2] = (s.c_uv[(a + i) * 2] / 16 + (person % 4) * 512) / 2048; uv[i * 2 + 1] = (s.c_uv[(a + i) * 2 + 1] / 16 + Math.floor(person / 4) * 512) / 2048;
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(smooth(p, index), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('aBone', new THREE.BufferAttribute(Float32Array.from(some('c_bone', 3)), 3)); g.setAttribute('aWeight', new THREE.BufferAttribute(weight, 3, true)); g.setAttribute('aRgb', new THREE.BufferAttribute(some('c_rgb', 3), 3, true));
+  g.setAttribute('aPart', new THREE.BufferAttribute(Float32Array.from(some('c_part', 1)), 1)); g.setAttribute('aNear', new THREE.BufferAttribute(new Float32Array(n).fill(level ? 0 : 1), 1));
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  // Wide enough for a stride and a raised arm
+  g.boundingBox = new THREE.Box3(new THREE.Vector3(-0.8, -0.1, -0.8), new THREE.Vector3(0.8, 2, 0.8)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.3);
+  return g;
+}

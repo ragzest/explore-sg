@@ -89,6 +89,12 @@ Public roads that run through a building are left open: the building starts 5.5 
 
 HDB Property Information also gives each block its homes by type (one-room to executive). The commonest type (`b_flat`) and homes per floor (`b_floor`) travel with the block and steer its facade.
 
+Estimated on every HDB block, because nobody publishes it: the order of rooms along a wall, which side the corridor is on, the paint scheme, window grilles, air conditioners, laundry, plants, pipes and void deck furniture. The wall lines, storeys, flat types, block numbers and street names are real.
+
+Multi-storey car parks have an open deck for each storey on record. Columns, stair towers and the cars on the decks are estimates, and ramps are not drawn.
+
+Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate.
+
 OSM marks basements with a level below zero, but also gives one to stations, shops and blocks that stand in the open. The pipeline drops such an outline only under another building, or where the satellite sees no building and OSM does not count two storeys: 65 outlines.
 
 ## Navigable water

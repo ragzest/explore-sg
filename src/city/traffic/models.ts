@@ -130,10 +130,9 @@ function shell(cuts: Cut[], fills: Fill[], skirt: Look) {
     p.push([w * 0.966, waist], [w * 0.945, waist + Math.min(0.015, tall * 0.1)]);
     // Glass leans in to the roof rail, then the roof curves over
     const ex = w * 0.945, e = top - r;
-    if (tall > 0.2) p.push([ex + (tw + 0.01 - ex) * 0.5 + 0.012, waist + (e - waist) * 0.5]);
+    p.push([ex + (tw + 0.01 - ex) * 0.5 + 0.012 * Math.min(1, tall * 3), waist + (e - waist) * 0.5]);
     p.push([tw + 0.01, e]);
     for (const t of [0.3, 0.6, 0.9]) p.push([tw - r * 0.9 * (1 - Math.cos(t * Math.PI / 2)), e + r * Math.sin(t * Math.PI / 2)]);
-    if (tall <= 0.2) p.push([tw * 0.8, top + 0.004]); 
     p.push([tw * 0.5, top + 0.018], [0, top + 0.025]);
     return p;
   };
@@ -147,10 +146,10 @@ function shell(cuts: Cut[], fills: Fill[], skirt: Look) {
   for (const s of [1, -1]) {
     const at = (c: Cut) => ring(c).map(([x, y]) => [x * s, y, -c.f]);
     rows.slice(1).forEach((c, i) => {
-      const A = at(rows[i]), B = at(c), fill = kinds[i], cabin = fill !== 'metal';
+      const A = at(rows[i]), B = at(c), fill = kinds[i];
       for (let j = 0; j < A.length - 1; j++) {
         const y = (A[j][1] + B[j + 1][1]) / 2, x = (A[j][0] + B[j + 1][0]) / 2, out = [x, y - (c.low + c.waist) / 2, 0];
-        const glass = cabin && fill !== 'pillar' && (j >= WAIST && j < RAIL || (fill === 'screen' && j >= RAIL && x * s < c.tw * 0.93));
+        const glass = fill === 'side' ? j >= WAIST && j < RAIL : fill === 'screen' && j > RAIL; // the pillars run up beside the screens
         const k = j < 2 ? skirt : glass ? GLASS : PAINT;
         tri(A[j], A[j + 1], B[j], k, out); tri(A[j + 1], B[j + 1], B[j], k, out);
       }
@@ -195,6 +194,12 @@ const suv = () => [body([
   cut(0.36, 0.26, 1.05, 1.62, 0.925, 0.66), cut(-0.3, 0.26, 1.06, 1.68, 0.925, 0.66), cut(-0.38, 0.26, 1.06, 1.68, 0.925, 0.66), cut(-1.36, 0.26, 1.09, 1.66, 0.92, 0.65), cut(-1.7, 0.26, 1.1, 1.62, 0.92, 0.65), cut(-2.12, 0.3, 1.1, 1.2, 0.88, 0.72), cut(-2.22, 0.4, 0.84, 0.94, 0.84, 0.72)],
 ['metal', 'metal', 'metal', 'screen', 'side', 'pillar', 'side', 'pillar', 'screen', 'metal']), ...wheels(0.92, 0.36, 0.23, [1.36, -1.34]),
 ...pair(0.36, 0.13, 0.1, 0.64, 0.82, fine ? 2.17 : 2.13, FRONT), ...pair(0.22, 0.24, 0.08, 0.74, 0.98, fine ? -2.17 : -2.14, REAR), box(1.0, 0.24, 0.06, 0, 0.62, 2.23, DARK), box(0.5, 0.11, 0.04, 0, 0.5, 2.27, PLATE), box(0.5, 0.11, 0.04, 0, 0.72, -2.23, PLATE), ...pair(0.17, 0.15, 0.09, 1.01, 1.16, 0.78, PAINT), ...trim(0.925, 0.42, 1.05, [0.92, -0.34, -1.3], 2.26, -2.22, 0.78)];
+/** A tall family car with three rows of seats. */
+const mpv = () => [body([
+  cut(2.3, 0.32, 0.72, 0.84, 0.76, 0.66), cut(2.18, 0.24, 0.86, 0.98, 0.87, 0.76), cut(1.75, 0.22, 0.98, 1.08, 0.9, 0.79), cut(1.35, 0.22, 1.02, 1.12, 0.905, 0.79),
+  cut(0.55, 0.22, 1.04, 1.68, 0.905, 0.7), cut(-0.12, 0.22, 1.05, 1.76, 0.905, 0.7), cut(-0.2, 0.22, 1.05, 1.76, 0.905, 0.7), cut(-1.2, 0.22, 1.07, 1.77, 0.905, 0.7), cut(-1.28, 0.22, 1.07, 1.77, 0.905, 0.7), cut(-1.95, 0.24, 1.08, 1.72, 0.9, 0.69), cut(-2.05, 0.24, 1.08, 1.68, 0.895, 0.68), cut(-2.28, 0.3, 1.08, 1.16, 0.87, 0.74), cut(-2.34, 0.38, 0.8, 0.9, 0.84, 0.74)],
+['metal', 'metal', 'metal', 'screen', 'side', 'pillar', 'side', 'pillar', 'side', 'pillar', 'screen', 'metal']), ...wheels(0.9, 0.33, 0.21, [1.45, -1.4]),
+...pair(0.4, 0.13, 0.1, 0.6, 0.8, fine ? 2.23 : 2.19, FRONT), ...pair(0.14, 0.4, 0.08, 0.77, 0.98, fine ? -2.29 : -2.26, REAR), box(1.05, 0.2, 0.06, 0, 0.58, 2.29, DARK), box(0.5, 0.11, 0.04, 0, 0.48, 2.33, PLATE), box(0.5, 0.11, 0.04, 0, 0.76, -2.35, PLATE), ...pair(0.17, 0.15, 0.09, 0.99, 1.16, 1.1, PAINT), ...trim(0.905, 0.38, 1.03, [1.2, -0.16, -1.24], 2.32, -2.34, 0.76)];
 const van = () => [body([
   cut(2.36, 0.36, 0.84, 0.98, 0.78, 0.68), cut(2.26, 0.26, 0.98, 1.1, 0.88, 0.76), cut(2.08, 0.24, 1.06, 1.16, 0.9, 0.78), cut(1.4, 0.24, 1.1, 1.9, 0.9, 0.72), cut(0.66, 0.24, 1.1, 1.98, 0.9, 0.74), cut(0.6, 0.24, 1.1, 1.98, 0.9, 0.74), cut(-2.2, 0.26, 1.1, 1.97, 0.9, 0.74), cut(-2.36, 0.34, 1.08, 1.86, 0.88, 0.72)],
 ['metal', 'metal', 'screen', 'side', 'pillar', 'metal', 'metal']), ...wheels(0.9, 0.33, 0.21, [1.5, -1.3]),
@@ -262,7 +267,7 @@ function rider() {
 }
 
 /** Front at -z, tyres on y = 0, middle of the wheels at the origin. */
-export const MODELS = { hatch, saloon: () => saloon(false), suv, taxi: () => saloon(true), van, lorry, bus, bike: () => [...bike(), ...rider()], parked: bike, courier, single, crew, tipper, mixer, trailer, police, ambulance } as const;
+export const MODELS = { hatch, saloon: () => saloon(false), suv, mpv, taxi: () => saloon(true), van, lorry, bus, bike: () => [...bike(), ...rider()], parked: bike, courier, single, crew, tipper, mixer, trailer, police, ambulance } as const;
 export function model(name: keyof typeof MODELS, close = false) {
   fine = close;
   const g = mergeGeometries(MODELS[name]());

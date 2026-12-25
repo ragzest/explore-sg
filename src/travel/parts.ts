@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { shiny } from '../engine/reflect';
 
 /** Small helpers for building craft out of a few shapes. */
 export const paint = (color: string, extra: Partial<THREE.MeshPhongMaterialParameters> = {}) => new THREE.MeshPhongMaterial({ color, shininess: 20, specular: '#222222', ...extra });
@@ -82,24 +84,12 @@ export function loft(rings: [number, number, number][][], m: THREE.Material, { c
   return new THREE.Mesh(g, m);
 }
 
-let sky: THREE.Texture | undefined;
-/** A painted sky and skyline for paint and glass to reflect. */
-export function reflection() {
-  if (sky) return sky;
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 256;
-  const x = c.getContext('2d')!, g = x.createLinearGradient(0, 0, 0, 256);
-  for (const [t, colour] of [[0, '#5f9fd4'], [0.36, '#b9dcee'], [0.49, '#f3f8f8'], [0.5, '#7d8a84'], [0.6, '#565c5c'], [1, '#33383a']] as const) g.addColorStop(t, colour);
-  x.fillStyle = g; x.fillRect(0, 0, 512, 256);
-  // Buildings and trees along the horizon
-  for (let i = 0, u = 0; u < 512; i++) { const w = 9 + ((i * 37) % 23), h = 6 + ((i * 53) % 29); x.fillStyle = ['#8d9aa3', '#5e7a56', '#a7aeb0', '#6c7c88'][i % 4]; x.fillRect(u, 128 - h, w, h + 2); u += w + ((i * 17) % 9); }
-  sky = new THREE.CanvasTexture(c);
-  sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace;
-  return sky;
-}
-
-/** Paint that reflects the painted sky a little, for metal and lacquer. */
-export const gloss = (color: string, reflectivity = 0.12) => paint(color, { shininess: 100, specular: '#777777', envMap: reflection(), combine: THREE.MixOperation, reflectivity });
+/** Lacquer over a colour, reflecting the sky. */
+export const gloss = (color: string, roughness = 0.45) => shiny(new THREE.MeshPhysicalMaterial({ color, roughness, clearcoat: 1, clearcoatRoughness: 0.05 }));
+/** Bare or painted metal. */
+export const metal = (color: string, roughness = 0.3) => shiny(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.85 }));
+/** Dark window glass. Not see-through, because that would draw the scene twice. */
+export const pane = (color = '#5d6d75') => shiny(new THREE.MeshStandardMaterial({ color, roughness: 0.05, metalness: 0.75 }));
 
 /** A tube through some points: cables, bent bars. */
 export const tube = (points: [number, number, number][], r: number, m: THREE.Material, steps = 24) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), steps, r, r > 0.008 ? 12 : 6), m);
@@ -131,4 +121,32 @@ export function grain(color: string, spread = 22, repeat = 6) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
   return new THREE.MeshPhongMaterial({ map: t, shininess: 6, specular: '#111111' });
+}
+
+/**
+ * Joins everything inside a rigid group into one mesh per kind of surface, so that a detailed craft costs few draw calls.
+ * Plain colours move into the vertices. Things that turn on their own belong in a group of their own.
+ * `live` surfaces keep their own material, because their colour or shine changes later.
+ */
+export function fuse<T extends THREE.Object3D>(root: T, live: THREE.Material[] = []): T {
+  root.updateMatrixWorld(true);
+  const back = root.matrixWorld.clone().invert(), kinds = new Map<string, { m: THREE.Material; parts: THREE.BufferGeometry[] }>(), done: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const it = o as THREE.Mesh, m = it.material as THREE.MeshPhongMaterial & THREE.MeshPhysicalMaterial;
+    if (!it.isMesh || Array.isArray(it.material) || m.transparent) return;
+    const g = it.geometry.clone().applyMatrix4(it.matrixWorld.clone().premultiply(back)), n = g.attributes.position.count, own = live.includes(m), plain = !m.map && !own;
+    if (!g.index) g.setIndex([...Array(n).keys()]);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    const tint = new Float32Array(n * 3), had = m.vertexColors ? g.attributes.color : undefined;
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) tint[i * 3 + k] = (plain ? m.color.toArray()[k] : 1) * (had ? had.array[i * 3 + k] : 1);
+    g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(a)) g.deleteAttribute(a);
+    const key = plain ? [m.type, m.shininess, m.specular?.getHex(), m.roughness, m.metalness, m.clearcoat, m.emissive?.getHex(), m.side].join() : m.uuid;
+    let kind = kinds.get(key);
+    if (!kind) { const c = own ? m : m.roughness === undefined ? m.clone() : shiny(m.clone(), m.envMapIntensity); if (!own) c.vertexColors = true; if (plain) c.color.set('#ffffff'); kinds.set(key, (kind = { m: c, parts: [] })); }
+    kind.parts.push(g); done.push(it);
+  });
+  for (const o of done) o.removeFromParent();
+  for (const { m, parts } of kinds.values()) root.add(new THREE.Mesh(mergeGeometries(parts), m));
+  return root;
 }

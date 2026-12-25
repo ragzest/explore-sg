@@ -100,23 +100,28 @@ class Layers:
 
 
 def unmapped(L, box, road):
-    """Road under lane markings that no centreline reaches: a carriageway that OpenStreetMap does not have yet."""
+    """Road under lane markings that lie beside every mapped one: a carriageway, or part of one, that OpenStreetMap does not have yet."""
     i = L.lane.query(box, predicate="intersects")
-    g = L.lane.geometries[i[L.lane_road[i]]]
-    g = g[shapely.length(g) > 6]
+    g, divides = L.lane.geometries[i], L.lane_road[i]
     if not len(g):
         return road
-    known = shapely.union_all([shapely.buffer(road, 1.5, quad_segs=2), *shapely.buffer(near(L.deck, box), 3, quad_segs=1), *shapely.buffer(near(L.tunnel, box), 16, quad_segs=2)])
-    lost = shapely.difference(g, known)
-    lost = lost[shapely.length(lost) > 0.6 * shapely.length(g)]
-    if not len(lost):
+    hidden = shapely.union_all([*shapely.buffer(near(L.deck, box), 3, quad_segs=1), *shapely.buffer(near(L.tunnel, box), 16, quad_segs=2)])
+    lost = shapely.difference(g, shapely.union(shapely.buffer(road, 1.5, quad_segs=2), hidden))
+    long = shapely.length(lost)
+    beds = []
+    whole = divides & (shapely.length(g) > 6) & (long > 0.6 * shapely.length(g))
+    if whole.any():
+        # Neighbouring lanes grow together, and the outer ones reach half a lane further
+        bed = shapely.buffer(shapely.buffer(shapely.union_all(lost[whole]), 4, quad_segs=3), -1.8, quad_segs=3)
+        beds += [shapely.Polygon(q.exterior, [r for r in q.interiors if shapely.Polygon(r).area > 60]) for q in solid(bed) if q.area > 250]
+    # Where a mapped road is drawn too narrow, the paint shows how far it really reaches
+    stray = shapely.difference(g[long > 1.5], shapely.union(road, hidden)) if (long > 1.5).any() else []
+    if len(stray):
+        bed = shapely.buffer(shapely.buffer(shapely.union_all(stray), 2.6, quad_segs=2), -1.6, quad_segs=2)
+        beds += [shapely.Polygon(q.exterior) if q.area < 400 else q for q in solid(bed)]
+    if not beds:
         return road
-    # Neighbouring lanes grow together, and the outer ones reach half a lane further
-    bed = shapely.buffer(shapely.buffer(shapely.union_all(lost), 4, quad_segs=3), -1.8, quad_segs=3)
-    bed = np.array([shapely.Polygon(q.exterior, [r for r in q.interiors if shapely.Polygon(r).area > 60]) for q in solid(bed) if q.area > 250], object)
-    if not len(bed):
-        return road
-    bed = shapely.intersection(shapely.union_all(bed), box)
+    bed = shapely.intersection(shapely.union_all(np.array(beds, object)), box)
     return shapely.buffer(shapely.buffer(shapely.union(road, bed), 1, quad_segs=2), -1, quad_segs=2)
 
 
@@ -261,6 +266,35 @@ def zebra(L, box, road):
     return np.array(bars).reshape(-1, 4, 2)
 
 
+def buried(L, geoms, surface):
+    """True for each marking that LTA mapped inside a road tunnel. `surface` is the road one can see."""
+    out = np.zeros(len(geoms), bool)
+    under = np.unique(L.tunnel.query(geoms, predicate="dwithin", distance=14)[0]) if len(geoms) and len(L.tunnel.geometries) else []
+    if not len(under):
+        return out
+    g = geoms[under]
+    seen = shapely.length(shapely.intersection(g, shapely.buffer(surface, 1.5, quad_segs=2))) > 0.4 * shapely.length(g)
+    out[under[~seen]] = True
+    # Under a surface road as well: it belongs to the tunnel if only the tunnel runs its way
+    for i, q in zip(under[seen], g[seen]):
+        a, b = shapely.get_coordinates(q)[[0, -1]]
+        long = np.hypot(*(b - a))
+        if long < 4:
+            continue
+        aligned = lambda lines: any(abs(heading(line, (a + b) / 2) @ (b - a)) > .97 * long for line in lines)
+        mid = shapely.Point((a + b) / 2)
+        above = [shapely.LineString(L.roads[k][1]) for k in L.road.query(mid, predicate="dwithin", distance=22)]
+        out[i] = aligned(L.tunnel.geometries[L.tunnel.query(mid, predicate="dwithin", distance=14)]) and not aligned(above)
+    return out
+
+
+def heading(line, at):
+    """Unit vector along a line, next to a point."""
+    d = shapely.line_locate_point(line, shapely.Point(at))
+    a, b = (shapely.get_coordinates(shapely.line_interpolate_point(line, v))[0] for v in (max(d - 4, 0), min(d + 4, line.length)))
+    return (b - a) / max(np.hypot(*(b - a)), 1e-6)
+
+
 def cut(tile):
     L, (tx, ty) = cut.layers, tile
     x0, y0 = tx * TILE_M, ty * TILE_M
@@ -322,6 +356,8 @@ def cut(tile):
     hit = hit[shapely.intersects(box, shapely.centroid(L.lane.geometries[hit])) & (L.lane_style[hit] > 0)]
     geoms = L.lane.geometries[hit]
     lift = lifted(L, geoms)
+    keep = lift | ~buried(L, geoms, whole)
+    hit, geoms, lift = hit[keep], geoms[keep], lift[keep]
     order = np.lexsort([L.lane_style[hit], lift])
     for style in np.unique(L.lane_style[hit]):
         for up in (0, 1):
@@ -340,6 +376,9 @@ def cut(tile):
     at = shapely.get_coordinates(L.arrow.geometries[hit])
     turn = np.radians(L.arrow_turn[hit])
     way = np.column_stack([np.sin(turn), np.cos(turn)])
+    dash = shapely.linestrings(np.stack([at - way * 2.2, at + way * 2.2], axis=1))
+    keep = lifted(L, dash) | ~buried(L, dash, whole)
+    hit, at, turn, way = hit[keep], at[keep], turn[keep], way[keep]
     s["g_xy"].append(units(at))
     s["g_turn"] += np.rint(turn * 1000).astype(int).tolist()
     s["g_type"] += L.arrow_type[hit].tolist()

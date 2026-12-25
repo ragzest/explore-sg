@@ -45,7 +45,7 @@ function fern() {
   }
   return b.done();
 }
-/** A square of soil with a concrete edge, one metre wide, with fallen leaves on it. */
+/** A square of soil level with the pavement, in a thin concrete edge, one metre wide, with fallen leaves on it. Nothing reaches far below the ground, because the ground would not hide it. */
 function pit() {
   const parts: THREE.BufferGeometry[] = [], r = random(3);
   const add = (g: THREE.BufferGeometry, colour: (i: number) => THREE.Color) => {
@@ -54,21 +54,21 @@ function pit() {
     plain.deleteAttribute('uv'); plain.setAttribute('color', new THREE.BufferAttribute(c, 3)); plain.computeVertexNormals(); parts.push(plain);
   };
   const edge = new THREE.Color('#b9b5ab');
-  for (const s of [-1, 1]) { add(new THREE.BoxGeometry(1, 0.3, 0.06).translate(0, -0.105, s * 0.47), () => edge); add(new THREE.BoxGeometry(0.06, 0.3, 0.88).translate(s * 0.47, -0.105, 0), () => edge); }
+  for (const s of [-1, 1]) { add(new THREE.BoxGeometry(1, 0.05, 0.06).translate(0, 0.005, s * 0.47), () => edge); add(new THREE.BoxGeometry(0.06, 0.05, 0.88).translate(s * 0.47, 0.005, 0), () => edge); }
   const soil = new THREE.PlaneGeometry(0.88, 0.88, 4, 4).rotateX(-Math.PI / 2), p = soil.getAttribute('position');
-  for (let i = 0; i < p.count; i++) p.setY(i, 0.032 + 0.008 * r() + 0.03 * Math.max(0, 1 - Math.hypot(p.getX(i), p.getZ(i)) * 2.4));
+  for (let i = 0; i < p.count; i++) p.setY(i, 0.012 + 0.006 * r() + 0.03 * Math.max(0, 1 - Math.hypot(p.getX(i), p.getZ(i)) * 2.4));
   const earth = ['#5b4634', '#4c3a2b', '#6a5440', '#57432f'].map((c) => new THREE.Color(c));
   add(soil, (i) => earth[Math.floor(i / 3) * 7 % 4]);
   const dry = ['#a5793a', '#8a5a2c', '#b8923f', '#6f7a35'].map((c) => new THREE.Color(c));
   for (let i = 0; i < 14; i++) {
-    const g = new THREE.PlaneGeometry(0.055, 0.03).rotateX(-Math.PI / 2 + (r() - 0.5) * 0.6).rotateY(r() * 6.28).translate((r() - 0.5) * 0.84, 0.052, (r() - 0.5) * 0.84), c = dry[i % 4];
+    const g = new THREE.PlaneGeometry(0.055, 0.03).rotateX(-Math.PI / 2 + (r() - 0.5) * 0.6).rotateY(r() * 6.28).translate((r() - 0.5) * 0.84, 0.03, (r() - 0.5) * 0.84), c = dry[i % 4];
     add(g, () => c);
   }
   return mergeGeometries(parts)!;
 }
 
-const open: Open = () => {
-  const leaf = near(leafSheet(), 0, [1.2, 2.6]);
+const open: Open = async ({ lite }) => {
+  const leaf = near(await leafSheet(lite), 0, [1.2, 2.6], false);
   leaf.userData.ring.value.set(1e6, 1e6); // no second ring: these are gone before they would need one
   const plants = [bush([[CELL.BROAD, 0.6], [CELL.LIGHT, 0.4]], 19, 0.8, 5), hedge(), bush([[CELL.LIGHT, 0.45], [CELL.PINK, 0.55]], 19, 0.75, 9), fern()];
   const square = pit(), ground = grounded(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));

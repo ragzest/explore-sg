@@ -7,6 +7,8 @@ import { SearchIndex, normalise } from '../data/search';
 import { toLatLon } from '../data/svy21';
 import { Decks } from '../engine/decks';
 import { dense, ground, packedLines, ribbons } from '../engine/geometry';
+import { PART, estate } from '../engine/estate';
+import { ROOM, lobbySide, room } from '../engine/facades-hdb';
 import { fittings } from '../engine/fittings';
 import { blockNumbers, extrude, kin, runs } from '../engine/solids';
 import { Terrain } from '../engine/terrain';
@@ -195,4 +197,44 @@ describe('fittings', () => {
     expect(f.start[9]).toBe(f.at.length / 4);
   });
   it('leaves HDB blocks alone', () => expect(fittings(tower(2), 0.1).at.length).toBe(0));
+});
+
+describe('HDB estates', () => {
+  const slab = (over = {}) => ({ b_id: [0], b_xy: Int16Array.from([0, 0, 800, 0, 800, 120, 0, 120]), b_n: [4], b_rings: [1], b_base: [0], b_top: [380], b_cat: [0], b_style: [1], b_ground: [0], b_wall: [0], b_flat: [3], ...over }) as never;
+  const meta = [{ n: 'Test block', s: 'Test Street', f: 12 }] as never;
+  it('gives every home one living room and one service yard', () => {
+    for (let flat = 1; flat <= 5; flat++) {
+      const bays = [0, 2, 3, 4, 5, 6][flat], home = Array.from({ length: bays }, (_, k) => room(flat, k));
+      expect(home.filter((r) => r === ROOM.YARD)).toHaveLength(1);
+      expect(home).toContain(ROOM.LIVING);
+      // Next door is the mirror image
+      expect(Array.from({ length: bays }, (_, k) => room(flat, bays + k))).toEqual([...home].reverse());
+    }
+    expect(lobbySide(4, 0)).toBe(2);
+  });
+  it('hangs things on the walls, between the void deck and the roof', () => {
+    const e = estate(slab(), 0.1, meta, 0, 0), n = e.at.length / 4;
+    expect(n).toBeGreaterThan(100);
+    const parts = new Set(Array.from({ length: n }, (_, i) => e.tone[i * 4 + 3]));
+    expect(parts.has(PART.COOLER) && parts.has(PART.CONCRETE)).toBe(true);
+    for (let i = 0; i < n; i++) {
+      const x = e.at[i * 4], north = -e.at[i * 4 + 2];
+      expect(x > -1 && x < 81 && north > -1 && north < 13).toBe(true);
+      expect(e.at[i * 4 + 1] + e.size[i * 4 + 1]).toBeLessThan(38);
+    }
+    // Every box belongs to one square
+    expect(e.cells[e.cells.length - 1]).toBe(n);
+  });
+  it('parks cars inside the walls of a car park, on every deck', () => {
+    const e = estate(slab({ b_style: [5], b_top: [157], b_xy: Int16Array.from([0, 0, 800, 0, 800, 320, 0, 320]) }), 0.1, meta, 0, 0), decks = new Set<number>();
+    for (let i = 0; i < e.stand.length; i += 5) {
+      expect(e.stand[i] > 2 && e.stand[i] < 78 && -e.stand[i + 1] > 2 && -e.stand[i + 1] < 30).toBe(true);
+      decks.add(Math.round(e.stand[i + 2] * 10));
+    }
+    expect(decks.size).toBe(6); // five storeys and the roof
+  });
+  it('gives the same estate each time, and nothing to other buildings', () => {
+    expect([...estate(slab(), 0.1, meta, 0, 0).at]).toEqual([...estate(slab(), 0.1, meta, 0, 0).at]);
+    expect(estate(slab({ b_style: [6] }), 0.1, meta, 0, 0).at.length).toBe(0);
+  });
 });

@@ -9,6 +9,7 @@ Grass, trees and bare soil on land that the map leaves blank, such as Marina Eas
 - The picture also holds parks, lawns, golf courses and airfields. There it does not colour the ground, but hides the trees that the base map scatters over them, where a cell is at least 75% open ground and under 15% trees. Those trees show only beyond the 1.5 km reach of the `trees` part.
 - Of the 253 km² of blank land, 25% is under trees. After working out what lies below them, 19% is drawn as grass, 8% as forest floor and 8% as bare soil.
 - `src/city/cover/index.ts` only loads the picture. The ground shader reads it (`coverAt()` in `src/engine/materials.ts`), so it costs no draw calls or triangles.
+- The forest floor is a scan of fallen leaves (Poly Haven, CC0, 59 KB) with thin grass coming through. `pipeline/city/scans.py` shrinks it.
 
 ## Measured and estimated
 
