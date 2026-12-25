@@ -29,7 +29,8 @@ export const LINE_NAMES = ['', 'North South', 'East West', 'North East', 'Circle
 const CODE_LINE: Record<string, number> = { NS: 1, EW: 2, CG: 2, NE: 3, CC: 4, CE: 4, DT: 5, TE: 6, BP: 7, SE: 7, SW: 7, PE: 7, PW: 7, ST: 7, PT: 7 };
 export const lineOfCode = (code: string) => CODE_LINE[code.slice(0, 2)] ?? (/^S\d/.test(code) ? 8 : 9);
 
-export interface BuildingMeta { n?: string; o?: string; b?: string; s?: string; y?: number; u?: number; p?: string; /** commonest HDB flat model in resale records */ f?: string }
+export interface BuildingMeta { n?: string; o?: string; b?: string; s?: string; y?: number; u?: number; p?: string; /** commonest HDB flat model in resale records */ f?: string; /** homes by type, in the order of FLATS */ t?: number[] }
+export const FLATS = ['one or two-room', 'three-room', 'four-room', 'five-room', 'executive or larger'] as const;
 export interface Area { name: string; x: number; y: number; km2: number; blocks: number; homes: number; year: number; outline: number[] }
 export interface Station { name: string; codes: string[]; x: number; y: number; open: boolean }
 export interface Landmark { id: string; name: string; note: string; height: number; x: number; y: number; shapes: { h: number; ring: number[] }[]; /** The real building still stands in the tiles. */ kept?: 1; /** Unit vector (east, north) to the street the front faces. */ front?: [number, number]; path?: [number, number][] }

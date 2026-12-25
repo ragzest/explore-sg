@@ -253,7 +253,8 @@ def official_blocks():
                     "carpark": r.get("multistorey_carpark") == "Y", "postcode": code_ if re.fullmatch(r"\d{6}", code_) else "",
                     "model": models.get((block, street), ""),
                     "ground": S.MARKET if r.get("market_hawker") == "Y" else S.SHOPS if r.get("commercial") == "Y" else S.VOID_DECK,
-                    "known": bool(r), "geom": g if g.is_valid else shapely.buffer(g, 0)})
+                    "pavilion": r.get("precinct_pavilion") == "Y" and num("max_floor_lvl") == 1,
+                    "mix": S.flat_mix(r), "known": bool(r), "geom": g if g.is_valid else shapely.buffer(g, 0)})
     report["hdb_footprints"] = len(out)
     report["hdb_with_record"] = sum(r["known"] for r in out)
     report["hdb_table_rows"] = len(table)
@@ -477,14 +478,15 @@ def build_buildings(land, landuse):
         else:
             solids = roofed(g[i], 0, height, r["roof_shape"], r.get("roof_height"), r["roof_color"])
         if h:
-            style = S.hdb_style(cats[i], levels, h["year"], h["model"])
+            style = S.CANOPY if h["pavilion"] else S.hdb_style(cats[i], levels, h["year"], h["model"])
         else:
             style = S.other_style(cats[i], r["class"], levels, area[i], zone[i].get("LU_DESC"),
                                   conserved[i], monument[i], r["facade_material"], attached[i])
         style_count[style] += 1
         roof = S.ROOFS.get(r["roof_shape"], 0) or (S.ROOFS["hipped"] if r["roof_material"] == "roof_tiles" else 0)
         out.append(dict(style=style, wall=S.rgb565(r["facade_color"]), roofc=S.rgb565(r["roof_color"]), roof=roof,
-                        ground=h["ground"] if h else 0, ref=ref[i], name=name, xy=xy[i], area=area[i], cat=int(cats[i]), solids=solids,
+                        ground=h["ground"] if h else 0, flat=S.main_flat(h["mix"]) if h else 0,
+                        floor=S.homes_per_floor(h["units"], h["levels"]) if h else 0, ref=ref[i], name=name, xy=xy[i], area=area[i], cat=int(cats[i]), solids=solids,
                         height=height, levels=int(levels), src=src, hdb=h))
     marks, hide = build_landmarks(rows[:first], g[:first], {b["ref"]: b for b in out})
     out = [b for b in out if b["ref"] not in hide]
@@ -869,11 +871,14 @@ def info(b, i):
         d.update({k: v for k, v in dict(b=h["block"], s=h["street"], y=h["year"], u=h["units"], f=h["model"]).items() if v})
         if h["postcode"]:
             d["p"] = h["postcode"]
+        if any(h["mix"]):
+            d["t"] = h["mix"]
     return d
 
 
-# How each solid looks: style and roof ids from styles.py, colours as RGB565 with 0 for unknown
-LOOK_TYPES = dict(style="u1", ground="u1", roof="u1", wall="u2", roofc="u2")
+# How each solid looks: style and roof ids from styles.py, colours as RGB565 with 0 for unknown.
+# HDB blocks also have their commonest flat type (S.FLATS, from 1) and homes on each floor.
+LOOK_TYPES = dict(style="u1", ground="u1", roof="u1", wall="u2", roofc="u2", flat="u1", floor="u1")
 
 
 def look_of(b, roof, tint):

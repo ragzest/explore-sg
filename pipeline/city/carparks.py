@@ -1,6 +1,6 @@
 """HDB surface car parks: the asphalt between the blocks, and the parking lots on it. Usage: python pipeline/city/carparks.py
 
-Needs segment.parquet and infrastructure.parquet from pipeline/download.py.
+Needs building, segment and infrastructure.parquet from pipeline/download.py.
 """
 import csv
 import json
@@ -30,8 +30,8 @@ def shapes(path):
     return shapely.transform(shapely.force_2d(shapely.from_geojson(f)), lambda c: scene(*c.T))
 
 
-def overture(name, kind):
-    t = pq.read_table(RAW / f"{name}.parquet", columns=["geometry"], filters=[("class", "=", kind)])
+def overture(name, kind=None):
+    t = pq.read_table(RAW / f"{name}.parquet", columns=["geometry"], filters=kind and [("class", "=", kind)])
     return shapely.transform(shapely.force_2d(shapely.from_wkb(t["geometry"].to_pylist())), lambda c: scene(*c.T))
 
 
@@ -137,11 +137,12 @@ def main():
     areas, official, extra = surfaces(kerbs, drives, mapped, hdb)
     print(f"{official} car park surfaces from HDB kerbs, {extra} more from OpenStreetMap, {shapely.area(areas).sum() / 1e4:.0f} ha")
 
-    drive_tree, wall_tree, none = STRtree(drives), STRtree(hdb), shapely.Point(1e7, 1e7)
+    walls = np.concatenate([hdb, shapely.make_valid(overture("building"))])
+    drive_tree, wall_tree, none = STRtree(drives), STRtree(walls), shapely.Point(1e7, 1e7)
     lots, open_ = [], []
     for a in areas:
         near = shapely.union_all(drives[drive_tree.query(a)]) if len(drive_tree.query(a)) else none
-        wall = shapely.union_all(hdb[wall_tree.query(a)]) if len(wall_tree.query(a)) else none
+        wall = shapely.union_all(walls[wall_tree.query(a)]) if len(wall_tree.query(a)) else none
         lots.append(rows(a, near, wall))
         open_.append(mouths(a, near))
     count = sum(r[3] for l in lots for r in l)
