@@ -426,15 +426,15 @@ export class Engine {
 
   private get afloat() { return this.travel.active && this.travel.mode?.id === 'boat'; }
 
-  /** Simplified buildings stand in for tiles that are not loaded. On a road, what is too far off to see between the buildings is left out. */
+  /** Simplified buildings stand in for tiles that are not loaded. On a trip, what is too far off to see is left out; over open water that is twice as far. */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, road = this.travel.active && !this.afloat, limit = road ? 8000 : Infinity;
+    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, limit = trip ? 8000 * far : Infinity;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
       if (m) m.visible = !this.tiles.has(i) && Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z) < limit;
     });
     // By layer, because `visible` belongs to the switches in the panel
-    for (const p of this.pieces) p.o.layers.set(road && Math.hypot(p.x - c.x, p.z - c.z) > p.reach ? 31 : 0);
+    for (const p of this.pieces) p.o.layers.set(trip && Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far ? 31 : 0);
   }
 
   private stream() {
