@@ -7,6 +7,7 @@ prohibited area. Drains, ponds and reservoirs closed to boats never qualify. See
 import collections
 import heapq
 import json
+from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -22,6 +23,7 @@ from container import pack, unpack
 
 STEP = 0.5          # metres per unit of stored clearance
 FAR = 250           # units; anything further from an obstacle is stored as this
+UNBRIDGED = Path(__file__).with_name("unbridged.bin")
 # NParks habitat types that dry out, or are too shallow for a hull
 SHALLOW = {"Coral Reef Slope", "Coral Rubble with Seagrass and Algae", "Mangrove", "Mudflat", "Rocky Shore", "Sand and Rubble",
            "Sandflat", "Sandy Beach", "Seagrass Meadow", "Seagrass and Algae", "Coral on Rock Bund", "Rock Bund", "Shallow Water",
@@ -49,6 +51,23 @@ def moored():
     return out
 
 
+def pillars():
+    """Feet of road bridges and MRT viaducts, as the app draws them (see Decks.piers in src/engine/decks.ts)."""
+    out, bar = [], lambda p, t, w, l: shapely.LineString([p - t * l, p + t * l]).buffer(w, cap_style="flat")
+    _, s = unpack((OUT / "decks.bin").read_bytes())
+    ends = np.cumsum(s["d_n"].astype(int))
+    for a, b in zip(np.r_[0, ends[:-1]], ends):
+        xy, left, right = s["d_xy"][a * 2:b * 2].reshape(-1, 2) / 10, s["d_left"][a:b] / 10, s["d_right"][a:b] / 10
+        for k in np.flatnonzero(s["d_fit"][a:b] & 4):
+            t = xy[min(k + 1, len(xy) - 1)] - xy[max(k - 1, 0)]
+            t = t / (np.hypot(*t) or 1)
+            out.append(bar(xy[k] + np.array([-t[1], t[0]]) * (left[k] - right[k]) / 2, t, min(1.7, (left[k] + right[k]) * .16), .8))
+    _, s = unpack((ROOT / "public" / "city" / "rail" / "track.bin").read_bytes())
+    for p, d in zip(s["q_xy"].reshape(-1, 2) / 10, s["q_dir"] / 128 * np.pi):
+        out.append(bar(p, np.array([np.sin(d), np.cos(d)]), .95, .85))
+    return union(out)
+
+
 class Sources:
     def __init__(self):
         self.land, self.abroad, _, _, land_t, land_g = build_land()
@@ -70,6 +89,7 @@ class Sources:
         g = load("building", ["geometry"])[1]
         g = shapely.make_valid(g[np.unique(shapely.STRtree(g).query(self.water, predicate="intersects")[1])])
         self.houses = union(shapely.buffer(g, 1.5))
+        self.pillars = pillars()
         self.named = []      # smallest last, so a bay wins over the strait it opens into
         for r, q in zip(rows, water_g):
             n = name_of(r["names"])
@@ -221,6 +241,16 @@ class Grid:
         return np.column_stack([self.x0 + (u % W + j0) * self.cell, self.y1 - (u // W + i0) * self.cell])
 
 
+def unbridged():
+    """The water without the piers of bridges, for pipeline/decks.py, which decides where those stand. Only good for telling
+    whether a point is on the water: clearances further out are cut short."""
+    _, s = unpack(UNBRIDGED.read_bytes())
+    out = published()
+    for i, g in enumerate(out.values()):
+        g.m = s[f"m{i}"].reshape(g.h, g.w) * STEP
+    return out
+
+
 def published():
     """{area id: Grid} as last written, for the other scripts."""
     _, s = unpack((OUT / "waters.bin").read_bytes())
@@ -322,7 +352,7 @@ def lane(g, route):
 
 
 def build_grids(src):
-    grids, areas, sections, ships = {}, [], {}, []
+    grids, areas, sections, ships, open_ = {}, [], {}, [], {}
     for a in BOAT_AREAS:
         box = a["box"]
         frame = shapely.box(*box)
@@ -341,11 +371,15 @@ def build_grids(src):
                 water = water.buffer(.5).intersection(src.activity.buffer(40))
             blocked, why = [src.built.intersection(frame), src.houses.intersection(frame)], []
         g = Grid(box, a["cell"]).fill(water, blocked, a["seeds"])
+        # Bridges are made to fit this water, and their piers then stand in it: see unbridged()
+        open_[f"m{len(areas)}"] = ("u1", np.minimum(np.rint(g.m / STEP), np.ceil(a["cell"] * 1.5 / STEP)).astype("u1").ravel())
+        blocked.append(src.pillars.intersection(frame))
         if a["id"] == "sea":
             ships = anchor(g, src.ferries)
             hulls = [hull_of(s) for s in ships]
-            g.fill(water, blocked + hulls, a["seeds"])
+            blocked += hulls
             why.append((SHIP, union(hulls).buffer(60)))
+        g.fill(water, blocked, a["seeds"])
         km2 = round(float((g.m > 0).sum()) * a["cell"] ** 2 / 1e6, 2)
         grids[a["id"]] = g
         units = np.rint(g.m / STEP).astype(int)
@@ -358,6 +392,7 @@ def build_grids(src):
         areas.append(dict(id=a["id"], name=a["name"], boat=a["boat"], x0=g.x0, y1=g.y1, cell=g.cell, w=g.w, h=g.h, km2=km2, names=names))
         print(a["id"], g.w, g.h, km2, "km2", flush=True)
 
+    UNBRIDGED.write_bytes(pack(open_))
     return grids, areas, sections, ships
 
 

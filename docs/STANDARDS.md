@@ -36,6 +36,7 @@ const open: Open = (city) => ({
 - Models are in metres, stand on y = 0 and face -z.
 - **Ground height is never stored.** It comes from `Terrain`, and the map stretches it (`uLift`). Use `grounded(material)`, `city.stand()` or `city.ground()`. On a flyover, ask `Decks.at()`.
 - The ground is a painted surface with no thickness. Anything flat on it needs a real height of at least 3 cm, or has to join the painted roads (streets thread).
+- **Solid things.** Whatever a rider would run into is solid, see `src/travel/solids.ts`. Boxes made with `Builder.box()` or `post()` count by themselves if they start below head height and rise above 35 cm. For any other model, put a list of `{ x, y, heading, w, l, z0, z1 }` (metres, heights from the ground) in `userData.solids` of the object that `block()` returns, or of the part's `root`. Things that move give a function to `solids.moving`, which is asked once a frame and hands over records with an `id`, a `kind` and a `speed` too. Fill in the same records each time. Everybody reads them back from `solids.movers`, where the user's own vehicle has the id `'me'`. Keep them off the middle of roads and paths, or nobody gets past.
 
 ## Street level
 
@@ -94,7 +95,7 @@ How a street view is shared out:
 Nothing passes through anything, and nothing stands where it cannot. One list serves everyone:
 
 - **Placing.** In the pipeline, `Space` in `pipeline/city/space.py` knows the buildings and the asphalt as the app draws them. Use it before `publish()`: `xy[~space.built(xy, .5) & ~space.road(xy)]`. A thing that is recorded on a road, because the map is not exact, moves to the nearest free spot within 5 m. If there is none, leave it out. `python pipeline/city/space.py <id>` counts what is wrong, and `test_space.py` fails when a part gets worse. When you fix some, lower your limit there.
-- **Solid things** are in `src/travel/solids.ts`, once that is merged: fixed ones from `Builder.box()` or `userData.solids`, moving ones from `solids.moving`. Whoever moves reads this list and stops, waits or steers round. Do not keep a second one.
+- **Solid things** are in `src/travel/solids.ts`: fixed ones from `Builder.box()` or `userData.solids`, moving ones in `solids.movers`. Whoever moves reads this list and stops, waits or steers round. Do not keep a second one.
 - **Where to go.** Each kind of traffic has one network, and its movers never leave it:
 
 | Who | Where |
