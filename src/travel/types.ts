@@ -63,6 +63,8 @@ export interface Course {
   guide?(at: Pose, speed: number, steer: number, body: Body): Guide | null;
   /** Height of the surface in drawn scene units. Leave it out to follow the terrain. */
   height?(x: number, y: number): number;
+  /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
+  track?(at: Pose, level?: number): boolean;
   /** Turn round where a U-turn does not fit. */
   turn?(at: Pose): Pose;
 }
@@ -76,6 +78,10 @@ export interface Route {
   speed: number;
   /** Speed limit from point i to i + 1, m/s, where it is known. */
   limits?: ArrayLike<number>;
+  /** True when those limits are typical values, not mapped ones. */
+  limitGuess?: boolean;
+  /** Storeys above the ground at each point, for routes over bridges, and how far left of the road's middle the points lie, metres. */
+  levels?: ArrayLike<number>; side?: ArrayLike<number>;
   /** Street name from each point index on: [[0, 'Orchard Road'], ...] */
   names?: [number, string][];
   stops?: Stop[];
@@ -129,6 +135,8 @@ export interface TravelMode {
   course(ctx: Context): Course;
   model(ctx: Context): Model;
   routes?(ctx: Context): Promise<Route[]>;
+  /** A route to join at once, from one of its stops, when the mode starts at a place. */
+  begin?(ctx: Context, at: Pose): Promise<{ route: Route; stop: number } | null>;
   sound?(audio: AudioContext, out: AudioNode): Sound;
 }
 
@@ -136,7 +144,7 @@ export interface TravelMode {
 export interface TravelState {
   mode: string; view: View; speed: number;
   name?: string; limit?: number; limitGuess?: boolean; warning?: string; note?: string;
-  route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean };
+  route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean; /** Index of the next stop. */ stop: number };
   loading: boolean; sound: boolean; paused: boolean;
   /** Nearest other street, and the planning area. */
   cross?: string; area?: string;

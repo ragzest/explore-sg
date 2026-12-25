@@ -91,7 +91,7 @@ _SOUTH = "Marina South Pier - "
 # through the widest water between two boarding points.
 BOAT_ROUTES = [
     dict(id="river", name="Singapore River and Marina Bay", note="Past the shophouses of Boat Quay and the Merlion", area="marina",
-         boat="bumboat", room=5, step=8, legs=[("robertson", "clarke"), ("clarke", "boatquay"), ("boatquay", "merlion"), ("merlion", "bayfront")]),
+         boat="bumboat", room=10, step=8, legs=[("robertson", "clarke"), ("clarke", "boatquay"), ("boatquay", "merlion"), ("merlion", "bayfront")]),
     dict(id="kallang", name="Marina Bay to Kallang Basin", note="Under the Helix and Benjamin Sheares bridges to the Sports Hub", area="marina",
          boat="bumboat", room=10, step=10, legs=[("bayfront", "gardens"), ("gardens", "barrage"), ("barrage", "kallang")]),
     dict(id="southern", name="Southern Islands ferry", note="Marina South Pier to St John's and Kusu", area="sea", boat="launch", room=20, step=30,

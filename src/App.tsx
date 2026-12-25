@@ -10,6 +10,7 @@ import { Card, type Selection } from './ui/Card';
 import { Icon } from './ui/icons';
 import { About, DataLegend, LayersPanel, PlacesPanel } from './ui/Panels';
 import { SearchBar } from './ui/SearchBar';
+import { BusPanel } from './ui/BusPanel';
 import { TravelHud, TravelSwitch } from './ui/TravelBar';
 import { MODES as WAYS } from './travel/modes';
 import type { TravelMode, TravelState } from './travel/types';
@@ -18,7 +19,7 @@ const MODES: [Mode, string][] = [['mini', 'Miniature'], ['real', 'Realistic'], [
 const TIMES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
 const START: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
 const HOURS: Record<Time, number> = { day: 14.5, dusk: 18.4, night: 21 };
-const DATA = `${import.meta.env.BASE_URL}data/`;
+const DATA = `${import.meta.env.BASE_URL}${__DATA__}/`;
 
 /** A shared view goes straight to the map; everyone else gets the title screen. */
 const OPENING = !location.hash && !new URLSearchParams(location.search).has('still');
@@ -193,6 +194,7 @@ export default function App() {
           </div>
         </TravelHud>
       )}
+      {trip?.mode === 'bus' && !trip.paused && index && engine.current && <BusPanel state={trip} engine={engine.current} index={index} base={DATA} />}
       {pop === 'layers' && <LayersPanel on={layers} toggle={(l) => { const on = !layers[l]; setLayers({ ...layers, [l]: on }); engine.current?.setLayer(l, on); }} />}
       {pop === 'places' && index && <PlacesPanel index={index} pick={(i) => { goArea(index, i); setHint(false); if (innerWidth < 720) setPop(''); }} />}
       {mode === 'data' && !pop && <DataLegend kind={kind} setKind={(k) => { setKind(k); engine.current?.setData(k); }} />}

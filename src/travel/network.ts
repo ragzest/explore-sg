@@ -89,6 +89,9 @@ export class Network {
 }
 
 /** Keeps a bicycle or car on the network. Shared by every mode that uses roads. */
+/** Level a road is drawn at. */
+const levelOf = (e: Edge) => (e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level));
+
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
   private near: Edge[] = [];
@@ -101,7 +104,7 @@ export class NetworkCourse implements Course {
     const s = this.net.surface, e = this.now;
     if (!s) return 0;
     if (!e || e.cls > 6) return s.ground(x, y);
-    const n = nearest(e, x, y), level = e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level);
+    const n = nearest(e, x, y), level = levelOf(e);
     const lift = s.deck(n.x, n.y, n.dx, n.dy, level) || (level ? s.deck(n.x, n.y, n.dx, n.dy, 0) : 0);
     // Decks are level from side to side, so measure at the centre line
     return lift ? s.ground(n.x, n.y) + lift : s.ground(x, y);
@@ -152,6 +155,23 @@ export class NetworkCourse implements Course {
       }
     }
     this.near = [...seen];
+  }
+  track(at: Pose, level?: number) {
+    const hx = Math.sin(at.heading), hy = Math.cos(at.heading);
+    const pick = (edges: Iterable<Edge>) => {
+      let best: Edge | null = null, score = Infinity;
+      for (const e of edges) {
+        if (!(e.flags & this.bit) || Math.hypot(e.p[0] - at.x, e.p[1] - at.y) > e.d[e.d.length - 1] + 12) continue;
+        const n = nearest(e, at.x, at.y);
+        if (n.dist > e.half + 1.5) continue;
+        const s = n.dist + (1 - Math.abs(n.dx * hx + n.dy * hy)) * 12 + (level !== undefined && levelOf(e) !== level ? 6 : 0) - (e === this.now ? 0.3 : 0);
+        if (s < score) { score = s; best = e; }
+      }
+      return best && score < 6 ? best : null;
+    };
+    const e = pick(this.near) ?? pick(this.net.edges.values());
+    if (e) this.enter(e);
+    return !!e;
   }
   private room(e: Edge, body: Body) { return Math.max(0.12, e.half - body.width / 2 - 0.1); }
 
