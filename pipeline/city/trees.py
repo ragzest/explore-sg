@@ -61,7 +61,7 @@ class Around:
     def __init__(self, tx, ty):
         box = shapely.box(tx * TILE_M - MARGIN, ty * TILE_M - MARGIN, (tx + 1) * TILE_M + MARGIN, (ty + 1) * TILE_M + MARGIN)
         got = {k: ([], []) for k in ("build", "area", "road", "beside")}
-        years = []
+        years, tops = [], []
         def add(k, g, kind):
             keep = shapely.intersects(g, box)
             got[k][0].append(g[keep])
@@ -75,7 +75,9 @@ class Around:
                 if (x, y) in TILES:
                     _, s = unpack((OUT / "tiles" / f"{TILES[x, y]}.bin").read_bytes())
                     g, _ = areas(s, "b", .1, at)
-                    years.append(s["b_year"][add("build", g, s["b_cat"])])
+                    keep = add("build", g, s["b_cat"])
+                    years.append(s["b_year"][keep])
+                    tops.append(np.column_stack([s["b_base"], s["b_top"]])[keep] / 10)
                     add("area", *areas(s, "a", .1, at))
                 p = OUT / "streets" / f"{x}_{y}.bin"
                 if p.exists():
@@ -85,6 +87,7 @@ class Around:
         for k, (g, kind) in got.items():
             setattr(self, k, np.concatenate(g) if g else np.empty(0, object))
             setattr(self, k + "_kind", np.concatenate(kind).astype(int) if kind else np.empty(0, int))
+        self.tall = np.concatenate(tops) if tops else np.empty((0, 2))      # metres from the ground to the underside and the roof
         self.year = np.concatenate(years).astype(int) if years else np.empty(0, int)
 
 
@@ -159,6 +162,17 @@ def guess(xy, h, r, zone, road, sea):
     return out
 
 
+def clear_of_walls(c, build, tall):
+    """Crown radii that reach no more than a metre into a building. A roof below the lowest branches is not in the way."""
+    out = c[:, 3].copy()
+    if len(build):
+        q, hit = STRtree(build).query(shapely.points(c[:, :2]), predicate="dwithin", distance=c[:, 3])
+        met = (tall[hit, 1] > .4 * c[q, 2]) & (tall[hit, 0] < c[q, 2])
+        q, hit = q[met], hit[met]
+        np.minimum.at(out, q, np.maximum(1.5, 1 + shapely.distance(shapely.points(c[q, :2]), build[hit])))
+    return out
+
+
 def tile(key):
     tx, ty = key
     side = TILE_M + 2 * MARGIN
@@ -167,6 +181,7 @@ def tile(key):
     c = np.column_stack([c, np.zeros(len(c))]) if len(c) else np.empty((0, 5))
     c[:, :2] += corner
     A = Around(tx, ty)
+    walls, tall = A.build, A.tall
     # Built after the pictures were taken: the wood that stood there is gone, and its new trees are not in the map yet
     new = A.build[(A.year + 1900 >= IMAGES) & (A.year > 0)]
     if len(new) and len(c):
@@ -310,6 +325,8 @@ def tile(key):
     c[keep, 3] = np.minimum(covered, np.maximum(c[keep, 3], room[keep] * .55))
     c[:, :2] = np.where((c[:, 4] == 1)[:, None], c[:, :2], np.floor(c[:, :2] * 2) / 2 + .25)
     keep.sort()
+    one = keep[kind[keep] & CLUMP == 0]
+    c[one, 3] = clear_of_walls(c[one], walls, tall)
     return key, c[keep, :4], kind[keep], plain[keep], c[keep, 4], zone[keep]
 
 
