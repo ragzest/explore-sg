@@ -392,7 +392,14 @@ const FRAG = /* glsl */ `
     // Floors and ceilings know where they are in the building, see cap3() in solids.ts: metres from its middle, its half size, and how far the open side is
     bool placed = vW.z < -.5; float packed_ = floor(-vW.z - .5); vec2 in_ = vec2(u, vSpan), room_ = vec2(mod(packed_, 512.), floor(packed_ / 512.)) * .25;
     float rim = min(room_.x - abs(in_.x), room_.y - abs(in_.y));
-    if (role == 9) { col = mix(col, vec3(.52, .51, .48), .72 * ink) * (.86 + .24 * grain); vec2 g = abs(fract(xz / 3.) - .5); col *= 1. - .10 * close * step(.488, max(g.x, g.y)); }
+    if (role == 9) {
+      // Flat roofs: concrete and waterproofing in sheets, dark where rain stands and dries, patched here and there
+      col = mix(col, vec3(.52, .51, .48), .72 * ink) * (.86 + .24 * grain) * (.86 + .22 * fract(seed * 7.3));
+      vec2 g = abs(fract(xz / 3.) - .5), sheet = floor(xz / vec2(6., 3.)); col *= 1. - .10 * close * step(.488, max(g.x, g.y));
+      float pond = vnoise(xz * .13 + seed * 40.) * .7 + vnoise(xz * .55) * .3, some = ink * (1. - smoothstep(1.5, 5., w2));
+      col *= 1. - some * (.20 * smoothstep(.52, .72, pond) + .12 * smoothstep(.03, .0, abs(pond - .53)) + .10 * (h21(sheet + floor(seed * 91.)) - .5));
+      col = mix(col, vec3(.30, .31, .30), some * .5 * step(.955, h21(sheet * 1.7 + floor(seed * 37.))));
+    }
     else if (role == 10) {
       float s = fract(u / .28); gN = normalize(vWorldN + T * (s - .5) * .9 * close); float row = fract(vWp.y / .16);
       col *= (.88 + .24 * vnoise(vec2(u * 1.7, vWp.y * 3.))) * (1. - .28 * close * step(.82, row));
