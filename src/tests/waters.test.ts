@@ -5,7 +5,9 @@ import { parseContainer } from '../data/container';
 import type { Index } from '../data/schema';
 import { Waters, type WatersMeta } from '../data/waters';
 import { polygons } from '../engine/geometry';
+import { between, report, type Other } from '../travel/fleet';
 import { boat, WaterCourse } from '../travel/modes/boat';
+import { solids, type Source } from '../travel/solids';
 import { HULLS } from '../travel/modes/boats';
 import { step } from '../travel/drive';
 import { Path } from '../travel/path';
@@ -115,6 +117,18 @@ describe('free sailing', () => {
       expect(worst, `${place.id}: hull over the bank`).toBeGreaterThan(-2.5);
     }
     expect(sailed / 1000).toBeGreaterThan(20);
+  });
+  it('stops the traveller at a boat on the shared list, but not at other things there', async () => {
+    const course = new WaterCourse(ctx), at = (await course.place(2430, -8090, 0.4))!, hull = HULLS.bumboat;
+    const spot = { x: at.x + Math.sin(at.heading) * 40, y: at.y + Math.cos(at.heading) * 40, heading: at.heading + 1, hull, kind: 'bumboat', speed: 0 } as unknown as Other;
+    const sail = () => { let p = { ...at }, gap = Infinity; for (let k = 0; k < 120; k++) { const m = course.move(p, { x: p.x + Math.sin(at.heading) * 0.5, y: p.y + Math.cos(at.heading) * 0.5, heading: at.heading }); p = { ...p, x: m.x, y: m.y }; solids.refresh(p.x, p.y); gap = Math.min(gap, between(p, hull, spot, hull)); } return { gap, far: Math.hypot(p.x - at.x, p.y - at.y) }; };
+    const there = report([spot]), car: Source = (_x, _y, _r, see) => there(_x, _y, _r, (m) => see({ ...m, kind: 'car' })); // on a bridge overhead
+    solids.moving.add(car);
+    expect(sail().far).toBeGreaterThan(55);
+    solids.moving.delete(car); solids.moving.add(there); solids.refresh(at.x, at.y);
+    const r = sail();
+    expect(r.gap).toBeGreaterThanOrEqual(0); expect(r.far).toBeGreaterThan(20); expect(r.far).toBeLessThan(40);
+    solids.moving.delete(there); solids.refresh(at.x, at.y);
   });
   it('slides along a bank instead of sticking to it', async () => {
     const course = new WaterCourse(ctx), at = (await course.place(2430, -8090, 0))!, craft = { ...at, heading: 0.4, speed: 5, steer: 0, side: 0 };
