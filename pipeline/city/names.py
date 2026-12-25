@@ -69,7 +69,8 @@ def clean(name):
 
 def main():
     at, solids, found = ground(), [], []
-    gone = STRtree(shapely.points(np.reshape(json.loads((DEST / "sites" / "manifest.json").read_text())["replaces"], (-1, 2))))   # still being built
+    # Still being built, or drawn by a part that puts up the name itself
+    gone = STRtree(shapely.points(np.concatenate([np.reshape(json.loads((DEST / p / "manifest.json").read_text())["replaces"], (-1, 2)) for p in ("sites", "hawkers")])))
     for i, (tx, ty, *_) in enumerate(json.loads((DATA / "index.json").read_text())["tiles"]):
         _, s = unpack((DATA / "tiles" / f"{i}.bin").read_bytes())
         meta = json.loads((DATA / "tiles" / f"{i}.json").read_text())
