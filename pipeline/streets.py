@@ -124,7 +124,7 @@ class Layers:
         halls = unpack(halls.read_bytes())[1] if halls.exists() else dict(e_n=[], e_xy=np.zeros(0))
         corners = np.split(halls["e_xy"].reshape(-1, 2) / 100, np.cumsum(np.array(halls["e_n"], int))[:-1])
         halls = shapely.make_valid(np.array([shapely.Polygon(c) for c in corners if len(c) > 2], object))
-        half = np.array([p["width"] / 2 if p["cls"] <= 5 else 1.75 for p, _ in self.roads])
+        half = np.array([p["width"] / 2 + 1 if p["cls"] <= 5 else 1.75 for p, _ in self.roads])
         i, j = self.road.query(halls, predicate="dwithin", distance=half.max())
         close = shapely.distance(halls[i], self.road.geometries[j]) < half[j]
         i, j = i[close], j[close]
