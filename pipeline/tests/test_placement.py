@@ -15,9 +15,9 @@ MOST = {
     "paths-walls": 0,
     "paths-water": 30,
     "traffic-stale": 0,
-    "traffic-walls": 1330,
-    "traffic-road": 7709,
-    "buses-walls": 72,
+    "traffic-walls": 1178,
+    "traffic-road": 7745,
+    "buses-walls": 49,
     "buses-road": 2595,
     "people-walls": 0,
     "people-water": 153,
@@ -27,7 +27,7 @@ MOST = {
     "lots-lots": 12,
     "lots-lanes": 0,
     "floating": 224,
-    "doubled": 204,
+    "doubled": 203,
 }
 
 
