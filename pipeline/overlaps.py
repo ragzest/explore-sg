@@ -24,20 +24,24 @@ NEAR_M = .12      # walls closer than this flicker; the files are precise to 0.1
 FAR_M = .6        # the same for the outlines of the whole island, which are precise to 1 m
 LEVEL_M = .3      # heights closer than this count as equal
 DECK_M = 3.25     # as DECK in src/engine/solids.ts: an HDB block over a void deck has no walls below this
+HOMES_M = 12      # HDB buildings taller than this are blocks of flats
 LEAST_M2 = 1      # smaller patches are left alone
 OPEN = range(S.HDB_SLAB, S.HDB_TOWER + 1)
 
 
 class Solid:
     """One footprint pulled up from `base` to `top`. `lo` is where its walls start. Heights in metres."""
-    __slots__ = ("g", "base", "top", "lo", "look", "key", "order", "raw")
+    __slots__ = ("g", "base", "top", "lo", "look", "key", "order", "raw", "named")
 
     def __init__(self, g, base, top, lo, look, key, order, raw=None):
         self.g, self.base, self.top, self.lo, self.look, self.key, self.order, self.raw = g, base, top, lo, look, key, order, raw
+        self.named = False
 
     def but(self, g, top=None):
         top = self.top if top is None else top
-        return Solid(g, self.base, top, min(self.lo, top), self.look, self.key, self.order)
+        new = Solid(g, self.base, top, min(self.lo, top), self.look, self.key, self.order)
+        new.named = self.named
+        return new
 
 
 def edges(g):
@@ -147,6 +151,27 @@ def settle(solids, reach, grid):
     return live, found, left, inside
 
 
+def new_blocks(solids, grid):
+    """Where one of HDB's own outlines stands across another mapped building, that is mostly the same block mapped twice, or
+    what stood there before. The other one gives way: a nameless one with much of itself inside goes, the rest is cut back.
+    A block that stands on a wide podium stays on it. Returns {order: what is left} for the solids that change."""
+    ours = [o for o in solids if o.look["b_src"] == H.SRC_HDB and o.top > HOMES_M]
+    if not ours:
+        return {}
+    tree, out = STRtree([o.g for o in ours]), {}
+    for o in solids:
+        if o.look["b_src"] == H.SRC_HDB or not o.g.is_valid or o.look["b_roof"] >= S.SHAPED["dome"]:
+            continue
+        over = [h for h in (ours[i] for i in tree.query(o.g, predicate="intersects")) if min(o.top, h.top) > max(o.base, h.base) + .5]
+        over = [h for h in over if not (o.top < h.top and h.g.intersection(o.g).area > .8 * h.g.area and o.g.area > 1.3 * h.g.area)]
+        lap = shapely.union_all([h.g for h in over]).intersection(o.g).area if over else 0
+        if lap < (20 if grid == 1 else 5) or lap > .97 * o.g.area and o.top < min(h.top for h in over):      # fully inside: shops or a hall under the block
+            continue
+        gone = lap > .4 * o.g.area and not o.named
+        out[o.order] = [] if gone else [o.but(p) for p in tidy(shapely.difference(o.g, shapely.union_all([h.g for h in over]), grid_size=grid), grid)] or [o]
+    return out
+
+
 def read(s, scale, at, key, order, open_decks):
     """The solids of one file. `key` names the building of each."""
     xy, n, out = s["b_xy"].reshape(-1, 2) / scale + at, s["b_n"].astype(int), []
@@ -202,20 +227,27 @@ def rework(files, reach, open_decks):
         s = unpack(path.read_bytes())[1]
         key = (lambda i, s=s, f=f: (f, int(s["b_id"][i]))) if "b_id" in s else (lambda i: None)
         mine = read(s, scale, np.array(at), key, len(solids), open_decks)
+        about = path.with_suffix(".json")
+        meta = json.loads(about.read_text()) if "b_id" in s else None
+        for o in mine:
+            o.named = meta is None and o.g.area > 3000 or meta is not None and bool(meta[o.key[1]].get("n"))
         held.append((s, mine))
         solids += mine
     # Domes and spires have their own shape inside the outline
+    pieces = collections.defaultdict(list, new_blocks(solids, 1 / files[0][1]))
+    double = set(pieces)
+    solids = [p for o in solids for p in (pieces[o.order] if o.order in double else [o])]
+    pieces.clear()
     fit = [o for o in solids if o.look["b_roof"] < S.SHAPED["dome"] and o.g.is_valid]
     live, found, left, inside = settle(fit, reach, 1 / files[0][1])
-    pieces = collections.defaultdict(list)
     for o in live:
         pieces[o.order].append(o)
-    sorted_out = {o.order for o in fit}
+    sorted_out = {o.order for o in fit} | double
     for (path, scale, at), (s, mine) in zip(files, held):
         out = [p for o in mine for p in (pieces[o.order] if o.order in sorted_out else [o])]
         if out != mine:
             path.write_bytes(pack(write(s, out, scale, np.array(at))))
-    return found, left, inside
+    return found, left, inside, len(double)
 
 
 def main():
@@ -223,7 +255,8 @@ def main():
     tiles = [(OUT / "tiles" / f"{i}.bin", 10, ((tx + .5) * TILE_M, (ty + .5) * TILE_M)) for i, (tx, ty, *_) in enumerate(index["tiles"])]
     near = rework(tiles, NEAR_M, True)
     far = rework([(OUT / "overview.bin", 1, (0, 0))], FAR_M, False)
-    print(f"near: {near[0]} pairs, {near[1]} left, {near[2]} buildings inside another; far: {far[0]} pairs, {far[1]} left")
+    print(f"near: {near[0]} pairs, {near[1]} left, {near[2]} buildings inside another; far: {far[0]} pairs, {far[1]} left; "
+          f"{near[3]} near and {far[3]} far gave way to HDB blocks")
 
 
 if __name__ == "__main__":

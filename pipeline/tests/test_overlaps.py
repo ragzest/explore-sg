@@ -3,6 +3,7 @@ import json
 
 import shapely
 
+import heights as H
 import overlaps as O
 import styles as S
 from config import OUT, TILE_M
@@ -49,3 +50,12 @@ def test_nothing_in_the_city_flickers():
         solids += O.read(s, 10, ((tx + .5) * TILE_M, (ty + .5) * TILE_M), lambda k, s=s, i=i: (i, int(s["b_id"][k])), len(solids), True)
     fit = [o for o in solids if o.look["b_roof"] < S.SHAPED["dome"]]
     assert O.settle(fit, O.NEAR_M, .1)[1] == 0
+
+
+def test_old_outline_gives_way_to_the_hdb_block():
+    look = lambda src: dict(b_src=src, b_roof=0)
+    block = O.Solid(shapely.box(0, 0, 50, 12), 0, 40, 0, look(H.SRC_HDB), 0, 0)
+    old, neighbour = O.Solid(shapely.box(5, 2, 55, 14), 0, 47, 0, look(H.SRC_TYPE), 1, 1), O.Solid(shapely.box(48, 0, 90, 12), 0, 9, 0, look(H.SRC_TYPE), 2, 2)
+    podium = O.Solid(shapely.box(-10, -10, 90, 40), 0, 10, 0, look(H.SRC_TYPE), 3, 3)
+    left = O.new_blocks([block, old, neighbour, podium], .1)
+    assert left[1] == [] and 3 not in left and abs(left[2][0].g.area - 40 * 12) < 5
