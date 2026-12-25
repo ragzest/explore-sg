@@ -49,7 +49,12 @@ export interface Guide {
   /** A point ahead to aim for. */
   x: number; y: number;
   /** Speed that is comfortable for what lies ahead, m/s. */
-  maxSpeed: number; /** Something is in the way: come to a full stop rather than creep on. */ hold?: boolean }
+  maxSpeed: number;
+  /** Something is in the way: come to a full stop rather than creep on. */
+  hold?: boolean;
+  /** It is a traffic light that is not green. `open` is the speed without it. */
+  red?: boolean; open?: number;
+}
 
 /**
  * Decides where a craft may go. This is the only thing that keeps cars on roads and boats on water,
@@ -64,6 +69,8 @@ export interface Course {
   guide?(at: Pose, speed: number, steer: number, body: Body): Guide | null;
   /** Height of the surface in drawn scene units. Leave it out to follow the terrain. */
   height?(x: number, y: number): number;
+  /** Metres to the stop line of a traffic light ahead that is not green. */
+  light?(at: Pose, speed: number, body: Body): number | null;
   /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
   track?(at: Pose, level?: number): boolean;
   /** Turn round where a U-turn does not fit. */
