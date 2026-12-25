@@ -804,6 +804,15 @@ def cast_files():
     return out
 
 
+def shops():
+    """shops.bin: where people look at shops. Needs the footpaths as published, so after new ones run this stage once more, and shopfronts.py before it."""
+    from shoppers import shopper_file, shoppers
+    out = shopper_file(*shoppers())
+    WORK.mkdir(parents=True, exist_ok=True)
+    (WORK / "shops.pickle").write_bytes(pickle.dumps(out))
+    return out
+
+
 def main(only):
     kept = lambda n: pickle.loads((WORK / f"{n}.pickle").read_bytes()) if (WORK / f"{n}.pickle").exists() else None
     d = (kept("walk") if only and "walk" not in only else None) or walk()
@@ -813,6 +822,7 @@ def main(only):
     home = shapely.intersects(zone, d["line"])
     d = {k: d[k][home] if k in ("line", "kind", "group", "phase", "room", "left", "right", "busy") else d[k] for k in d}
     c = (kept("cast") if only and "cast" not in only else None) or cast_files()
+    s = (kept("shops") if only and "shops" not in only else None) or shops()
     is_cross = np.isin(d["kind"], (SIGNAL, ZEBRA, PLAIN)) & (shapely.length(d["line"]) > 2)
     g = d["line"][is_cross]
     a, b = (shapely.get_coordinates(shapely.get_point(g, k)) for k in (0, -1))
@@ -828,7 +838,7 @@ def main(only):
                 break
     osm = dict(publisher="Overture Maps Foundation, © OpenStreetMap contributors", url="https://docs.overturemaps.org/attribution/", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])
     publish(
-        "people", "People on foot", xy, heading=np.arctan2(v[:, 0], v[:, 1]) % (2 * np.pi), kind=kind, extra=walk_files(d) | c,
+        "people", "People on foot", xy, heading=np.arctan2(v[:, 0], v[:, 1]) % (2 * np.pi), kind=kind, extra=walk_files(d) | c | {"shops.bin": s},
         sources=[dict(name="Footpaths and crossings", **osm),
                  dict(name="Shops, food and sights, for how busy a place is", publisher="Overture Maps Foundation", url="https://docs.overturemaps.org/attribution/", licence="CDLA-Permissive-2.0", date=OVERTURE_RELEASE[:10],
                       credit="/licences/CDLA-Permissive-2.0.txt"),
