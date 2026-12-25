@@ -101,6 +101,20 @@ export function boxOf(flat: number[], n: number) {
   return { x, y, w, d, angle: ang, area: Math.abs(area), fill: Math.abs(area) / (4 * w * d || 1) };
 }
 
+/**
+ * Which long side of a slab block has the lifts and corridors: 1 is the left of its length, -1 the right. Nobody publishes this,
+ * but corridors run straight while bedrooms and service yards step in and out, so the side with fewer corners is the better guess.
+ */
+export function liftSide(flat: number[], n: number, angle: number, seed: number) {
+  const ax = Math.cos(angle), ay = Math.sin(angle);
+  let more = 0;
+  for (let j = 0; j < n; j++) {
+    const k = (j + 1) % n, dx = flat[k * 2] - flat[j * 2], dy = flat[k * 2 + 1] - flat[j * 2 + 1], l = Math.hypot(dx, dy) || 1, along = (dx * ax + dy * ay) / l;
+    if (Math.abs(along) > 0.8) more += along > 0 ? -1 : 1;   // an edge that runs along the length has its outside on the right
+  }
+  return more > 0 ? -1 : more < 0 ? 1 : seed % 2 ? 1 : -1;
+}
+
 /** The outline moved inwards by `d`, with sharp corners kept from shooting off. */
 export function inset(flat: number[], n: number, d: number) {
   const out: number[] = [];
@@ -140,6 +154,16 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
   return out;
 }
 
+/** Neighbouring blocks on one street share a colour scheme, as real precincts do. */
+export const streetTint = (m: BuildingMeta | undefined, spot: number) => (m?.s ? (hash(m.s) % 997) / 997 : spot);
+export const hdbTone = (s: Sections, i: number, style: number, tint: number) => {
+  if (s.b_wall?.[i]) return from565(s.b_wall[i]);
+  const l = TONE_RGB[style];
+  return l[Math.floor(((tint * 7.3) % 1) * l.length * 0.9999)];
+};
+/** A number from 0 to 1 that is this building's own. */
+export const spotOf = (flat: number[]) => (Math.abs(flat[0] * 12.9898 + flat[1] * 78.233) * 43.7585) % 1;
+
 /** Colour of a private building's walls: mapped if there is one, or picked for its whole estate. */
 export const wallTone = (s: Sections, i: number, shared: number) => {
   if (s.b_wall?.[i]) return from565(s.b_wall[i]);
@@ -147,35 +171,35 @@ export const wallTone = (s: Sections, i: number, shared: number) => {
   return l[Math.floor(((shared * 0.618) % 1) * l.length * 0.9999)];
 };
 
-const H = STYLE, isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
+const H = STYLE;
+export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
  * Turns footprints into buildings. Scene axes: x east, y up, z south, so a footprint (x, north) maps to (x, -north).
  * aInfo = category, year - 1900, storeys, height source. aWall = metres along the wall, height, tint, ground height.
- * aSpan = length of the wall, height where the solid starts. aStyle = style, face, shared design (see kin) or, for other styles, what the ground floor is, seed. aTone = colour, known.
+ * aSpan = length of the wall, height where the solid starts. aStyle = style, face, shared design (see kin) or what the ground floor is (HDB blocks add four times their flat type), seed. aTone = colour, known.
  */
 export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0, lay?: Lay): Solids {
   const cap = detail ? 1 << 17 : 1 << 12;
   const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4)), W = new Buf(new Float32Array(cap * 4));
   const A = new Buf(new Float32Array(cap * 2)), Y = new Buf(new Uint8Array(cap * 4)), T = new Buf(new Uint8Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
   let v = 0;
-  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_wall, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
   for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     S.push(X.n);
     if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
     const land = level[i], height = b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
-    const m = b_id ? meta[b_id[i]] : undefined, spot = (Math.abs(flat[0] * 12.9898 + flat[1] * 78.233) * 43.7585) % 1;
-    // Neighbouring blocks on one street share a colour scheme, as real precincts do
-    const tint = m?.s ? (hash(m.s) % 997) / 997 : spot, seed = Math.floor(spot * 255.99);
+    const m = b_id ? meta[b_id[i]] : undefined, spot = spotOf(flat);
+    const tint = streetTint(m, spot), seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
-    const tone = !b_wall?.[i] && isHDB(style) ? pickTone(TONE_RGB[style], (tint * 7.3) % 1) : wallTone(s, i, like[i]);
+    const tone = isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? from565(b_roofc[i]) : pickTone(TILE_RGB, spot);
     let face: number = FACE.SIDE, ink = tone, span = 1;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
       P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);
-      A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : b_ground?.[i] ?? 0, seed); T.push(ink[0], ink[1], ink[2], 255);
+      A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : (b_ground?.[i] ?? 0) + (isHDB(style) ? 4 * (s.b_flat?.[i] ?? 0) : 0), seed); T.push(ink[0], ink[1], ink[2], 255);
       return v++;
     };
     /** A flat four-cornered face. Corners run anticlockwise seen from outside, as (east, north, up). */
@@ -217,7 +241,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > 15));
     const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
     // The corridor side of a slab faces one way, and which way is not on record
-    const flip = seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
+    const flip = isHDB(style) ? liftSide(flat, n, b.angle, seed) : seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
 
     // ---- walls
     let from = 0;
