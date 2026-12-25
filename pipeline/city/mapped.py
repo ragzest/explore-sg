@@ -80,6 +80,24 @@ def drawn(shape, reach=0):
     return [near[i] for i in tree.query(shape.buffer(reach) if reach else shape, predicate="intersects")]
 
 
+def settle(xy, space, reach=5., road=.4, wall=.4):
+    """Moves points off the asphalt and out of buildings, to the nearest free spot. Returns them, and which ones stand free now."""
+    xy = np.array(xy, float).reshape(-1, 2)
+    free = lambda p: ~space.road(p, road) & ~space.built(p, wall)
+    good, turn = free(xy), np.arange(16) * np.pi / 8
+    way = np.column_stack([np.sin(turn), np.cos(turn)])
+    for r in np.arange(.5, reach + .01, .5):
+        left = np.flatnonzero(~good)
+        if not len(left):
+            break
+        tries = xy[left][:, None] + way * r
+        ok = free(tries.reshape(-1, 2)).reshape(len(left), -1)
+        hit = ok.any(1)
+        xy[left[hit]] = tries[hit, ok[hit].argmax(1)]
+        good[left[hit]] = True
+    return xy, good
+
+
 def roads(classes=tuple(HALF_WIDTH)):
     """Centre lines of roads for vehicles: (list of dicts, STRtree)."""
     rows = layer("segment", ["class", "subclass", "names", "road_flags", "level_rules"], lambda t: pc.is_in(t["class"], pa.array(classes)))
