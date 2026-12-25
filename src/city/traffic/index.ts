@@ -6,6 +6,7 @@ import type { Open } from '../types';
 import { Traffic, type Kind } from './drive';
 import { MODELS, block, model } from './models';
 import { afoot, changes, standing, type Standing } from './standing';
+import { live } from '../live';
 
 type Name = keyof typeof MODELS;
 const kind = (name: Name, share: number, length: number, width: number, top: number, least = 6) => ({ name, share, length, width, top, least });
@@ -104,6 +105,7 @@ SIZE.parked = { length: 1.95, width: 0.8 };
 const open: Open = (city) => {
   const root = new THREE.Group(), net = network(city.roads);
   const flow = new Traffic(net, city.roads, KINDS, (key) => city.load(`lanes_${key}.bin`));
+  live.vehicles = () => flow.all;
   const batch = (g: THREE.BufferGeometry, material: THREE.Material, most: number, casts = true) => {
     const looks = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage), run = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage), m = new THREE.InstancedMesh(g, material, most);
     g.setAttribute('aLook', looks); g.setAttribute('aRun', run);

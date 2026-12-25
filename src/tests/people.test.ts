@@ -15,7 +15,7 @@ const root = new URL('../../public/city/people/', import.meta.url);
 const bin = (f: string) => parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL(f, root)))).buffer as ArrayBuffer);
 const casts = [0, 1, 2, 3].map((i) => bin(`cast_${i}.bin`));
 const dice = (seed = 7) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-const straight = (a: number, b: number, x0: number, x1: number, kind: number, busy = 5): Path => ({ a, b, kind, p: new Float32Array([x0, 0, (x0 + x1) / 2, 0, x1, 0]), d: new Float32Array([0, (x1 - x0) / 2, x1 - x0]), long: x1 - x0, room: 0.6, busy, group: 3, phase: 0 });
+const straight = (a: number, b: number, x0: number, x1: number, kind: number, busy = 5): Path => ({ a, b, kind, p: new Float32Array([x0, 0, (x0 + x1) / 2, 0, x1, 0]), d: new Float32Array([0, (x1 - x0) / 2, x1 - x0]), long: x1 - x0, room: 0.6, left: 0.9, right: 0.9, stand: new Float32Array(), busy, group: 3, phase: 0 });
 
 describe('people', () => {
   it('have four levels of detail each, light enough for a crowd', () => {

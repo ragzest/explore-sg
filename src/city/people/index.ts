@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { live } from '../live';
 import { afoot } from '../traffic/standing';
 import type { Open } from '../types';
 import { Crowd, Paths, readPaths, type Walker } from './crowd';
@@ -44,7 +45,7 @@ const open: Open = (city) => {
     if ((load -= dt) <= 0) { load = 1; paths.prepare(x, y, 260); }
     if (!bodies) return;
     // Fewer people are out late
-    if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, most, 1 - 0.45 * city.night, city.rider);
+    if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, most, 1 - 0.45 * city.night, city.rider, live.vehicles?.() ?? []);
     // Traffic brakes for whoever is on the road
     afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);
