@@ -93,6 +93,12 @@ describe('riding and driving', () => {
     }, 60000);
   }
 
+  it('rides over a footbridge at the height of the bridge', () => {
+    let high = 0;
+    for (const t of nav.tiles) { const s = read(`nav/${t}.bin`); expect(s.e_room.length).toBe(s.e_xy.length / 2); for (const v of s.e_up) if (v > 40) high++; }
+    expect(high).toBeGreaterThan(500);
+  });
+
   it('follows the road by itself when nobody steers', async () => {
     const { net } = around(1500, 2100), car = MODES.find((m) => m.id === 'car')!, course = new NetworkCourse(net, F.CAR, { oneWay: true });
     const c: Craft = { ...(await course.place(1500, 2100, 0))!, speed: 0, steer: 0, side: 0 };
