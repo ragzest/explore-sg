@@ -5,6 +5,7 @@ import { Input, type Action } from './input';
 import { network } from './network';
 import { Path, wrap } from './path';
 import { HIGH, RAMP } from './tunnels';
+import { thud } from './sounds';
 import { HEAD, solids, type Mover } from './solids';
 import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, Speaker, TravelMode, TravelState, View } from './types';
 import { Where } from './where';
@@ -36,7 +37,9 @@ export class Travel {
   private last: Move = { x: 0, y: 0, hit: 0 };
   private distance = 0; private time = 0;
   private camYaw = 0; private pitch = 0; private roll = 0; private height = 0; private room = Infinity; private nextRoom = 0;
-  private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number } | null = null;
+  /** How hard the last bump still shakes the camera, 0 to 1. */
+  private shake = 0; private nextKnock = 0; private stuck = 0;
+  private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
   private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number; ahead: Ahead } | null = null;
   /** The course knows which road the guided trip is on. */
   private tracked = false;
@@ -89,7 +92,13 @@ export class Travel {
     if (token !== this.token) return false;
     this.loading = false;
     if (!at) { this.say(lost ? 'The map for this did not load. Check your connection and try again' : mode.nowhere); this.push(true); return false; }
-    this.blendFrom(this.mode && Math.hypot(at.x - this.craft.x, at.y - this.craft.y) < 60 ? 0.9 : 2.4);
+    const { camera } = h, high = Math.hypot(camera.position.x - at.x, camera.position.z + at.y, camera.position.y);
+    if (this.mode || high < 150) this.blendFrom(this.mode && Math.hypot(at.x - this.craft.x, at.y - this.craft.y) < 60 ? 0.9 : 2.4);
+    else {
+      // From the map: fly down over the roofs and level out along the street
+      this.blendFrom(Math.min(6, 2.6 + high / 900));
+      if (this.blend) { const back = Math.min(260, high * 0.5); this.blend.via = new THREE.Vector3(at.x - Math.sin(at.heading) * back, h.ground(at.x, at.y) + back * 0.42, -at.y + Math.cos(at.heading) * back); }
+    }
     this.silence();
     if (this.model) { this.rig.remove(this.model.root); if (this.model.cockpit) this.rig.remove(this.model.cockpit); }
     let model = this.models.get(mode.id);
@@ -220,7 +229,7 @@ export class Travel {
     // Boats keep clear of each other through their own course, and a cable car hangs from its cable
     const line = this.tracked ? this.course?.light?.(c, c.speed, body) : null;
     if (typeof line === 'number') want = Math.min(want, Math.sqrt(2 * body.brake * 0.3 * line));
-    if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, Math.max(0, this.height - this.host.ground(c.x, c.y)), dt));
+    if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, this.height - this.host.ground(c.x, c.y), dt));
     if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
     else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }
     c.speed += Math.max(-body.brake * dt, Math.min(body.accel * 0.7 * dt, want - c.speed));
@@ -250,7 +259,12 @@ export class Travel {
     else {
       // Short steps, so a slow frame can never carry the craft through a wall
       const n = Math.max(1, Math.ceil(dt / 0.02));
-      for (let k = 0; k < n; k++) this.last = step(c, input, mode.body, this.course, dt / n);
+      let knock = 0;
+      for (let k = 0; k < n; k++) { const v = Math.abs(c.speed); this.last = step(c, input, mode.body, this.course, dt / n); if (this.last.struck) knock = Math.max(knock, v - Math.abs(c.speed)); }
+      if (knock > 0.35 && this.time > this.nextKnock) { this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
+      // Held at the end of a road: turn round there
+      this.stuck = this.last.end && input.throttle && !input.steer && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
+      if (this.stuck > 0.9) { this.stuck = 0; this.turn(); }
     }
     this.distance += Math.abs(c.speed) * dt;
     // Both fetch the roads around the craft and forget those far off, which on a jump are the ones being waited for
@@ -307,13 +321,20 @@ export class Travel {
     }
     camera.lookAt(target);
     if (this.view === 'first') camera.rotateZ(-this.roll * 0.6);
+    if (this.shake > 0.01) {
+      this.shake *= Math.exp(-dt * 6);
+      const a = this.shake * (this.view === 'first' ? 0.02 : 0.012);
+      camera.rotateX(Math.sin(this.time * 47) * a); camera.rotateZ(Math.sin(this.time * 39 + 1) * a);
+    }
     let fov = FOV[this.view] + Math.min(7, Math.abs(m.speed) * 0.28);
     if (camera.aspect < 1) fov = Math.min(82, fov * 1.22);
     if (this.blend) {
       const f = this.blend;
-      f.t = Math.min(1, f.t + dt / f.dur);
+      // Whoever sets off already does not want to wait for it
+      f.t = Math.min(1, f.t + (dt / f.dur) * (f.via && i.throttle ? 2.2 : 1));
       const k = ease(f.t);
-      camera.position.lerpVectors(f.pos, camera.position, k);
+      if (f.via) { const u = 1 - k; camera.position.multiplyScalar(k * k).addScaledVector(f.via, 2 * u * k).addScaledVector(f.pos, u * u); }
+      else camera.position.lerpVectors(f.pos, camera.position, k);
       camera.quaternion.slerpQuaternions(f.quat, camera.quaternion.clone(), k);
       fov = f.fov + (fov - f.fov) * k;
       if (f.t >= 1) this.blend = null;
@@ -321,7 +342,7 @@ export class Travel {
     camera.fov = fov;
   }
   /** Something is overhead on the guided route. */
-  private get covered() { const g = this.guided, c = g?.path.below(g.s).cover ?? 255; return c !== 255 && c !== RAMP; }
+  private get covered() { const g = this.guided; if (!g) return this.course?.covered?.(this.craft.x, this.craft.y) ?? false; const c = g.path.below(g.s).cover; return c !== 255 && c !== RAMP; }
   /** Brings the camera along behind the craft, between the walls and under the roof of a tunnel. False out on the street. */
   private tuck(pos: THREE.Vector3, back: number) {
     const g = this.guided;
@@ -384,7 +405,7 @@ export class Travel {
     const g = this.guided, stop = g?.path.stops[g.stop], l = this.last;
     this.where.line = g?.path.route.points ?? null;
     this.emit({
-      mode: this.mode?.id ?? '', view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note,
+      mode: this.mode?.id ?? '', view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note, distance: this.distance,
       route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0, stop: g.stop } : undefined,
       loading: this.loading, sound: !this.muted, paused: this.menu, cross: this.where.cross, area: this.where.area,
     });

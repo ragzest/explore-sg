@@ -2,6 +2,7 @@ import { loadContainer } from '../data/container';
 import { signal } from '../engine/signals';
 import { wrap } from './path';
 import { HEAD, STEP, depth, later, slide, solids, type Mover, type Solid } from './solids';
+import { RAMP, tunnels, type Below } from './tunnels';
 import type { Body, Context, Course, Guide, Move, Pose } from './types';
 
 /** Flag bits, as in pipeline/nav.py. */
@@ -43,6 +44,8 @@ export class Network {
   /** Stop lines of an edge, metres along it, and the time that the lights go by. The traffic part of the city fills them in. */
   stops?: (e: Edge) => { at: number; way: number; group: number; phase: number }[] | undefined;
   clock = 0;
+  /** How far the road through a point lies below the street, and what covers it. */
+  below?: (x: number, y: number, dx: number, dy: number) => Below | null;
   private tiles = new Map<string, Promise<void>>();
   private held = new Map<string, Edge[]>();
   private list?: Promise<{ tiles: Set<string>; names: string[] }>;
@@ -112,9 +115,19 @@ export class NetworkCourse implements Course {
     if (!e || e.cls > 6) return s.ground(x, y);
     const n = nearest(e, x, y), level = levelOf(e);
     const lift = s.deck(n.x, n.y, n.dx, n.dy, level) || (level ? s.deck(n.x, n.y, n.dx, n.dy, 0) : 0);
+    const under = this.under(e, n);
+    if (under) return s.ground(n.x, n.y) - under.down;
     // Decks are level from side to side, so measure at the centre line
     return lift ? s.ground(n.x, n.y) + lift : s.ground(x, y);
   }
+
+  /** The ramp or tunnel that this road is in. A street above a tunnel keeps to the ground. */
+  private under(e: Edge, n: Near) {
+    const u = e.flags & F.BRIDGE ? null : this.net.below?.(n.x, n.y, n.dx, n.dy);
+    return u && (e.level < 0 || u.cover === RAMP) ? u : null;
+  }
+  /** Is there a roof over the road here? */
+  covered(x: number, y: number) { const e = this.now, u = e && e.cls <= 6 ? this.under(e, nearest(e, x, y)) : null; return !!u && u.cover !== RAMP; }
 
   async place(x: number, y: number, heading?: number): Promise<Pose | null> {
     await this.net.load(x, y);
@@ -227,7 +240,7 @@ export class NetworkCourse implements Course {
     if (!s.hit) return m;
     // Pushed aside, but still on the road and clear of the rest, or not moved at all
     const kept = this.stay(from, { x: s.x, y: s.y, heading: to.heading }, body), free = Math.hypot(kept.x - s.x, kept.y - s.y) < 0.02 && depth(s.hard, { x: s.x, y: s.y, heading: to.heading }, body) < 0.03;
-    return free ? { ...kept, hit: Math.max(m.hit, s.hit), along: m.along } : { ...m, x: from.x, y: from.y, hit: Math.max(m.hit, Math.hypot(to.x - from.x, to.y - from.y)), along: undefined };
+    return free ? { ...kept, struck: true, hit: Math.max(m.hit, s.hit), along: m.along } : { ...m, struck: true, x: from.x, y: from.y, hit: Math.max(m.hit, Math.hypot(to.x - from.x, to.y - from.y)), along: undefined };
   }
   private stay(from: Pose, to: Pose, body: Body): Move {
     if (!this.now) return { x: from.x, y: from.y, hit: 0 };
@@ -254,7 +267,7 @@ export class NetworkCourse implements Course {
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
     const wrong = this.opts.oneWay && !(e.flags & (forward ? F.FWD : F.BACK));
     const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
-    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), warning: ends ? 'The road ends here. Turn round to go on' : wrong ? 'Wrong way' : undefined };
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends, warning: ends ? 'The road ends here' : wrong ? 'Wrong way' : undefined };
   }
 
   /** Follows the road ahead, through junctions, taking the branch the user leans towards. */
@@ -263,6 +276,8 @@ export class NetworkCourse implements Course {
     // Going slowly round a sharp corner: aim closer, along the road, when the straight line to the aim cuts across it
     if (g && Math.abs(speed) < 3) for (let look = 2; look > 0.3 && !this.clear(at, g!, body); look /= 2) g = this.follow(at, speed, steer, body, look);
     if (!g) return g;
+    // Against the traffic: slowly, just enough to turn off or turn round
+    if (this.opts.oneWay && this.now) { const n = nearest(this.now, at.x, at.y); if (!(this.now.flags & (n.dx * Math.sin(at.heading) + n.dy * Math.cos(at.heading) >= 0 ? F.FWD : F.BACK))) g.maxSpeed = Math.min(g.maxSpeed, 4); }
     const line = this.light(at, speed, body);
     if (line !== null) { g.red = true; g.open = g.maxSpeed; g.maxSpeed = Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.35 * line)); g.hold = true; }
     return steer ? g : this.dodge(at, speed, g, body);
@@ -386,6 +401,10 @@ const nets = new WeakMap<object, Network>();
 /** One network for all road modes, so switching craft needs no new download. */
 export const network = (ctx: Context) => {
   let n = nets.get(ctx.index);
-  if (!n) nets.set(ctx.index, (n = new Network(ctx.url, ctx.index.tileSize, ctx)));
+  if (!n) {
+    const made = (n = new Network(ctx.url, ctx.index.tileSize, ctx));
+    nets.set(ctx.index, made);
+    void tunnels(ctx).then((t) => { made.below = (x, y, dx, dy) => t.find(x, y, dx, dy, 1.2); }).catch(() => {});
+  }
   return n;
 };
