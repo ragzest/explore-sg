@@ -95,7 +95,7 @@ export class Network {
         if (j) d[j] = d[j - 1] + Math.hypot(p[j * 2] - p[j * 2 - 2], p[j * 2 + 1] - p[j * 2 - 1]);
       }
       const e: Edge = { id: `${key}:${i}`, a: s.e_a[i], b: s.e_b[i], p, d, w, up, cls: s.e_cls[i], half, limit: s.e_limit[i], flags: s.e_flags[i], level: s.e_level[i] - 5, name: names[s.e_name[i]] };
-      if (!s.e_room) this.fence(e);
+      this.fence(e);
       es.push(e); this.edges.set(e.id, e);
       for (const v of e.a === e.b ? [e.a] : [e.a, e.b]) { const l = this.at.get(v); if (l) l.push(e); else this.at.set(v, [e]); }
     }
@@ -108,7 +108,7 @@ export class Network {
     const p: number[] = [], d: number[] = [], w: number[] = [], last = e.d.length - 1;
     for (let i = 0; i <= last; i++) for (let s = e.d[i], end = i < last ? e.d[i + 1] : s + 0.1; s < end - 0.01; s += 5) {
       const q = i < last ? along(e, s + 0.001) : along(e, s), room = barrier(q.x, q.y, q.dx, q.dy, levelOf(e));
-      p.push(q.x, q.y); d.push(s); w.push(room === null ? e.half : Math.max(0, Math.min(e.half, room)));
+      p.push(q.x, q.y); d.push(s); w.push(room === null ? q.half : Math.max(0, Math.min(q.half, room)));
     }
     e.p = Float32Array.from(p); e.d = Float32Array.from(d); e.w = Float32Array.from(w); e.up = new Float32Array(d.length);
   }

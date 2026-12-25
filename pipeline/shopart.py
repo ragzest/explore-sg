@@ -452,10 +452,11 @@ def front(d, kind, tones):
     while x < w - 6:
         c = pick(tones)
         if kind in ("boxes", "cards"):
-            b, t = w * u(.05, .1), h * u(.4, .85)
+            b, t = w * u(.045, .1), h * u(.3, .9)
             d.rectangle((x, h - t, x + b, h), fill=rgb(c, u(.85, 1.05)))
             d.rectangle((x + b * .12, h - t * .8, x + b * .88, h - t * .45), fill=rgb(c, 1.6 if sum(rgb(c)) < 380 else .5))
             d.line((x + 2, h - t, x + 2, h), fill=rgb(c, 1.35), width=3)
+            b *= pick((1.02, 1.1, 1.5))
         elif kind == "buns":
             b = w * .11
             d.rectangle((x, h * .55, x + b, h), fill=rgb(WOOD, 1.1))
@@ -499,12 +500,21 @@ def front(d, kind, tones):
             b, m = w * .1, x + w * .05
             d.polygon([(m - b * .4, h), (m - b * .36, h * .55), (m - b * .1, h * .42), (m - b * .1, h * .2), (m + b * .1, h * .2), (m + b * .1, h * .42), (m + b * .36, h * .55), (m + b * .4, h)], fill="#26262a")
             d.arc((m - b * .28, h * .3, m + b * .28, h * .82), 10, 170, fill=c, width=7)
-        elif kind == "models":                 # legs and coats of dummies that stand taller than this strip
-            b, m = w * .2, x + w * .1
-            d.rectangle((m - b * .3, h * .93, m + b * .3, h), fill="#f1ebe0")
+        elif kind == "models":                 # dressed dummies, 1.8 m tall in a strip of 1.9 m
+            b, m, white = w * .2, x + w * u(.08, .12), "#e6dfd2"
+            y = lambda z: h - h * z / 1.9
+            e = pick(tones)
+            d.ellipse((m - 38, y(.05), m + 38, y(0)), fill="#8d8a84")
             for a in (-1, 1):
-                d.rounded_rectangle((m + a * 16 - 11, h * .4, m + a * 16 + 11, h * .95), 8, fill=rgb(c, .7))
-            d.polygon([(m - 34, h * .5), (m - 22, 0), (m + 22, 0), (m + 34, h * .5)], fill=c)
+                d.line((m + a * 10, y(.95), m + a * 13, y(.03)), fill=rgb(e, .6), width=17)
+                d.line((m + a * 34, y(1.4), m + a * 42, y(1.08), m + a * 37, y(.8)), fill=rgb(c, .8), width=12)
+                d.ellipse((m + a * 37 - 6, y(.82), m + a * 37 + 6, y(.72)), fill=white)
+            d.polygon([(m - 38, y(1.42)), (m - 12, y(1.5)), (m + 12, y(1.5)), (m + 38, y(1.42)), (m + 25, y(1.1)), (m + 30, y(.78)), (m - 30, y(.78)), (m - 25, y(1.1))], fill=c)
+            if R.random() < .5:
+                d.polygon([(m - 25, y(1.)), (m + 25, y(1.)), (m + 38, y(.5)), (m - 38, y(.5))], fill=rgb(e, .9))
+            d.polygon([(m + 4, y(1.5)), (m + 25, y(1.1)), (m + 30, y(.78)), (m + 12, y(.78))], fill=rgb(c, .72))
+            d.rectangle((m - 6, y(1.56), m + 6, y(1.47)), fill=rgb(white, .8))
+            d.ellipse((m - 18, y(1.8), m + 18, y(1.53)), fill=white)
         x += b
 
 
