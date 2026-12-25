@@ -45,7 +45,7 @@ export class Travel {
   readonly where: Where; private nextWhere = 0;
 
   constructor(private host: Host, private emit: (s: TravelState | null) => void) {
-    this.where = new Where(network(host), host.index);
+    this.where = new Where(network(host), host);
     this.shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob(), color: '#10202a', transparent: true, depthWrite: false, opacity: 0.55 }));
     this.shade.renderOrder = 3;
     this.rig.add(this.shade);
