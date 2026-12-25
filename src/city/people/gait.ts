@@ -9,15 +9,17 @@ export const PARENT = [-1, 0, 1, 2, 3, ...[5, 13].flatMap((s) => [2, s, s + 1, s
 const at = Object.fromEntries(BONES.map((b, i) => [b, i]));
 const TAU = Math.PI * 2, DEG = Math.PI / 180;
 
-export type Clip = 'walk' | 'walkPhone' | 'stand' | 'phone' | 'sit' | 'sitPhone' | 'eat' | 'run';
+export type Clip = 'walk' | 'walkPhone' | 'stand' | 'phone' | 'sit' | 'sitPhone' | 'eat' | 'run' | 'walkHold' | 'hold';
 /** First row and number of rows of each clip in a person's part of the pose texture. */
 export const CLIPS: Record<Clip, { from: number; frames: number; seconds: number }> = {
   walk: { from: 0, frames: 24, seconds: 1 }, walkPhone: { from: 24, frames: 24, seconds: 1 }, stand: { from: 48, frames: 16, seconds: 8 }, phone: { from: 64, frames: 16, seconds: 9 },
   sit: { from: 80, frames: 16, seconds: 11 }, sitPhone: { from: 96, frames: 16, seconds: 9 }, eat: { from: 112, frames: 24, seconds: 5 }, run: { from: 136, frames: 24, seconds: 0.75 },
+  // With an umbrella in the right hand
+  walkHold: { from: 160, frames: 24, seconds: 1 }, hold: { from: 184, frames: 16, seconds: 8 },
 };
 /** Height of the seat that people sit on, metres, and how far the hip joints are above it. */
 export const SEAT = 0.45, HIPS = 0.09;
-export const ROWS = 160, WIDTH = BONES.length * 3;
+export const ROWS = 200, WIDTH = BONES.length * 3;
 
 /** A closed curve through [share of the stride, degrees]. */
 const loop = (pts: [number, number][]) => (t: number) => {
@@ -55,7 +57,7 @@ const rot = (axis: THREE.Vector3, deg: number) => new THREE.Quaternion().setFrom
 
 /** Rotation of every bone relative to its parent, at a share `t` of the clip. */
 function pose(clip: Clip, t: number, joints: THREE.Vector3[], wide: number, thigh = 0) {
-  const q = BONES.map(() => new THREE.Quaternion()), run = clip === 'run', walk = run || clip === 'walk' || clip === 'walkPhone', phone = clip === 'walkPhone' || clip === 'phone' || clip === 'sitPhone', w = t * TAU;
+  const q = BONES.map(() => new THREE.Quaternion()), run = clip === 'run', walk = run || clip === 'walk' || clip === 'walkPhone' || clip === 'walkHold', phone = clip === 'walkPhone' || clip === 'phone' || clip === 'sitPhone', w = t * TAU;
   const eat = clip === 'eat', sits = clip === 'sit' || clip === 'sitPhone' || eat;
   // From the plate to the mouth and back, once a round
   const bite = eat ? THREE.MathUtils.smoothstep(Math.sin(w), -0.2, 0.75) : 0;
@@ -75,7 +77,7 @@ function pose(clip: Clip, t: number, joints: THREE.Vector3[], wide: number, thig
     set(`foot.${s}`, leg.whole.clone().invert(), rot(X, ankle), rot(Y, -x * (walk ? 5 : 11)));
     const arm = hang(joints, ['upperArm', 'lowerArm', 'hand'], s, wide, wide * 0.4), swing = walk ? -Math.cos(u * TAU + 0.25) : 0;
     // Phone at chest height, elbow by the side and the hand in front of the body
-    const held = phone && s === 'R', fork = eat && s === 'R';
+    const held = (phone || clip === 'walkHold' || clip === 'hold') && s === 'R', fork = eat && s === 'R';
     const lift = held ? 24 + 2 * swing : fork ? 34 + 14 * bite : eat ? 32 : sits ? 12 : run ? 24 * swing - 6 : 3 + 19 * swing, elbow = held ? 84 : fork ? 66 + 58 * bite : eat ? 68 : sits ? 37 : run ? 88 + 12 * swing : walk ? 16 + 9 * swing : 9;
     set(`upperArm.${s}`, rot(X, lift), arm.upper);
     set(`lowerArm.${s}`, arm.back, rot(Y, held ? 30 : run ? x * 18 : eat ? x * (fork ? 22 + 14 * bite : 30) : sits ? x * 8 : 0), rot(X, elbow), arm.lower, arm.upper);
