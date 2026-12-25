@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** Everyday shop trades, not real businesses. Columns of sixteen: two for streets and estates, one for malls. */
+/** Keep the order in step with TRADE in facades-city.ts. Everyday shop trades, not real businesses. Columns of sixteen: two for streets and estates, one for malls. */
 const SIGNS = [
   'KOPITIAM', 'BAKERY', 'MINIMART', 'CLINIC', 'HAIR SALON', 'HARDWARE', 'LAUNDRY', 'FLORIST', 'CHICKEN RICE', 'PROVISION SHOP', 'OPTICAL', 'DENTAL', 'TUITION CENTRE', 'BUBBLE TEA', 'PET SHOP', 'BOOKS',
   '药房 MEDICAL HALL', 'NASI LEMAK', 'ROTI PRATA', 'TAILOR', 'MOBILE & REPAIR', 'BICYCLES', 'SEAFOOD', 'FRUITS', 'NOODLE HOUSE', 'TOYS', 'ELECTRICAL', 'KOPI & TOAST', 'TEXTILES', '茶 TEA HOUSE', 'FURNITURE', 'SPICES',

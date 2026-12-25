@@ -7,6 +7,7 @@ import { SearchIndex, normalise } from '../data/search';
 import { toLatLon } from '../data/svy21';
 import { Decks } from '../engine/decks';
 import { dense, ground, packedLines, ribbons } from '../engine/geometry';
+import { fittings } from '../engine/fittings';
 import { blockNumbers, extrude, kin, runs } from '../engine/solids';
 import { Terrain } from '../engine/terrain';
 
@@ -170,4 +171,22 @@ describe('shared designs', () => {
     expect(a[2]).not.toBe(a[0]);
     expect([...kin(s(5000), 0.1, 500, 0)]).toEqual([...a]);
   });
+});
+
+describe('fittings', () => {
+  const tower = (style: number, over = {}) => ({ b_xy: Int16Array.from([0, 0, 300, 0, 300, 200, 0, 200]), b_n: [4], b_rings: [1], b_base: [0], b_top: [600], b_cat: [4], b_style: [style], b_wall: [0], ...over }) as never;
+  it('hangs balconies outside the walls and below the roof', () => {
+    const tops = Array.from({ length: 12 }, (_, k) => fittings(tower(6, { b_xy: Int16Array.from([k * 400 - 2400, 0, k * 400 - 2100, 0, k * 400 - 2100, 200, k * 400 - 2400, 200]) }), 0.1));
+    const f = tops.sort((a, b) => b.at.length - a.at.length)[0], x0 = Math.min(...f.at.filter((_, i) => i % 4 === 0));
+    expect(f.at.length / 4).toBeGreaterThan(50);
+    for (let i = 0; i < f.at.length; i += 4) {
+      const [x, y, z] = f.at.subarray(i, i + 3), [, h, d, turn] = f.size.subarray(i, i + 4);
+      expect(y + h).toBeLessThan(60);
+      // The outer edge is on or beyond the outline, a box of 30 by 20 m
+      const px = x + Math.sin(turn) * d, north = -z + Math.cos(turn) * d;
+      expect(px < x0 + 2 || px > x0 + 28 || north < 0.01 || north > 19.99).toBe(true);
+    }
+    expect(f.start[9]).toBe(f.at.length / 4);
+  });
+  it('leaves HDB blocks alone', () => expect(fittings(tower(2), 0.1).at.length).toBe(0));
 });
