@@ -73,11 +73,18 @@ def access(rules, forward, at):
     return out
 
 
+def level(r, at):
+    """Storeys above the ground as mapped, at least 1 on a bridge. src/engine/decks.ts turns it into metres."""
+    here = lambda x: not x["between"] or x["between"][0] <= at <= x["between"][1]
+    up = max([x["value"] for x in r.get("level_rules") or [] if here(x)], default=0)
+    return max(up, any("is_bridge" in f["values"] and here(f) for f in r["road_flags"] or []), 0)
+
+
 class Roads:
     """Directed graph whose nodes are stretches of road between junctions, so turn bans fit on the links."""
 
     def __init__(self, rows, geoms):
-        self.line, self.len, self.cost, self.width, self.end, self.name = [], [], [], [], [], []
+        self.line, self.len, self.cost, self.width, self.end, self.name, self.level = [], [], [], [], [], [], []
         self.seg, self.fwd, self.out, ban = [], [], collections.defaultdict(list), {}
         for r, g in zip(rows, geoms):
             if r["subtype"] != "road" or r["class"] not in FEEL or g.geom_type != "LineString":
@@ -100,6 +107,7 @@ class Roads:
                     self.cost.append((b - a) * total * FEEL[r["class"]] * limit)
                     self.width.append(ROADS.get(r["class"], (0, 6))[1])
                     self.seg.append(r["id"]); self.fwd.append(forward)
+                    self.level.append(level(r, (a + b) / 2))
                     self.name.append(name_of(r.get("names")) or "")
                     self.end.append(cb if forward else ca)
                     self.out[ca if forward else cb].append(i)
@@ -203,13 +211,13 @@ class Roads:
         return round(b.x, 1), round(b.y, 1), round(math.atan2(c.x - a.x, c.y - a.y), 2), self.width[i] / 2
 
     def trace(self, path, a, b):
-        """Points with (road width, name) from `a` metres into the first stretch to `b` metres into the last."""
+        """Points with (road width, name, level) from `a` metres into the first stretch to `b` metres into the last."""
         pts, wid = [], []
         for k, i in enumerate(path):
             lo, hi = a if k == 0 else 0, b if k == len(path) - 1 else self.len[i]
             c = np.asarray(shapely.ops.substring(self.shape[i], lo, hi).coords)
             pts.append(c)
-            wid += [(self.width[i], self.name[i])] * len(c)
+            wid += [(self.width[i], self.name[i], self.level[i])] * len(c)
         return np.concatenate(pts), wid
 
 
@@ -329,7 +337,7 @@ def ride(job):
 def main():
     global roads
     fetch()
-    t = pq.read_table(RAW / "segment.parquet", columns=["id", "subtype", "class", "names", "connectors", "road_flags", "access_restrictions", "prohibited_transitions", "geometry"])
+    t = pq.read_table(RAW / "segment.parquet", columns=["id", "subtype", "class", "names", "connectors", "road_flags", "level_rules", "access_restrictions", "prohibited_transitions", "geometry"])
     geoms = project(shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False)))
     roads = Roads(t.drop(["geometry"]).to_pylist(), geoms)
     raw.update({s["BusStopCode"]: s for s in json.loads((SRC / "raw/bus-stops.datamall.json").read_text())})
@@ -357,7 +365,7 @@ def main():
 
 def pack_shapes(shapes):
     """Each leg as a start point and small steps, thinned to a hand's width of the road's centre line."""
-    start, step, count, width, road, names = [], [], [], [], [], {"": 0}
+    start, step, count, width, road, height, names = [], [], [], [], [], [], {"": 0}
     for pts, wid in shapes:
         at = {tuple(p): w for p, w in zip(pts.tolist(), wid)}
         line = np.asarray(shapely.LineString(pts).simplify(0.4).coords)
@@ -368,11 +376,12 @@ def pack_shapes(shapes):
         step.append(np.diff(q, axis=0))
         count.append(len(q))
         for q in line.tolist():
-            w, name = at[tuple(q)]
+            w, name, up = at[tuple(q)]
+            height.append(up)
             width.append(round(w * 10))
             road.append(names.setdefault(name, len(names)))
     return {"leg_start": ("i4", np.ravel(start)), "leg_step": ("i2", np.concatenate(step).ravel()),
-            "leg_n": ("u2", count), "leg_width": ("u1", width), "leg_road": ("u2", road)}, list(names)
+            "leg_n": ("u2", count), "leg_width": ("u1", width), "leg_road": ("u2", road), "leg_level": ("u1", height)}, list(names)
 
 
 def write(trips, shapes, bad):

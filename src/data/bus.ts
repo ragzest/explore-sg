@@ -14,7 +14,7 @@ export interface BusStop { id: number; code: string; name: string; road: string;
   bay: { x: number; y: number; heading: number; half: number } }
 export interface BusTrip { id: number; no: string; way: number; kind: string; operator: string; first: string; last: string; km: number; from: string; to: string; stops: number[] }
 /** A trip as one line: scene metres (x east, y north), road width at each point, and metres along at which each stop lies. */
-export interface BusPath { xy: Float64Array; width: Float32Array; at: number[]; /** Street names from each point on. */ names: [number, string][] }
+export interface BusPath { xy: Float64Array; width: Float32Array; at: number[]; /** Storeys above the ground at each point. */ level: Uint8Array; /** Street names from each point on. */ names: [number, string][] }
 
 const SCALE = 0.25; // metres per stored unit, as in pipeline/bus.py
 
@@ -38,7 +38,7 @@ export class BusNetwork {
 
   /** The road from the first stop to the last. */
   path(id: number): BusPath {
-    const { s } = this, xy: number[] = [], width: number[] = [], at = [0], names: [number, string][] = [], legs = this.first[id] - id;
+    const { s } = this, xy: number[] = [], width: number[] = [], level: number[] = [], at = [0], names: [number, string][] = [], legs = this.first[id] - id;
     let d = 0;
     for (let k = 0; k < s.trip_n[id] - 1; k++) {
       const l = s.trip_legs[legs + k], p = this.leg[l].at;
@@ -52,11 +52,11 @@ export class BusNetwork {
         if (n) d += gap;
         const road = this.file.roads[s.leg_road[p + i]];
         if (road && road !== names[names.length - 1]?.[1]) names.push([n / 2, road]);
-        xy.push(X, Y); width.push(s.leg_width[p + i] / 10);
+        xy.push(X, Y); width.push(s.leg_width[p + i] / 10); level.push(s.leg_level[p + i]);
       }
       at.push(d);
     }
-    return { xy: Float64Array.from(xy), width: Float32Array.from(width), at, names };
+    return { xy: Float64Array.from(xy), width: Float32Array.from(width), at, level: Uint8Array.from(level), names };
   }
 
   /** Trips that call within `reach` metres, nearest first, with the stop to board at. */

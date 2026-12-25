@@ -57,7 +57,7 @@ export function laneLine({ xy, width, at }: BusPath, step = 4) {
   // Stops are measured along the new line
   const along = new Float64Array(n);
   for (let i = 1; i < n; i++) along[i] = along[i - 1] + Math.hypot(points[i * 2] - points[i * 2 - 2], points[i * 2 + 1] - points[i * 2 - 1]);
-  return { points, width: w, src, stops: at.map((a) => along[Math.min(n - 1, Math.round(a / gap))]), length: along[n - 1] };
+  return { points, width: w, side: L, src, stops: at.map((a) => along[Math.min(n - 1, Math.round(a / gap))]), length: along[n - 1] };
 }
 
 export const tripRouteId = (t: BusTrip) => `bus-${t.id}`;
@@ -67,7 +67,7 @@ export function tripRoute(net: BusNetwork, trip: BusTrip): Route {
   for (let i = 0, k = 0; k < path.names.length && i < line.src.length; i++) while (k < path.names.length && path.names[k][0] <= line.src[i]) names.push([i, path.names[k++][1]]);
   return {
     id: tripRouteId(trip), name: `${trip.no} to ${trip.to}`, note: `From ${trip.from}`, points: line.points, speed: 50 / 3.6,
-    limits: Float32Array.from(line.width, typical), names,
+    limits: Float32Array.from(line.width, typical), names, side: line.side, levels: Uint8Array.from(line.src, (k) => path.level[k + 1]),
     stops: trip.stops.map((s, i) => ({ at: Math.max(0.1, Math.min(line.length - 0.1, line.stops[i] - DOOR)), name: net.stops[s].name, code: net.stops[s].code, wait: i && i < trip.stops.length - 1 ? 8 : 10 })),
   };
 }
@@ -77,6 +77,6 @@ export function boardNear(net: BusNetwork, at: Pose, reach = 700) {
   const near = net.near(at.x, at.y, reach);
   if (!near.length) return null;
   const same = near.filter((n) => n.gap < near[0].gap + 40 && n.stop < n.trip.stops.length - 3);
-  const score = (n: (typeof near)[0]) => n.trip.km * (1 - n.stop / n.trip.stops.length) * (/^\d+$/.test(n.trip.no) ? 1 : 0.4) - (n.gap - near[0].gap) * 0.3;
+  const score = (n: (typeof near)[0]) => n.trip.km * (1 - n.stop / n.trip.stops.length) * (n.trip.kind === 'TRUNK' && /^\d+$/.test(n.trip.no) ? 1 : 0.15) - (n.gap - near[0].gap) * 0.3;
   return (same.length ? same : near).reduce((a, b) => (score(b) > score(a) ? b : a));
 }

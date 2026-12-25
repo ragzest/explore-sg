@@ -9,7 +9,8 @@ import { buildLandmarks, lightLandmarks } from './landmarks';
 import { U, buildingDepth, buildingMaterial, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { FOLLOW, Terrain } from './terrain';
-import { Travel } from '../travel/Travel';
+import { BusStops } from '../travel/stops';
+import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, OverviewData, TileData } from './worker';
 
@@ -86,6 +87,7 @@ export class Engine {
   private lite: boolean;
   /** Riding, driving and sailing. It owns the camera while a mode is active. */
   readonly travel: Travel;
+  private busStops?: BusStops; private host: Host;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -112,11 +114,12 @@ export class Engine {
     this.controls.addEventListener('start', () => { this.flight = null; });
     this.place(HOME);
     this.bindPicking();
-    this.travel = new Travel({
+    const host: Host = this.host = {
       index, scene: this.scene, camera: this.camera, target: this.controls.target, canvas,
       url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, night: () => this.sky.night,
       blocked: (ray, far) => { const c = new THREE.Raycaster(ray.origin, ray.direction, 0, far); return this.firstSolid(c)?.distance ?? Infinity; },
-    }, (s) => this.on.travel?.(s));
+    };
+    this.travel = new Travel(host, (s) => this.on.travel?.(s));
     this.travel.onExit = () => this.stopTravel();
 
     this.worker.onmessage = (e) => {
@@ -291,6 +294,8 @@ export class Engine {
     if (!ok || !fresh) return;
     this.flight = null; this.controls.enabled = false; this.clearSelection(); this.focusArea(null);
     this.settle = 1; U.uTraffic.value = 0;
+    if (!this.busStops) this.scene.add((this.busStops = new BusStops(this.host)).root);
+    this.busStops.root.visible = true;
     if (this.labels) this.labels.reach = 0.12;
   }
   /** Back to the map, looking down at where the trip ended. */
@@ -298,6 +303,7 @@ export class Engine {
     if (!this.travel.active) return;
     const { x, y, heading } = this.travel.pose;
     this.travel.exit();
+    if (this.busStops) this.busStops.root.visible = false;
     this.camera.fov = 32; this.controls.enabled = true;
     this.controls.target.y = this.landAt(x, -y);
     this.place({ x, y, dist: 200, polar: 1.25, azimuth: -heading });
@@ -654,7 +660,7 @@ export class Engine {
     if (!fixed) this.adapt(real);
     U.uTime.value += dt;
     const trip = this.travel.active;
-    if (trip) this.travel.update(dt);
+    if (trip) { this.travel.update(dt); this.busStops?.update(this.travel.pose.x, this.travel.pose.y, dt, this.travel.calling); }
     else if (this.flight) {
       const f = this.flight;
       f.t = Math.min(1, f.t + dt / f.dur);

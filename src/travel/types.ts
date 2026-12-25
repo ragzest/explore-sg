@@ -74,6 +74,8 @@ export interface Route {
   speed: number;
   /** Speed limit from point i to i + 1, m/s, where it is known. */
   limits?: ArrayLike<number>;
+  /** Storeys above the ground at each point, for routes over bridges, and how far left of the road's middle the points lie, metres. */
+  levels?: ArrayLike<number>; side?: ArrayLike<number>;
   /** Street name from each point index on: [[0, 'Orchard Road'], ...] */
   names?: [number, string][];
   stops?: Stop[];

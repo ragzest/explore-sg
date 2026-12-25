@@ -63,8 +63,13 @@ def test_guide_line_wins_over_the_short_way():
     assert r.search(r.guided(line), a, 50, [(z, 50)], 1e5)[z, 50][1] == pytest.approx(500)
 
 
+def test_level_counts_only_the_part_on_the_bridge():
+    r = dict(level_rules=[dict(value=2, between=[0.5, 1])], road_flags=[dict(values=["is_bridge"], between=[0.2, 1])])
+    assert [bus.level(r, at) for at in (0.1, 0.3, 0.8)] == [0, 1, 2]
+
+
 def test_shapes_round_trip():
-    s, names = bus.pack_shapes([(np.array([(0.0, 0.0), (10.0, 0.0), (10.0, 7.5)]), [(9, "A"), (9, "A"), (12, "B")])])
+    s, names = bus.pack_shapes([(np.array([(0.0, 0.0), (10.0, 0.0), (10.0, 7.5)]), [(9, "A", 0), (9, "A", 0), (12, "B", 1)])])
     assert [names[i] for i in s["leg_road"][1]] == ["A", "A", "B"]
     assert list(s["leg_start"][1]) == [0, 0] and s["leg_n"][1] == [3] and s["leg_width"][1] == [90, 90, 120]
     assert (np.cumsum(np.reshape(s["leg_step"][1], (-1, 2)), axis=0)[-1] * bus.SCALE).tolist() == [10, 7.5]

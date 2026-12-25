@@ -7,6 +7,7 @@ import { Card, type Selection } from './ui/Card';
 import { Icon } from './ui/icons';
 import { About, DataLegend, LayersPanel, PlacesPanel } from './ui/Panels';
 import { SearchBar } from './ui/SearchBar';
+import { BusPanel } from './ui/BusPanel';
 import { TravelHud, TravelSwitch } from './ui/TravelBar';
 import { MODES as WAYS } from './travel/modes';
 import type { TravelMode, TravelState } from './travel/types';
@@ -146,6 +147,7 @@ export default function App() {
       </nav>
       {ready && <TravelSwitch current={trip?.mode ?? ''} busy={!!trip?.loading} start={start} />}
       {trip?.mode && engine.current && <TravelHud state={trip} engine={engine.current} />}
+      {trip?.mode === 'bus' && index && engine.current && <BusPanel state={trip} engine={engine.current} index={index} base={DATA} />}
       {pop === 'layers' && <LayersPanel on={layers} toggle={(l) => { const on = !layers[l]; setLayers({ ...layers, [l]: on }); engine.current?.setLayer(l, on); }} />}
       {pop === 'places' && index && <PlacesPanel index={index} pick={(i) => { goArea(index, i); setHint(false); if (innerWidth < 720) setPop(''); }} />}
       {mode === 'data' && !pop && <DataLegend kind={kind} setKind={(k) => { setKind(k); engine.current?.setData(k); }} />}

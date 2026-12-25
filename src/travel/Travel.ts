@@ -49,6 +49,8 @@ export class Travel {
   get active() { return !!this.mode; }
   /** Where the craft is now. */
   get pose(): Pose { return this.craft; }
+  /** Code of the stop where the craft is waiting. */
+  get calling() { const g = this.guided; return g && g.wait > 0 ? g.path.stops[g.stop]?.code : undefined; }
 
   /** Starts a mode near a point, or swaps the craft when already travelling. */
   async enter(mode: TravelMode, near: Pose | null): Promise<boolean> {
@@ -185,7 +187,7 @@ export class Travel {
   }
 
   // ------------------------------------------------------------ each frame
-  private surface(x: number, y: number) { return this.course?.height?.(x, y) ?? this.host.ground(x, y); }
+  private surface(x: number, y: number) { return this.guided?.path.route.levels ? this.host.ground(x, y) : this.course?.height?.(x, y) ?? this.host.ground(x, y); }
 
   update(dt: number) {
     const mode = this.mode, input = this.input, c = this.craft;
@@ -203,8 +205,9 @@ export class Travel {
 
     // Sit on the surface: height, slope and lean
     const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
-    const front = this.surface(c.x + s * half, c.y + o * half), back = this.surface(c.x - s * half, c.y - o * half);
-    const right = this.surface(c.x + o * b.width, c.y - s * b.width), left = this.surface(c.x - o * b.width, c.y + s * b.width);
+    const g = this.guided?.path.route.levels ? this.guided : null;
+    const front = g ? g.path.surface(g.s + half, this.host) : this.surface(c.x + s * half, c.y + o * half), back = g ? g.path.surface(g.s - half, this.host) : this.surface(c.x - s * half, c.y - o * half);
+    const right = g ? 0 : this.surface(c.x + o * b.width, c.y - s * b.width), left = g ? 0 : this.surface(c.x - o * b.width, c.y + s * b.width);
     const k = 1 - Math.exp(-dt * 9), y = (front + back) / 2;
     this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (1 - Math.exp(-dt * 16));
     this.pitch += (Math.atan2(front - back, b.wheelbase) - this.pitch) * k;
