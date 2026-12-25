@@ -22,6 +22,7 @@ import styles as S
 from config import (CRS_SG, CRS_WGS84, HDB_DATE, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT,
                     SATELLITE_BOX, SATELLITE_M, SATELLITE_TRUST, TILE_M)
 from container import pack
+from railstations import official
 from roads import ranges
 
 TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
@@ -616,10 +617,6 @@ LINE_OF = {"NS": 1, "EW": 2, "CG": 2, "NE": 3, "CC": 4, "CE": 4, "DT": 5, "TE": 
            "PE": 7, "PW": 7}
 
 
-# Built on operating track but not serving passengers. OSM does not say so; review when refreshing.
-NOT_OPEN = {"CC18", "TE10", "TE21", "TE22A"}
-
-
 def flagged(flags, names):
     return any(v in names for r in flags or [] for v in r["values"])
 
@@ -760,11 +757,7 @@ def build_rail(rails, land):
         if segs:
             m = shapely.line_merge(shapely.union_all(segs))
             lines += [(line, up, p) for p in shapely.get_parts(m)]
-    # A station counts as open when it sits on routed, operating track
-    active = shapely.union_all([l for n, _, l in lines if n != 9])
-    out = [dict(name=n, codes=c, x=p.x, y=p.y, open=bool(active.distance(p) < 120) and not NOT_OPEN & set(c)) for n, c, p in stations]
-    # Interchanges still being extended are mapped twice; keep the open one
-    out = sorted({s["name"]: s for s in sorted(out, key=lambda s: s["open"])}.values(), key=lambda s: s["name"])
+    out = official([(n, c, p.x, p.y) for n, c, p in stations])
     report["stations"] = {"open": sum(s["open"] for s in out), "future": sum(not s["open"] for s in out)}
     return lines, out
 
@@ -1028,7 +1021,7 @@ def main():
     dump("search.json", search)
     dump("index.json", dict(
         landmarks=landmarks, tileSize=TILE_M, origin=[ORIGIN_E, ORIGIN_N], tiles=tiles, areas=places,
-        stations=[dict(s, x=round(s["x"]), y=round(s["y"])) for s in stations],
+        stations=stations,
         lines=LINE_IDS, buildings=report["buildings_kept"], built=str(datetime.date.today()),
         overture=OVERTURE_RELEASE, hdb=HDB_DATE))
     report["tiles"] = len(tiles)
