@@ -33,6 +33,7 @@ WORK = RAW / "people"
 HAWKER, EXITS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_b39d3a0871985372d7e1637193335da5"
 TOWN = shapely.Point(1500, -8200).buffer(2600)     # as in streets.py: paved from the kerb to the buildings
 PATH, SIGNAL, ZEBRA, PLAIN, SIDE, ROAD = range(6)  # kinds of path. SIDE is the mouth of a side road, ROAD a path where no paving is drawn
+WATER = 5                                          # a_kind of inland water in the tiles
 STEP = 10                                          # units per metre in the files
 CLEAR = .5                                         # metres kept free between the middle of a path and a wall
 SQUEEZE = .32                                      # the same on the narrow strips in front of old shophouses
@@ -236,6 +237,19 @@ def cells(shapes, most=200):
     return np.array(out, object)
 
 
+def waters():
+    """Rivers, canals and ponds as the app draws them."""
+    out = []
+    for i, (tx, ty, *_) in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
+        _, s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())
+        xy = s["a_xy"].reshape(-1, 2) / 10 + (np.array([tx, ty]) + .5) * TILE_M
+        ends, first = np.concatenate([[0], np.cumsum(s["a_n"].astype(int))]), np.concatenate([[0], np.cumsum(s["a_rings"].astype(int))])
+        for k in np.flatnonzero(s["a_kind"] == WATER):
+            r = [xy[ends[j]:ends[j + 1]] for j in range(first[k], first[k + 1])]
+            out.append(shapely.Polygon(r[0], r[1:]))
+    return cells(shapely.buffer(np.array(out, object), 0))
+
+
 def on_paper(g, kind, road):
     """Nobody walks along a road. Paths are cut where they run onto one: a short way over is the mouth of a side road, the rest goes."""
     inner = cells(shapely.buffer(road.geometries, -.4))
@@ -259,7 +273,19 @@ def on_paper(g, kind, road):
                     continue
                 out.append(p), k.append(new if p.length > 1.5 else PATH)
     print(f"{gone / 1000:.0f} km along roads left out", flush=True)
-    return np.array(out, object), np.array(k)
+    # Nor on water, where no bridge is drawn for them
+    g, k, water = np.array(out, object), np.array(k), waters()
+    q, hit = STRtree(water).query(g, predicate="intersects")
+    wet = collections.defaultdict(list)
+    for a, b in zip(q, hit):
+        wet[a].append(b)
+    dry, kinds = [], []
+    for n, l in enumerate(g):
+        for p in shapely.get_parts(shapely.difference(l, shapely.union_all(water[wet[n]], grid_size=.001))) if n in wet else [l]:
+            if p.geom_type == "LineString" and p.length > .02:
+                dry.append(p), kinds.append(k[n])
+    print(f"{(shapely.length(g).sum() - shapely.length(dry).sum()) / 1000:.1f} km over water left out", flush=True)
+    return np.array(dry, object), np.array(kinds)
 
 
 def sideways(line, beside, most, wall, road):
