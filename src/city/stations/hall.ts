@@ -19,7 +19,7 @@ export function hall(t: Station, ground: (x: number, y: number) => number, under
   };
   const wide = Math.min(...[-mid, 0, mid].map((k) => t.hi[m + k] - t.lo[m + k])) - 2 * inset, d = t.across[m], run: [number, number] = [d[1], -d[0]];
   const low = ground(...t.axis[m]), corners = [-half, 0, half].flatMap((s) => [at(s, 0, 0), at(s, 0, 0, true)]).map((q) => ground(q[0], q[2]));
-  const F = over ? low + 5.15 : Math.max(...corners) + 0.12, base = over ? low + 5 : Math.min(...corners) - 0.8, top = Math.min(under - 0.3, F + (over ? 3 : 3.7));
+  const F = over ? low + 5.15 : Math.max(...corners) + 0.12, base = low + 5, top = Math.min(under - 0.3, F + (over ? 3 : 3.7));
   const box = (s: number, o: number, a: number, b: number, h0: number, h1: number, lid = true) => { const q = at(s, o, 0); f.box(q[0], q[2], run[0], run[1], a, b, h0, h1, lid); };
   const flat = (h: number, o0 = 0, s0 = -half, s1 = half, o1?: number) => { for (let s = s0; s < s1 - 0.01; s += STEP) { const e = Math.min(s1, s + STEP); f.quad(at(s, o0, h), at(e, o0, h), o1 === undefined ? at(e, o0, h, true) : at(e, o1, h), o1 === undefined ? at(s, o0, h, true) : at(s, o1, h)); } };
 
@@ -35,7 +35,9 @@ export function hall(t: Station, ground: (x: number, y: number) => number, under
       const q = (s: number, h: number, out = 0): P3 => [a[0] + x[0] * s + n[0] * out, h, a[2] + x[1] * s + n[1] * out];
       const pane = (s0: number, s1: number, h0: number, h1: number, out = 0, to = f) => to.quad(q(s0, h0, out), q(s1, h0, out), q(s1, h1, out), q(s0, h1, out));
       const bar = (s: number, h0: number, h1: number, w: number, out = 0) => { const c = q(s, 0, out); f.box(c[0], c[2], x[0], x[1], w, w, h0, h1, false); };
-      f.paint('#6f7371', 0.03); pane(0, l, base, F); if (kind(k) > 1) pane(0.28, l, F, F + 0.45, 0.04);
+      // Down to the ground and no deeper, or it shows through the pavement
+      const [ga, gb] = over ? [base, base] : [ground(a[0], a[2]) - 0.05, ground(b[0], b[2]) - 0.05];
+      f.paint('#6f7371', 0.03); f.quad(q(0, ga), q(l, gb), q(l, F), q(0, F)); if (kind(k) > 1) pane(0.28, l, F, F + 0.45, 0.04);
       // Above the openings: a beam, louvres for the plant rooms, and a tiled band up to the platform
       f.paint(PALE, 0.08); pane(0, l, top - 0.35, top + 0.35, 0.12); f.paint(TILE, 0.05);
       const rest = under - top - 0.35;
@@ -44,7 +46,7 @@ export function hall(t: Station, ground: (x: number, y: number) => number, under
         pane(0, l, top + 0.35, v0); pane(0, l, v1, under); f.paint('#6d7576', 0.04); pane(0.3, l - 0.3, v0, v1, -0.14);
         f.paint('#b9bab3', 0.04); for (let h = v0 + 0.1; h < v1 - 0.1; h += 0.3) f.quad(q(0.3, h, 0.02), q(l - 0.3, h, 0.02), q(l - 0.3, h + 0.2, -0.12), q(0.3, h + 0.2, -0.12));
       } else pane(0, l, top + 0.35, under);
-      f.paint(PALE, 0.1); bar(0, base, under, 0.28, 0.04);
+      f.paint(PALE, 0.1); bar(0, ga, under, 0.28, 0.04);
       const what = kind(k), foot = q(l / 2, 0, 1), rise = F - ground(foot[0], foot[2]);
       if (!what && !over && rise > 0.2) {
         // Steps down to the ground, where it lies lower than the floor
@@ -65,7 +67,7 @@ export function hall(t: Station, ground: (x: number, y: number) => number, under
         f.paint(TILE, 0.05); pane(0.28, l, F, top - 0.35, -0.05); f.paint('#8f989a', 0.05); pane(l / 2 - 0.95, l / 2 + 0.95, F, F + 2.2, 0); f.paint(DARK); pane(l / 2 - 0.02, l / 2 + 0.02, F, F + 2.2, 0.02);
       }
     }
-    const c = p(1, 0); f.paint(PALE, 0.1).box(c[0], c[2], run[0], run[1], 0.28, 0.28, base, under, false);
+    const c = p(1, 0); f.paint(PALE, 0.1).box(c[0], c[2], run[0], run[1], 0.28, 0.28, over ? base : ground(c[0], c[2]) - 0.05, under, false);
   };
   const bays = Math.round((2 * half) / BAY), ends = Math.max(2, Math.round(wide / BAY));
   // An open way through at both ends of the paid area, shops and rooms along its middle
