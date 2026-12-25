@@ -15,6 +15,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      # Fails when a ride would hang: shaders waited for, long scripts, too much to draw
+      - run: npm install --no-save playwright@1 && npx playwright install --with-deps --only-shell chromium
+      - run: node tools/ride.mjs --seconds 30
   pipeline:
     runs-on: ubuntu-latest
     steps:

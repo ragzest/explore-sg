@@ -74,7 +74,7 @@ const kerbMaterial = () => patch(new THREE.MeshLambertMaterial({ side: THREE.Dou
 });
 
 interface Tile { group: THREE.Group; used: number }
-interface Source { load(url: string, x: number, y: number): Promise<StreetTile>; url(path: string): string; shape(m: Mesh): THREE.BufferGeometry; size: number }
+interface Source { load(url: string, x: number, y: number): Promise<StreetTile>; url(path: string): string; shape(m: Mesh): THREE.BufferGeometry; size: number; ready(o: THREE.Object3D): Promise<void> }
 
 /** Road surface, kerbs, footpaths and markings around the camera. They stream apart from the buildings, over a shorter range. */
 export class StreetLayer {
@@ -144,6 +144,8 @@ export class StreetLayer {
       lay(d.kerbs, this.mat.kerb, -9.5, 300); lay(d.deckMarks, this.mat.deckPaint, -7.5, 900);
       this.kit.build(d.roadside, group, lay, s);
       group.position.set(x, 0, -y);
+      // The simple roads stay until these can be drawn
+      await this.from.ready(group);
       this.root.add(group);
       this.tiles.set(key, { group, used: this.frame });
       this.mark(tx, ty, 255);
