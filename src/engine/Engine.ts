@@ -8,7 +8,8 @@ import { buildingDepth, buildingMaterial } from './facades';
 import { dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
-import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { loadWater } from './water';
 import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
@@ -172,9 +173,7 @@ export class Engine {
     const sea = new THREE.PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2);
     sea.setAttribute('aKind', new THREE.Float32BufferAttribute([14, 14, 14, 14], 1));
     flat(sea, this.mat.ground, -20);
-    const shore = geometry(o.shore);
-    flat(shore, shoreMaterial(15, 620), -19);
-    flat(shore, shoreMaterial(16, 190), -18);
+    loadWater(this.url('shore.webp'));
     const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number) => {
       const whole = geometry(m), out: THREE.Mesh[] = [];
       for (const c of parts) {
