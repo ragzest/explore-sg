@@ -4,7 +4,7 @@ import { CLOSER, NEARER, patch } from './materials';
 import type { RoadsideData, Spots } from './roadside';
 import { SIGNAL } from './signals';
 import { cellBox, cellOf, iconAtlas, textAtlas } from './sign-atlas';
-import type { Mesh } from './geometry';
+import type { Chunk, Mesh } from './geometry';
 
 /** Instances stand at a height above the sea, which is stretched with the land when drawn. */
 const STAND = /* glsl */ `transformed.y += instanceMatrix[3].y * (uLift - 1.) / instanceMatrix[1].y;`;
@@ -100,7 +100,7 @@ export class RoadsideKit {
   private shape = shapes();
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private p = new THREE.Vector3(); private s = new THREE.Vector3();
 
-  build(d: RoadsideData, group: THREE.Group, lay: (m: Mesh, material: THREE.Material, order: number) => void, size: number) {
+  build(d: Omit<RoadsideData, 'rails'> & { rails: { mesh: Mesh; parts: Chunk[] } }, group: THREE.Group, lay: (m: { mesh: Mesh; parts: Chunk[] }, material: THREE.Material, order: number, far: number) => void, size: number) {
     const { mat, shape } = this, none: (i: number) => [number, number, number] = () => [1, 1, 1];
     const put = (g: THREE.BufferGeometry, m: THREE.Material, spots: Spots, order: number, scale = none, shadow = false, pick?: (i: number) => boolean, extra?: [string, number, (i: number) => ArrayLike<number>]) => {
       const list: number[] = [];
@@ -122,6 +122,8 @@ export class RoadsideKit {
         o.setMatrixAt(k, this.m4.compose(this.p.set(x, y, z), this.q.setFromAxisAngle(this.up, Math.PI - t), this.s.set(...scale(i))));
       });
       o.renderOrder = order; o.castShadow = shadow; o.receiveShadow = false;
+      o.userData.far = (m === mat.steel ? 1000 : m === mat.lights ? 600 : m === mat.icons ? 450 : m === mat.pool || m === mat.deckPool ? 1500 : 400);
+      o.userData.dark = m === mat.pool || m === mat.deckPool;
       o.boundingSphere = new THREE.Sphere(new THREE.Vector3(), size * 0.75);
       group.add(o);
     };
@@ -142,7 +144,7 @@ export class RoadsideKit {
     }
     const wide = (l: Spots) => (i: number): [number, number, number] => [l.more[i] * 2, 1, l.more[i] * 2];
     put(shape.lie, mat.pool, d.pools, -11.5, wide(d.pools)); put(shape.lie, mat.deckPool, d.deckPools, -7.3, wide(d.deckPools));
-    lay(d.rails, this.rail, -1);
+    lay(d.rails, this.rail, -1, 350);
   }
   private rail = patch(new THREE.MeshLambertMaterial({ color: '#a9aeb0', side: THREE.DoubleSide }), 'roadside-rail', { vert: 'transformed.y *= uLift;' });
 }

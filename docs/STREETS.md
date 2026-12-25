@@ -22,6 +22,8 @@ Paint is widened to about a pixel and faded by the same factor, so far lines do 
 
 Contains information from LTA datasets accessed on 25 December 2026 from data.gov.sg, made available under the terms of the [Singapore Open Data Licence version 1.0](https://data.gov.sg/open-data-licence). © OpenStreetMap contributors.
 
+Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at 300 m, signs at 450 m, markings at 900 m and posts at 1 km. Surfaces are cut into 500 m squares so that what is out of view is skipped.
+
 ## Beside the road
 
 `pipeline/roadside.py` writes `public/data/roadside`, `src/engine/roadside.ts` stands everything on the ground or on its flyover in the worker, and `roadside-layer.ts` draws it as instances.
