@@ -18,11 +18,14 @@ float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583
 
 const RAISE = /* glsl */ `vec4 foot = instanceMatrix[3]; foot.y += terra(foot.xz).x * uLift;`;
 
+/** Whoever is out on the road, in scene units, and 1 while there is somebody. */
+export const RIDER = { value: new THREE.Vector4() };
+
 /** Leaves and wood of a tree drawn in full. `far` is 0 for the nearest ring and 1 for the one after it. */
-export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5]) {
+export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], pruned = true) {
   const ring = { value: new THREE.Vector2() };
-  const m = patch(new THREE.MeshLambertMaterial({ map: sheet, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true }), `tree-near-${far}-${clear}`, {
-    vertPars: 'attribute float aLeaf; uniform float uTime; uniform vec3 uEye; varying float vLeaf, vAway; varying vec3 vAt;',
+  const m = patch(new THREE.MeshLambertMaterial({ map: sheet, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true }), `tree-near-${far}-${clear}-${pruned}`, {
+    vertPars: 'attribute float aLeaf; uniform float uTime; uniform vec3 uEye; varying float vLeaf, vAway, vUp; varying vec3 vAt;',
     vert: /* glsl */ `
       ${RAISE}
       float tall = length(instanceMatrix[1].xyz);
@@ -31,21 +34,29 @@ export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5]) {
       transformed.x += gust * .0011 * position.y * position.y / max(tall, .5);
       transformed += aLeaf * .035 * sin(uTime * vec3(2.1, 2.7, 1.9) + position.yzx * 2.3 + foot.x);
       transformed.y += terra(foot.xz).x * uLift / tall;
-      vAt = (instanceMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `varying float vLeaf, vAway; varying vec3 vAt; uniform vec2 uRing; uniform vec3 uAreaCol[18]; uniform float uGlass, uData; ${MOOD}`,
+      vAt = (instanceMatrix * vec4(transformed, 1.)).xyz; vUp = vAt.y - terra(vAt.xz).x * uLift;`,
+    fragPars: `varying float vLeaf, vAway, vUp; varying vec3 vAt; uniform vec4 uRider; uniform vec2 uRing; uniform vec3 uAreaCol[18]; uniform float uGlass, uData; ${MOOD}`,
     frag: /* glsl */ `
       float grain = ign(gl_FragCoord.xy);
       ${far ? 'if (vAway < uRing.x - 12. || grain > smoothstep(uRing.x - 12., uRing.x - 2., vAway) || grain < smoothstep(uRing.y - 12., uRing.y - 2., vAway)) discard;' : 'if (grain < smoothstep(uRing.x - 12., uRing.x - 2., vAway)) discard;'}
+      // The ground does not hide what lies below it
+      if (vUp < -.03) discard;
+      // Whatever is right in front of the camera, or between it and the rider, gives way evenly, so nothing hides the road
+      float seen = distance(cameraPosition, vAt), keep = vLeaf > .5 ? smoothstep(${clear[0].toFixed(1)}, ${clear[1].toFixed(1)}, seen) : smoothstep(1.5, 4., seen);
+      if (uRider.w > .5) {
+        vec3 way = uRider.xyz - cameraPosition; float t = clamp(dot(vAt - cameraPosition, way) / max(dot(way, way), .01), 0., 1.);
+        keep = min(keep, smoothstep(1.6, 3.6, distance(vAt, cameraPosition + way * t) + 4. * smoothstep(.75, 1., t)));
+        // Street trees are pruned to let people pass. Farther off, the tips stay
+        ${pruned ? 'if (vLeaf > .5) keep = min(keep, max(smoothstep(2.2, 3.2, vUp), smoothstep(14., 26., seen)));' : ''}
+      }
+      if (fract(grain + .37) >= keep) discard;
       if (vLeaf > .5) {
-        // Leaves right in front of the camera give way, so that no crown ever hides the road
-        vec2 bit = floor(vMapUv * 72.);
-        if (fract(sin(dot(bit + floor(vAt.xz * .4), vec2(12.9898, 78.233))) * 43758.5453) > smoothstep(${clear[0].toFixed(1)}, ${clear[1].toFixed(1)}, distance(cameraPosition, vAt))) discard;
-        vec2 px = vMapUv * 1024.; float lod = .5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))));
+        vec2 px = vMapUv * vec2(textureSize(map, 0)); float lod = .5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))));
         diffuseColor.a *= 1. + max(0., lod) * .22;
       } else diffuseColor.a = 1.;
       diffuseColor.rgb = mood(diffuseColor.rgb, vLeaf);`,
   });
-  finish(m, { uRing: ring }, (s) => {
+  finish(m, { uRing: ring, uRider: RIDER }, (s) => {
     // Leaves are lit by the shape of the crown, whichever side of the card is seen
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
   });

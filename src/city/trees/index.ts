@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { U } from '../../engine/materials';
 import { grounded } from '../kit';
 import type { Open, Spot } from '../types';
-import { baker, card, cardDepth, near as nearMaterial, tint } from './materials';
+import { baker, card, cardDepth, near as nearMaterial, tint, RIDER } from './materials';
 import { leafSheet } from './leaves';
 import { SHAPES, SIZES, model } from './species';
 
 /** Set in `p_kind` by pipeline/city/trees.py: 128 for a species on record, 64 for four forest trees stored as one. */
 const CLUMP = 64, SHAPE = 63, SPREAD = 5.5;
-const FOREST = SHAPES.indexOf('forest'), BROAD = SHAPES.indexOf('broad');
+const FOREST = SHAPES.indexOf('forest'), BROAD = SHAPES.indexOf('broad'), CONIFER = SHAPES.indexOf('conifer');
 /** How many trees are drawn in full, and how far they reach in metres. The rest are flat cards. */
 const FULL = [{ most: 26, reach: 38 }, { most: 230, reach: 120 }], STEP = 5, BAND = 12;
 
@@ -19,6 +19,8 @@ function plant(spots: Spot[], h: ArrayLike<number>, r: ArrayLike<number>) {
   const out: number[] = [];
   for (const s of spots) {
     const kind = s.kind & SHAPE;
+    // A casuarina is slim. As wide as it is tall, its layers would look like shelves
+    if (kind === CONIFER && r[s.i] > h[s.i] * 0.62) { out.push(s.x, -s.y, h[s.i], r[s.i] / 2, BROAD + hash(s.x, s.y) * 0.99); continue; }
     if (!(s.kind & CLUMP)) { out.push(s.x, -s.y, h[s.i], r[s.i] / 2, kind + hash(s.x, s.y) * 0.99); continue; }
     for (let k = 0; k < 4; k++) {
       const a = hash(s.x + k, s.y), b = hash(s.x, s.y + k), c = hash(s.x - k, s.y + k * 3);
@@ -98,6 +100,8 @@ const open: Open = async (city) => {
       return o;
     },
     tick() {
+      const who = city.rider;
+      if (who) RIDER.value.set(who.x, city.ground(who.x, who.y) + 1.5, -who.y, 1); else RIDER.value.w = 0;
       if (!stale && last.distanceToSquared(city.eye) < STEP * STEP * 0.6) return;
       stale = false; last.copy(city.eye);
       choose();
