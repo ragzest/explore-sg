@@ -18,7 +18,7 @@ const MODES: [Mode, string][] = [['mini', 'Miniature'], ['real', 'Realistic'], [
 const TIMES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
 const START: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
 const HOURS: Record<Time, number> = { day: 14.5, dusk: 18.4, night: 21 };
-const DATA = `${import.meta.env.BASE_URL}data/`;
+const DATA = `${import.meta.env.BASE_URL}${__DATA__}/`;
 
 /** A shared view goes straight to the map; everyone else gets the title screen. */
 const OPENING = !location.hash && !new URLSearchParams(location.search).has('still');
