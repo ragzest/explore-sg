@@ -1,7 +1,9 @@
 import numpy as np
 import shapely
 
-from waters import Grid
+from config import OUT
+from container import unpack
+from waters import Grid, published
 
 
 def pond():
@@ -31,3 +33,16 @@ def test_paths_go_round_obstacles():
     line = shapely.LineString(g.path((100, 100), (300, 100), 20))
     assert line.distance(wall) > 10
     assert line.length > 400
+
+
+def test_the_river_is_level_and_boats_fit_under_its_bridges():
+    from decks import Ground
+    g, land = published()["marina"], Ground()
+    r, c = np.nonzero(g.m > 0)
+    height = land.at(np.column_stack([g.x0 + c * g.cell, g.y1 - r * g.cell]))
+    assert height.max() < .55 and np.mean(height > .45) > .98   # it dips a little where the barrage meets the sea
+    _, s = unpack((OUT / "decks.bin").read_bytes())
+    xy, on_bridge = s["d_xy"].reshape(-1, 2) / 10, np.repeat(s["d_open"], s["d_n"]) == 1
+    over = on_bridge & (g.at(xy) > 0)
+    assert over.sum() > 100
+    assert (s["d_lift"][over] / 100).min() > 5

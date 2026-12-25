@@ -33,7 +33,7 @@ def test_nearly_flat_blocks_become_exactly_bilinear():
     h = np.zeros((T.H, T.W))
     h[:9, :9] = 5 + rng.uniform(-.1, .1, (9, 9))
     h[20, 20] = 30
-    out, flat = T.settle(h)
+    out, flat = T.settle(h, np.zeros(h.shape, bool))
     assert flat[0, 0] == 1 and flat[5, 5] == 0 and flat[4, 4] == 0
     assert np.abs(out - h).max() <= 1
     assert np.isclose(out[2, 2], (out[0, 0] + out[0, 4] + out[4, 0] + out[4, 4]) / 4)

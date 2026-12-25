@@ -18,7 +18,7 @@ from rasterio.transform import from_origin
 
 from build import build_land, load, name_of, project
 from config import BOAT_AREAS, BOAT_PLACES, BOAT_PROHIBITED, BOAT_ROUTES, OUT, RAW
-from container import pack
+from container import pack, unpack
 
 STEP = 0.5          # metres per unit of stored clearance
 FAR = 250           # units; anything further from an obstacle is stored as this
@@ -27,6 +27,7 @@ SHALLOW = {"Coral Reef Slope", "Coral Rubble with Seagrass and Algae", "Mangrove
            "Sandflat", "Sandy Beach", "Seagrass Meadow", "Seagrass and Algae", "Coral on Rock Bund", "Rock Bund", "Shallow Water",
            "Coastal Vegetation"}
 K = 3               # raster cells per grid node, each way
+COARSE = 5          # grid nodes per cell of the name and reason maps, each way
 HULL = 2.0          # metres of clear water a route needs on both sides
 
 
@@ -46,7 +47,7 @@ class Sources:
         t, g = load("division_area", ["country", "subtype", "names", "geometry"])
         self.limits = union([q for r, q in zip(t.to_pylist(), g) if r["country"] == "SG" and r["subtype"] == "country"])
         t, g = load("water", ["class", "subtype", "names", "geometry"])
-        rows = t.to_pylist()
+        rows, water_g = t.to_pylist(), g
         inland = [i for i, (r, q) in enumerate(zip(rows, g)) if q.geom_type.endswith("Polygon") and r["subtype"] not in ("ocean", "physical")
                   and r["class"] not in ("swimming_pool", "reflecting_pool", "wastewater", "pond")]
         self.water, self.water_name = g[inland], [name_of(rows[i]["names"]) for i in inland]
@@ -56,6 +57,13 @@ class Sources:
             if c in ("pier", "breakwater", "dam", "weir"):
                 built.append(q if q.geom_type.endswith("Polygon") else q.buffer({"pier": 2, "weir": 2}.get(c, 5)))
         self.built = union(built)
+        self.named = []      # smallest last, so a bay wins over the strait it opens into
+        for r, q in zip(rows, water_g):
+            n = name_of(r["names"])
+            open_ = r["class"] in ("strait", "bay")
+            if n and (open_ and q.geom_type != "Point" or q.geom_type.endswith("Polygon") and q.area > 3e4 and r["subtype"] not in ("human_made", "ocean", "physical")):
+                self.named.append((n, q if q.geom_type.endswith("Polygon") else q.buffer(500), open_))
+        self.named.sort(key=lambda v: -v[1].area)
         self.reef = union([q.buffer(8) if q.geom_type == "Point" else q for q, k in zip(land_g, kinds) if k in ("reef", "rock", "bare_rock", "shingle")])
         p, g = official("national_map_polygon.geojson")
         # a "linkway" is a bridge or jetty, which piers and land already cover where it matters
@@ -72,6 +80,19 @@ class Sources:
         # A scheduled ferry proves its own channel is deep enough, as at Changi Creek
         lanes = union([q.buffer(30) for q in g])
         self.shallow, self.reef = self.shallow.difference(lanes), self.reef.difference(lanes)
+
+
+# Why a boat has to stop. Keep in step with WHY in src/data/waters.ts
+SOLID, TOO_SHALLOW, PROHIBITED, BORDER = 1, 2, 3, 4
+
+
+def coarse_labels(g, n, shapes):
+    """Paints (value, geometry) pairs over cells of n nodes, later ones on top."""
+    w, h, c = -(-g.w // n), -(-g.h // n), g.cell * n
+    shapes = [(q, v) for v, q in shapes if not q.is_empty]
+    if not shapes:
+        return np.zeros((h, w), "u1")
+    return rasterio.features.rasterize(shapes, (h, w), transform=from_origin(g.x0 - g.cell / 2, g.y1 + g.cell / 2, c, c), all_touched=True, dtype="u1")
 
 
 class Grid:
@@ -133,7 +154,8 @@ class Grid:
         p = np.atleast_2d(p)
         u, v = (p[:, 0] - self.x0) / self.cell, (self.y1 - p[:, 1]) / self.cell
         j, i = np.clip(u.astype(int), 0, self.w - 2), np.clip(v.astype(int), 0, self.h - 2)
-        return np.max([self.m[i + b, j + a] - np.hypot(u - j - a, v - i - b) * self.cell for a in (0, 1) for b in (0, 1)], axis=0)
+        return np.max([self.m[i + b, j + a] - np.hypot(u - j - a, v - i - b) * self.cell for a in (0, 1) for b in (0, 1)], axis=0) \
+            * ((u >= 0) & (v >= 0) & (u < self.w - 1) & (v < self.h - 1))
 
     def nearest(self, x, y, room):
         i, j = np.nonzero(self.m >= room)
@@ -186,6 +208,17 @@ class Grid:
         return np.column_stack([self.x0 + (u % W + j0) * self.cell, self.y1 - (u // W + i0) * self.cell])
 
 
+def published():
+    """{area id: Grid} as last written, for the other scripts."""
+    _, s = unpack((OUT / "waters.bin").read_bytes())
+    out = {}
+    for i, a in enumerate(json.loads((OUT / "waters.json").read_text())["areas"]):
+        g = out[a["id"]] = Grid.__new__(Grid)
+        g.x0, g.y1, g.cell, g.w, g.h = (a[k] for k in ("x0", "y1", "cell", "w", "h"))
+        g.m = np.cumsum(s[f"m{i}"].reshape(g.h, g.w), axis=0, dtype="u1") * STEP
+    return out
+
+
 def resample(p, step):
     d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
     t = np.linspace(0, d[-1], max(2, int(round(d[-1] / step)) + 1))
@@ -218,21 +251,27 @@ def build_grids(src):
             # the limits come as one polygon in Overture; SLA draws the same line with Malaysia
             water = src.limits.intersection(frame)
             blocked = [q.intersection(frame) for q in (src.land, src.abroad, src.coast, src.reef, src.shallow, src.built, src.boundary.buffer(10))]
-            blocked += [shapely.Point(x, y).buffer(r) for x, y, r in BOAT_PROHIBITED.values()]
+            closed = [shapely.Point(x, y).buffer(r) for x, y, r in BOAT_PROHIBITED.values()]
+            blocked += closed
+            why = [(BORDER, frame.difference(water)), (BORDER, src.boundary.buffer(40)), (PROHIBITED, union(closed)), (TOO_SHALLOW, src.shallow), (TOO_SHALLOW, src.reef), (SOLID, union([src.land, src.abroad, src.coast, src.built]))]
         else:
             near = [q for q in src.water if q.intersects(frame)]
             water = union(near).intersection(frame)
             if a.get("activity"):
                 # URA leaves gaps under bridges, and the two surveys differ by a few metres
                 water = water.buffer(.5).intersection(src.activity.buffer(40))
-            blocked = [src.built.intersection(frame)]
+            blocked, why = [src.built.intersection(frame)], []
         g = Grid(box, a["cell"]).fill(water, blocked, a["seeds"])
         km2 = round(float((g.m > 0).sum()) * a["cell"] ** 2 / 1e6, 2)
         grids[a["id"]] = g
         units = np.rint(g.m / STEP).astype(int)
         key = f"m{len(areas)}"
         sections[key] = ("u1", (np.diff(units, axis=0, prepend=0) & 255).ravel())
-        areas.append(dict(id=a["id"], name=a["name"], boat=a["boat"], x0=g.x0, y1=g.y1, cell=g.cell, w=g.w, h=g.h, km2=km2))
+        near = [(name, q) for name, q, open_ in src.named if open_ == (a["id"] == "sea") and q.intersects(frame) and name not in a.get("skip", ())]
+        names = [a["name"], *dict.fromkeys(name for name, _ in near if name != a["name"])]
+        for part, shapes in (("n", [(names.index(name), q) for name, q in near]), ("y", why)):
+            sections[f"{part}{len(areas)}"] = ("u1", coarse_labels(g, COARSE, shapes).ravel())
+        areas.append(dict(id=a["id"], name=a["name"], boat=a["boat"], x0=g.x0, y1=g.y1, cell=g.cell, w=g.w, h=g.h, km2=km2, names=names))
         print(a["id"], g.w, g.h, km2, "km2", flush=True)
 
     return grids, areas, sections
