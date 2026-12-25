@@ -12,7 +12,7 @@ const PLACES = {
   Bugis: [2700, -6300], 'Toa Payoh': [1634, -2834], Tampines: [12451, -700], 'Raffles Quay': [2290, -8135],
 };
 /** Limits for all places together. When you fix something, lower its limit. Never raise one. */
-const LIMITS = { offRoad: 2.2, inBuilding: 0.4, touching: 5, overPeople: 4, onRoad: 1.5, peopleInside: 0.2, red: 0.2 };
+const LIMITS = { offRoad: 1.2, inBuilding: 0.4, touching: 2, overPeople: 4, onRoad: 1.5, peopleInside: 0.2, red: 0.2 };
 const LABELS = {
   offRoad: '% of vehicles over a quarter off the asphalt', inBuilding: '% of vehicles in a building', touching: 'pairs of vehicles inside each other, per 1000 vehicles',
   overPeople: 'vehicles over a person, per 10,000 vehicles', onRoad: '% of people on a footpath who stand on asphalt', peopleInside: '% of people in a building', red: '% of stop lines passed on red',

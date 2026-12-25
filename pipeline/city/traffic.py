@@ -369,7 +369,7 @@ def cut(key):
             km += line.length
             known += line.length * real
         paths, inside = follow(line, ahead + back, field, origin, oneway, (name, s["e_half"][i] / 10, s["e_level"][i]), up)
-        if inside > 4 and cls >= 5 and not up:
+        if inside > 3 and cls >= 5 and not up:
             out["n"] += [0, 0]                                          # a driveway into a building
             out["k"].append(0)
             continue
