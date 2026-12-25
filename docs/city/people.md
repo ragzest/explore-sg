@@ -13,7 +13,7 @@ Sixteen different people walk on Singapore's mapped footpaths, wait for the gree
 | Bodies, faces, hair, clothes | MakeHuman's base assets, CC0 | A mix of ages, builds and of Chinese, Malay, Indian and other looks, dressed for the heat. The shares and colours in `looks.ts` are a guess and not census figures |
 | How they walk | Typical hip, knee and ankle angles of adults over a stride, as gait textbooks show them | Approximate: a few points on each curve, set by hand. No motion capture |
 
-The items of this part are the 11,698 mapped crossings. They are checked against five MRT exits from LTA.
+The items of this part are the 11,587 mapped crossings. They are checked against five MRT exits from LTA.
 
 ## How it runs
 
