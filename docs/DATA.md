@@ -91,7 +91,7 @@ HDB Property Information also gives each block its homes by type (one-room to ex
 
 Estimated on every HDB block, because nobody publishes it: the order of rooms along a wall, which side the corridor is on, the paint scheme, window grilles, air conditioners, laundry, plants, pipes and void deck furniture. The wall lines, storeys, flat types, block numbers and street names are real.
 
-Multi-storey car parks have an open deck for each storey on record. Columns, stair towers and the cars on the decks are estimates, and ramps are not drawn.
+Multi-storey car parks have an open deck for each storey on record. Columns, stair towers, ramps and the cars on the decks are estimates. A ramp runs straight up the middle where cars can turn at both ends: 970 of 1,352 car parks have the room, and the others show none.
 
 Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate.
 
