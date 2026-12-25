@@ -7,7 +7,7 @@
 
 Explore Singapore in 3D: fly over the whole island, or travel through it by bicycle, scooter, car, bus, boat or cable car. Built from open data.
 
-**[Open the live site](https://explore-sg-five.vercel.app)**
+**[Open the live site](https://explore-sg-2026.vercel.app)**
 
 ![Marina Bay on the map, with landmarks and MRT stations labelled](docs/images/map.jpg)
 
