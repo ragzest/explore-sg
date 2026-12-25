@@ -14,6 +14,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Street surfaces | `pipeline/streets.py`, `textures.py`, then `src/engine/streets.ts`, `street-layer.ts`; see [STREETS.md](STREETS.md) |
 | Lamps, lights, signs | `pipeline/roadside.py`, then `src/engine/roadside.ts`, `roadside-layer.ts`; see [STREETS.md](STREETS.md) |
 | Coloured MRT lines of the map | `pipeline/lines.py`, `rail.bin`. The track is the city part `rail` |
+| Stations: names, codes, places, open or not | `pipeline/railstations.py`, written by `lines.py` to `stations.json`. The copy inside `index.json` is older and not read by the app |
 | Navigable water and boat routes | `pipeline/waters.py`, then `src/data/waters.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
