@@ -151,21 +151,27 @@ def main():
             tally["sign at a station on a viaduct" if elevated else "sign, no room for a shelter"] += 1
 
     replaced = [q.coords[0] for q in (shapes[k].representative_point() for k in dict.fromkeys(replaces)) if drawn(q)]     # a few outlines were left out of the base map
-    # Signs on their own that still stand inside a building, as the app draws it, go to the nearest place outside
+    # Signs on their own that still stand inside a building, as the app draws it, or where vehicles drive go to the nearest free place
     space = Space()
     others = [json.loads(p.read_text()).get("replaces", []) for p in DEST.glob("*/manifest.json") if p.parent.name != "exits"]
     space.gone = shapely.points(np.vstack([np.reshape(replaced, (-1, 2)), *(np.reshape(v, (-1, 2)) for v in others)]))
+    moved = []
     turn = np.linspace(0, 2 * np.pi, 48, endpoint=False)
     ways = np.column_stack([np.sin(turn), np.cos(turn)])
-    for i in np.flatnonzero(space.built([s[0] for s in signs], .2)):
+    lanes = STRtree(np.array([p["geom"].buffer(p["width"] / 2) for p in drive if not p["bridge"]], object))
+    driven = lambda q: np.isin(np.arange(len(q)), lanes.query(shapely.points(q), predicate="intersects")[0])
+    start = np.array([s[0] for s in signs])
+    indoors, on_road = space.built(start, .2), driven(start)
+    for i in np.flatnonzero(indoors | on_road):
         if signs[i][2] >= 0:
             continue
         for far in np.arange(.5, 60, .5):
             q = signs[i][0] + ways * far
-            ok = np.flatnonzero(~space.built(q, .6) & ~space.road(q, .3))
+            ok = np.flatnonzero(~space.built(q, .6) & ~space.road(q, .3) & ~driven(q))
             if len(ok):
                 signs[i] = (q[ok[0]], ways[ok[0]], -1, 0)
-                tally["of these, moved out of a building"] += 1
+                tally["of these, moved out of a building" if indoors[i] else "of these, moved off a road"] += 1
+                moved.append(far)
                 break
     at, out = np.array([s[0] for s in signs]), np.array([s[1] for s in signs])
     ref = np.array([s[2] for s in signs])
@@ -190,7 +196,7 @@ def main():
         measured="where each exit is, its letter or number, its station, and the outline of most entrance buildings",
         estimated="the look of entrances and signs, the side they open to, and the size of shelters without a mapped outline",
         checks=[dict(name=n, lat=lat, lon=lon, within=200, url="https://www.openstreetmap.org/#map=17/%s/%s" % (lat, lon)) for n, lat, lon in STATIONS])
-    print(dict(tally), len(rings), "entrances,", max(len(g) for g in rings), "corners at most")
+    print(dict(tally), "moved", max(moved), "m at most,", len(rings), "entrances,", max(len(g) for g in rings), "corners at most")
 
 
 if __name__ == "__main__":
