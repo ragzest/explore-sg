@@ -3,13 +3,14 @@
 Usage: python pipeline/footing.py, after nav.py, decks.py, streets.py, and city/walkways.py and city/piers.py.
 
 Reads only files that the app loads, and changes public/data/nav in place: the clear width of each road and path (e_half) ends
-where the ground or the deck ends, stretches that lie on open water are closed, paths that run along the edge of a canal are moved onto its bank, and paths over a bridge get its height.
+where the ground or the deck ends, stretches that lie on open water are closed, paths that run along the edge of a canal are moved onto its bank, roads in a tunnel end at its walls, and paths over a bridge get its height.
 Paths that run into the stairs, ramps, piers or lifts of a footbridge bend round them, or end there.
 Two sections are added, with a tenth of a metre for every point of e_xy: e_room, the clear width to each side, and e_up, the height.
 The number and order of the roads stay as they are, so what is made from them stays valid. Running it twice changes nothing more.
 """
 import collections
 import json
+import multiprocessing
 from functools import cache
 
 import numpy as np
@@ -29,6 +30,7 @@ DRAIN = 3                      # metres of a drain that a path may cross without
 STAIRS = 2                     # bit of p_kind in city/walkways.py
 STEP_UP, HEAD = .5, 2.3        # metres. Whatever is between these heights above the wheels stops a rider, and stairs do from the first step. Low decks lie .4 above the water
 POSTS = {16: .5, 32: 1.4}      # half the size of a pier and a lift tower, by the bit of p_kind in city/walkways.py
+WALL_GAP = .3                  # metres that a vehicle keeps from the wall of a tunnel
 WALL = -9                      # where a path that was moved would run into a building
 
 
@@ -90,6 +92,27 @@ def barred(xy, up):
     i, j = stand.query(shapely.points(xy), predicate="intersects")
     out[i[up[i] < top[j] - 1]] = True
     return out
+
+
+@cache
+def tubes():
+    """Ramps and tunnels as drawn by city/tunnels.py: each piece of their middle, its direction, metres to the wall, and whether it has a roof."""
+    s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
+    n = s["l_n"].astype(int)
+    xy, of = s["l_xy"].reshape(-1, 2) / 10, np.repeat(np.arange(len(n)), n)
+    i = np.flatnonzero(of[:-1] == of[1:])
+    way = xy[i + 1] - xy[i]
+    return STRtree(shapely.linestrings(np.stack([xy[i], xy[i + 1]], 1))), way / np.maximum(np.hypot(*way.T), 1e-6)[:, None], s["l_half"][of[i]] / 10, s["l_cover"][of[i]] > 0
+
+
+def walled(xy, way, level, open_):
+    """Metres to the wall of the ramp or tunnel that a road is in, and nan for all others, and where `open_` says so. As NetworkCourse.under in the app decides it."""
+    tree, dirs, half, roof = tubes()
+    i, j = tree.query(shapely.points(xy), predicate="dwithin", distance=1.2)
+    ok = (np.abs((dirs[j] * way[i]).sum(1)) > .8) & ((level[i] < 0) | ~roof[j])
+    out = np.full(len(xy), np.inf)
+    np.minimum.at(out, i[ok], half[j[ok]] - WALL_GAP)
+    return np.where(np.isfinite(out) & ~open_, out, np.nan)
 
 
 def surfaces(shape, a, b, za, zb, bridge):
@@ -180,8 +203,18 @@ def surface(xy, way, over, path, level):
     return up
 
 
-def clear(xy, way, up, half):
-    """Metres to each side of a point that carry a wheel, up to `half`. -1 where the point itself does not."""
+def clear(*points):
+    """clear_part() on four processors. The maps are read first, so that all four share them."""
+    if len(points[0]) < 20000:
+        return clear_part(points)
+    trees(), decks(), footbridges(), hurdles()
+    with multiprocessing.get_context("fork").Pool(4) as pool:
+        return np.concatenate(pool.map(clear_part, list(zip(*(np.array_split(v, 32) for v in points))), chunksize=1))
+
+
+def clear_part(points):
+    """Metres to each side of each point that carry a wheel, up to `half`. -1 where the point itself does not."""
+    xy, way, up, half = points
     side, out, going = np.column_stack([-way[:, 1], way[:, 0]]), np.full(len(xy), -1.), np.arange(len(xy))
     for d in np.arange(0, half.max() + STEP, STEP):
         for sign in (1, -1) if d else (1,):
@@ -194,7 +227,7 @@ def clear(xy, way, up, half):
 
 
 def watched(line, flags):
-    """Roads on bridges, near water and near the stairs and piers of footbridges. All others have ground on both sides."""
+    """Roads on bridges, in tunnels, near water and near the stairs and piers of footbridges. All others have ground on both sides."""
     over = (flags & BRIDGE) > 0
     near = np.zeros(len(line), bool)
     i = np.flatnonzero(~over)
@@ -202,6 +235,7 @@ def watched(line, flags):
         near[i[np.unique(tree.query(line[i], predicate="dwithin", distance=8)[0])]] = True
     for tree in (hurdles()[0]["tree"], hurdles()[1]):
         near[i[np.unique(tree.query(line[i], predicate="dwithin", distance=4)[0])]] = True
+    near[i[np.unique(tubes()[0].query(line[i], predicate="dwithin", distance=1.2)[0])]] = True
     return np.flatnonzero((over | near) & ((flags & RIDE) > 0))
 
 
@@ -359,7 +393,9 @@ def adrift():
     side, ok = np.column_stack([-way[:, 1], way[:, 0]]), np.ones(len(xy), bool)
     for part in (0, -1, -.5, .5, 1):
         ok &= under_wheel(xy + side * (np.maximum(room - .3, 0) * part)[:, None], up)
-    hit = barred(xy, up)
+    hit, wall = barred(xy, up), walled(xy, way, level[e], (cls[e] > 6) | ((flags[e] & BRIDGE) > 0))
+    inside = ~np.isnan(wall)
+    ok[inside], hit[inside] = room[inside] < wall[inside] + .15, False
     # Drains that a path crosses are left out, as in main()
     off = np.flatnonzero(~ok)
     bad = np.zeros(len(line))
@@ -379,12 +415,16 @@ def main():
     e, path, old = pick[of], cls > 6, xy
     look = lambda: surface(xy, way, (flags[e] & BRIDGE) > 0, path[e], level[e])
 
+    def tunnel(room):
+        wall = walled(xy, way, level[e], path[e] | ((flags[e] & BRIDGE) > 0))
+        return np.where(np.isnan(wall), room, np.minimum(wall, half[e]))
+
     def width():
         room = clear(xy, way, up, half[e])
         i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
         room[i[path[e[i]] & (np.hypot(*(xy - old)[i].T) > .1)]] = WALL
         room[barred(xy, up)] = WALL
-        return room
+        return tunnel(room)
 
     up = look()
     room = width()
@@ -408,6 +448,7 @@ def main():
     i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
     room[i[moved[of[i]]]] = WALL
     room[barred(xy, up)] = WALL
+    room = tunnel(room)
     stats["left_km"] = round(2 * ((room < 0) & path[e]).sum() / 1000, 1)
 
     # Between two points the width is never more than at either of them

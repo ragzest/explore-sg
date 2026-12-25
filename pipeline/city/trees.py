@@ -1,4 +1,5 @@
 """Trees, found one by one in a satellite map of the canopy. Usage: python pipeline/city/trees.py
+After a change of public/data/nav alone, `python pipeline/city/trees.py clear` takes out the trees that now stand in the way.
 
 Needs public/data (tiles, streets, decks), because trunks are kept out of the buildings and roads that are drawn.
 The method and its limits are in docs/city/trees.md.
@@ -15,9 +16,9 @@ from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 
 import canopy
-from common import DEST, OUT_LAND, RAW, TILE_M, data_gov, open_data, publish, scene
+from common import DEST, OUT_LAND, RAW, TILE_M, UNIT, data_gov, open_data, publish, scene
 from config import OUT, OVERTURE_RELEASE, ROOT
-from container import unpack
+from container import pack, unpack
 
 # Shapes the renderer can draw. The order is shared with src/city/trees/species.ts
 RAIN, ANGSANA, FLAME, BROAD, PINK, PALM, FOREST, MANGROVE, SMALL, CONIFER, FIG = range(11)
@@ -449,7 +450,27 @@ CHECKS = [("Tembusu Lawn, Botanic Gardens", 1.3096, 103.8155), ("Rain trees of C
           ("East Coast Park", 1.3010, 103.9120), ("Bukit Timah summit", 1.3547, 103.7764), ("Sungei Buloh", 1.4467, 103.7300), ("Orchard Road", 1.3035, 103.8330)]
 
 
+def clear():
+    """Takes trees that stand in the way of a road or path out of the files there are. Trees on record stay."""
+    made = json.loads((DEST / "trees" / "manifest.json").read_text())
+    gone, size = 0, 0
+    for name in made["tiles"]:
+        t, f = tuple(map(int, name.split("_"))), DEST / "trees" / f"{name}.bin"
+        _, s = unpack(f.read_bytes())
+        xy, kind = s["p_xy"].reshape(-1, 2) * UNIT + (np.array(t) + .5) * TILE_M, s["p_kind"]
+        stay = ~in_the_way(np.column_stack([xy, s["p_h"], s["p_r"] / 2, np.zeros(len(xy))]), *t) | (kind & CLUMP > 0) | (kind & KNOWN > 0)
+        gone += int((~stay).sum())
+        if not stay.all():
+            f.write_bytes(pack({k: ({"int16": "i2", "uint8": "u1"}[str(v.dtype)], v.reshape(len(kind), -1)[stay].ravel()) for k, v in s.items()}))
+        size += f.stat().st_size
+    made.update(count=made["count"] - gone, bytes=size)
+    (DEST / "trees" / "manifest.json").write_text(json.dumps(made, ensure_ascii=False, separators=(",", ":")))
+    print("trees taken out of the way:", gone)
+
+
 def main():
+    if sys.argv[1:] == ["clear"]:
+        return clear()
     coast, tree_date = prepare()
     keys = sorted(t for t in TILES if LAND.intersects(shapely.box(t[0] * TILE_M, t[1] * TILE_M, (t[0] + 1) * TILE_M, (t[1] + 1) * TILE_M)))
     if len(sys.argv) > 1:

@@ -85,6 +85,10 @@ def access(rules, a, b):
     return car, fwd, back, bike
 
 
+def tunnelled(r):
+    return any("is_tunnel" in f["values"] for f in r["road_flags"] or [])
+
+
 def solids():
     """Footprints that reach the ground, as drawn in the app, and which of them are small and low.
 
@@ -268,13 +272,14 @@ def main():
     t = pq.read_table(RAW / "segment.parquet", columns=["subtype", "class", "subclass", "names", "connectors", "road_flags",
                                                         "level_rules", "access_restrictions", "speed_limits", "geometry"])
     zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(120) for a in index["areas"]])
-    shapely.prepare(zone)
+    deep = zone.buffer(1500)                    # tunnels under the sea, such as the Marina Coastal Expressway
+    shapely.prepare(zone), shapely.prepare(deep)
     geoms = shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False))
     geoms = shapely.transform(geoms, lambda c: np.column_stack(TO_SG.transform(c[:, 0], c[:, 1])) - [ORIGIN_E, ORIGIN_N])
     ids, edges, same, stats = {}, [], [], collections.Counter()
     fresh = iter(range(10 ** 7, 10 ** 9))
     for r, g in zip(t.drop(["geometry"]).to_pylist(), geoms):
-        if r["subtype"] != "road" or r["class"] not in CLASSES or not zone.contains(g):
+        if r["subtype"] != "road" or r["class"] not in CLASSES or not (deep if tunnelled(r) else zone).contains(g):
             continue
         cls, width, typical, car_ok, bike_ok = CLASSES[r["class"]]
         cuts = sorted({0., 1.} | {c["at"] for c in r["connectors"]}
