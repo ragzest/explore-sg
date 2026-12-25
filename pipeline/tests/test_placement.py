@@ -20,7 +20,7 @@ MOST = {
     "buses-walls": 49,
     "buses-road": 2595,
     "people-walls": 0,
-    "people-water": 153,
+    "people-water": 3,
     "people-road": 51,
     "boats": 0,
     "lots-walls": 105,
