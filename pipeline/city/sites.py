@@ -107,7 +107,10 @@ def main():
                 ring = shapely.get_coordinates(shapely.geometry.polygon.orient(p).exterior)[:-1]
                 mid = p.representative_point()
                 add(FRAME, (mid.x, mid.y), r=len(frames), t=done * FLOOR, c=colour % 251)
-                frames.append((ring - (mid.x, mid.y), done, floors, (mid.x, mid.y)))
+                # The core behind the floors, with fewer corners. It never reaches past the outline
+                shapes = next(q for inset, loose in ((1.2, 1.1), (.3, .2), (0, 0)) if (q := polygons(p.buffer(-inset, join_style="mitre").simplify(loose))))
+                core = shapely.get_coordinates(shapely.geometry.polygon.orient(max(shapes, key=lambda q: q.area)).exterior)[:-1]
+                frames.append((ring - (mid.x, mid.y), done, floors, (mid.x, mid.y), core - (mid.x, mid.y)))
                 if top > 25 and p.area > 250:
                     # The crane stands just outside the long side, taller than what is built
                     d = np.roll(ring, -1, 0) - ring
@@ -156,6 +159,7 @@ def main():
         "sites", "Building sites", np.array(xy), kind=kind, heading=heading,
         items={"p_ref": ("u2", np.array(ref)), "p_tall": ("u2", np.rint(np.array(tall) * 10)), "p_size": ("u1", np.rint(np.array(size) * 20)), "p_tone": ("u1", np.array(tone))},
         extra={"frames.bin": {"f_n": ("u2", np.array([len(f[0]) for f in frames])), "f_xy": ("i2", np.rint(points / .025).ravel()),
+                              "c_n": ("u2", np.array([len(f[4]) for f in frames])), "c_xy": ("i2", np.rint(np.concatenate([f[4] for f in frames]) / .025).ravel()),
                               "f_at": ("i4", np.rint(np.array([f[3] for f in frames]) * 10).ravel()), "f_done": ("u1", np.array([f[1] for f in frames])), "f_all": ("u1", np.array([f[2] for f in frames]))}},
         sources=[dict(name="OpenStreetMap construction sites, through Overture Maps", publisher="OpenStreetMap contributors",
                       url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=release),
