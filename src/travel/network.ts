@@ -189,7 +189,9 @@ export class NetworkCourse implements Course {
     const n = nearest(this.now, at.x, at.y), hx = Math.sin(at.heading), hy = Math.cos(at.heading);
     let e = this.now, way = n.dx * hx + n.dy * hy >= 0 ? 1 : -1, s = n.at;
     const look = Math.max(body.wheelbase * 1.6, 3) + Math.abs(speed) * 0.55, far = 12 + (speed * speed) / (body.brake * 0.9);
-    let left = look, aim: Guide | null = null, gone = 0, max = Math.min(body.maxSpeed, e.limit / 3.6 * 1.05);
+    // Path speeds are advice, not limits, so a bicycle may keep its pace there
+    const cap = (o: Edge) => (o.cls > 5 && this.bit === F.BIKE ? 99 : (o.limit / 3.6) * 1.05);
+    let left = look, aim: Guide | null = null, gone = 0, max = Math.min(body.maxSpeed, cap(e));
     let q = along(e, s), h = Math.atan2(q.dx * way, q.dy * way);
     const seen = new Set<Edge>([e]);
     while (gone < far || !aim) {
@@ -218,7 +220,7 @@ export class NetworkCourse implements Course {
           aim ??= { x: q.x + Math.sin(h) * look, y: q.y + Math.cos(h) * look, maxSpeed: 0 };
           break;
         }
-        const limit = next.limit / 3.6 * 1.05;
+        const limit = cap(next);
         max = Math.min(max, Math.sqrt(limit * limit + 2 * body.brake * 0.35 * gone));
         seen.add(next); e = next; way = nw; s = nw > 0 ? 0 : next.d[next.d.length - 1];
       }

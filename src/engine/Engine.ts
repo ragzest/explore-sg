@@ -8,6 +8,7 @@ import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
 import { U, buildingDepth, buildingMaterial, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
+import { skyAt } from './hours';
 import { FOLLOW, Terrain } from './terrain';
 import { Travel } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
@@ -117,7 +118,6 @@ export class Engine {
       url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, night: () => this.sky.night,
       blocked: (ray, far) => { const c = new THREE.Raycaster(ray.origin, ray.direction, 0, far); return this.firstSolid(c)?.distance ?? Infinity; },
     }, (s) => this.on.travel?.(s));
-    this.travel.onExit = () => this.stopTravel();
 
     this.worker.onmessage = (e) => {
       const j = this.jobs.get(e.data.id);
@@ -536,6 +536,10 @@ export class Engine {
   // ------------------------------------------------------------ look
   setMode(mode: Mode) { this.mode = mode; this.dataTo = mode === 'data' ? 1 : 0; this.settle = 1; }
   setTime(t: Time) { this.skyTo = SKIES[t]; this.settle = 1; }
+  /** Any hour of the day, 0 to 24. */
+  setHour(h: number) { this.skyTo = skyAt(h); this.settle = 1; }
+  /** The current view as a picture. */
+  photo() { this.renderer.render(this.scene, this.camera); return new Promise<Blob | null>((ok) => this.canvas.toBlob(ok, 'image/jpeg', 0.93)); }
   setData(kind: DataKind) {
     U.uDataKind.value = DATA_KINDS.indexOf(kind);
     if (kind === 'year' || kind === 'levels') U.uRamp.value = vecs(RAMPS[kind].stops);

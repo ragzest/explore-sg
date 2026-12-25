@@ -2,7 +2,7 @@ import { wrap } from './path';
 import type { Body, Course, Move, Pose } from './types';
 
 export interface Craft extends Pose { speed: number; steer: number; side: number }
-export interface Controls { throttle: number; brake: number; steer: number }
+export interface Controls { throttle: number; brake: number; steer: number; sprint?: boolean }
 
 /** One step of free movement: a bicycle model, with the course deciding where it may end. */
 export function step(c: Craft, input: Controls, body: Body, course: Course, dt: number): Move {
@@ -17,11 +17,12 @@ export function step(c: Craft, input: Controls, body: Body, course: Course, dt: 
   c.steer += (want - c.steer) * (1 - Math.exp((-dt * 3) / body.steerTime));
 
   // Speed: pushing harder the slower you go, easing off into bends unless the user is braking anyway
-  const top = Math.min(body.maxSpeed, input.throttle && guide ? Math.max(guide.maxSpeed, 2.5) : body.maxSpeed);
+  const push = input.sprint ? (body.sprint ?? 1) : 1, most = body.maxSpeed * push;
+  const top = Math.min(most, input.throttle && guide ? Math.max(guide.maxSpeed * push, 2.5) : most);
   let a = 0;
   if (input.brake) a = c.speed > 0.2 ? -body.brake : c.speed > -body.maxReverse ? -body.accel * 0.6 : 0;
   else if (c.speed < 0) a = input.throttle ? body.brake : body.coast * 2;
-  else if (input.throttle) a = c.speed > top + 0.4 ? -body.brake * 0.55 : body.accel * Math.max(0, 1 - (c.speed / top) ** 2);
+  else if (input.throttle) a = c.speed > top + 0.4 ? -body.brake * 0.55 : body.accel * push * Math.max(0, 1 - (c.speed / top) ** 2);
   else a = -body.coast * (0.4 + v / body.maxSpeed);
   const next = c.speed + a * dt;
   c.speed = !input.throttle && !input.brake && c.speed * next <= 0 ? 0 : next;
