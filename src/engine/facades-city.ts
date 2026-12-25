@@ -51,6 +51,15 @@ export const CITY = /* glsl */ `
     float t = (y - p.y) / min(rD.y, -1e-3), z = rD.z * t, x = p.x + rD.x * t; cell = floor(vec2(x, z) / gap);
     return rD.y < 0. && t > 0. && z > .35 && z < far ? length(fract(vec2(x, z) / gap) - .5) * gap : 9.;
   }
+  /** Legs and edges of the tables and stools that discAt lays out: seen from the side, row behind row. */
+  vec3 legs(vec2 p, vec3 q, vec3 col, float gap, float tall, float half_, float far, vec3 tone){
+    for (float z = gap * .5; z < far; z += gap) {
+      if (z > q.z || z < .35) continue;
+      vec2 a = p + rD.xy * z / max(rD.z, 1e-3); float x = abs(fract(a.x / gap) - .5) * gap;
+      if (a.y > 0. && a.y < tall && (x < .035 || (a.y > tall - .045 && x < half_) || (a.y < .03 && x < half_ * .55))) return a.y > tall - .045 ? tone : vec3(.22);
+    }
+    return col;
+  }
   /** Inside a shop, fitted out for its trade. */
   vec3 interior(vec2 p, vec4 box, float h, int trade){
     if (trade == 0) return shop(p, box, h);
@@ -75,6 +84,7 @@ export const CITY = /* glsl */ `
       }
     }
     if (trade == 1) {
+      col = legs(p + vec2(.42, 0.), q, col, .85, .45, .16, 3.6, vec3(.40, .08, .07)); col = legs(p, q, col, 1.7, .75, .42, 3.6, vec3(.50, .46, .40));
       float d = discAt(p, .75, 1.7, 3.6, cell); if (d < .42 && q.y < .75) col = mix(vec3(.72, .70, .66), paint(fract(h * 5.)), .25) * (d > .39 ? .7 : 1.);
       else { float s = discAt(p + vec2(.42, 0.), .45, .85, 3.6, cell); if (s < .16 && q.y < .45) col = mix(vec3(.65, .10, .08), vec3(.12, .25, .5), step(.5, fract(h * 9.))); }
     } else if (trade == 2) { float d = discAt(p, .52, 1.6, 4., cell); if (d < .27 && q.y < .52) col = vec3(.10, .09, .09) + .06 * step(d, .2); }
