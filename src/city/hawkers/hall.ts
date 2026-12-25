@@ -3,6 +3,7 @@ import type { Sections } from '../../data/schema';
 import { pointInRing } from '../../engine/geometry';
 import { inset } from '../../engine/solids';
 import type { Builder, Uv } from '../build';
+import type { Guest } from '../people/guests';
 import ATLAS from './atlas.json';
 
 /** What pipeline/city/hawkers.py puts into a hall. */
@@ -173,6 +174,13 @@ function leg(b: Builder, x: number, y: number, r: number, z0: number, z1: number
 export const SEATS = 4, SEAT_AT = 0.82;
 export const seatOf = (t: Omit<Item, 'kind'>, k: number) => { const a = t.face + ((k + 0.5) / SEATS) * Math.PI * 2; return { x: t.x + Math.sin(a) * SEAT_AT, y: t.y + Math.cos(a) * SEAT_AT, heading: a + Math.PI }; };
 
+/** Is somebody's plate at this seat? */
+const served = (t: Omit<Item, 'kind'>, k: number) => (t.seed * 31.7 * (k + 1)) % 1 < 0.38;
+/** The people at a table: they eat where a plate stands, and some sit with them. `up` is the floor. */
+export const diners = (t: Omit<Item, 'kind'>, up: number): Guest[] => Array.from({ length: SEATS }, (_, k) => k)
+  .filter((k) => served(t, k) || (t.seed * 53.3 * (k + 1)) % 1 < 0.12)
+  .map((k) => ({ ...seatOf(t, k), id: (t.seed * 71.9 * (k + 1)) % 1, up, speed: 0, pose: served(t, k) ? 'eat' : 'sit' }));
+
 /** A round table with four stools, on a floor at height F. */
 export function table(b: Builder, t: Omit<Item, 'kind'>, F: number, top: string, stool: string, near: boolean) {
   const pick = (n: number, k = 1) => Math.floor(((t.seed * 97.13 * k) % 1) * n);
@@ -181,7 +189,7 @@ export function table(b: Builder, t: Omit<Item, 'kind'>, F: number, top: string,
   b.paint('#7d8486', 0.1); leg(b, t.x, t.y, 0.08, F, F + 0.7);
   for (let k = 0; k < SEATS; k++) { const s = seatOf(t, k); b.paint(stool, 0.25); disc(b, s.x, s.y, 0.17, F + 0.45, 0.05, 6); b.paint('#7d8486', 0.1); leg(b, s.x, s.y, 0.04, F, F + 0.41); }
   // What the last guests left, or the next ones are eating
-  for (let k = 0; k < SEATS; k++) if ((t.seed * 31.7 * (k + 1)) % 1 < 0.38) {
+  for (let k = 0; k < SEATS; k++) if (served(t, k)) {
     const s = seatOf(t, k), x = t.x + (s.x - t.x) * 0.36, y = t.y + (s.y - t.y) * 0.36;
     b.paint(['#efece4', '#7fb09a', '#e2c14d', '#efece4'][pick(4, k + 2)], 0.35); disc(b, x, y, 0.115, F + 0.8, 0.045, 6);
     b.paint(['#c98a3c', '#8a4a26', '#6d9a40', '#e0b25a'][pick(4, k + 3)], 0.35); disc(b, x, y, 0.085, F + 0.806, 0, 5);
