@@ -93,6 +93,8 @@ Estimated on every HDB block, because nobody publishes it: the order of rooms al
 
 Multi-storey car parks have an open deck for each storey on record. Columns, stair towers and the cars on the decks are estimates, and ramps are not drawn.
 
+Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate.
+
 OSM marks basements with a level below zero, but also gives one to stations, shops and blocks that stand in the open. The pipeline drops such an outline only under another building, or where the satellite sees no building and OSM does not count two storeys: 65 outlines.
 
 ## Navigable water

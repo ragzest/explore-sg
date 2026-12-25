@@ -41,6 +41,7 @@ const DOME_CURVE = [[1, 0], [0.98, 0.2], [0.9, 0.44], [0.76, 0.65], [0.56, 0.83]
 const ONION_CURVE = [[0.9, 0], [1.08, 0.1], [1.14, 0.24], [1.06, 0.38], [0.84, 0.52], [0.52, 0.64], [0.24, 0.74], [0.1, 0.82], [0.05, 0.9], [0, 1]];
 const GOLD = parse('#d8a93f');
 const GREY = parse('#c9c7c1');
+const CLAY = parse('#a5573f');
 
 const DECK = 3.25;        // underside of the first floor over a void deck
 const TURN = 0.3;         // walls bending less than this read as one curved wall
@@ -389,6 +390,17 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       furnish(roof, lid);
     }
 
+    /** A small hipped roof of clay tiles. */
+    function hat(x: number, y: number, w: number, d: number, z: number, h: number) {
+      const at = (p: number, q: number, up: number) => [x + p * ax - q * ay, y + p * ay + q * ax, up], r = Math.max(0, w - d), ends_ = [at(-r, 0, z + h), at(r, 0, z + h)];
+      const own = ink; ink = CLAY; face = FACE.TILES; span = 2 * w;
+      quad([at(-w, -d, z), at(w, -d, z), ends_[1], ends_[0]], [0, 2 * w, 2 * w, 0]); quad([at(w, d, z), at(-w, d, z), ends_[0], ends_[1]], [0, 2 * w, 2 * w, 0]);
+      span = 2 * d;
+      quad([at(w, -d, z), at(w, d, z), ends_[1], ends_[1]], [0, 2 * d, d, d]); quad([at(-w, d, z), at(-w, -d, z), ends_[0], ends_[0]], [0, 2 * d, d, d]);
+      face = FACE.SOFFIT; quad([at(-w, d, z), at(w, d, z), at(w, -d, z), at(-w, -d, z)]);
+      ink = own;
+    }
+
     /** Things that stand on flat roofs: lift rooms, tanks, solar panels, cooling plant. */
     function furnish(roof: number, lid: number) {
       if (lid === FACE.PARKING || tall < 9) return;
@@ -399,12 +411,30 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         return true;
       };
       if (isHDB(style)) {
-        const cores = Math.max(1, Math.round(b.w / 16)), solar = seed % 10 < 6, d = Math.min(2.6, b.d * 0.4);
+        // What stands on the roof follows the generation of the block. The kind is typical, the exact place is a guess
+        const cores = Math.max(1, Math.round(b.w / 16)), year = 1900 + b_year[i], solar = seed % 10 < 6, d = Math.min(2.6, b.d * 0.4), pitched = year > 1987 && year < 2006 && seed % 10 < 7;
         for (let q = 0; q < cores; q++) {
           const p = ((q + 0.5) / cores - 0.5) * 2 * b.w;
-          put(p, 0, 3.1, d, 3.4, FACE.CONCRETE);
-          put(p + 5.2, 0, 1.6, Math.min(1.6, d), 2.3, FACE.PLANT);
+          // Point blocks bend, so the middle line can lie outside: look to both sides of it
+          const e = [0, 0.35, -0.35, 0.6, -0.6].map((f) => f * b.d).find((o) => put(p, o, 3.1, d, 3.4, FACE.CONCRETE));
+          if (e === undefined) continue;
+          if (pitched) hat(b.x + p * ax - e * ay, b.y + p * ay + e * ax, 3.7, d + 0.6, roof + 3.4, 2);
+          else { put(p, e, 3.4, d + 0.3, 0.2, FACE.CONCRETE, FACE.ROOF, 3.4); if (style < 3) put(p + 0.6, e, 1.7, d * 0.7, 1.7, FACE.CONCRETE, FACE.ROOF, 3.6); } // the water tank sits on the lift room
+          put(p + 5.2, e, 1.6, Math.min(1.6, d), 2.3, FACE.PLANT);
+          put(p - 4.6, e, 0.12, 0.12, 5.2, FACE.PLANT);
           if (solar) for (const f of [-1, 1]) { const g = Math.min(1.5, b.d * 0.22); put(p + f * 8 * (f > 0 ? 1.45 : 1), 0, 3.4, Math.max(g, b.d - 2.4), 0.12, FACE.SOLAR, FACE.SOLAR, 0.7); }
+        }
+        // Newer towers end in an open concrete frame
+        if ((style === H.HDB_TOWER || year > 2009) && height > 40) {
+          const rim = inset(flat, n, 0.7), r = runs(rim, 0, n), z = roof + 4.6;
+          ink = tone;
+          for (let k = 0; k < n; k++) {
+            const j = (k + 1) % n, len = r.len[k], x0 = rim[k * 2], y0 = rim[k * 2 + 1], x1 = rim[j * 2], y1 = rim[j * 2 + 1];
+            if (len < 2.5) continue;
+            box((x0 + x1) / 2, (y0 + y1) / 2, len / 2 + 0.25, 0.25, r.dir[k], z - 0.6, z, FACE.CONCRETE, FACE.CONCRETE, true);
+            const c = Math.max(1, Math.round(len / 7));
+            for (let q = 0; q < c; q++) box(x0 + (x1 - x0) * (q / c), y0 + (y1 - y0) * (q / c), 0.25, 0.25, r.dir[k], roof, z - 0.6, FACE.CONCRETE);
+          }
         }
         return;
       }
