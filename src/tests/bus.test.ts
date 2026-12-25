@@ -50,6 +50,12 @@ describe('bus routes', () => {
     expect(kinks / all).toBeLessThan(0.00008);
   }, 20000);
 
+  it('stands farther left at a stop than on the way there', () => {
+    let first = 0, over = 0, all = 0;
+    for (const n of lanes.o_n) { const at = first + n - 1; if (n > 14) { all++; if (lanes.o_off[at] > lanes.o_off[at - 9] + 5) over++; } first += n; }
+    expect(over / all).toBeGreaterThan(0.55);
+  });
+
   it('finds services by number, by stop and by place', () => {
     expect(net.find('190')[0].no).toBe('190');
     expect(net.find('orchard').length).toBeGreaterThan(5);
