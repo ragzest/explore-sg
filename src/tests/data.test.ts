@@ -10,7 +10,7 @@ import { dense, ground, packedLines, ribbons } from '../engine/geometry';
 import { PART, estate } from '../engine/estate';
 import { ROOM, lobbySide, room } from '../engine/facades-hdb';
 import { fittings } from '../engine/fittings';
-import { blockNumbers, extrude, kin, runs } from '../engine/solids';
+import { blockNumbers, extrude, footing, kin, runs } from '../engine/solids';
 import { Terrain } from '../engine/terrain';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
@@ -232,6 +232,12 @@ describe('HDB estates', () => {
       decks.add(Math.round(e.stand[i + 2] * 10));
     }
     expect(decks.size).toBe(6); // five storeys and the roof
+  });
+  it('stands on the higher side of a slope, with its foot in the ground on the lower side', () => {
+    const hill = (x: number) => x / 20, { level, low } = footing(slab() as never, 0.1, hill);
+    expect(level[0]).toBeCloseTo(4 - 0.3, 1); expect(low[0]).toBe(0);
+    const y = extrude(slab({ b_year: [70], b_levels: [12], b_src: [1] }) as never, 0.1, true, meta, undefined, 0, 0, hill).position.filter((_, i) => i % 3 === 1);
+    expect(y.reduce((a, b) => Math.min(a, b))).toBeLessThan(0);
   });
   it('gives the same estate each time, and nothing to other buildings', () => {
     expect([...estate(slab(), 0.1, meta, 0, 0).at]).toEqual([...estate(slab(), 0.1, meta, 0, 0).at]);

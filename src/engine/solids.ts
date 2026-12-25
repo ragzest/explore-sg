@@ -51,19 +51,21 @@ export function footing(s: Sections, scale: number, lay: Lay | undefined, pick?:
   const n = s.b_rings.length, level = new Float32Array(n), low = new Float32Array(n);
   if (!lay) return { level, low };
   // Parts of one building share a level, so towers stay on their podium
-  const key = (i: number) => (s.b_id ? s.b_id[i] : i), all = new Map<number, { sum: number; n: number; max: number; top: number }>();
+  const key = (i: number) => (s.b_id ? s.b_id[i] : i), all = new Map<number, { sum: number; n: number; max: number; top: number; deck: boolean }>();
   for (const { i, flat, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     let g = all.get(key(i));
-    if (!g) all.set(key(i), (g = { sum: 0, n: 0, max: 0, top: 0 }));
+    if (!g) all.set(key(i), (g = { sum: 0, n: 0, max: 0, top: 0, deck: false }));
     low[i] = Infinity;
     for (let k = 0; k < ends[0]; k++) {
       const h = lay(flat[k * 2] - dx, flat[k * 2 + 1] - dy);
       g.sum += h; g.n++; g.max = Math.max(g.max, h); low[i] = Math.min(low[i], h);
     }
     g.top = Math.max(g.top, s.b_top[i] / 10);
+    const st = styleOf(s, i); if (isHDB(st) || st === STYLE.CARPARK) g.deck = true;
   }
-  for (let i = 0; i < n; i++) { const g = all.get(key(i)); if (g) level[i] = Math.max(g.sum / g.n, g.max + 1.5 - g.top); }
+  // An open ground floor stands on a plinth, level with the higher side of a slope. Otherwise the hill would run through it
+  for (let i = 0; i < n; i++) { const g = all.get(key(i)); if (g) level[i] = Math.max(g.sum / g.n, g.max + 1.5 - g.top, g.deck ? g.max - 0.3 : -Infinity); }
   return { level, low };
 }
 

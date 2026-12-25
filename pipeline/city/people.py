@@ -25,6 +25,7 @@ from common import DEST, data_gov, open_data, publish
 from config import OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M
 from container import unpack
 from nav import solids
+from obstacles import discs, fences
 from roads import pieces, project
 from roadside import signals
 
@@ -32,8 +33,12 @@ WORK = RAW / "people"
 HAWKER, EXITS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_b39d3a0871985372d7e1637193335da5"
 TOWN = shapely.Point(1500, -8200).buffer(2600)     # as in streets.py: paved from the kerb to the buildings
 PATH, SIGNAL, ZEBRA, PLAIN, SIDE, ROAD = range(6)  # kinds of path. SIDE is the mouth of a side road, ROAD a path where no paving is drawn
+WATER = 5                                          # a_kind of inland water in the tiles
 STEP = 10                                          # units per metre in the files
 CLEAR = .5                                         # metres kept free between the middle of a path and a wall
+SQUEEZE = .32                                      # the same on the narrow strips in front of old shophouses
+BODY = .28                                         # half the width of somebody who walks
+SPARE = .3                                         # metres beyond the usual lane where people may still step aside
 MOST = 50                                          # people per 100 m on the busiest pavements
 
 # Shops, food and sights draw people. The numbers are a guess
@@ -69,11 +74,14 @@ def beside(f):
     mid = (t + .5) * TILE_M
     road = polygons(s, "a", None, mid)
     if not len(road):
-        return [], []
+        return [], [], []
     road = shapely.union_all(road, grid_size=.02)
     guess = polygons(s, "p", 1, mid)
-    lines = []
+    lines, narrow = [], []
     if len(guess):
+        strip = shapely.intersection(shapely.boundary(shapely.simplify(shapely.buffer(road, .4, quad_segs=3), .1)), shapely.union_all(guess, grid_size=.02))
+        merged = shapely.line_merge(shapely.multilinestrings([g for g in shapely.get_parts(shapely.intersection(strip, TOWN)) if g.geom_type == "LineString"]))
+        narrow = [g for g in shapely.get_parts(merged) if g.length > 3]
         guess = shapely.buffer(shapely.union_all(guess, grid_size=.02), -.3)
         for d, zone in ((2.3, None), (.75, TOWN)):
             rim = shapely.intersection(shapely.boundary(shapely.simplify(shapely.buffer(road, d, quad_segs=3), .25)), guess)
@@ -81,7 +89,7 @@ def beside(f):
                 rim = shapely.difference(rim, zone)
             merged = shapely.line_merge(shapely.multilinestrings([g for g in shapely.get_parts(rim) if g.geom_type == "LineString"]))
             lines += [g for g in shapely.get_parts(merged) if g.length > 3]
-    return lines, list(shapely.get_parts(road))
+    return lines, narrow, list(shapely.get_parts(road))
 
 
 def paved(job):
@@ -182,6 +190,15 @@ def join(lines, road, wall):
     return links, side
 
 
+def near_by(g, other, reach):
+    """For each line, the area within `reach` of the other lines beside it."""
+    q, hit = STRtree(other).query(g, predicate="dwithin", distance=reach)
+    out = np.full(len(g), shapely.Polygon(), object)
+    for i in np.unique(q):
+        out[i] = shapely.buffer(shapely.union_all(other[hit[q == i]]), reach, quad_segs=2)
+    return out
+
+
 def off_road(lines, crossing, road, most):
     """Maps disagree by a metre or two. Where a mapped footpath strays onto the surveyed road, it is moved to just behind the kerb."""
     g = np.where(crossing, lines, shapely.segmentize(lines, 5))
@@ -202,6 +219,104 @@ def off_road(lines, crossing, road, most):
     xy[at[ok]] = foot[ok] + v[ok] / d[ok][:, None] * .7
     print(f"{ok.mean():.0%} of {len(at)} points on the road moved", flush=True)
     return shapely.linestrings(xy, indices=row)
+
+
+def cells(shapes, most=200):
+    """The same area in pieces with few corners each, because the road surface is one shape from Changi to Tuas."""
+    out, todo = [], list(shapes)
+    while todo:
+        g = todo.pop()
+        if g.geom_type != "Polygon":
+            todo += [p for p in shapely.get_parts(g) if p.geom_type in ("Polygon", "MultiPolygon")]
+        elif shapely.get_num_coordinates(g) <= most:
+            out.append(g)
+        else:
+            a, b, c, e = g.bounds
+            long, mid = c - a > e - b, ((a + c) / 2, (b + e) / 2)
+            todo += [shapely.clip_by_rect(g, *box) for box in (((a, b, mid[0], e), (mid[0], b, c, e)) if long else ((a, b, c, mid[1]), (a, mid[1], c, e)))]
+    return np.array(out, object)
+
+
+def waters():
+    """Rivers, canals and ponds as the app draws them."""
+    out = []
+    for i, (tx, ty, *_) in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
+        _, s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())
+        xy = s["a_xy"].reshape(-1, 2) / 10 + (np.array([tx, ty]) + .5) * TILE_M
+        ends, first = np.concatenate([[0], np.cumsum(s["a_n"].astype(int))]), np.concatenate([[0], np.cumsum(s["a_rings"].astype(int))])
+        for k in np.flatnonzero(s["a_kind"] == WATER):
+            r = [xy[ends[j]:ends[j + 1]] for j in range(first[k], first[k + 1])]
+            out.append(shapely.Polygon(r[0], r[1:]))
+    return cells(shapely.buffer(np.array(out, object), 0))
+
+
+def on_paper(g, kind, road):
+    """Nobody walks along a road. Paths are cut where they run onto one: a short way over is the mouth of a side road, the rest goes."""
+    inner = cells(shapely.buffer(road.geometries, -.4))
+    i = np.flatnonzero(kind == PATH)
+    q, hit = STRtree(inner).query(g[i], predicate="intersects")
+    on = collections.defaultdict(list)
+    for a, b in zip(i[q], hit):
+        on[a].append(b)
+    out, k, gone = [], [], 0
+    for n, l in enumerate(g):
+        if n not in on:
+            out.append(l), k.append(kind[n])
+            continue
+        zone = shapely.union_all(inner[on[n]], grid_size=.001)
+        for part, new in ((shapely.difference(l, zone), PATH), (shapely.intersection(l, zone), SIDE)):
+            for p in shapely.get_parts(part):
+                if p.geom_type != "LineString" or p.length < .02:
+                    continue
+                if new == SIDE and p.length > 16:
+                    gone += p.length
+                    continue
+                out.append(p), k.append(new if p.length > 1.5 else PATH)
+    print(f"{gone / 1000:.0f} km along roads left out", flush=True)
+    # Nor on water, where no bridge is drawn for them
+    g, k, water = np.array(out, object), np.array(k), waters()
+    q, hit = STRtree(water).query(g, predicate="intersects")
+    wet = collections.defaultdict(list)
+    for a, b in zip(q, hit):
+        wet[a].append(b)
+    dry, kinds = [], []
+    for n, l in enumerate(g):
+        for p in shapely.get_parts(shapely.difference(l, shapely.union_all(water[wet[n]], grid_size=.001))) if n in wet else [l]:
+            if p.geom_type == "LineString" and p.length > .02:
+                dry.append(p), kinds.append(k[n])
+    print(f"{(shapely.length(g).sum() - shapely.length(dry).sum()) / 1000:.1f} km over water left out", flush=True)
+    return np.array(dry, object), np.array(kinds)
+
+
+def sideways(line, beside, most, wall, road):
+    """Metres that somebody can step to the left and to the right of a path before a wall, or before the kerb if the path is not on a road."""
+    kerb = STRtree(cells(road.geometries))
+    out = []
+    close = np.zeros(len(line), bool)
+    for tree in (wall, kerb):
+        close[tree.query(line, predicate="dwithin", distance=2)[0]] = True
+    rows = np.flatnonzero(close)
+    size = shapely.length(line[rows])
+    n = np.maximum(1, np.ceil(size / 2.5).astype(int))
+    row = np.repeat(rows, n)
+    k = (np.arange(len(row)) - np.repeat(np.cumsum(n) - n, n) + .5) / np.repeat(n, n)
+    at = k * np.repeat(size, n)
+    a, b = (shapely.get_coordinates(shapely.line_interpolate_point(line[row], np.clip(at + e, 0, np.repeat(size, n)))) for e in (-.2, .2))
+    u = (b - a) / np.maximum(np.hypot(*(b - a).T), 1e-6)[:, None]
+    mid = (a + b) / 2
+    # Where a path ends at a crossing it touches the road, which is no reason to keep away from it
+    inland = beside[row] & (np.minimum(at, np.repeat(size, n) - at) > .7)
+    for turn in (1, -1):
+        far = mid + np.column_stack([-u[:, 1], u[:, 0]]) * turn * 2
+        ray, pt = shapely.linestrings(np.stack([mid, far], 1)), shapely.points(mid)
+        free = np.full(len(line), 9.)
+        for tree, keep in ((wall, BODY), (kerb, .12)):
+            q, hit = tree.query(ray, predicate="intersects")
+            if tree is kerb:
+                q, hit = q[inland[q]], hit[inland[q]]
+            np.minimum.at(free, row[q], shapely.distance(pt[q], shapely.intersection(ray[q], tree.geometries[hit])) - keep)
+        out.append(np.clip(np.minimum(free, most), 0, None))
+    return out
 
 
 def crowd():
@@ -236,12 +351,14 @@ def crowd():
 def walk():
     busy, ex, exits_date, hawker_date = crowd()
     walls, _, _ = solids()
+    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat")])
     wall = STRtree(walls)
     ps = [p for p in pieces() if p["cls"] == 7 and not p["tunnel"] and not p["bridge"] and p["level"] == 0 and p["kind"] != "steps"]
-    lines, est, road = [], [], []
+    lines, est, strips, road = [], [], [], []
     with multiprocessing.get_context("fork").Pool(4, os.nice, (5,)) as pool:
-        for l, r in pool.imap_unordered(beside, sorted((OUT / "streets").glob("*.bin")), chunksize=4):
+        for l, n, r in pool.imap(beside, sorted((OUT / "streets").glob("*.bin")), chunksize=4):
             est += l
+            strips += n
             road += r
     road = STRtree(np.array(road, object))
     mapped = np.array([p["geom"] for p in ps], object)
@@ -250,13 +367,17 @@ def walk():
     cross = mapped[is_cross]
     print(f"{shapely.length(mapped).sum() / 1000:.0f} km mapped, {sum(g.length for g in est) / 1000:.0f} km guessed, {len(cross)} crossings", flush=True)
 
-    def outside(g):
-        q, hit = wall.query(g, predicate="dwithin", distance=CLEAR)
+    def outside(g, clear=CLEAR):
+        q, hit = wall.query(g, predicate="dwithin", distance=clear)
         out = g.copy()
         for i in np.unique(q):
-            out[i] = shapely.difference(g[i], shapely.buffer(shapely.union_all(walls[hit[q == i]]), CLEAR, quad_segs=2))
+            out[i] = shapely.difference(g[i], shapely.buffer(shapely.union_all(walls[hit[q == i]]), clear, quad_segs=2))
         return [p for p in shapely.get_parts(out) if p.geom_type == "LineString" and p.length > .3]
-    lines = flat_union(outside(np.concatenate([mapped, np.array(est, object)])))
+    wide = outside(np.concatenate([mapped, np.array(est, object)]))
+    # In front of shophouses the kerb is often less than two metres from the pillars. Where no other path is near, people take that strip
+    thin = np.array(outside(np.array(strips, object), SQUEEZE), object)
+    thin = shapely.difference(thin, near_by(thin, np.array(wide, object), 1.6))
+    lines = flat_union([*wide, *(g for g in shapely.get_parts(thin) if g.geom_type == "LineString" and g.length > 3)])
     print(len(lines), "lines", flush=True)
     sides = []
     for _ in range(2):
@@ -291,6 +412,8 @@ def walk():
                 edges.append((p, kind))
     g = np.array([e[0] for e in edges], object)
     kind = np.array([e[1] for e in edges])
+    print(f"{len(g)} stretches", flush=True)
+    g, kind = on_paper(g, kind, road)
     # Scraps that lead nowhere go
     a, b, _, _ = ends(g)
     _, ids = np.unique(np.concatenate([key(a), key(b)]), axis=0, return_inverse=True)
@@ -329,13 +452,6 @@ def walk():
             kind[i], grp[i], ph[i] = SIGNAL, group[k], phase[k]
         elif bars.query(c.mean(0), distance_upper_bound=3)[0] < 3:
             kind[i] = ZEBRA
-    # Whatever still runs over a road surface: few people go there, and nobody starts there
-    i = np.flatnonzero(kind == PATH)
-    at, r = road.query(shapely.line_interpolate_point(g[i], .5, normalized=True), predicate="within")
-    at, r = i[at], r[np.arange(len(at))]
-    over = shapely.length(shapely.intersection(g[at], road.geometries[r]))
-    at = at[over > .6 * shapely.length(g[at])]
-    kind[at] = np.where(shapely.length(g[at]) < 14, SIDE, ROAD)
     # How much room there is, and how busy it is. Long lines are cut, so that both can change along them
     out = []
     for i, l in enumerate(g):
@@ -343,19 +459,16 @@ def walk():
         for k in range(n):
             out.append((shapely.ops.substring(l, k / n, (k + 1) / n, normalized=True) if n > 1 else l, i))
     line, row = np.array([o[0] for o in out], object), np.array([o[1] for o in out])
-    q, hit = wall.query(line, predicate="dwithin", distance=2.5)
-    gap = np.full(len(line), 9.)
-    np.minimum.at(gap, q, shapely.distance(line[q], walls[hit]))
     mid = shapely.get_coordinates(shapely.line_interpolate_point(line, .5, normalized=True))
     room = np.where(shapely.contains_xy(TOWN, mid[:, 0], mid[:, 1]), 1.3, .6)
     room = np.where(kind[row] > 0, 1.3, room)
-    room = np.clip(np.minimum(room, gap - .3), .15, None)
+    left, right = sideways(line, kind[row] == PATH, room + SPARE, wall, road)
     many = busy(mid)
     kind = bare(line, kind[row])
     line = shapely.simplify(line, .12)
     print({k: f"{shapely.length(line[kind == v]).sum() / 1000:.0f} km" for k, v in dict(path=0, signal=1, zebra=2, plain=3, side=4, road=5).items()}, f"{len(line)} edges",
           f"busy {np.percentile(many, [50, 90, 99]).round(1)}", f"{(many * shapely.length(line)).sum() / 100:.0f} people in all", flush=True)
-    data = dict(line=line, kind=kind, group=grp[row], phase=ph[row], room=room, busy=many, exits=ex, exits_date=exits_date, hawker_date=hawker_date)
+    data = dict(line=line, kind=kind, group=grp[row], phase=ph[row], room=room, left=left, right=right, busy=many, exits=ex, exits_date=exits_date, hawker_date=hawker_date)
     WORK.mkdir(parents=True, exist_ok=True)
     (WORK / "walk.pickle").write_bytes(pickle.dumps(data))
     return data
@@ -377,7 +490,7 @@ def tight(line, short=.6):
     start = np.concatenate([[0], np.flatnonzero(np.diff(row)) + 1])
     end = np.concatenate([start[1:], [len(row)]]) - 1
     xy[start], xy[end] = node[lab[ia[keep]]], node[lab[ib[keep]]]
-    line = shapely.simplify(shapely.linestrings(xy, indices=row), .3)
+    line = shapely.simplify(shapely.linestrings(xy, indices=row), .35)
     # Stubs that end after a few steps go: nobody would turn into them
     for _ in range(3):
         _, _, na, nb = ends(line)
@@ -409,24 +522,62 @@ def chain(xy):
 def walk_files(d):
     """walk_x_y.bin: one row per path. Points are tenths of a metre from the one before, and the first of a path is measured from
     the end of the path before it, starting in the middle of the tile. Paths that end on the same point meet there."""
+    paved = d["kind"] != ROAD
+    d = {k: d[k][paved] for k in ("line", "kind", "group", "phase", "room", "left", "right", "busy")}
     line, keep = tight(d["line"])
-    d = {k: d[k][keep] for k in ("kind", "group", "phase", "room", "busy")}
+    d = {k: d[k][keep] for k in ("kind", "group", "phase", "room", "left", "right", "busy")}
     mid = shapely.get_coordinates(shapely.line_interpolate_point(line, .5, normalized=True))
     tile = np.floor(mid / TILE_M).astype(int)
-    out = {}
+    out, (spot, radius, soft) = {}, discs()
+    # What stands so close to a path that somebody has to walk around it
+    q, hit = STRtree(line).query(shapely.points(spot), predicate="dwithin", distance=3)
+    s = shapely.line_locate_point(line[hit], shapely.points(spot[q]))
+    foot = shapely.get_coordinates(shapely.line_interpolate_point(line[hit], s))
+    ok = np.hypot(*(spot[q] - foot).T) < np.where(soft[q], d["room"][hit], np.maximum(d["left"][hit], d["right"][hit])) + radius[q] + np.where(soft[q], BODY - .2, BODY - .02)
+    block = collections.defaultdict(list)
+    for a, b in zip(q[ok], hit[ok]):
+        block[b].append(a)
+    print(f"{ok.sum()} obstacles beside paths", flush=True)
     for t in np.unique(tile, axis=0):
         i = np.flatnonzero((tile == t).all(1))
         i = i[np.lexsort([mid[i, 0], np.floor(mid[i, 1] / 100), d["kind"][i]])]
         xy = [np.rint((shapely.get_coordinates(line[k]) - (t + .5) * TILE_M) * STEP).astype(int) for k in i]
+        plain = xy
         turn, xy = chain(xy)
         i = i[turn]
+        turned = np.array([(c[0] != plain[k][0]).any() for k, c in zip(turn, xy)])     # drawn the other way round
         first, last = np.array([c[0] for c in xy]), np.array([c[-1] for c in xy])
         jump = first - np.concatenate([[[0, 0]], last[:-1]])
         step = np.concatenate([np.diff(c, axis=0) for c in xy])
+        small = np.where(step >= 0, step * 2, -step * 2 - 1).T.ravel()                  # low and high bytes apart pack better
         lit = d["kind"][i] == SIGNAL
+        there, stuck = [], []
+        for k, c in zip(i, xy):
+            some = np.array(block[k], int)
+            path = shapely.LineString(c / STEP + (t + .5) * TILE_M)
+            pts = shapely.points(spot[some])
+            s = shapely.line_locate_point(path, pts)
+            a, b = (shapely.get_coordinates(shapely.line_interpolate_point(path, np.clip(s + e, 0, path.length))) for e in (-.05, .05))
+            v = spot[some] - (a + b) / 2
+            u = b - a
+            side = np.sign(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) * np.hypot(*v.T) if len(some) else np.empty(0)
+            turn = np.argsort(s, kind="stable")
+            # Tenths of a metre from the one before. An empty one fills a gap that is too long for one byte
+            row, last = [], 0
+            for v, o, w in zip(np.rint(s[turn] * 10).astype(int), side[turn], radius[some][turn]):
+                while v - last > 255:
+                    row.append((255, 0, 0))
+                    last += 255
+                row.append((v - last, np.clip(np.rint(o * 20), -127, 127) + 128, max(1, np.rint(w * 20))))
+                last = v
+            row = row[:255]
+            there.append(len(row))
+            stuck += row
+        stuck = np.array(stuck, int).reshape(-1, 3)
         out[f"walk_{t[0]}_{t[1]}.bin"] = {
-            "e_at": ("i2", jump.T.ravel()), "e_step": ("i2", step.T.ravel()), "e_n": ("u1", [len(c) for c in xy]),
+            "e_at": ("i2", jump.T.ravel()), "e_step": ("u1", small & 255), "e_more": ("u1", small >> 8), "e_n": ("u1", [len(c) for c in xy]),
             "e_kind": ("u1", d["kind"][i]), "e_room": ("u1", np.rint(d["room"][i] * 10) * 2), "e_busy": ("u1", np.rint(np.minimum(d["busy"][i] * 5, 255))),
+            "e_left": ("u1", np.floor(np.where(turned, d["right"][i], d["left"][i]) * 20 + .01)), "e_right": ("u1", np.floor(np.where(turned, d["left"][i], d["right"][i]) * 20 + .01)), "e_stand": ("u1", there), "o_step": ("u1", stuck[:, 0]), "o_side": ("u1", stuck[:, 1]), "o_size": ("u1", stuck[:, 2]),
             "e_light": ("u2", np.column_stack([d["group"][i], d["phase"][i]])[lit].ravel())}
     out["walks.bin"] = {"tile": ("i2", np.unique(tile, axis=0).ravel())}
     return out
@@ -471,7 +622,7 @@ def main(only):
     zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(60) for a in json.loads((OUT / "index.json").read_text())["areas"]])
     shapely.prepare(zone)
     home = shapely.intersects(zone, d["line"])
-    d = {k: d[k][home] if k in ("line", "kind", "group", "phase", "room", "busy") else d[k] for k in d}
+    d = {k: d[k][home] if k in ("line", "kind", "group", "phase", "room", "left", "right", "busy") else d[k] for k in d}
     c = (kept("cast") if only and "cast" not in only else None) or cast_files()
     is_cross = np.isin(d["kind"], (SIGNAL, ZEBRA, PLAIN)) & (shapely.length(d["line"]) > 2)
     g = d["line"][is_cross]
