@@ -16,6 +16,10 @@ export interface Path {
   stand: Float32Array;
   /** Metres above the ground at each point, on footbridges and their stairs. */
   up?: Float32Array;
+  /** The end that lies under the ground, at the foot of the escalators in an MRT entrance. */
+  well?: number;
+  /** Length of the escalators there. */
+  steps?: number;
   /** People per 100 m on an ordinary afternoon. */
   busy: number;
   group: number; phase: number;
@@ -40,8 +44,10 @@ export function readPaths(s: Sections, tx: number, ty: number, size = 1500): Pat
     const stand = new Float32Array(s.e_stand[i] * 3);
     // An empty one fills a long gap: it stands far to the side
     for (let j = 0, m = 0; j < stand.length; j += 3, o++) { stand[j] = m += s.o_step[o] / 10; stand[j + 1] = s.o_size[o] ? (s.o_side[o] - 128) / 20 : 99; stand[j + 2] = s.o_size[o] / 20; }
-    const up = bridges.has(i) ? Float32Array.from({ length: n }, () => s.u_up[u++] / 10) : undefined;
-    out.push({ up, stand, left: s.e_left[i] / 20, right: s.e_right[i] / 20, a, b: node(x, y), kind, p, d, long: d[n - 1], room: s.e_room[i] / 20, busy: s.e_busy[i] / 5, group: lit ? s.e_light[l * 2] : 0, phase: lit ? s.e_light[l++ * 2 + 1] : 0 });
+    const up = bridges.has(i) ? Float32Array.from({ length: n }, () => { const v = s.u_up[u++]; return (v > 215 ? v - 256 : v) / 10; }) : undefined;
+    const well = up && up[0] < -1 ? a : up && up[n - 1] < -1 ? node(x, y) : undefined;
+    const flight = well === undefined ? undefined : well === a ? d[1] : d[n - 1] - d[n - 2];
+    out.push({ up, well, steps: flight, stand, left: s.e_left[i] / 20, right: s.e_right[i] / 20, a, b: node(x, y), kind, p, d, long: d[n - 1], room: s.e_room[i] / 20, busy: s.e_busy[i] / 5, group: lit ? s.e_light[l * 2] : 0, phase: lit ? s.e_light[l++ * 2 + 1] : 0 });
   }
   return out;
 }
@@ -137,7 +143,7 @@ export interface Walker {
   /** Numbers from 0 to 1 that pick colours. */ top: number; bottom: number; skin: number;
   e: Path; way: 1 | -1; s: number; /** Metres left of the middle of the path. */ off: number; lane: number; next: Path | null;
   /** Stands here and does not walk. */ still: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
-  /** Walks beside this person. */ lead: Walker | null; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
+  /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
 }
 interface Mover { x: number; y: number; heading: number; speed: number }
 /** A vehicle: `w` across and `l` along its heading. */
@@ -168,6 +174,14 @@ function along(e: Path, s: number) {
   spot.x = p[i * 2 - 2] + dx * f; spot.y = p[i * 2 - 1] + dy * f; spot.dx = dx / n; spot.dy = dy / n; spot.up = e.up ? e.up[i - 1] + (e.up[i] - e.up[i - 1]) * f : 0;
   return spot;
 }
+/** Metres from the foot of the escalators, or nothing where there are none ahead: in the station and just inside its door people keep to the one on their left. */
+export function below(e: Path, s: number) {
+  if (e.well === undefined || e.steps === undefined) return undefined;
+  const l = e.well === e.a ? s : e.long - s;
+  return l < e.steps + 1.4 ? l : undefined;
+}
+/** Metres a second on an escalator, on which everybody stands, and metres from one person to the next. */
+const RIDE = 0.65, STEP = 0.85;
 const index = new Map(LOOKS.map((l, i) => [l.id, i])), total = LOOKS.reduce((n, l) => n + l.share, 0);
 
 /** People who keep to the paths, choose their way at each corner and wait for the green man. */
@@ -196,7 +210,7 @@ export class Crowd {
       if (Math.abs((i + 0.5) * 1500 - x) > h || Math.abs((j + 0.5) * 1500 - y) > h) continue;
       for (const e of ps) {
         const m = (e.p.length >> 2) * 2, d = Math.hypot(e.p[m] - x, e.p[m + 1] - y);
-        if (d < reach && e.kind === K.PATH && e.long > 1.5) found.push({ e, d, weight: (e.busy * e.long * share) / 100 });
+        if (d < reach && e.kind === K.PATH && e.long > 1.5) found.push({ e, d, weight: (e.busy * e.long * share * (e.well === undefined ? 1 : 3)) / 100 });
       }
     }
     found.sort((a, b) => a.d - b.d);
@@ -242,10 +256,10 @@ export class Crowd {
     for (let i = 0; i < row.length; i++) for (let j = i + 1; j < row.length && row[j].x - row[i].x < APART + 0.3; j++) {
       const a = row[i], b = row[j];
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-      if (d >= APART || Math.abs(a.up - b.up) > LEVEL) continue;
+      if (d >= APART || (a.rides && b.rides) || Math.abs(a.up - b.up) > LEVEL) continue;
       if (d < 0.01) { dx = 0.01; dy = 0; d = 0.01; }
       if (d < APART - 0.02) a.pushed = b.pushed = true;
-      const push = (APART - d) / d, share = a.still === b.still ? 0.5 : a.still ? 0 : 1;
+      const push = (APART - d) / d, firm = a.still || a.rides, share = firm === (b.still || b.rides) ? 0.5 : firm ? 0 : 1;
       a.x -= dx * push * share; a.y -= dy * push * share; b.x += dx * push * (1 - share); b.y += dy * push * (1 - share);
     }
     for (const w of row) {
@@ -268,6 +282,14 @@ export class Crowd {
     const { stand } = e;
     // Not through the wall
     let p = along(e, w.s);
+    const deep = e === w.e ? below(e, w.s) : undefined;
+    if (deep !== undefined) {
+      // On an escalator nobody is pushed aside, and the height is that of the step they stand on
+      const on = deep < e.steps!, side = ((w.y - p.y) * p.dx - (w.x - p.x) * p.dy) * w.way, over = Math.max(-0.05, Math.min(0.05, on ? side - e.room : 0));
+      w.x += p.dy * w.way * over; w.y -= p.dx * w.way * over;
+      w.up = along(e, w.s + (w.x - p.x) * p.dx + (w.y - p.y) * p.dy).up;
+      return;
+    }
     if (e === w.e && w.s > 0.6 && w.s < e.long - 0.6) {
       const side = (w.y - p.y) * p.dx - (w.x - p.x) * p.dy, over = Math.abs(side) - (side > 0 ? e.left : e.right);
       if (over > 0) { w.x += p.dy * over * Math.sign(side); w.y -= p.dx * over * Math.sign(side); }
@@ -288,8 +310,10 @@ export class Crowd {
     while (i < this.near.length - 1 && (r -= this.near[i].weight) > 0) i++;
     const e = this.near[i]?.e;
     if (!e) return;
-    const s = this.random() * e.long, way = this.random() < 0.5 ? 1 : -1, p = along(e, s);
-    if (Math.hypot(p.x - x, p.y - y) < clear || Number.isNaN(free(e, s - 0.5, s + 0.5, 0))) return;
+    // Out of the ground at a station, or from somewhere along the path
+    const s = e.well === undefined ? this.random() * e.long : e.well === e.a ? STEP : e.long - STEP, way = e.well === undefined ? (this.random() < 0.5 ? 1 : -1) : e.well === e.a ? 1 : -1, p = along(e, s);
+    if (Math.hypot(p.x - x, p.y - y) < (e.well === undefined ? clear : 2) || Number.isNaN(free(e, s - 0.5, s + 0.5, 0))) return;
+    if (e.well !== undefined && this.all.some((w) => w.rides && w.e === e && w.way === way && Math.abs(w.s - s) < STEP * 2)) return;
     let look = this.pick();
     // Children do not walk alone
     const child = LOOKS[look].child, pal = child || this.random() < 0.28;
@@ -301,8 +325,8 @@ export class Crowd {
     this.all.push(one);
     if (!pal || still || runs) return;
     const kin = LOOKS[look].with, other = child ? (this.random() < 0.5 ? index.get('boy')! : index.get('girl')!) : index.get(kin[Math.floor(this.random() * kin.length)])!;
-    const two = this.person(other, e, s, way, false);
-    two.lead = one; two.phone = false; one.phone = false;
+    const two = this.person(other, e, e.well === undefined ? s : s - way * STEP, way, false);
+    two.lead = two.pal = one; two.phone = false; one.phone = false;
     one.pace = two.pace = Math.min(one.pace, two.pace);
     this.all.push(two);
   }
@@ -310,10 +334,10 @@ export class Crowd {
   /** Metres left of the middle where nothing stands. */
   private lane(e: Path, s: number, way: number, off: number) { const v = free(e, s - 0.5, s + 0.5, off * way); return (Number.isNaN(v) ? 0 : v) * way; }
   private person(look: number, e: Path, s: number, way: 1 | -1, still: boolean): Walker {
-    const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = this.lane(e, s, way, lane * e.room), p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
+    const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = below(e, s) === undefined ? this.lane(e, s, way, lane * e.room) : e.room, p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
     const w: Walker = {
       look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, up: p.up, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(), runs: false, bag: r() < 0.65,
-      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
+      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
     };
     w.px = w.x; w.py = w.y; w.next = this.choose(w);
     return w;
@@ -329,7 +353,7 @@ export class Crowd {
       const end = (this.paths.at.get(out ? o.b : o.a)?.length ?? 1) < 2;
       let v = (0.4 + Math.min(12, o.busy)) * (c > 0.5 ? 1 : c > -0.3 ? 0.4 : 0.06);
       if (o.kind === K.PLAIN) v *= 0.12; else if (o.kind === K.ROAD) v *= 0.04;
-      if (end) v *= o.long < 12 ? 0.02 : 0.3;
+      if (o.well) v *= 1.5; else if (end) v *= o.long < 12 ? 0.02 : 0.3;
       sum += v;
       if (this.random() * sum < v) got = o;
     }
@@ -340,6 +364,11 @@ export class Crowd {
     const { row } = this, w = row[n];
     w.age += dt;
     if (w.still) { w.phase += dt / 8; return; }
+    // One behind the other on an escalator, together again after it
+    const deep = below(w.e, w.s);
+    if (w.lead && below(w.lead.e, w.lead.s) !== undefined) { const { lead } = w; w.e = lead.e; w.way = lead.way; w.s = Math.max(0, Math.min(w.e.long, lead.s - lead.way * STEP)); w.off = lead.off; w.next = lead.next; w.lead = null; }
+    else if (!w.lead && w.pal && deep === undefined) { if (w.pal.age < 0) w.pal = null; else if (w.pal.e === w.e && w.pal.way === w.way && below(w.e, w.pal.s) === undefined) w.lead = w.pal; }
+    w.rides = deep !== undefined && deep < w.e.steps!;
     const { lead } = w;
     let tx: number, ty: number, ahead: number, want = w.pace;
     if (lead) {
@@ -347,7 +376,7 @@ export class Crowd {
       const e = lead.e, p = along(e, lead.s), off = lead.off + (lead.off - 0.62 >= -(lead.way > 0 ? e.right : e.left) ? -0.62 : 0.62), hx = Math.sin(lead.heading), hy = Math.cos(lead.heading);
       const v = !lead.waiting && off <= (lead.way > 0 ? e.left : e.right) ? free(e, lead.s - 0.6, lead.s + 0.6, off * lead.way) * lead.way : NaN;
       if (Math.abs(v - lead.off) > 0.5) { tx = p.x - p.dy * lead.way * v; ty = p.y + p.dx * lead.way * v; } else { tx = lead.x - hx * 0.85; ty = lead.y - hy * 0.85; }
-      w.s = lead.s; w.way = lead.way; w.next = lead.next; w.up = lead.up;
+      w.s = lead.s; w.way = lead.way; w.off = lead.off; w.next = lead.next; w.up = lead.up;
       const gap = Math.hypot(tx - w.x, ty - w.y);
       want = lead.speed < 0.1 && gap < 0.35 ? 0 : Math.min(lead.speed + gap * 1.2, w.pace * 1.5);
       ahead = gap; w.waiting = lead.waiting; w.e = lead.e;
@@ -371,7 +400,9 @@ export class Crowd {
         const f = vx * hx + vy * hy, side = vx * hy - vy * hx;
         if (f < 0.05 || f > see - 0.1 || Math.abs(side) > 0.55) continue;
         lane += (side > 0 ? 1 : -1) * 0.7 * (1.2 - Math.abs(side));
-        if (f < 0.75) want = Math.min(want, Math.max(0.25, o.speed * 0.8));
+        // The next step is free once the last person is far enough down
+        if (o.rides && o.way === w.way && deep !== undefined && f < STEP) want = 0;
+        if (f < 0.75 && want > 0) want = Math.min(want, Math.max(0.25, o.speed * 0.8));
       }
       // Aside for whoever rides on the footpath, early if they are fast. Nobody walks into them
       if (w.e.kind === K.PATH && w.up < LEVEL) for (const c of this.bikes) {
@@ -388,6 +419,7 @@ export class Crowd {
         const s = Math.sin(c.heading), k = Math.cos(c.heading);
         if (c.speed > 0.4 && Math.abs(vx * s + vy * k) < c.l / 2 + 0.3 + c.speed * 0.5 && Math.abs(vx * k - vy * s) < c.w / 2 + 0.4) want = 0;
       }
+      if (deep !== undefined) lane = w.e.room; else if (w.e.well !== undefined) lane = Math.max(-0.5, Math.min(0.5, lane));
       // Around posts, trees and bins, well before reaching them
       const to = w.s + w.way * see, from = w.s - w.way * 0.3, v = free(w.e, Math.min(from, to), Math.max(from, to), lane * w.way), aside = Number.isNaN(v) ? free(w.e, w.s - 0.7, w.s + 0.7, w.off * w.way) : v;
       if (!Number.isNaN(aside)) lane = aside * w.way;
@@ -396,10 +428,13 @@ export class Crowd {
       w.off += Math.max(-haste * dt, Math.min(haste * dt, round - w.off));
       // Held up for long, by somebody in a narrow place for example: back the other way
       w.stuck = want > 0.3 && w.speed > 0.2 && w.pushed ? w.stuck + dt : Math.max(0, w.stuck - dt * 2);
-      if (w.stuck > 3) { w.way = w.way > 0 ? -1 : 1; w.off = -w.off; w.next = this.choose(w); w.stuck = 0; }
+      if (w.stuck > 3 && deep === undefined) { w.way = w.way > 0 ? -1 : 1; w.off = -w.off; w.next = this.choose(w); w.stuck = 0; }
+      if (w.rides) { w.speed = want = RIDE; w.off = w.e.room; }
       w.s += w.way * w.speed * dt * Math.max(0, Math.min(1, 1.8 - Math.hypot(w.x - w.px, w.y - w.py)));
       for (let k = 0; k < 4 && (w.way > 0 ? w.s >= w.e.long : w.s <= 0); k++) {
         const over = w.way > 0 ? w.s - w.e.long : -w.s, node = w.way > 0 ? w.e.b : w.e.a, n = w.next;
+        // Down the escalator and out of sight
+        if (node === w.e.well) { w.age = -1; return; }
         if (n && this.paths.at.get(node)?.includes(n)) { w.e = n; w.way = n.a === node ? 1 : -1; } else w.way = w.way > 0 ? -1 : 1;
         w.s = w.way > 0 ? over : w.e.long - over;
         w.next = this.choose(w);
