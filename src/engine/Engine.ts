@@ -33,6 +33,7 @@ import type { Job, OverviewData, StreetTile, TileData } from './worker';
 
 /** Colour of a street lit by lamps, on what they do not shine at directly. */
 const LAMPS = new THREE.Color('#a8957c');
+const SHADE = new THREE.Color('#e4ecfa');
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
@@ -837,12 +838,13 @@ export class Engine {
     }
     this.look(dt);
     if (this.settle > 0) this.mirrored = false; else if (!this.mirrored && U.uStreet.value > 0.01) this.mirrored = mirrorSky(this.renderer, this.dome, this.sky.ground);
-    // Hard tropical light on the street, softer light on the map
-    const street = U.uStreet.value * (1 - this.sky.night);
+    // Hard tropical light and deep shade on the street, softer light on the map
+    const street = U.uStreet.value * (1 - this.sky.night) ** 2;
     // After dark, streets are lit from all sides by lamps and windows, so the shade there is grey rather than navy
     const lit = U.uStreet.value * this.sky.night;
-    this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street + 0.5 * lit);
-    this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit);
+    this.sun.intensity = this.sky.sunPower * (1 + street); this.hemi.intensity = this.sky.ambient * (1 - 0.48 * street + 0.5 * lit);
+    this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit).lerp(SHADE, 0.6 * street);
+    this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(this.travel.halted ? 0 : dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
