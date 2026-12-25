@@ -71,19 +71,22 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 
 On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **New detail** reuses a material that is there and adds at most 5 draw calls and 100,000 triangles to any street view. More than that has to replace something. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
 
+Six street views were measured on 2026-12-25 at 19:40: 380 to 517 calls, 2.1 to 4.4 million triangles, 111 to 121 programs. Tampines Avenue 7 is the heaviest, so **HDB estates have almost no room left**: detail there has to replace something.
+
 How a street view is shared out, at the most:
 
 | | Triangles | Draw calls | One of them, up close |
 | --- | --- | --- | --- |
 | Buildings, far and near | 900,000 | 110 | |
 | Detail on walls: balconies, shopfronts, air conditioners | 400,000 | 40 | |
-| Road surface, kerbs, markings, street furniture | 600,000 | 130 | |
+| Hawker centres, markets, coffee shops | 100,000 | 5 | 60,000 |
+| Road surface, kerbs, markings, street furniture | 600,000 | 125 | |
 | Trees and planting | 900,000 | 50 | 8,000 |
 | Moving and parked vehicles | 450,000 | 45 | 12,000 |
 | People | 300,000 | 15 | 6,000 |
 | Your own vehicle and rider | 80,000 | 35 | |
-| Railways | 300,000 | 35 | |
-| Everything else together | 570,000 | 90 | |
+| Railways and stations | 300,000 | 35 | |
+| Everything else together | 470,000 | 90 | |
 
 - At most 20 people, 15 vehicles and 25 trees are at full detail at once. Phones: half.
 - Aim for: small street object 50 to 300 triangles near, 12 to 50 far. Station or petrol station 5,000. Hand-made landmark 20,000.
@@ -165,6 +168,6 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 1. Merge `main` in, then run `npm test`, `npm run build` and `python -m pytest pipeline`.
 2. Run `node tools/look.mjs --out before` on main and `--out after` on the branch, with your own places added. Look at the pictures, by day and at night.
-   Then run `npm run build && node tools/ride.mjs`. It rides through the city and fails if a shader is waited for in a frame, a script holds up a frame, or a street passes the budgets. CI runs it too. Each new material is a new shader to compile, so share materials between parts and models where you can.
+   Then run `npm run build && node tools/ride.mjs`. It opens the site as a first visitor and as somebody whose page is older than the last update, rides through the city and fails if a shader is waited for in a frame, a script holds up a frame, or a street passes the budgets. CI runs it too. Each new material is a new shader to compile, so share materials between parts and models where you can.
 3. In the description: before and after, the cost lines, the sources, and the five places compared.
 4. Merge when green. Keep each one small enough to review in ten minutes.

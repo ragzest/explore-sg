@@ -1,4 +1,5 @@
 import type { Sections } from './schema';
+import { get } from './version';
 
 const TYPES = { u1: Uint8Array, u2: Uint16Array, i2: Int16Array, u4: Uint32Array, i4: Int32Array, f4: Float32Array };
 
@@ -14,7 +15,7 @@ export function parseContainer(buf: ArrayBuffer): Sections {
 }
 
 export async function loadContainer(url: string): Promise<Sections> {
-  const res = await fetch(url);
+  const res = await get(url);
   if (!res.ok || !res.body) throw new Error(`${url}: HTTP ${res.status}`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   // Some servers label .bin gzip and the browser has already unpacked it

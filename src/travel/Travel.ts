@@ -388,6 +388,8 @@ export class Travel {
       this.audio ??= new AudioContext();
       this.air ??= { audio: this.audio, out: this.audio.destination };
       void this.audio.resume();
+      // Without a click on this page yet, the browser keeps it quiet until the first one
+      if (this.audio.state !== 'running') for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { if (this.sound) void this.audio?.resume(); }, { once: true });
       this.out = this.audio.createGain();
       this.out.gain.value = 0; this.out.gain.linearRampToValueAtTime(0.5, this.audio.currentTime + 0.8);
       this.out.connect(this.audio.destination);
