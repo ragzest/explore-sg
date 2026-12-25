@@ -1,4 +1,5 @@
 """What stands in front of the shops under HDB blocks: awnings, goods, tables of coffee shops, and the raised step on a slope.
+On shophouses: signs that stick out, and blinds between the pillars.
 
     python pipeline/city/shopfronts.py
 
@@ -25,8 +26,8 @@ from space import polygons  # noqa: E402
 
 OUTLINES, REGISTER = "d_16b157c52ed637edd6ba1232e026258d", "d_17f5382f26140b1fdae0ba2ef6239d2f"
 BAY, TURN = 5., .3                          # metres between shops, and how much a wall bends before it counts as a new one
-HDB, SHOPS = (1, 2, 3, 4), 18               # b_style
-AWNING, GOODS, TABLES, MORE, STEP, PAVED = 1, 2, 4, 8, 16, 32     # p_kind, added up
+HDB, SHOPS, SHOPHOUSE = (1, 2, 3, 4), 18, 10     # b_style
+AWNING, GOODS, TABLES, MORE, STEP, PAVED, BLADE, BLIND = 1, 2, 4, 8, 16, 32, 64, 128     # p_kind, added up
 EAT = (0, 8, 17, 18, 22, 24)                # trades with tables, in the order of pipeline/shopart.py
 SELL = (2, 5, 7, 9, 14, 15, 16, 21, 23, 25, 26, 28, 30, 31)
 LOT = .05                                   # metres per step in the outlines of the parts carparks and play
@@ -73,12 +74,19 @@ def bays():
         xy = s["b_xy"].reshape(-1, 2) * .1
         ring = lambda k: xy[ends[first[k]] - s["b_n"][first[k]]:ends[first[k]]]
         style, known = s["b_style"], {}
-        for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | (style == SHOPS))):
+        for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | (style == SHOPS) | (style == SHOPHOUSE))):
             r = ring(k)
             seed = int(np.floor(np.abs(r[0, 0] * 12.9898 + r[0, 1] * 78.233) * 43.7585 % 1 * 255.99))
             size, u, span = runs(r)
             way = (np.roll(r, -1, 0) - r) / size[:, None]
-            for j in np.flatnonzero(size > 3.5):
+            blank = np.zeros(len(r), bool)
+            if style[k] == SHOPHOUSE:              # the long sides of a narrow house are blank walls
+                box = shapely.get_coordinates(shapely.oriented_envelope(shapely.Polygon(r)))
+                a, c = box[1] - box[0], box[2] - box[1]
+                a, c = (a, c) if np.hypot(*a) > np.hypot(*c) else (c, a)
+                if np.hypot(*c) < 9.2 and np.hypot(*a) > np.hypot(*c) * 1.5:
+                    blank = np.abs(way @ a) / np.hypot(*a) > .8
+            for j in np.flatnonzero((size > 3.5) & ~blank):
                 n = max(1, int(span[j] / BAY + .5))
                 w = span[j] / n
                 for b in range(n):
@@ -89,7 +97,7 @@ def bays():
                         parts = np.flatnonzero(s["b_id"] == s["b_id"][k])
                         known[s["b_id"][k]] = len(corners)
                         corners.append(np.concatenate([ring(p) for p in parts]) + mid)
-                        block.append((bool((np.isin(style[parts], HDB) | (style[parts] == 5)).any()), s["b_top"][parts].max() / 10))
+                        block.append((2 if style[k] == SHOPHOUSE else int((np.isin(style[parts], HDB) | (style[parts] == 5)).any()), s["b_top"][parts].max() / 10))
                     slot, own = trade(seed, n, b, way[j, 1], -way[j, 0], span[j])
                     out.append((*(r[j] + way[j] * at + mid), way[j, 1], -way[j, 0], w, slot, own, known[s["b_id"][k]], seed * 1000 + j))
     out = np.array(out)
@@ -146,6 +154,8 @@ def main():
     at, way, wide = b[:, :2], b[:, 2:4], b[:, 4]
     slot, own, ref, wall = b[:, 5].astype(int), b[:, 6], b[:, 7].astype(int), b[:, 8].astype(int)
     along = np.column_stack([-way[:, 1], way[:, 0]])
+    old = np.array([block[i][0] == 2 for i in ref])       # shophouses, which have a five-foot way instead of a pavement of their own
+    top = np.array([block[i][1] for i in ref])
 
     # ---- what has to stay clear
     solid = base()[0]
@@ -158,9 +168,9 @@ def main():
     trees = [STRtree(g) for g in (np.concatenate([asphalt(), lots(), base()[1]]), path, shapely.buffer(shapely.points(spot), radius, quad_segs=2), np.concatenate([fences(), parking]))]
     walls = STRtree(solid)
 
-    def room(out0, out1, half, keep=.1, wander=BODY, posts=True):
-        """Is the strip in front of each bay free, from out0 to out1 metres off the wall and `half` metres to both sides?"""
-        c = [at + along * (s * half)[:, None] + way * o for s, o in ((1, out0), (1, out1), (-1, out1), (-1, out0))]
+    def room(out0, out1, half, keep=.1, wander=BODY, posts=True, side=0):
+        """Is the strip in front of each bay free, from out0 to out1 metres off the wall and `half` metres to both sides of its middle, or of a line `side` metres from it?"""
+        c = [at + along * (side + s * half)[:, None] + way * o for s, o in ((1, out0), (1, out1), (-1, out1), (-1, out0))]
         g = shapely.polygons(np.stack(c, 1))
         ok = np.ones(len(g), bool)
         for tree, far in zip((*trees, walls), (keep, wander, keep, keep, 0)):
@@ -179,12 +189,22 @@ def main():
     goods = np.isin(slot, SELL) & open_ & (own * 41 % 1 < .7) & room(.05, .8, wide / 2 - .2)
     tables = np.isin(slot, EAT) & open_ & paved & room(.3, 2.5, wide / 2 - .15)
     more = tables & room(.3, 4.6, wide / 2 - .15)
-    flags = awning * AWNING + goods * GOODS + tables * TABLES + more * MORE + step * STEP
+    flags = (awning * AWNING + goods * GOODS + tables * TABLES + more * MORE + step * STEP) * ~old
+    # Signs stick out from the pillar at the end of a bay, on the sides of a shophouse that look onto a street
+    street = np.zeros(len(at), bool)
+    street[trees[0].query(shapely.linestrings(np.stack([at + way, at + way * 14], 1)), predicate="intersects")[0]] = True
+    street &= old
+    # A few houses stand on the asphalt of the map. One that only touches it is fine: a blind hangs between its pillars
+    street[trees[0].query(shapely.points(at - way * .6), predicate="intersects")[0]] = False
+    street[walls.query(shapely.points(at + way * .4), predicate="intersects")[0]] = False
+    blade = street & (top > 6.9) & (own * 53 % 1 < .5) & room(.05, .95, np.full(len(at), .15), .35, 0, side=wide / 2 - .12)
+    blind = street & open_ & (own * 29 % 1 < .3)
+    flags = flags + blade * BLADE + blind * BLIND
     use = flags > 0
     # ---- paving around every block with shops, a little wider where tables stand
     one = np.zeros(len(at), bool)
     one[np.unique(np.where(use, ref, -1), return_index=True)[1]] = True
-    one &= use
+    one &= use & ~old
     flags = flags + one * PAVED
     firm = [solid, np.concatenate([asphalt(), base()[1], parking])]
     trees_ = [STRtree(g) for g in firm]
@@ -205,7 +225,7 @@ def main():
         for q in shapely.get_parts(g):
             if q.geom_type == "Polygon" and q.area > 6:
                 pave.setdefault(t, []).append((ref[i], shapely.segmentize(q, 12)))
-    print({k: int(v.sum()) for k, v in dict(bays=here, paved=paved, awnings=awning, goods=goods, tables=tables, second_row=more, steps=step).items()})
+    print({k: int(v.sum()) for k, v in dict(bays=here, paved=paved, awnings=awning, goods=goods, tables=tables, second_row=more, steps=step, shophouses=old, signs=blade, blinds=blind).items()})
 
     used, ref = np.unique(ref[use], return_inverse=True)
     ring = [corners[i] for i in used]

@@ -4,7 +4,7 @@ import { TABLETOPS, part, table } from '../hawkers/hall';
 import type { Solid } from '../../travel/solids';
 
 /** What pipeline/city/shopfronts.py says about a shop, added up in p_kind. */
-export const AWNING = 1, GOODS = 2, TABLES = 4, MORE = 8, STEP = 16, PAVED = 32;
+export const AWNING = 1, GOODS = 2, TABLES = 4, MORE = 8, STEP = 16, PAVED = 32, BLADE = 64, BLIND = 128;
 /** Depth of the raised step, and the lowest and highest floor above the pavement that gets one. */
 export const DEEP = 1.6, LOW = 0.18, HIGH = 1;
 type V3 = [number, number, number];
@@ -51,6 +51,20 @@ export function front(b: Builder, f: Front, near: boolean): Solid[] {
     b.paint(main, 0.25); b.quad(p(-w, 0.04, z - 0.02), p(w, 0.04, z - 0.02), p(w, reach, low - 0.02), p(-w, reach, low - 0.02), [0, 0, -1]);
     for (const s of [-1, 1]) b.tri(p(w * s, 0.04, z), p(w * s, 0.04, low), p(w * s, reach, low), [r[0] * s, r[1] * s, 0]);
     if (near) { b.paint('#8d9496'); for (const s of [-1, 1]) b.quad(p(w * s, 0.04, low - 0.35), p(w * s, 0.04, low - 0.31), p(w * s, reach, low), p(w * s, reach, low - 0.04), [r[0] * s, r[1] * s, 0]); }
+  }
+  if (f.kind & BLADE) { // a narrow sign on the pillar, high enough to walk under
+    const a = h - 0.12, z = f.floor + 4 + 0.25 * pick(3, 2), up = 1.75 + 0.15 * pick(3, 3), wide = up * 0.286, [x, y] = at(a, 0.14 + wide / 2), uv = part('blade', f.slot), side = f.heading + Math.PI / 2;
+    b.paint('#4a4d50'); b.box(x, y, side, wide + 0.04, 0.12, z - 0.02, z + up + 0.02, true);
+    for (const o of [0.2, up - 0.2]) box(a, 0.07, 0.04, 0.14, z + o - 0.02, z + o + 0.02);
+    b.paint('#ffffff', 0.5); b.panel(x, y, side, 0.065, wide, z, z + up, uv); b.panel(x, y, side + Math.PI, 0.065, wide, z, z + up, uv);
+  }
+  if (f.kind & BLIND) { // canvas or bamboo blinds hang between the pillars
+    const [main, second] = f.own < 0.5 ? ['#b99a64', '#a88954'] : CLOTH[f.wall % CLOTH.length], z = f.floor + f.opening, low = z - 0.55 - 0.2 * pick(4, 5), w = h - 0.26, parts = near ? 10 : 1;
+    for (let k = 0; k < parts; k++) {
+      const a = -w + (2 * w * k) / parts, c = -w + (2 * w * (k + 1)) / parts, p = (q: number, up: number): V3 => [...at(q, 0.05), up];
+      b.paint(k % 2 ? second : main, 0.05); b.quad(p(a, low), p(c, low), p(c, z), p(a, z), [dir[0], dir[1], 0]);
+    }
+    if (near) { b.paint('#6d5a3a'); box(0, 0.06, w * 2, 0.06, low - 0.05, low, true); }
   }
   if (base === null) return out;
 
