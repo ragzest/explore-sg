@@ -74,7 +74,7 @@ export class Path {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, heading: Math.atan2(b.x - a.x, b.y - a.y), max: c.max, limit: c.limit, name: c.name, level: c.level };
   }
   /** How far the road is below the street at s, and what is overhead. */
-  below(s: number) { const i = this.find(Math.max(0, Math.min(this.length, s))), f = Math.max(0, Math.min(1, (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1))); return { down: this.down[i - 1] + (this.down[i] - this.down[i - 1]) * f, cover: this.cover[i] }; }
+  below(s: number) { const i = this.find(Math.max(0, Math.min(this.length, s))), f = Math.max(0, Math.min(1, (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1))); return { down: this.down[i - 1] + (this.down[i] - this.down[i - 1]) * f, cover: this.cover[i], side: this.side[i] }; }
   /** Drawn height of the road at s, up on the flyover where the route takes it. */
   surface(s: number, ctx: Pick<Context, 'ground' | 'deck'>) {
     const i = this.find(Math.max(0, Math.min(this.length, s))), p = this.at(s), a = this.at(s - 3), b = this.at(s + 3), dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
