@@ -84,6 +84,7 @@ How a street view is shared out:
 - At most 20 people, 15 vehicles and 25 trees are at full detail at once. Phones: half.
 - Aim for: small street object 50 to 300 triangles near, 12 to 50 far. Station or petrol station 5,000. Hand-made landmark 20,000.
 - Nothing smaller than 0.5 m past 300 m. Nothing small past 900 m.
+- **Share materials.** A new kind of material costs more than thousands of triangles: the browser has to compile it, and on the user's Mac that froze the picture for 1 to 4 seconds each time (PR 105). Use vertex colours, one atlas and the materials that are there, instead of a variant for every colour or model.
 - Create models and materials once, at the top of the module. Never in `block()`, except geometry marked `userData.own = true`, which the engine then frees.
 - Shadows only for things over about 1 m. No extra lights: use emissive colour with `city.night`.
 - Phones get 60% of your distances automatically. Use `city.lite` to drop more.
