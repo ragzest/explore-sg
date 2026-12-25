@@ -383,8 +383,10 @@ export class Crowd {
       if (want < 0.05) { tx = w.x + Math.sin(lead.heading); ty = w.y + Math.cos(lead.heading); }
     } else {
       const left = w.way > 0 ? w.e.long - w.s : w.s;
-      const over = w.next && w.next.kind !== K.PATH && w.e.kind === K.PATH && left < w.back + 1.2 ? w.next : null;
-      if (over && (!mayCross(over, time, w.pace) || ((over.kind === K.ZEBRA || over.kind === K.PLAIN || over.kind === K.SIDE) && danger(over, cars, over.kind === K.ZEBRA || w.held > 12)))) { want *= Math.max(0, Math.min(1, (left - w.back) / 0.8)); if (want < 0.12) want = 0; }
+      // On a small island between two crossings there is less room to keep away from the kerb
+      const back = Math.min(w.back, w.e.long * 0.45);
+      const over = w.next && w.next.kind !== K.PATH && w.e.kind === K.PATH && left < back + 1.2 ? w.next : null;
+      if (over && (!mayCross(over, time, w.pace) || ((over.kind === K.ZEBRA || over.kind === K.PLAIN || over.kind === K.SIDE) && danger(over, cars, over.kind === K.ZEBRA || w.held > 12)))) { want *= Math.max(0, Math.min(1, (left - back) / 0.8)); if (want < 0.12) want = 0; }
       w.waiting = want === 0; w.held = w.waiting ? w.held + dt : 0;
       // Give way to whoever is just in front, and pass on the free side
       let lane = w.lane * (w.waiting ? w.e.room + 0.5 : w.e.room);
@@ -430,7 +432,7 @@ export class Crowd {
       w.stuck = want > 0.3 && w.speed > 0.2 && w.pushed ? w.stuck + dt : Math.max(0, w.stuck - dt * 2);
       if (w.stuck > 3 && deep === undefined) { w.way = w.way > 0 ? -1 : 1; w.off = -w.off; w.next = this.choose(w); w.stuck = 0; }
       if (w.rides) { w.speed = want = RIDE; w.off = w.e.room; }
-      w.s += w.way * w.speed * dt * Math.max(0, Math.min(1, 1.8 - Math.hypot(w.x - w.px, w.y - w.py)));
+      if (!w.waiting || left > back) w.s += w.way * w.speed * dt * Math.max(0, Math.min(1, 1.8 - Math.hypot(w.x - w.px, w.y - w.py)));
       for (let k = 0; k < 4 && (w.way > 0 ? w.s >= w.e.long : w.s <= 0); k++) {
         const over = w.way > 0 ? w.s - w.e.long : -w.s, node = w.way > 0 ? w.e.b : w.e.a, n = w.next;
         // Down the escalator and out of sight
@@ -441,7 +443,11 @@ export class Crowd {
       }
       const p = along(w.e, w.s), px = p.x - p.dy * w.way * w.off, py = p.y + p.dx * w.way * w.off;
       w.px = px; w.py = py; w.up = p.up; w.pushed = false;
+      // Shoved far away, by a bus that pulled in for example: begins again elsewhere, unless somebody would see that
+      if (Math.hypot(px - w.x, py - w.y) > 6 && Math.hypot(w.x - this.cx, w.y - this.cy) > 25) { w.age = -1; return; }
       tx = px + p.dx * w.way * 0.5; ty = py + p.dy * w.way * 0.5; ahead = Math.hypot(px - w.x, py - w.y);
+      // Off the road before standing still
+      if (w.waiting && ahead > 0.5) want = 0.8;
       if (want > 0 && ahead > 1.2) want = Math.min(want * 1.25, w.pace * 1.35);
     }
     w.speed += Math.max(-3.2 * dt, Math.min(1.8 * dt, want - w.speed));
