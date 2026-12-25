@@ -157,5 +157,6 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 1. Merge `main` in, then run `npm test`, `npm run build` and `python -m pytest pipeline`.
 2. Run `node tools/look.mjs --out before` on main and `--out after` on the branch, with your own places added. Look at the pictures, by day and at night.
+   Then run `npm run build && node tools/ride.mjs`. It rides through the city and fails if a shader is waited for in a frame, a script holds up a frame, or a street passes the budgets. CI runs it too. Each new material is a new shader to compile, so share materials between parts and models where you can.
 3. In the description: before and after, the cost lines, the sources, and the five places compared.
 4. Merge when green. Keep each one small enough to review in ten minutes.

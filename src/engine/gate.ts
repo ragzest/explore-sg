@@ -13,6 +13,8 @@ export class Gate {
   /** Things left out of the last picture, and of the last shadow map. */
   waiting = 0;
   shadows = 0;
+  /** Shaders that something waited for since the city opened. Each one can freeze the picture. */
+  stalled = 0;
   private city: THREE.Scene | null = null;
   private now = false;
 
@@ -34,6 +36,7 @@ export class Gate {
     const uniforms = p.getUniforms;
     p.getUniforms = () => {
       if (this.now && !p.isReady()) throw LATER;
+      if (this.city && !p.isReady()) this.stalled++;
       p.getUniforms = uniforms; // from here on nothing is in the way
       return uniforms.call(p);
     };
