@@ -157,7 +157,7 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 - The stencil buffer is shared bit by bit. Bit 1 belongs to `canals` and bit 2 to `tunnels`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.
-- After a tile rebuild, rerun what reads the buildings: `lines.py`; in `city/`: `rail`, `stations`, `exits`, `petrol`, `utilities`, `tanks`, `sites`, `names`; then `nav.py` and `tours.py`. In this order. If the tests still name a missing building, rerun the part they name.
+- After a tile rebuild, run `kerbs.py`, which keeps the streets free of buildings. Then rerun what reads the buildings: `lines.py`; in `city/`: `rail`, `stations`, `exits`, `petrol`, `utilities`, `tanks`, `sites`, `names`; `ports`, `airport`; then `nav.py`; in `city/`: `traffic`, `parked`, `people walk`, `people files`; then `tours.py`. In this order. If the tests still name a missing building, rerun the part they name.
 - Do not reformat or rename in files you do not own.
 
 ## Pull requests

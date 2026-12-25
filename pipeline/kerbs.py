@@ -29,7 +29,7 @@ from nearroads import carriageways  # noqa: E402
 CAR, STREET_LEVEL, BRIDGE, SMALLEST_STREET = 1, 5, 16, 5     # as in nav.py
 CLEAR_M = 4            # what starts higher than this can be driven under
 SMALL_M2 = 160
-BAY_M = 6              # small boxes on the road surface this far beyond the lanes, in bays and on islands, become open roofs too
+BAY_M = 6              # small boxes and roofs on posts keep off the road surface this far beyond the lanes too, such as bus bays
 ROOF_M = 3.2           # an open roof at the kerb
 STOP_M = 6             # an outline this near to the middle of a bus shelter is that shelter
 LIFTED = 5             # where build.py puts the underside of what it lifts off a road
@@ -100,14 +100,14 @@ def open_roof(o):
     return O.Solid(o.g, o.base, min(o.top, ROOF_M), 0, o.look | dict(b_style=S.CANOPY, b_roof=S.ROOFS["flat"]), o.key, o.order)
 
 
-def settle(o, meta, road, stop, bay=False):
+def settle(o, meta, road, stop):
     """What one building part becomes: a list of solids."""
     small = is_small(o, meta)
     at_stop = lambda g: small and g.area < 90 and any(shapely.distance(g.centroid, stop) < STOP_M)
     if at_stop(o.g):
         return []
     if road is None or o.g.intersection(road).area < LEAST:
-        return [open_roof(o)] if bay and o.look["b_style"] != S.CANOPY else [o]
+        return [o]
     left = O.tidy(shapely.difference(o.g, road.buffer(.3), grid_size=.1), .1)
     if nameless(o, meta) or not left:
         left = [p for p in left if p.area > 4]
@@ -121,14 +121,15 @@ def once(solids, meta, lanes_near, bays_near, stops_near, count):
     """One round over the buildings of a tile. Returns what they become."""
     g = np.array([o.g for o in solids], object)
     near, beside = lanes_near(g), stops_near(g)
-    in_bay = {k for k, found in bays_near(g).items() if is_small(solids[k], meta[solids[k].key])
-              and solids[k].g.intersection(shapely.union_all(found)).area > LEAST}
+    for k, found in bays_near(g).items():
+        if solids[k].look["b_style"] == S.CANOPY or is_small(solids[k], meta[solids[k].key]):
+            near[k] = found             # its posts would stand in the bay
     lane = lambda k: shapely.union_all(near[k])
     down, out = grounded(solids, meta, near, lane), []
     for k, was in enumerate(solids):
         o = down.get(k, was)
         count["brought down to the ground"] += k in down
-        new = [o] if o.base >= CLEAR_M else settle(o, meta[o.key], lane(k) if k in near else None, beside[k], k in in_bay)
+        new = [o] if o.base >= CLEAR_M else settle(o, meta[o.key], lane(k) if k in near else None, beside[k])
         if len(new) == 1 and new[0].top == o.top and abs(new[0].g.area - o.g.area) < .5:
             new = [o]
         if new != [o]:
