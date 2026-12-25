@@ -8,3 +8,4 @@
 - **Checked:** five playgrounds that are in both sources, less than 40 m apart.
 - **Gaps:** OpenStreetMap has far fewer playgrounds than there are. HDB publishes no list of them, nor of fitness corners between the blocks. Courts on roofs and in halls are not drawn. Trees may stand on a floor until the trees part is built again.
 - **Order:** after trees, furniture, linkways, people and nav.
+- **Picture:** `src/city/play/atlas.webp` is drawn by `paint.ts` and saved by `node tools/play-atlas.mjs`. Run that after a change to `paint.ts`.

@@ -72,7 +72,7 @@ function court(p: Pen, s: Spot, tile: Sections) {
   }
 }
 
-let material: ReturnType<typeof built> | undefined;
+let skin: Promise<ReturnType<typeof built>> | undefined;
 const open: Open = (city) => {
   let outlines: Promise<{ xy: ArrayLike<number>; start: Uint32Array; n: ArrayLike<number> }> | undefined;
   return {
@@ -80,9 +80,12 @@ const open: Open = (city) => {
     get rings() { return city.riding ? [130, 330] : [160, 900]; },
     async block(spots, tile, lod) {
       const o = await (outlines ??= city.load('floors.bin').then((s) => { const start = new Uint32Array(s.f_n.length); for (let i = 1; i < start.length; i++) start[i] = start[i - 1] + s.f_n[i - 1]; return { xy: s.f_xy, start, n: s.f_n }; }));
-      if (!material) { await document.fonts?.load('800 32px "Bricolage Grotesque Variable"').catch(() => []); material ??= built(atlas()); }
+      const material = await (skin ??= atlas().then(built));
       const b = new Builder(spots[0].x, spots[0].y), p = new Pen(b, lod > 0);
+      let since = performance.now();
       for (const s of spots) {
+        // A few milliseconds at a time, so that no frame waits for a whole block
+        if (performance.now() - since > 5) { await new Promise((go) => setTimeout(go)); since = performance.now(); }
         const heading = (tile.c_dir[s.i] / 65536) * Math.PI * 2; p.at(s.x, s.y, heading);
         if (s.kind === FLOOR) {
           const f = tile.c_a[s.i], look = tile.c_b[s.i], ring = Array.from({ length: o.n[f] }, (_, k): P2 => [s.x + o.xy[(o.start[f] + k) * 2] * UNIT, s.y + o.xy[(o.start[f] + k) * 2 + 1] * UNIT]);
@@ -90,6 +93,7 @@ const open: Open = (city) => {
         } else if (s.kind >= EQUIPMENT) KIT[s.kind - EQUIPMENT](p, SCHEMES[tile.c_a[s.i] % SCHEMES.length], Math.abs(Math.round(s.x * 5 + s.y * 3)));
         else court(p, s, tile);
       }
+      await new Promise((go) => setTimeout(go));
       const m = b.mesh(material, lod === 0); m.userData.solids.push(...p.solids);
       return m;
     },
