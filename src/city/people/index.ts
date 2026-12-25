@@ -9,6 +9,7 @@ import { Bodies, type Pose } from './draw';
 import { CLIPS, type Clip } from './gait';
 import { guests, host, MOST_GUESTS, type Guest } from './guests';
 import { LOOKS } from './looks';
+import { Shoppers } from './shoppers';
 
 /** Distances at which people get simpler, metres, and how many may be drawn in full. */
 const NEAR = [11, 30, 75], FULL = 16;
@@ -58,7 +59,7 @@ const open: Open = (city) => {
     for (const w of crowd.all) show(w, w.tall, w.up);
     if (city.riding) for (const list of guests.values()) for (const g of list) show(g, 1);
   });
-  const benches = new Benches(city);
+  const benches = new Benches(city), shoppers = new Shoppers(city);
   /** Guests drawn in the last frame. Walkers make room for those above {@link SOME}. */
   let sat = 0;
   let bodies: Bodies | null = null, asked = false, load = 0;
@@ -74,7 +75,7 @@ const open: Open = (city) => {
     if (!bodies) return;
     // Fewer people are out late
     if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, Math.max(most / 2, most - Math.max(0, sat - SOME)), 1 - 0.45 * city.night, vehicles());
-    if (city.riding) benches.update(dt); else benches.clear();
+    if (city.riding) { benches.update(dt); shoppers.update(dt, time); } else { benches.clear(); shoppers.clear(); }
     // Traffic brakes for whoever is on the road
     afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);

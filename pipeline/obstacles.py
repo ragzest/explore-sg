@@ -75,3 +75,13 @@ def fences():
         out.append(np.stack([at - v, at + v], 1))
     return shapely.linestrings(np.concatenate(out))
 
+
+
+def boundaries():
+    """Fences, walls and hedges that are on the map, as lines."""
+    out = []
+    for mid, s in tiles(CITY / "fences"):
+        on = s["p_kind"] < 4                                   # the last kind is a lift gate
+        at, v = s["p_xy"].reshape(-1, 2)[on] * UNIT + mid, np.column_stack([s["p_dx"], s["p_dy"]])[on] * UNIT
+        out.append(np.stack([at - v, at + v], 1))
+    return shapely.linestrings(np.concatenate(out))
