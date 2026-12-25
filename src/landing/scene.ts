@@ -1,0 +1,420 @@
+import skyline from './skyline.json';
+
+/**
+ * The title screen: the Marina Bay skyline as it stands from the Marina East shore, with a cyclist on the
+ * promenade. Building positions and heights are the app's own data (pipeline/skyline.py). Landmarks are drawn
+ * by hand at their true bearing and size. Riding turns the view, all the way round and back to the bay.
+ */
+export type Sky = 'day' | 'dusk' | 'night';
+type RGB = [number, number, number];
+interface Palette {
+  top: RGB; mid: RGB; low: RGB; glow: RGB; glowA: number; cloud: RGB; shade: RGB; cloudA: number; stars: number;
+  water: RGB; deep: RGB; far: RGB; near: RGB; warm: RGB; edge: number; lit: number; tree: RGB; tree2: RGB; white: RGB; steel: RGB;
+  path: RGB; line: RGB; verge: RGB; verge2: RGB; rail: RGB; lamp: number;
+}
+const h = (s: string): RGB => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) as RGB;
+const P: Record<Sky, Palette> = {
+  day: {
+    top: h('#1f8fb0'), mid: h('#6cc3cc'), low: h('#d8f0de'), glow: h('#fffbe0'), glowA: 0.5, cloud: h('#ffffff'), shade: h('#a9d9de'), cloudA: 0.95, stars: 0,
+    water: h('#7fcdcb'), deep: h('#1f8c98'), far: h('#a5d3d4'), near: h('#4d8f9f'), warm: h('#d9cdb2'), edge: 0.12, lit: 0, tree: h('#2f7d55'), tree2: h('#4c9c5f'), white: h('#fbfaf2'), steel: h('#7fb4bf'),
+    path: h('#d9cbb0'), line: h('#fff8e6'), verge: h('#3f9a5b'), verge2: h('#23704a'), rail: h('#f7f5ea'), lamp: 0,
+  },
+  dusk: {
+    top: h('#35276b'), mid: h('#b8407f'), low: h('#ffab5c'), glow: h('#ffd27a'), glowA: 0.6, cloud: h('#ff9f86'), shade: h('#8d3f83'), cloudA: 0.85, stars: 0.25,
+    water: h('#f08d6b'), deep: h('#42286b'), far: h('#c76a86'), near: h('#4f2c68'), warm: h('#82406f'), edge: 0.1, lit: 0.5, tree: h('#2e2450'), tree2: h('#43305f'), white: h('#f3b9a4'), steel: h('#8d5688'),
+    path: h('#8a5a78'), line: h('#ffd7ad'), verge: h('#3a2d5c'), verge2: h('#281f48'), rail: h('#e9a79b'), lamp: 1,
+  },
+  night: {
+    top: h('#070d26'), mid: h('#12305a'), low: h('#2c6f86'), glow: h('#ff7a5c'), glowA: 0.42, cloud: h('#31598a'), shade: h('#142c52'), cloudA: 0.5, stars: 1,
+    water: h('#1f5a78'), deep: h('#08142f'), far: h('#23577a'), near: h('#0f2545'), warm: h('#1a2f50'), edge: 0.08, lit: 1, tree: h('#0c2a33'), tree2: h('#123a3f'), white: h('#a9c2d2'), steel: h('#2f5f80'),
+    path: h('#33415f'), line: h('#c9c4a8'), verge: h('#113138'), verge2: h('#0a2029'), rail: h('#7d93aa'), lamp: 1,
+  },
+};
+const css = (c: RGB, a = 1) => `rgb(${c[0] | 0} ${c[1] | 0} ${c[2] | 0} / ${a})`;
+const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+const blend = (a: Palette, b: Palette, k: number) =>
+  Object.fromEntries(Object.entries(a).map(([n, v]) => { const w = b[n as keyof Palette]; return [n, Array.isArray(v) ? mix(v as RGB, w as RGB, k) : v + ((w as number) - v) * k]; })) as unknown as Palette;
+const rnd = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const TAU = Math.PI * 2, CHUNK = 24, MARKS = skyline.marks as unknown as Record<string, [number, number]>;
+/** Angle, in degrees, of something this many metres tall or wide at a landmark. */
+const deg = (id: string, metres: number) => (Math.atan2(metres, MARKS[id][1]) * 180) / Math.PI;
+type Ctx = CanvasRenderingContext2D;
+
+export class Scene {
+  private back: Ctx;
+  private front: Ctx;
+  private w = 0; private hgt = 0; private dpr = 1;
+  private horizon = 0; private ppd = 19; private up = 25; private ground = 0; private unit = 20;
+  private pal: Palette; private from: Palette; private to: Sky; private old: Sky; private fade = 1;
+  private chunks = new Map<string, HTMLCanvasElement>();
+  private puffs: HTMLCanvasElement[] = [];
+  private x = -900; private v = 420; private crank = 0; private facing = 1; private intro = true;
+  private dir = 0; private raf = 0; private last = 0; private t = 0;
+  private sun = { x: 0, y: 0, r: 60 };
+  private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  constructor(back: HTMLCanvasElement, front: HTMLCanvasElement, sky: Sky) {
+    this.back = back.getContext('2d', { alpha: false })!; this.front = front.getContext('2d')!;
+    this.to = this.old = sky; this.pal = this.from = P[sky];
+    if (this.calm) { this.x = 0; this.v = 0; this.intro = false; }
+  }
+  start() { this.last = performance.now(); const loop = (n: number) => { this.raf = requestAnimationFrame(loop); this.step(Math.min(0.05, (n - this.last) / 1000)); this.last = n; }; this.raf = requestAnimationFrame(loop); }
+  stop() { cancelAnimationFrame(this.raf); }
+
+  /** Lays the picture out and says how high the tallest rooftop reaches, so the logo can sit above it. */
+  resize(w: number, hgt: number) {
+    this.w = w; this.hgt = hgt; this.dpr = Math.min(devicePixelRatio, 2);
+    for (const c of [this.back.canvas, this.front.canvas]) { c.width = Math.round(w * this.dpr); c.height = Math.round(hgt * this.dpr); }
+    this.horizon = Math.round(hgt * 0.63); this.ground = Math.round(hgt * 0.93);
+    this.ppd = clamp(Math.min(w / 72, hgt / 40), 11, 46); this.up = this.ppd * 1.25;
+    this.unit = clamp(hgt * 0.0235, 13, 30);
+    this.chunks.clear(); this.puffs = [];
+    return { roof: this.horizon - 9.25 * this.up };
+  }
+  setSun(x: number, y: number, r: number) { this.sun = { x, y, r }; }
+  setSky(s: Sky) {
+    if (s === this.to) return;
+    this.old = this.to; this.to = s; this.from = this.pal; this.fade = this.calm ? 1 : 0;
+    if (this.calm) this.pal = P[s];
+    this.puffs = [];
+  }
+  steer(dir: number) { this.dir = dir; if (dir) this.intro = false; }
+
+  step(dt: number) {
+    this.t += dt;
+    if (this.fade < 1) { this.fade = Math.min(1, this.fade + dt / 0.9); this.pal = blend(this.from, P[this.to], this.fade); }
+    if (this.intro) { this.v = Math.max(0, Math.min(420, -this.x * 0.95)); if (this.v < 4) { this.v = 0; this.intro = false; } }
+    else {
+      const want = this.dir * 560, rate = this.dir ? 1.5 : 1.1;
+      this.v += (want - this.v) * (1 - Math.exp(-dt * rate));
+      if (!this.dir && Math.abs(this.v) < 3) this.v = 0;
+    }
+    if (this.dir) this.facing = this.dir;
+    this.x += this.v * dt;
+    if (this.dir || this.intro) this.crank += (Math.abs(this.v) * dt) / (this.unit * 2.6);
+    this.draw();
+  }
+
+  // ------------------------------------------------------------ picture
+  private get bearing() { return 270 + (this.x * 0.17) / this.ppd; }
+
+  draw() {
+    const { back: b, front: f, w, dpr } = this;
+    b.setTransform(dpr, 0, 0, dpr, 0, 0); f.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.drawSky(b); f.clearRect(0, 0, w, this.hgt);
+    this.drawCity(f); this.drawBoats(f); this.drawPromenade(f);
+  }
+
+  private drawSky(c: Ctx) {
+    const { w, horizon: y, pal: p, sun } = this, g = c.createLinearGradient(0, 0, 0, y);
+    g.addColorStop(0, css(p.top)); g.addColorStop(0.58, css(p.mid)); g.addColorStop(1, css(p.low));
+    c.fillStyle = g; c.fillRect(0, 0, w, y + 2);
+    if (p.stars > 0.02) {
+      for (let i = 0; i < 90; i++) {
+        c.globalAlpha = p.stars * (0.25 + 0.6 * rnd(i + 5)) * (0.75 + 0.25 * Math.sin(this.t * 1.4 + i * 9));
+        c.fillStyle = '#fff'; const s = rnd(i + 70) > 0.85 ? 2 : 1.2;
+        c.fillRect(rnd(i) * w, rnd(i + 31) ** 1.4 * y * 0.8, s, s);
+      }
+      c.globalAlpha = 1;
+    }
+    // The red dot is the sun, so the light comes from it
+    const R = sun.r * 7, l = c.createRadialGradient(sun.x, sun.y, sun.r * 0.8, sun.x, sun.y, R);
+    l.addColorStop(0, css(p.glow, p.glowA)); l.addColorStop(0.35, css(p.glow, p.glowA * 0.3)); l.addColorStop(1, css(p.glow, 0));
+    c.fillStyle = l; c.fillRect(0, 0, w, y);
+    if (!this.puffs.length) for (let i = 0; i < 4; i++) this.puffs.push(this.puff(i));
+    const span = w + 900;
+    for (let i = 0; i < 7; i++) {
+      const im = this.puffs[i % 4], s = 0.55 + rnd(i + 3) * 0.75, W = (im.width / this.dpr) * s, H = (im.height / this.dpr) * s;
+      const x = ((((i * 0.153 + 0.04) * span + this.t * (3 + s * 4) - this.x * 0.05 * s) % span) + span) % span - 450;
+      c.globalAlpha = p.cloudA; c.drawImage(im, x, y * (0.97 - 0.17 * (i % 3) - 0.1 * rnd(i + 8)) - H, W, H);
+    }
+    c.globalAlpha = 1;
+    // A plane on its way to Changi
+    const px = ((this.t * 16 + w * 0.12) % (w + 300)) - 100, py = y * 0.13 + px * 0.022, q = clamp(w / 1400, 0.6, 1.2) * 0.8;
+    c.save(); c.translate(px, py); c.rotate(0.03); c.scale(q, q); c.fillStyle = css(mix(p.white, p.mid, 0.15));
+    c.beginPath(); c.ellipse(0, 0, 19, 2.6, 0, 0, TAU); c.moveTo(-17, -1); c.lineTo(-23, -9); c.lineTo(-18, -9); c.lineTo(-10, -1); c.moveTo(4, 0); c.lineTo(-9, 9); c.lineTo(-5, 9); c.lineTo(9, 0); c.fill();
+    if (p.lit > 0.3 && this.t % 1.3 < 0.12) { c.fillStyle = '#fff'; c.beginPath(); c.arc(-5, 8, 3, 0, TAU); c.fill(); }
+    c.restore();
+  }
+
+  /** Tall, flat-bottomed afternoon cumulus. */
+  private puff(k: number) {
+    const W = 460, H = 190, c = document.createElement('canvas'), p = P[this.to];
+    c.width = W * this.dpr; c.height = H * this.dpr;
+    const x = c.getContext('2d')!; x.scale(this.dpr, this.dpr);
+    x.beginPath();
+    for (let i = 0; i < 26; i++) {
+      const u = rnd(i + k * 50), hump = Math.sin(Math.PI * u) ** 1.5 * (0.55 + 0.45 * rnd(k * 9 + Math.floor(u * 5)));
+      const r = 14 + 34 * hump * (0.6 + 0.6 * rnd(i + k * 77)), cx = 45 + u * (W - 90), cy = H - 12 - hump * (H - 62) * rnd(i + k * 33 + 9);
+      x.moveTo(cx + r, cy); x.arc(cx, cy, r, 0, TAU);
+    }
+    x.moveTo(W - 70, H - 40); x.ellipse(W / 2, H - 40, W / 2 - 70, 34, 0, 0, TAU);
+    const g = x.createLinearGradient(0, 10, 0, H); g.addColorStop(0, css(p.cloud)); g.addColorStop(0.55, css(mix(p.cloud, p.shade, 0.35))); g.addColorStop(1, css(p.shade, 0));
+    x.fillStyle = g; x.fill();
+    return c;
+  }
+
+  private chunk(i: number, sky: Sky) {
+    const n = ((i % (360 / CHUNK)) + 360 / CHUNK) % (360 / CHUNK), key = `${sky}${n}`;
+    let c = this.chunks.get(key);
+    if (c) return c;
+    if (this.chunks.size > 14) this.chunks.delete(this.chunks.keys().next().value!);
+    c = document.createElement('canvas');
+    c.width = Math.ceil(CHUNK * this.ppd * this.dpr); c.height = Math.ceil(12.5 * this.up * this.dpr);
+    const x = c.getContext('2d')!;
+    x.scale(this.dpr, this.dpr); x.translate(0, 12.5 * this.up);
+    this.paint(x, n * CHUNK, P[sky]);
+    this.chunks.set(key, c);
+    return c;
+  }
+
+  private drawCity(c: Ctx) {
+    const { w, ppd, up, horizon: y, pal: p, t } = this, size = CHUNK * ppd, H = 12.5 * up, left = this.bearing - w / 2 / ppd;
+    const g = c.createLinearGradient(0, y, 0, this.hgt); g.addColorStop(0, css(p.water)); g.addColorStop(0.75, css(p.deep));
+    c.fillStyle = g; c.fillRect(0, y, w, this.hgt - y);
+    const list: [HTMLCanvasElement, number, number][] = [];
+    for (let i = Math.floor(left / CHUNK); i * CHUNK < left + w / ppd; i++) {
+      const at = (i * CHUNK - left) * ppd;
+      if (this.fade < 1) list.push([this.chunk(i, this.old), at, 1]);
+      list.push([this.chunk(i, this.to), at, this.fade]);
+    }
+    const flyer = this.toX(MARKS.flyer[0]);
+    this.flyer(c, flyer);
+    for (const [im, at, a] of list) { c.globalAlpha = a; c.drawImage(im, at, y - H, size + 0.6, H); }
+    // Reflection, broken up by the ripples
+    const deep = Math.min(H * 0.6, this.hgt * 0.2), rows = Math.round(deep / 3.5);
+    for (let r = 0; r < rows; r++) {
+      const k = r / rows, sy = 1 - (r + 1) / rows, shift = Math.sin(r * 1.9 + t * 1.7) * (0.6 + k * 5);
+      for (const [im, at, a] of list) {
+        c.globalAlpha = a * 0.42 * (1 - k) ** 1.2;
+        c.drawImage(im, 0, sy * im.height, im.width, im.height / rows, at + shift, y + (r * deep) / rows, size + 0.6, deep / rows + 0.4);
+      }
+    }
+    c.fillStyle = css(p.white);
+    for (let i = 0; i < 70; i++) {
+      const d = rnd(i + 400) ** 1.4, yy = y + 5 + d * (this.hgt * 0.24), tw = Math.sin(t * (0.8 + rnd(i)) + i * 7), span = w + 200;
+      if (tw < 0) continue;
+      const xx = (((rnd(i + 90) * span - this.x * (0.17 + d * 0.3)) % span) + span) % span - 100;
+      c.globalAlpha = tw * (0.16 + d * 0.22); c.fillRect(xx, yy, 12 + d * 46, 1 + d * 1.4);
+    }
+    c.globalAlpha = 1;
+  }
+  private toX(bearing: number) { return (((bearing - this.bearing + 540) % 360 + 360) % 360 - 180) * this.ppd + this.w / 2; }
+
+  /** Paints one slice of the panorama, with x = 0 at bearing `start` and y = 0 at the waterline. */
+  private paint(c: Ctx, start: number, p: Palette) {
+    const { ppd, up } = this, X = (b: number) => (((b - start + 540) % 360 + 360) % 360 - 180) * ppd, W = CHUNK * ppd, lit = p.lit;
+    const cols = [mix(p.far, p.low, 0.28), mix(p.far, p.near, 0.42), mix(p.near, p.far, 0.12)];
+    [2, 1, 0].forEach((band, depth) => {
+      const a = skyline.bands[band];
+      for (let i = 0; i < a.length; i += 4) {
+        const w = (a[i + 1] / 100) * ppd, x = X(a[i] / 100 + a[i + 1] / 200) - w / 2, hh = (a[i + 2] / 100) * up, cat = a[i + 3], r = rnd(i + band * 991);
+        if (x > W || x + w < 0) continue;
+        const home = cat === 1 || cat === 4 || cat === 5, base = mix(cols[depth], home ? p.warm : p.steel, (home ? 0.5 : 0.25) * (0.25 + depth * 0.25) * (0.4 + r));
+        c.fillStyle = css(base); c.fillRect(x, -hh, w, hh);
+        if (hh > 14 && w > 5) {
+          c.fillStyle = `rgb(255 255 255 / ${p.edge * (0.5 + r)})`; c.fillRect(x, -hh, w * (0.25 + r * 0.25), hh);
+          if (r > 0.45) { c.fillStyle = css(base); c.fillRect(x + w * 0.25, -hh - 2 - r * 3, w * 0.4, 4 + r * 3); }
+          if (depth) {
+            c.fillStyle = css(p.top, 0.13);
+            const gap = depth > 1 ? 4.2 : 3.4;
+            if (r > 0.5) for (let y = gap; y < hh; y += gap) c.fillRect(x + 1, -hh + y, w - 2, 1); else for (let q = 2.5; q < w - 1; q += gap) c.fillRect(x + q, -hh + 2, 1, hh);
+          }
+        }
+        if (lit) {
+          const gx = depth > 1 ? 4.6 : 3.8, gy = depth > 1 ? 5 : 4.2;
+          for (let y = 4; y < hh - 3; y += gy) for (let q = 2; q < w - 2.5; q += gx) {
+            const s = rnd(i * 3.1 + y * 17.3 + q * 5.7);
+            if (s < lit * (0.26 + depth * 0.09)) { c.fillStyle = s < 0.05 ? 'rgb(190 232 255 / .9)' : `rgb(255 ${200 + ((s * 900) % 40)} 130 / ${0.4 + depth * 0.22})`; c.fillRect(x + q, -hh + y, 1.9, 1.9); }
+          }
+        }
+      }
+    });
+    const at = (id: string, pad: number, draw: (x: number) => void) => { const x = X(MARKS[id][0]); if (x > -pad * ppd && x < W + pad * ppd) draw(x); };
+    at('stadium', 6, (x) => {
+      const r = deg('stadium', 155) * ppd, hh = deg('stadium', 80) * up;
+      this.dome(c, x, r, hh, p, 9);
+    });
+    at('esplanade', 5, (x) => { for (const s of [-1, 1]) this.dome(c, x + s * 1.35 * ppd, 1.45 * ppd, 1.25 * up, p, 7, true); });
+    at('artscience', 3, (x) => this.lotus(c, x, 1.7 * ppd, deg('artscience', 60) * up, p));
+    at('mbs', 9, (x) => this.sands(c, x, p));
+    this.canopy(c, start, p, 0.75, 3, mix(p.tree2, p.far, 0.35));
+    at('flowerdome', 8, (x) => this.dome(c, x, deg('flowerdome', 80) * ppd, deg('flowerdome', 42) * up, p, 16));
+    at('cloudforest', 6, (x) => this.dome(c, x, deg('cloudforest', 46) * ppd, deg('cloudforest', 56) * up, p, 11));
+    at('supertrees', 7, (x) => {
+      [[-4.6, 25], [4.4, 25], [-3.3, 37], [3.1, 30], [-1.9, 30], [1.7, 42], [-0.4, 50], [-5.6, 30]].forEach(([o, m], i) => this.supertree(c, x + o * ppd, deg('supertrees', m) * 1.35 * up, p, i));
+    });
+    this.canopy(c, start, p, 0.42, 1.7, p.tree);
+    c.fillStyle = css(mix(p.white, p.far, 0.45)); c.fillRect(0, -2.5, W, 2.5);
+    if (lit) for (let i = 0; i < CHUNK * 1.2; i++) { c.fillStyle = `rgb(255 214 140 / ${0.85 * lit})`; c.fillRect((i / 1.2) * ppd, -5, 2, 2); }
+  }
+
+  private canopy(c: Ctx, start: number, p: Palette, high: number, wide: number, col: RGB) {
+    const { ppd, up } = this; c.fillStyle = css(col); c.beginPath();
+    for (let i = -3; i < CHUNK * wide + 3; i++) {
+      const n = Math.round(start * wide) + i, m = ((n % Math.round(360 * wide)) + 360 * wide) % (360 * wide), r = (0.45 + rnd(m + wide * 50) * 0.55) * (ppd / wide) * 0.85, x = (n / wide - start) * ppd, y = -(0.35 + 0.65 * rnd(m + 7)) * high * up;
+      c.moveTo(x + r, y); c.ellipse(x, y, r, r * 0.62, 0, 0, TAU);
+    }
+    c.rect(0, -high * up * 0.45, CHUNK * ppd, high * up * 0.45); c.fill();
+  }
+
+  private sands(c: Ctx, x: number, p: Palette) {
+    const { ppd, up } = this, H = deg('mbs', 193) * up, T = deg('mbs', 207) * up;
+    for (const o of [-4.75, -1.05, 2.65]) {
+      const l = x + o * ppd, w = 2.75 * ppd, g = c.createLinearGradient(l, 0, l + w, 0);
+      g.addColorStop(0, css(mix(p.white, p.steel, 0.1))); g.addColorStop(0.48, css(mix(p.white, p.steel, 0.28))); g.addColorStop(0.52, css(mix(p.steel, p.near, 0.25))); g.addColorStop(1, css(mix(p.steel, p.near, 0.5)));
+      c.fillStyle = g; c.beginPath(); c.moveTo(l - 0.24 * ppd, 0); c.quadraticCurveTo(l, -H * 0.4, l, -H); c.lineTo(l + w, -H); c.quadraticCurveTo(l + w, -H * 0.4, l + w + 0.24 * ppd, 0); c.fill();
+      const f = H / 42;
+      for (let i = 1; i < 42; i++) {
+        c.fillStyle = css(p.near, 0.24); c.fillRect(l, -i * f, w, Math.max(0.8, f * 0.22));
+        if (p.lit) for (let q = 0; q < 11; q++) if (rnd(i * 13 + q * 7 + o * 91) < p.lit * 0.42) { c.fillStyle = `rgb(255 222 158 / ${0.5 + 0.4 * p.lit})`; c.fillRect(l + 2 + (q / 11) * (w - 3), -i * f - f * 0.55, w / 15, f * 0.42); }
+      }
+    }
+    // The SkyPark: a hull with its long overhang to the north
+    c.fillStyle = css(mix(p.white, p.steel, 0.05)); c.beginPath(); c.moveTo(x - 6 * ppd, -T); c.lineTo(x + 8 * ppd, -T - 0.12 * up);
+    c.quadraticCurveTo(x + 6.6 * ppd, -H + 0.02 * up, x + 5 * ppd, -H + 0.08 * up); c.lineTo(x - 5 * ppd, -H + 0.08 * up); c.quadraticCurveTo(x - 5.8 * ppd, -H - 0.1 * up, x - 6 * ppd, -T); c.fill();
+    c.fillStyle = css(p.near, 0.35); c.fillRect(x - 5.2 * ppd, -H - 0.02 * up, 10.6 * ppd, 0.09 * up);
+    c.fillStyle = css(p.tree2); for (let i = 0; i < 24; i++) { c.beginPath(); c.arc(x + (-5.6 + i * 0.5 + rnd(i) * 0.3) * ppd, -T - 0.08 * up, (0.09 + rnd(i + 4) * 0.1) * ppd, 0, TAU); c.fill(); }
+    if (p.lit) { c.fillStyle = `rgb(255 226 160 / ${p.lit})`; c.fillRect(x - 5.7 * ppd, -T + 1, 13 * ppd, 1.6); }
+  }
+
+  private dome(c: Ctx, x: number, r: number, hh: number, p: Palette, ribs: number, spiky = false) {
+    const g = c.createLinearGradient(x - r, -hh, x + r, 0);
+    g.addColorStop(0, css(mix(p.white, p.steel, 0.12))); g.addColorStop(0.55, css(mix(p.steel, p.white, 0.25))); g.addColorStop(1, css(mix(p.steel, p.near, 0.35)));
+    c.save(); c.beginPath(); c.ellipse(x, 0, r, hh, 0, Math.PI, TAU); c.closePath(); c.fillStyle = g; c.fill(); c.clip();
+    if (p.lit) { const l = c.createRadialGradient(x, 0, 2, x, 0, r); l.addColorStop(0, `rgb(255 214 140 / ${0.55 * p.lit})`); l.addColorStop(1, 'rgb(255 214 140 / 0)'); c.fillStyle = l; c.fillRect(x - r, -hh, r * 2, hh); }
+    c.strokeStyle = css(p.white, 0.55); c.lineWidth = 0.9;
+    for (let i = 1; i < ribs; i++) { const k = -1 + (2 * i) / ribs; c.beginPath(); c.ellipse(x, 0, Math.abs(k) * r + 0.1, hh, 0, k < 0 ? Math.PI : -Math.PI / 2, k < 0 ? Math.PI * 1.5 : 0); c.stroke(); }
+    c.beginPath(); for (const k of [0.35, 0.68]) { c.moveTo(x - r, -hh * k); c.lineTo(x + r, -hh * k); } c.globalAlpha = 0.5; c.stroke();
+    c.restore();
+    if (spiky) { c.fillStyle = css(p.steel); for (let i = 1; i < 14; i++) { const a = Math.PI * (1 + i / 14), px = x + Math.cos(a) * r, py = Math.sin(a) * hh; c.beginPath(); c.moveTo(px - 2, py + 1); c.lineTo(px + Math.cos(a) * 3, py - 3.5); c.lineTo(px + 2, py + 1); c.fill(); } }
+  }
+
+  private lotus(c: Ctx, x: number, r: number, hh: number, p: Palette) {
+    for (const [a, l] of [[-1.15, 0.72], [1.15, 0.8], [-0.78, 0.86], [0.78, 0.95], [-0.4, 0.95], [0.4, 1.02], [0, 1]]) {
+      const tx = x + Math.sin(a) * r * 1.15, ty = -hh * l * (0.45 + 0.55 * Math.cos(a)), nx = Math.cos(a) * r * 0.24, ny = Math.sin(a) * r * 0.24;
+      c.fillStyle = css(mix(p.white, p.steel, 0.12 + Math.abs(a) * 0.3)); c.beginPath(); c.moveTo(x, 0); c.quadraticCurveTo(x + (tx - x) * 0.35 - nx * 1.7, ty * 0.6, tx - nx, ty - ny); c.lineTo(tx + nx, ty + ny * 0.6); c.quadraticCurveTo(x + (tx - x) * 0.6 + nx * 1.5, ty * 0.45, x, 0); c.fill();
+    }
+  }
+
+  private supertree(c: Ctx, x: number, hh: number, p: Palette, i: number) {
+    const r = hh * 0.42, col = p.lit > 0.7 ? mix([196, 84, 214], [90, 120, 255], rnd(i + 2)) : mix([158, 58, 110], p.near, p.lit * 0.4);
+    c.fillStyle = css(mix(col, p.tree2, 0.4)); c.beginPath(); c.moveTo(x - hh * 0.075, 0); c.quadraticCurveTo(x - hh * 0.03, -hh * 0.5, x - hh * 0.05, -hh * 0.74); c.lineTo(x + hh * 0.05, -hh * 0.74); c.quadraticCurveTo(x + hh * 0.03, -hh * 0.5, x + hh * 0.075, 0); c.fill();
+    c.strokeStyle = css(col); c.lineWidth = Math.max(0.9, hh * 0.013);
+    if (p.lit > 0.7) { const g = c.createRadialGradient(x, -hh * 0.85, 0, x, -hh * 0.85, r * 1.5); g.addColorStop(0, css(col, 0.45)); g.addColorStop(1, css(col, 0)); c.fillStyle = g; c.fillRect(x - r * 1.5, -hh * 0.85 - r * 1.5, r * 3, r * 3); }
+    for (let k = 0; k <= 12; k++) { const u = -1 + k / 6; c.beginPath(); c.moveTo(x + u * hh * 0.045, -hh * 0.5); c.quadraticCurveTo(x + u * r * 0.22, -hh * 0.82, x + u * r, -hh * (0.97 + 0.03 * Math.abs(u))); c.stroke(); }
+    c.beginPath(); c.ellipse(x, -hh * 0.985, r, hh * 0.03, 0, 0, TAU); c.stroke();
+  }
+
+  private flyer(c: Ctx, x: number) {
+    const { ppd, up, horizon: y, pal: p, t } = this, R = deg('flyer', 75) * ppd * 1.1, cy = y - deg('flyer', 90) * up;
+    if (x < -R * 1.2 || x > this.w + R * 1.2) return;
+    const col = css(mix(p.white, p.steel, 0.1)), dim = css(mix(p.white, p.far, 0.45), 0.75);
+    c.strokeStyle = dim; c.lineWidth = 0.8; c.beginPath();
+    for (let i = 0; i < 28; i++) { const a = (i / 28) * TAU + t * 0.02; c.moveTo(x, cy); c.lineTo(x + Math.cos(a) * R, cy + Math.sin(a) * R); } c.stroke();
+    c.strokeStyle = col; c.lineWidth = Math.max(2.4, R * 0.035); c.beginPath(); c.moveTo(x, cy); c.lineTo(x - R * 0.45, y); c.moveTo(x, cy); c.lineTo(x + R * 0.45, y); c.stroke();
+    c.lineWidth = Math.max(1.8, R * 0.028); c.beginPath(); c.arc(x, cy, R, 0, TAU); c.stroke();
+    c.lineWidth = 0.9; c.beginPath(); c.arc(x, cy, R * 0.93, 0, TAU); c.stroke();
+    if (p.lit > 0.05) { c.save(); c.globalAlpha = p.lit; c.shadowColor = '#ff5a8a'; c.shadowBlur = 14; c.strokeStyle = '#ff86a0'; c.lineWidth = 1.8; c.beginPath(); c.arc(x, cy, R, 0, TAU); c.stroke(); c.restore(); }
+    c.fillStyle = col; for (let i = 0; i < 28; i++) { const a = (i / 28) * TAU + t * 0.02; c.beginPath(); c.arc(x + Math.cos(a) * R * 1.045, cy + Math.sin(a) * R * 1.045, Math.max(1.6, R * 0.032), 0, TAU); c.fill(); }
+    c.beginPath(); c.arc(x, cy, R * 0.06, 0, TAU); c.fill();
+  }
+
+  private drawBoats(c: Ctx) {
+    const { w, pal: p, t, unit: u } = this, span = w + 700, wrap = (v: number) => ((v % span) + span) % span - 350;
+    // A bumboat, eyes and all
+    const s = u * 0.105, x = wrap(w * 0.93 + 300 - t * 13 - this.x * 0.3), y = this.horizon + this.hgt * 0.075 + Math.sin(t * 1.1) * 1.2;
+    c.save(); c.translate(x, y); c.scale(-s, s); c.rotate(Math.sin(t * 0.9) * 0.012);
+    c.fillStyle = css(p.white, 0.3); c.fillRect(-46, 7, 104, 1.6); c.fillRect(-66, 10, 60, 1.2);
+    const dim = (r: RGB) => css(mix(r, p.deep, p.lit * 0.55));
+    c.fillStyle = dim([122, 62, 38]); c.beginPath(); c.moveTo(-44, -5); c.quadraticCurveTo(-46, 7, -34, 8); c.lineTo(34, 8); c.quadraticCurveTo(48, 4, 52, -11); c.quadraticCurveTo(30, -4, 0, -4); c.closePath(); c.fill();
+    c.fillStyle = dim([38, 128, 92]); c.beginPath(); c.moveTo(24, 3); c.quadraticCurveTo(44, 0, 52, -11); c.quadraticCurveTo(38, -6, 24, -5); c.fill();
+    c.fillStyle = dim([224, 52, 43]); c.fillRect(-44, -6, 68, 2.4);
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(41, -4, 2.7, 0, TAU); c.fill(); c.fillStyle = '#122'; c.beginPath(); c.arc(41.8, -4, 1.3, 0, TAU); c.fill();
+    c.fillStyle = p.lit > 0.4 ? '#ffd88c' : dim([190, 226, 226]); c.fillRect(-33, -17, 50, 11);
+    c.fillStyle = dim([240, 196, 88]); c.beginPath(); c.moveTo(-38, -17); c.quadraticCurveTo(-8, -24, 22, -17); c.lineTo(22, -15.500); c.lineTo(-38, -15.500); c.fill();
+    c.fillStyle = dim([122, 62, 38]); for (let i = 0; i < 6; i++) c.fillRect(-33 + i * 9.8, -17, 1.4, 12);
+    c.restore();
+    // Dragon boat crew, who really do train here
+    const dx = wrap(w * 0.2 + 350 + t * 21 - this.x * 0.24), dy = this.horizon + this.hgt * 0.038, q = u * 0.055, beat = Math.sin(t * 4.4);
+    c.save(); c.translate(dx, dy); c.scale(q, q); c.fillStyle = css(mix([224, 52, 43], p.deep, p.lit * 0.5)); c.beginPath(); c.moveTo(-76, -5); c.quadraticCurveTo(0, 13, 72, -5); c.lineTo(80, -15); c.lineTo(66, -4); c.lineTo(-70, -2); c.fill();
+    for (let i = 0; i < 10; i++) {
+      const X = -56 + i * 12; c.fillStyle = css(mix([244, 180, 60], p.deep, p.lit * 0.55)); c.fillRect(X + beat * 1.6, -13, 6, 11); c.fillStyle = css(mix([96, 58, 44], p.deep, p.lit * 0.3)); c.beginPath(); c.arc(X + 4 + beat * 2.6, -16, 3, 0, TAU); c.fill();
+      c.strokeStyle = css(p.white, 0.8); c.lineWidth = 1.2; c.beginPath(); c.moveTo(X + 6, -9); c.lineTo(X + 7 + beat * 5, 6); c.stroke();
+    }
+    c.restore();
+  }
+
+  private drawPromenade(c: Ctx) {
+    const { w, hgt, ground: g, unit: u, pal: p } = this, top = g - u * 1.5, x0 = this.x - w / 2;
+    const each = (gap: number, pad: number, draw: (x: number, n: number) => void) => { for (let n = Math.floor((x0 - pad) / gap); n * gap < x0 + w + pad; n++) draw(n * gap - x0, n); };
+    c.fillStyle = css(mix(p.deep, p.rail, 0.35)); c.fillRect(0, top - u * 0.55, w, u * 0.7);
+    c.fillStyle = css(p.verge); c.fillRect(0, top, w, hgt - top);
+    // Bougainvillea along the water
+    each(u * 1.5, u * 3, (x, n) => {
+      const bloom = rnd(Math.floor(n / 7)) > 0.42, r = u * (0.55 + rnd(n) * 0.35);
+      c.fillStyle = css(rnd(n + 9) > 0.5 ? p.verge2 : mix(p.verge, p.verge2, 0.5)); c.beginPath(); c.ellipse(x, top + u * 0.1, r * 1.25, r, 0, 0, TAU); c.fill();
+      if (bloom) for (let k = 0; k < 7; k++) { c.fillStyle = css(mix(rnd(k + n) > 0.4 ? [232, 62, 140] : [255, 128, 176], p.deep, p.lit * 0.42)); c.beginPath(); c.arc(x + (rnd(k * 3 + n) - 0.5) * r * 2.1, top - r * 0.75 + rnd(k * 7 + n) * r * 0.9, u * 0.13, 0, TAU); c.fill(); }
+    });
+    c.strokeStyle = css(p.rail); c.lineWidth = Math.max(1.6, u * 0.09);
+    c.beginPath(); for (const k of [2.0, 1.45, 0.95]) { c.moveTo(0, top - u * k + u * 0.4); c.lineTo(w, top - u * k + u * 0.4); } each(u * 3.2, 10, (x) => { c.moveTo(x, top - u * 1.65); c.lineTo(x, top + u * 0.3); }); c.stroke();
+    each(u * 26, u * 6, (x) => {
+      const X = x + u * 10, H = u * 9;
+      c.strokeStyle = css(mix(p.rail, p.near, 0.25)); c.lineWidth = u * 0.17; c.beginPath(); c.moveTo(X, top + u * 0.4); c.lineTo(X, top - H); c.quadraticCurveTo(X, top - H - u * 0.6, X + u * 1.3, top - H - u * 0.6); c.stroke();
+      if (p.lamp > 0.05) { const lx = X + u * 1.3, ly = top - H - u * 0.5, l = c.createRadialGradient(lx, ly, 0, lx, ly, u * 4); l.addColorStop(0, `rgb(255 226 160 / ${0.6 * p.lamp})`); l.addColorStop(1, 'rgb(255 226 160 / 0)'); c.fillStyle = l; c.fillRect(lx - u * 4, ly - u * 4, u * 8, u * 8); }
+      c.fillStyle = p.lamp > 0.4 ? '#fff2cf' : css(p.rail); c.beginPath(); c.ellipse(X + u * 1.3, top - H - u * 0.5, u * 0.5, u * 0.16, 0, 0, TAU); c.fill();
+    });
+    const road = g - u * 0.75;
+    c.fillStyle = css(p.path); c.fillRect(0, road, w, u * 2.3);
+    c.fillStyle = css(mix(p.path, p.verge2, 0.35)); c.fillRect(0, road + u * 2.3, w, u * 0.18);
+    c.fillStyle = css(p.line, 0.85); each(u * 4, u * 2, (x) => c.fillRect(x, g + u * 0.52, u * 1.9, u * 0.13));
+    this.rider(c, w / 2 + clamp(this.v * 0.12, -w * 0.12, w * 0.12), g, u);
+    // Long grass and leaves close to the eye
+    each(u * 1.1, u * 3, (x, n) => {
+      const hh = u * (0.6 + rnd(n + 40) * 1.1), X = x + rnd(n) * u, Y = Math.min(hgt, road + u * 2.9) + u * 0.4; c.fillStyle = css(rnd(n + 3) > 0.5 ? p.verge2 : mix(p.verge, p.verge2, 0.45));
+      for (let k = -2; k <= 2; k++) { c.beginPath(); c.moveTo(X + k * u * 0.12, Y); c.quadraticCurveTo(X + k * u * 0.3, Y - hh * 0.7, X + k * u * 0.5 + Math.sin(this.t * 1.3 + n) * u * 0.07, Y - hh); c.quadraticCurveTo(X + k * u * 0.45, Y - hh * 0.5, X + k * u * 0.12 + u * 0.16, Y); c.fill(); }
+    });
+    c.fillStyle = css(p.verge2); c.fillRect(0, road + u * 3.1, w, hgt);
+  }
+
+  private rider(c: Ctx, x: number, g: number, u: number) {
+    const p = this.pal, moving = Math.abs(this.v) > 6, a = moving ? this.crank : 0.5, dim = (r: RGB, k = 0.38) => css(mix(r, p.deep, p.lit * k));
+    c.save(); c.translate(x, g);
+    c.fillStyle = 'rgb(0 0 0 / .17)'; c.beginPath(); c.ellipse(0, u * 0.03, u * 2.5, u * 0.17, 0, 0, TAU); c.fill();
+    c.translate(0, -u); c.scale(this.facing * u, u); c.lineCap = c.lineJoin = 'round';
+    const line = (w: number, s: string, ...q: number[]) => { c.lineWidth = w; c.strokeStyle = s; c.beginPath(); c.moveTo(q[0], q[1]); for (let i = 2; i < q.length; i += 2) c.lineTo(q[i], q[i + 1]); c.stroke(); };
+    // Two-bone joint: where the knee or elbow goes
+    const joint = (ax: number, ay: number, bx: number, by: number, l1: number, l2: number, side: number): [number, number] => {
+      const d = Math.min(Math.hypot(bx - ax, by - ay), l1 + l2 - 0.001), k = (l1 * l1 - l2 * l2 + d * d) / (2 * d), o = Math.sqrt(Math.max(0, l1 * l1 - k * k)) * side, dx = (bx - ax) / d, dy = (by - ay) / d;
+      return [ax + dx * k - dy * o, ay + dy * k + dx * o];
+    };
+    const hip = [-0.62, -2.08], bb = [-0.12, 0.02], skin = dim([170, 112, 78]), skin2 = dim([140, 88, 62]), shorts = dim([28, 48, 74]), frame = dim([22, 138, 134], 0.25), dark = dim([24, 34, 42]);
+    const leg = (ph: number, s1: string, s2: string) => {
+      const f = [bb[0] + Math.cos(ph) * 0.44, bb[1] + Math.sin(ph) * 0.44], k = joint(hip[0], hip[1], f[0] - 0.08, f[1] - 0.16, 1.3, 1.34, -1);
+      line(0.33, s1, k[0], k[1], f[0] - 0.08, f[1] - 0.16); line(0.5, s2, hip[0], hip[1], hip[0] + (k[0] - hip[0]) * 0.82, hip[1] + (k[1] - hip[1]) * 0.82);
+      line(0.24, dim([250, 248, 240]), f[0] - 0.14, f[1] - 0.05, f[0] + 0.26, f[1] - 0.03); line(0.12, dark, bb[0], bb[1], f[0], f[1]);
+    };
+    leg(a + Math.PI, skin2, dim([20, 36, 58]));
+    const spin = (this.x * this.facing) / u;
+    for (const wx of [-1.5, 1.5]) {
+      c.lineWidth = 0.13; c.strokeStyle = dark; c.beginPath(); c.arc(wx, 0, 0.94, 0, TAU); c.stroke();
+      c.lineWidth = 0.022; c.strokeStyle = css(p.rail, 0.8); c.beginPath(); for (let i = 0; i < 14; i++) { const q = spin + (i / 14) * TAU; c.moveTo(wx, 0); c.lineTo(wx + Math.cos(q) * 0.88, Math.sin(q) * 0.88); } c.stroke();
+    }
+    line(0.13, frame, -1.5, 0, bb[0], bb[1], -0.55, -1.35, -1.5, 0); line(0.15, frame, bb[0], bb[1], 1.02, -1.28, -0.55, -1.32); line(0.12, dark, -0.55, -1.32, -0.66, -1.74); line(0.2, dark, -0.95, -1.78, -0.38, -1.76);
+    line(0.13, frame, 1.02, -1.28, 0.96, -1.52); line(0.12, dark, 1.03, -1.25, 1.5, 0); line(0.1, dark, 0.96, -1.5, 0.92, -1.82, 1.2, -1.9);
+    c.fillStyle = dark; c.beginPath(); c.arc(bb[0], bb[1], 0.24, 0, TAU); c.fill();
+    if (p.lamp > 0.3) { const l = c.createLinearGradient(1.2, 0, 7, 0); l.addColorStop(0, `rgb(255 240 190 / ${0.5 * p.lamp})`); l.addColorStop(1, 'rgb(255 240 190 / 0)'); c.fillStyle = l; c.beginPath(); c.moveTo(1.2, -1.7); c.lineTo(7, -0.4); c.lineTo(7, 1.2); c.lineTo(1.2, -1.55); c.fill(); c.fillStyle = '#ff4d3d'; c.beginPath(); c.arc(-1, -1.55, 0.11, 0, TAU); c.fill(); }
+    leg(a, skin, shorts);
+    const sh = [0.18, -3.42], hand = [1.14, -1.98], e2 = joint(sh[0], sh[1], hand[0], hand[1], 0.88, 0.86, 1);
+    // Body, bag and head
+    c.fillStyle = dim([224, 60, 38]); c.beginPath(); c.moveTo(-0.9, -2.0); c.quadraticCurveTo(-0.85, -3.1, -0.12, -3.68); c.quadraticCurveTo(0.35, -3.72, 0.4, -3.3); c.quadraticCurveTo(0.1, -2.5, -0.28, -1.92); c.closePath(); c.fill();
+    c.fillStyle = dim([22, 44, 60]); c.beginPath(); c.moveTo(-1.02, -2.4); c.quadraticCurveTo(-1.42, -3.2, -0.72, -3.72); c.quadraticCurveTo(-0.3, -3.78, -0.28, -3.4); c.quadraticCurveTo(-0.55, -2.9, -0.7, -2.35); c.closePath(); c.fill();
+    line(0.26, skin, 0.18, -3.6, 0.36, -3.95);
+    c.fillStyle = skin; c.beginPath(); c.ellipse(0.55, -4.2, 0.36, 0.42, 0.1, 0, TAU); c.fill();
+    c.fillStyle = dim([250, 248, 240], 0.2); c.beginPath(); c.moveTo(0.06, -4.2); c.quadraticCurveTo(0.02, -4.9, 0.62, -4.84); c.quadraticCurveTo(1.02, -4.74, 1.02, -4.36); c.quadraticCurveTo(0.6, -4.5, 0.06, -4.2); c.fill();
+    line(0.045, dark, 0.4, -4.36, 0.44, -3.86); line(0.05, frame, 0.24, -4.62, 0.82, -4.68);
+    line(0.3, dim([224, 60, 38]), sh[0], sh[1], sh[0] + (e2[0] - sh[0]) * 0.6, sh[1] + (e2[1] - sh[1]) * 0.6); line(0.21, skin, sh[0] + (e2[0] - sh[0]) * 0.6, sh[1] + (e2[1] - sh[1]) * 0.6, e2[0], e2[1], hand[0], hand[1]);
+    c.restore();
+  }
+}

@@ -23,11 +23,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 .tiltshift::before { top: 0; mask: linear-gradient(#000 20%, transparent); }
 .tiltshift::after { bottom: 0; mask: linear-gradient(transparent, #000 90%); }
 
-.brand { position: absolute; left: 26px; top: 20px; pointer-events: none; }
-.brand h1 { font-size: clamp(30px, 4.3vw, 58px); font-weight: 760; letter-spacing: -0.035em; line-height: 1; transform-origin: left top; transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.brand p { margin-top: 8px; max-width: 25ch; font-size: 16px; line-height: 1.35; transition: opacity 0.4s; }
-.brand.small h1 { transform: scale(0.48); }
-.brand.small p { opacity: 0; }
+.brand { position: absolute; left: 24px; top: 20px; z-index: 1; }
+.brand button { display: block; padding: 2px; }
+.brand svg { display: block; width: 176px; height: auto; }
 
 .search { position: absolute; top: var(--gap); left: 50%; width: min(420px, calc(100vw - 2 * var(--gap))); transform: translateX(-50%); z-index: 5; }
 .field { position: relative; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 12px 0 15px; }
@@ -120,7 +118,7 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 [data-time='night'] .primary { color: #18233c; }
 
 @keyframes up { from { opacity: 0; translate: 0 10px; } }
-@media (max-width: 1000px) { .brand { top: 82px; left: var(--gap); } .brand.small { opacity: 0; } }
+@media (max-width: 860px) { .brand { top: 72px; left: 12px; } .brand svg { width: 128px; } }
 @media (max-width: 720px) {
   :root { --gap: 12px; }
   .card { top: auto; bottom: 78px; left: 12px; right: 12px; width: auto; max-height: 45vh; overflow: auto; }

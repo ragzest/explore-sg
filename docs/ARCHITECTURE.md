@@ -18,6 +18,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
 | Interface | `src/App.tsx`, `src/ui/` |
+| Title screen and logo | `src/landing/`, see [BRAND.md](BRAND.md) |
 
 ## Decisions
 
