@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Landmark } from '../data/schema';
 import { U } from './materials';
 import { loft, localRing, M, mesh, oriented, v } from './landmark-kit';
-import { merlion } from './merlion';
+import { kiosks, merlion } from './merlion';
 import { artscience, jewel } from './icons';
 import { cloudforest, esplanade, flowerdome, stadium } from './domes';
 import { flyer } from './flyer';
@@ -17,7 +17,7 @@ import { shoppes } from './shoppes';
  */
 /** Eased by the engine so landmarks light up after dark. */
 export function lightLandmarks(night: number) {
-  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34; M.petal.emissiveIntensity = night * 0.16; M.skylight.emissiveIntensity = night * 0.8; M.path.emissiveIntensity = night * 0.5; M.veil.emissiveIntensity = M.vault.emissiveIntensity = night * 0.6; M.dusk.emissiveIntensity = night * 0.8; M.pillow.emissiveIntensity = night * 0.55;
+  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34; M.petal.emissiveIntensity = night * 0.16; M.skylight.emissiveIntensity = night * 0.8; M.path.emissiveIntensity = night * 0.5; M.silver.emissiveIntensity = night * 0.2; M.silver.opacity = 0.86 - night * 0.3; M.veil.emissiveIntensity = M.vault.emissiveIntensity = night * 0.6; M.dusk.emissiveIntensity = night * 0.8; M.pillow.emissiveIntensity = night * 0.55;
 }
 
 const BUILD: Record<string, (l: Landmark, g: THREE.Group, rise: (x: number, y: number) => number) => ((t: number) => void) | void> = {
@@ -30,7 +30,7 @@ const BUILD: Record<string, (l: Landmark, g: THREE.Group, rise: (x: number, y: n
   stadium,
   esplanade,
   supertrees,
-  merlion: (_, g) => merlion(g),
+  merlion: (l, g) => { kiosks(l, g); return merlion(g); },
   barrage(l, g) {
     const r = oriented(localRing(l, 0));
     g.add(mesh(loft(r, [[0, 1], [9, 0.99]], true), M.stone), mesh(loft(r, [[9, 0.97], [10.5, 0.93], [12, 0.6]]), M.green));
