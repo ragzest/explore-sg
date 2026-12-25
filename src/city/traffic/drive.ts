@@ -16,7 +16,7 @@ export function readLanes(s: Sections): LaneSet[] {
 
 export interface Kind { name: string; length: number; /** Share of traffic. */ share: number; /** Top speed, m/s. */ top: number; /** Highest road class it uses, 6 being service roads. */ least: number }
 /** Something to brake for: the rider, or another vehicle. */
-export interface Thing { x: number; y: number; heading: number; speed: number; length: number }
+export interface Thing { x: number; y: number; heading: number; speed: number; length: number; /** Somebody on foot: brake for them whichever way they face. */ afoot?: boolean }
 interface Leg { e: Edge; way: number; lane: number; from: number }
 export interface Vehicle extends Thing {
   kind: number; tone: number; pitch: number; z: number; braking: boolean; age: number;
@@ -217,10 +217,11 @@ export class Traffic {
     const see = (o: Thing) => {
       const dx = o.x - v.x, dy = o.y - v.y, f = dx * s + dy * c;
       if (f < 0.5 || f > 60) return;
+      if (o.afoot && f > 30) return;
       const side = Math.abs(dx * c - dy * s), same = Math.sin(o.heading) * s + Math.cos(o.heading) * c;
-      if (side > 1.4 + 0.012 * f || same < (f < 14 ? -0.2 : 0.4)) return;
+      if (side > 1.4 + 0.012 * f || !o.afoot && same < (f < 14 ? -0.2 : 0.4)) return;
       const gap = f - (v.length + o.length) / 2;
-      if (gap < v.gap) { v.gap = Math.max(0.1, gap); v.lead = Math.max(0, o.speed * same); }
+      if (gap < v.gap) { v.gap = Math.max(0.1, gap); v.lead = o.afoot ? 0 : Math.max(0, o.speed * same); }
     };
     for (const o of this.all) if (o !== v) see(o);
     others.forEach(see);
