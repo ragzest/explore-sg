@@ -64,6 +64,24 @@ export function engineSound(a: AudioContext, out: AudioNode, o = { pitch: 1, hor
   };
 }
 
+const bell = (a: AudioContext, out: AudioNode) => { for (const d of [0, 0.13]) for (const k of [1, 2.76]) tone(a, out, 'sine', 2350 * k, a.currentTime + d, 0.9, 0.09 / k, true); };
+
+/** The thin whine of a hub motor, small hard wheels and wind. */
+export function scooterSound(a: AudioContext, out: AudioNode): Sound {
+  const wind = hiss(a, out, 'bandpass', 500, 0.6), wheels = hiss(a, out, 'lowpass', 420), nature = outdoors(a, out), o = a.createOscillator(), g = a.createGain();
+  o.type = 'triangle'; g.gain.value = 0; o.connect(g).connect(out); o.start();
+  return {
+    update(m) {
+      const v = Math.abs(m.speed);
+      wind.set(Math.min(0.12, v * v * 0.0013), 350 + v * 45); wheels.set(Math.min(0.07, v * 0.009), 260 + v * 30);
+      o.frequency.setTargetAtTime(110 + v * 62, a.currentTime, 0.08); g.gain.setTargetAtTime(Math.min(1, v / 1.5) * (0.006 + 0.016 * m.throttle), a.currentTime, 0.1);
+      nature(m);
+    },
+    horn() { bell(a, out); },
+    stop() { o.stop(); wind.stop(); wheels.stop(); },
+  };
+}
+
 /** Tyres on tarmac, the freewheel, and wind in the ears. */
 export function cycleSound(a: AudioContext, out: AudioNode): Sound {
   const wind = hiss(a, out, 'bandpass', 500, 0.6), tyres = hiss(a, out, 'highpass', 2200), nature = outdoors(a, out);
@@ -78,7 +96,7 @@ export function cycleSound(a: AudioContext, out: AudioNode): Sound {
       if (n !== ticks && !m.throttle && v > 0.8) tone(a, out, 'square', 2600, a.currentTime, 0.012, 0.012);
       ticks = n;
     },
-    horn() { for (const [d, f] of [[0, 2350], [0.13, 2350]]) for (const k of [1, 2.76]) tone(a, out, 'sine', f * k, a.currentTime + d, 0.9, 0.09 / k, true); },
+    horn() { bell(a, out); },
     stop() { wind.stop(); tyres.stop(); },
   };
 }
