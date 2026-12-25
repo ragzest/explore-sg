@@ -6,9 +6,9 @@ import type { Open, Spot } from '../types';
 
 /**
  * Building sites. A frame is a stack of floors on columns around a dark core: finished walls at the bottom, open floors
- * above, safety nets round the top. Cores are one mesh for the whole island, so towers show on the skyline.
+ * above, safety nets round the top. The cores are always there, so unfinished towers show on the skyline.
  */
-const FRAME = 0, HOARDING = 1, CRANE = 2, FLOOR = 3.3, UNIT = 0.025, INSET = 0.9, FENCE = 2.7;
+const FRAME = 0, HOARDING = 1, CRANE = 2, FLOOR = 3.3, UNIT = 0.025, INSET = 1.7, FENCE = 2.7, PIECE = 6000;
 type P2 = [number, number];
 type P3 = [number, number, number];
 
@@ -169,38 +169,38 @@ function frame(b: Builder, ring: P2[], done: number, all: number, tone: number, 
   }
 }
 
-/** Moves every edge inwards, so the core stays behind the floors. */
-function shrink(ring: P2[], by: number): P2[] {
-  const n = ring.length;
-  return ring.map((p, i) => {
-    const a = ring[(i + n - 1) % n], c = ring[(i + 1) % n], u = Math.hypot(p[0] - a[0], p[1] - a[1]) || 1, v = Math.hypot(c[0] - p[0], c[1] - p[1]) || 1;
-    const m = [-(p[1] - a[1]) / u - (c[1] - p[1]) / v, (p[0] - a[0]) / u + (c[0] - p[0]) / v], l = Math.hypot(m[0], m[1]) || 1, k = Math.min(by * 2, by / Math.max(0.5, l / 2));
-    return [p[0] + (m[0] / l) * k, p[1] + (m[1] / l) * k];
-  });
-}
-
 const open: Open = async (city) => {
   const [s] = await Promise.all([city.load('frames.bin'), document.fonts?.load('700 17px "Bricolage Grotesque Variable"').catch(() => [])]);
   const material = built(paint()), hull = built(storeys());
-  const start = [0];
-  for (const n of s.f_n) start.push(start[start.length - 1] + n);
-  const ringOf = (i: number, x: number, y: number): P2[] => Array.from({ length: s.f_n[i] }, (_, k) => [x + s.f_xy[(start[i] + k) * 2] * UNIT, y + s.f_xy[(start[i] + k) * 2 + 1] * UNIT]);
+  const starts = (n: ArrayLike<number>) => { const o = [0]; for (let i = 0; i < n.length; i++) o.push(o[i] + n[i]); return o; };
+  const fAt = starts(s.f_n), cAt = starts(s.c_n);
+  const ring = (xy: Sections[string], from: number, to: number, x: number, y: number): P2[] => Array.from({ length: to - from }, (_, k) => [x + xy[(from + k) * 2] * UNIT, y + xy[(from + k) * 2 + 1] * UNIT]);
+  const ringOf = (i: number, x: number, y: number) => ring(s.f_xy, fAt[i], fAt[i + 1], x, y);
 
-  const root = new THREE.Group(), cores = new Builder(0, 0);
+  // Cores in pieces of 6 km, so the ones behind the camera are skipped
+  const root = new THREE.Group(), pieces = new Map<string, { b: Builder; x: number; y: number }>();
   for (let i = 0; i < s.f_n.length; i++) {
-    const x = s.f_at[i * 2] / 10, y = s.f_at[i * 2 + 1] / 10, top = s.f_done[i] * FLOOR - 0.4, ring = shrink(ringOf(i, x, y), INSET);
-    cores.at(x, y).paint('#ffffff');
-    ring.forEach((p, k) => {
-      const q = ring[(k + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (l > 0.3) cores.quad([...p, 0], [...q, 0], [...q, top], [...p, top], [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], [0, 0, l / 6.5, s.f_done[i]]);
+    const x = s.f_at[i * 2] / 10, y = s.f_at[i * 2 + 1] / 10, top = s.f_done[i] * FLOOR - 0.4, core = ring(s.c_xy, cAt[i], cAt[i + 1], x, y);
+    const cx = (Math.floor(x / PIECE) + 0.5) * PIECE, cy = (Math.floor(y / PIECE) + 0.5) * PIECE, key = `${cx},${cy}`;
+    if (!pieces.has(key)) pieces.set(key, { b: new Builder(cx, cy), x: cx, y: cy });
+    const { b } = pieces.get(key)!;
+    b.at(x, y).paint('#ffffff');
+    core.forEach((p, k) => {
+      const q = core[(k + 1) % core.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (l > 0.3) b.quad([...p, 0], [...q, 0], [...q, top], [...p, top], [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], [0, 0, l / 6.5, s.f_done[i]]);
     });
-    const caps = earcut(ring.flat());
-    for (let k = 0; k < caps.length; k += 3) cores.tri([...ring[caps[k]], top], [...ring[caps[k + 1]], top], [...ring[caps[k + 2]], top], [0, 0, 1], [[0.05, 0.95], [0.05, 0.95], [0.05, 0.95]]);
+    const caps = earcut(core.flat());
+    for (let k = 0; k < caps.length; k += 3) b.tri([...core[caps[k]], top], [...core[caps[k + 1]], top], [...core[caps[k + 2]], top], [0, 0, 1], [[0.05, 0.95], [0.05, 0.95], [0.05, 0.95]]);
   }
-  root.add(cores.mesh(hull, false));
+  const far = [...pieces.values()].map(({ b, x, y }) => { const m = b.mesh(hull, false); root.add(m); return { m, x, y }; });
 
   return {
     root,
+    // On a road trip nobody sees further than 8 km, as for the mapped buildings
+    tick() {
+      const { focus, riding } = city;
+      for (const { m, x, y } of far) m.visible = !riding || Math.hypot(Math.max(0, Math.abs(x - focus.x) - PIECE / 2), Math.max(0, Math.abs(y - focus.y) - PIECE / 2)) < 8000;
+    },
     rings: [280, 1000, 3000],
     block(spots: Spot[], tile: Sections, lod: number) {
       const b = new Builder(spots[0].x, spots[0].y);
