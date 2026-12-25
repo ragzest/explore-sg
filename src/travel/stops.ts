@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { guests, host, type Guest } from '../city/people/guests';
 import { compareServices, type BusNetwork, type BusStop } from '../data/bus';
 import { busNetwork } from './busroute';
 import type { Context } from './types';
 
 const REACH = 480, MOST = 70, PEOPLE = 5, SIGNS = 8;
+/** Within this many metres the people part draws those who wait. Farther away they are simple figures. */
+const CLOSE = 130;
 const SHIRTS = ['#d9574a', '#3f78b5', '#f0efe9', '#2f3d4a', '#e7b13c', '#6c9a5b', '#a56aa0', '#8fb8cf'].map((c) => new THREE.Color(c));
 
 function tint(g: THREE.BufferGeometry, colour: string) {
@@ -56,6 +59,8 @@ export class BusStops {
   private shown: { stop: BusStop; m: THREE.Matrix4 }[] = [];
   private last = { x: Infinity, y: 0, lift: 0 };
   private boarding = -1; private t = 0;
+  /** Those who wait near by, and whether the people part draws them. */
+  private guests: Guest[] = []; private waiting: (Guest | null)[] = []; private real = false;
 
   constructor(private ctx: Context) {
     const paint = new THREE.MeshLambertMaterial({ vertexColors: true }), { shirt, rest } = person(), n = MOST * PEOPLE;
@@ -86,13 +91,15 @@ export class BusStops {
     const lift = this.ctx.ground(x, y);
     const near = this.shown.findIndex((s) => s.stop.code === at);
     if (near >= 0 && near !== this.boarding) { this.boarding = near; this.t = 0; }
-    if (this.boarding >= 0) { this.t += dt; this.crowd(this.boarding); this.rest.instanceMatrix.needsUpdate = this.shirts.instanceMatrix.needsUpdate = true; }
-    if (Math.hypot(x - this.last.x, y - this.last.y) < 40 && Math.abs(lift - this.last.lift) < 20) return;
-    this.last = { x, y, lift };
+    if (this.boarding >= 0) { this.t += dt; this.crowd(this.boarding); this.list(); this.rest.instanceMatrix.needsUpdate = this.shirts.instanceMatrix.needsUpdate = true; }
+    // The land rises when a trip begins, so the stops are placed again if the ground under the last place has moved
+    if (host.ready === this.real && Math.hypot(x - this.last.x, y - this.last.y) < 40 && Math.abs(this.ctx.ground(this.last.x, this.last.y) - this.last.lift) < 0.05) return;
+    this.last = { x, y, lift }; this.real = host.ready; this.waiting.length = 0;
     const code = this.shown[this.boarding]?.stop.code;
     this.shown = this.net.stops.map((stop) => ({ stop, d: Math.hypot(stop.x - x, stop.y - y) })).filter((s) => s.d < REACH).sort((a, b) => a.d - b.d).slice(0, MOST).map(({ stop }) => ({ stop, m: this.stand(stop) }));
     this.boarding = this.shown.findIndex((s) => s.stop.code === code);
     this.shown.forEach((s, i) => { this.shelters.setMatrixAt(i, s.m); this.crowd(i); });
+    this.list();
     this.shelters.count = this.shown.length; this.rest.count = this.shirts.count = this.shown.length * PEOPLE;
     for (const m of [this.shelters, this.rest, this.shirts]) m.instanceMatrix.needsUpdate = true;
     this.signs.forEach((o, i) => {
@@ -111,17 +118,28 @@ export class BusStops {
     for (const [id, t] of this.boards) if (!keep.has(id) && this.boards.size > 40) { t.dispose(); this.boards.delete(id); }
   }
 
+  private list() {
+    this.guests.length = 0;
+    for (const g of this.waiting) if (g) this.guests.push(g);
+    guests.set('bus stops', this.guests);
+  }
   /** People wait under the roof, then walk to the front door when a bus opens it. */
   private crowd(i: number) {
-    const { stop, m } = this.shown[i], here = i === this.boarding, local = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    const { stop, m } = this.shown[i], real = this.real && Math.hypot(stop.x - this.last.x, stop.y - this.last.y) < CLOSE, here = i === this.boarding, local = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (let k = 0; k < PEOPLE; k++) {
       const r = hash(stop.id * 7 + k), r2 = hash(stop.id * 13 + k * 3);
-      let x = -0.55 + r2 * 0.7, z = -3 + k * 1.35 + r * 0.7, turn = Math.PI / 2 + (r - 0.5) * 1.6, size = r2 < 0.62 ? 0.94 + r * 0.14 : 0;
+      let x = -0.55 + r2 * 0.7, z = -3 + k * 1.35 + r * 0.7, turn = Math.PI / 2 + (r - 0.5) * 1.6, size = r2 < 0.62 ? 0.94 + r * 0.14 : 0, speed = 0;
       if (here) {
         const go = Math.max(0, this.t - 1.2 - k * 0.7) * 1.3, dx = -1.9 - x, dz = 0.35 - z, d = Math.hypot(dx, dz), f = Math.min(1, go / d);
         x += dx * f; z += dz * f;
-        if (go) turn = Math.atan2(-dx, -dz);
+        if (go) { turn = Math.atan2(-dx, -dz); speed = 1.3; }
         if (f >= 1) size = 0;
+      }
+      if (real) {
+        const p = new THREE.Vector3(x, 0.12, z).applyMatrix4(m), n = i * PEOPLE + k;
+        if (size) Object.assign((this.waiting[n] ??= { id: hash(stop.id * 17 + k), x: 0, y: 0, up: 0, heading: 0, speed: 0 }), { x: p.x, y: -p.z, up: p.y, heading: stop.bay.heading - Math.PI - turn, speed });
+        else this.waiting[n] = null;
+        size = 0;
       }
       local.compose(new THREE.Vector3(x, 0.12, z), q.setFromAxisAngle(up, turn), new THREE.Vector3(size, size, size)).premultiply(m);
       this.rest.setMatrixAt(i * PEOPLE + k, local); this.shirts.setMatrixAt(i * PEOPLE + k, local);
