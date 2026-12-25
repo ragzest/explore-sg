@@ -157,6 +157,31 @@ export class NetworkCourse implements Course {
     }
     this.near = [...seen];
   }
+  private leads = new Map<string, boolean>();
+  private known = 0;
+  /** False when this way soon ends for good: a driveway, a car park, a path cut off by a wall. Nobody is steered into one. */
+  private goes(e: Edge, way: number) {
+    if (this.known !== this.net.edges.size) { this.known = this.net.edges.size; this.leads.clear(); }
+    const key = `${e.id}${way > 0 ? '+' : '-'}`;
+    let ok = this.leads.get(key);
+    if (ok === undefined) {
+      const seen = new Set([e]), queue: [number, number][] = [[way > 0 ? e.b : e.a, e.d[e.d.length - 1]]];
+      ok = queue[0][1] > 200;
+      while (queue.length && !ok) {
+        const [n, d] = queue.shift()!;
+        for (const o of this.net.at.get(n) ?? []) {
+          const w = o.a === n ? 1 : -1;
+          if (seen.has(o) || !(o.flags & this.bit) || (this.opts.oneWay && !(o.flags & (w > 0 ? F.FWD : F.BACK)))) continue;
+          seen.add(o);
+          const far = d + o.d[o.d.length - 1];
+          if (far > 200) { ok = true; break; }
+          queue.push([w > 0 ? o.b : o.a, far]);
+        }
+      }
+      this.leads.set(key, ok);
+    }
+    return ok;
+  }
   track(at: Pose, level?: number) {
     const hx = Math.sin(at.heading), hy = Math.cos(at.heading);
     const pick = (edges: Iterable<Edge>) => {
@@ -207,7 +232,7 @@ export class NetworkCourse implements Course {
       const n = nearest(e, to.x, to.y), room = this.room(e, body), s = n.dist - room;
       if (s <= 0) {
         // Of the roads underneath, take the one that points where the craft points
-        const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0);
+        const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0) + (e.d[e.d.length - 1] < 10 && !this.goes(e, Math.sign(n.dx * hx + n.dy * hy) || 1) ? 1.5 : 0);
         if (k < score) { score = k; inside = n; }
       } else if (s < over) { over = s; out = n; }
     }
@@ -229,8 +254,17 @@ export class NetworkCourse implements Course {
 
   /** Follows the road ahead, through junctions, taking the branch the user leans towards. */
   guide(at: Pose, speed: number, steer: number, body: Body): Guide | null {
-    const g = this.follow(at, speed, steer, body);
+    let g = this.follow(at, speed, steer, body);
+    // Going slowly round a sharp corner: aim closer, along the road, when the straight line to the aim cuts across it
+    if (g && Math.abs(speed) < 3) for (let look = 2; look > 0.3 && !this.clear(at, g!, body); look /= 2) g = this.follow(at, speed, steer, body, look);
     return g && !steer ? this.dodge(at, speed, g, body) : g;
+  }
+  private clear(at: Pose, to: { x: number; y: number }, body: Body) {
+    for (const t of [0.3, 0.6]) {
+      const x = at.x + (to.x - at.x) * t, y = at.y + (to.y - at.y) * t;
+      if (!this.near.some((e) => nearest(e, x, y).dist <= this.room(e, body) + 0.02)) return false;
+    }
+    return true;
   }
   /** Steers round what stands in the lane if there is room beside it, and stops in time if there is not. */
   private dodge(at: Pose, speed: number, g: Guide, body: Body): Guide {
@@ -251,11 +285,11 @@ export class NetworkCourse implements Course {
     if (room === Infinity) return { ...g, x: g.x + nx * best, y: g.y + ny * best, maxSpeed: best ? Math.min(g.maxSpeed, Math.max(5, speed * 0.9)) : g.maxSpeed };
     return { x: g.x + nx * best, y: g.y + ny * best, maxSpeed: Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.4 * Math.max(0, room - 1.5))) };
   }
-  private follow(at: Pose, speed: number, steer: number, body: Body): Guide | null {
+  private follow(at: Pose, speed: number, steer: number, body: Body, close?: number): Guide | null {
     if (!this.now) return null;
     const n = nearest(this.now, at.x, at.y), hx = Math.sin(at.heading), hy = Math.cos(at.heading);
     let e = this.now, way = n.dx * hx + n.dy * hy >= 0 ? 1 : -1, s = n.at;
-    const look = Math.max(body.wheelbase * 1.6, 3) + Math.abs(speed) * 0.55, far = 12 + (speed * speed) / (body.brake * 0.9);
+    const look = close ?? Math.max(body.wheelbase * 1.6, 3) + Math.abs(speed) * 0.55, far = 12 + (speed * speed) / (body.brake * 0.9);
     // Path speeds are advice, not limits, so a bicycle may keep its pace there
     const cap = (o: Edge) => (o.cls > 5 && this.bit === F.BIKE ? 99 : (o.limit / 3.6) * 1.05);
     let left = look, aim: Guide | null = null, gone = 0, max = Math.min(body.maxSpeed, cap(e));
@@ -272,13 +306,13 @@ export class NetworkCourse implements Course {
       if (!aim && left <= 0.01) { const o = this.lane(e); aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
       if (go >= room - 1e-3) {
         const end = way > 0 ? e.b : e.a;
-        let next: Edge | null = null, nw = 1, score = 1.9;
+        let next: Edge | null = null, nw = 1, score = 3.4;
         for (const o of this.net.at.get(end) ?? []) {
           if (o === e || seen.has(o) || !(o.flags & this.bit)) continue;
           const w = o.a === end ? 1 : -1, d = along(o, w > 0 ? 0.01 : o.d[o.d.length - 1] - 0.01), t = wrap(Math.atan2(d.dx * w, d.dy * w) - h);
-          if (this.opts.oneWay && !(o.flags & (w > 0 ? F.FWD : F.BACK))) continue;
+          if (Math.abs(t) > 2.4 || (this.opts.oneWay && !(o.flags & (w > 0 ? F.FWD : F.BACK)))) continue;
           // Prefer straight on along the same street, unless the user leans one way
-          const k = Math.abs(t - steer * 1.2) + (o.name === e.name ? 0 : 0.25) + Math.abs(o.cls - e.cls) * 0.08;
+          const k = Math.abs(t - steer * 1.2) + (o.name === e.name ? 0 : 0.25) + Math.abs(o.cls - e.cls) * 0.08 + (steer || this.goes(o, w) ? 0 : 1);
           if (k < score) { score = k; next = o; nw = w; }
         }
         if (!next) {

@@ -37,7 +37,15 @@ export function step(c: Craft, input: Controls, body: Body, course: Course, dt: 
     c.speed *= 1 - lost * lost * 0.12;
   }
   let facing = heading;
-  if (m.hit > 0 && m.along !== undefined && Math.abs(c.speed) > 0.05) facing += wrap(m.along + (c.speed < 0 && Math.cos(m.along - heading) < 0 ? Math.PI : 0) - heading) * Math.min(1, dt * 3.5);
+  if (m.hit > 0 && m.along !== undefined && Math.abs(c.speed) > 0.05) {
+    let line = m.along + (c.speed < 0 && Math.cos(m.along - heading) < 0 ? Math.PI : 0);
+    // At a sharp corner the way on is not along this kerb: face the road ahead, or the kerb would hold the craft there
+    if (guide && input.throttle && c.speed > 0) {
+      const on = Math.atan2(guide.x - c.x, guide.y - c.y), off = wrap(on - heading), bend = Math.abs(wrap(on - line));
+      if (bend > 0.6 && (!input.steer || input.steer * off > 0)) line = on;
+    }
+    facing += wrap(line - heading) * Math.min(1, dt * 3.5);
+  }
   c.x = m.x; c.y = m.y; c.heading = wrap(facing); c.side = c.speed * turn;
   return m;
 }
