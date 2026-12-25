@@ -30,3 +30,11 @@ export function car() {
   loft(t, [[-1.0, .74, .85, .88], [-.4, .68, .85, 1.42], [1.15, .67, .85, 1.45], [1.75, .74, .85, .9]], GLASS, BODY);
   return shape(t);
 }
+
+/** The same car from more than 150 m: 20 triangles. */
+export function farCar() {
+  const t: number[][] = [];
+  loft(t, [[-2.12, .84, .25, .86], [2.14, .84, .25, .9]], BODY);
+  loft(t, [[-.75, .70, .85, 1.42], [1.45, .70, .85, 1.42]], GLASS, BODY);
+  return shape(t);
+}
