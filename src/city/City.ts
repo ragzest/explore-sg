@@ -3,6 +3,7 @@ import { loadContainer } from '../data/container';
 import type { Index, Sections } from '../data/schema';
 import { U } from '../engine/materials';
 import { TILE, unpack, wanted } from './blocks';
+import type { Context, Pose } from '../travel/types';
 import type { City, Manifest, Open, Part, Spot, Stock } from './types';
 
 /** Every folder here with an index.ts is a part. Nothing else has to be edited to add one. */
@@ -11,7 +12,7 @@ const REACH = [900];
 
 interface Block { object: THREE.Object3D | null; lod: number }
 interface Live { m: Manifest; on: boolean; root: THREE.Group; part?: Part; failed?: boolean; has: Set<string>; tiles: Map<string, Promise<{ s: Sections; blocks: Map<string, Spot[]> }>>; blocks: Map<string, Block>; busy: Set<string>; settled: boolean }
-interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; night(): number; speaker(): City['speaker']; redraw(): void }
+interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void }
 
 /** Fetches what each part says about itself. A part that is broken is left out, and the city goes on without it. */
 export async function manifests(base = '/city/'): Promise<Manifest[]> {
@@ -45,6 +46,7 @@ export class Parts {
       const h = this.h, facing = () => this.facing, url = (p: string) => new URL(`${this.base}${l.m.id}/${p}`, location.href).href, eye = this.eye;
       const city: City = {
         index: h.index, lite: h.lite, eye, url, load: (p) => loadContainer(url(p)), ground: h.ground,
+        roads: h.roads, get focus() { return h.focus(); }, get rider() { return h.rider(); },
         get riding() { return h.riding(); }, get night() { return h.night(); }, get facing() { return facing(); }, get speaker() { return h.speaker(); },
         stand: (o, x, y) => { this.standing.set(o, [x, y]); o.position.set(x, h.ground(x, y), -y); return o; },
       };
