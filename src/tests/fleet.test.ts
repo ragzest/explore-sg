@@ -57,6 +57,18 @@ describe('other boats', () => {
     for (let k = 0; k < 900; k++) { s.update(0.1, me); expect(between(b, b.hull, me, me.hull)).toBeGreaterThan(0); }
     expect(b.speed).toBeLessThan(0.1);
   });
+  it('go round a boat that has stopped, where the water is wide enough', () => {
+    for (const across of [0, Math.PI / 2]) for (const id of ['river', 'southern']) {
+      const s = new Sailing(meta, (x, y) => waters.clear(areaOf(id), x, y)), b = s.boats.find((o) => o.lane.id === id)!, clear = (at: number) => { const [x, y] = b.lane.at(at); return waters.clear(areaOf(id), x, y); };
+      let at = b.s + 80;
+      while (clear(at) < 14) at += 5; // not under a bridge
+      const [x, y] = b.lane.at(at), [nx, ny] = b.lane.at(at + 4), me = { x, y, heading: Math.atan2(nx - x, ny - y) + across, hull: HULLS.bumboat };
+      let least = Infinity, dry = Infinity;
+      for (let k = 0; k < 3000; k++) { s.update(0.1, me); least = Math.min(least, between(b, b.hull, me, me.hull)); dry = Math.min(dry, waters.clear(areaOf(id), b.x, b.y) - b.hull.beam * 0.9); }
+      expect(least, id).toBeGreaterThan(0); expect(dry, id).toBeGreaterThan(0);
+      expect(b.s, id).toBeGreaterThan(at + 40); expect(Math.abs(b.aside), id).toBeLessThan(0.1);
+    }
+  });
   it.each(['river', 'kallang', 'ubin', 'southern', 'hantu', 'raffles'])('never touch a boat on the guided route %s', (id) => {
     const r = meta.routes.find((q) => q.id === id)!, speed = { river: 4, kallang: 5, ubin: 6 }[id] ?? 11, hull = HULLS[r.boat];
     const path = new Path({ id, name: id, note: '', points: r.line.map((v) => v / 2), speed }, boat.body);
