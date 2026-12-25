@@ -38,12 +38,12 @@ const pair = (w: number, h: number, l: number, x: number, y: number, f: number, 
 });
 function wheels(x: number, r: number, width: number, at: number[], arch = true) {
   if (fine) return at.flatMap((f) => [1, -1].flatMap((s) => {
-    const put = (g: THREE.BufferGeometry, k: Look) => look(g.rotateY((s * Math.PI) / 2).translate(s * (x + 0.014), r, -f), k);
+    const put = (g: THREE.BufferGeometry, k: Look) => look(g.rotateY((s * Math.PI) / 2).translate(s * (x + 0.026), r, -f), k);
     const tyre = new THREE.LatheGeometry([[r * 0.66, -0.012], [r * 0.9, 0], [r * 0.985, -0.03], [r, -0.06], [r, -width + 0.03], [r * 0.93, -width]].reverse().map(([a, b]) => new THREE.Vector2(a, b)), 28).rotateX(Math.PI / 2);
     // Ten spokes in five pairs over a dark well
-    const spokes = Array.from({ length: 10 }, (_, i) => put(new THREE.BoxGeometry(r * 0.09, r * 0.58, 0.02).translate(0, r * 0.35, -0.02).rotateZ((Math.floor(i / 2) * 2 * Math.PI) / 5 + (i % 2 ? 0.17 : -0.17)), RIM));
-    return [...[put(tyre, TYRE), put(new THREE.CircleGeometry(r * 0.66, 24).translate(0, 0, -0.07), DARK), put(new THREE.RingGeometry(r * 0.58, r * 0.67, 28).translate(0, 0, -0.012), RIM), put(new THREE.CircleGeometry(r * 0.14, 12).translate(0, 0, -0.005), RIM), ...spokes].map((g) => rolls(g, r, f)),
-      ...(arch ? [put(new THREE.RingGeometry(r * 0.97, r * 1.13, 28, 1, -0.12, Math.PI + 0.24).translate(0, 0, -0.002), DARK)] : [])];
+    const spokes = Array.from({ length: 10 }, (_, i) => put(new THREE.BoxGeometry(r * 0.09, r * 0.58, 0.02).translate(0, r * 0.35, 0.004).rotateZ((Math.floor(i / 2) * 2 * Math.PI) / 5 + (i % 2 ? 0.17 : -0.17)), RIM));
+    return [...[put(tyre, TYRE), put(new THREE.CircleGeometry(r * 0.66, 24).translate(0, 0, -0.006), DARK), put(new THREE.RingGeometry(r * 0.58, r * 0.67, 28).translate(0, 0, 0.001), RIM), put(new THREE.CircleGeometry(r * 0.14, 12).translate(0, 0, 0.016), RIM), ...spokes].map((g) => rolls(g, r, f)),
+      ...(arch ? [put(new THREE.CircleGeometry(r * 1.13, 28, -0.12, Math.PI + 0.24).translate(0, 0, -0.014), DARK)] : [])];
   }));
   return at.flatMap((f) => [1, -1].flatMap((s) => {
     const put = (g: THREE.BufferGeometry, out: number, k: Look) => look(g.rotateY((s * Math.PI) / 2).translate(s * out, r, -f), k);
@@ -169,7 +169,7 @@ const cut = (f: number, low: number, waist: number, top: number, w: number, tw: 
 function trim(w: number, y0: number, y1: number, seams: number[], front: number, back: number, lamp: number) {
   if (!fine) return [];
   const GAP: Look = ['#0b0d0f'];
-  return [...seams.flatMap((f) => pair(0.012, y1 - y0, 0.012, w - 0.004, (y0 + y1) / 2, f, GAP)), ...pair(0.012, 0.012, Math.max(...seams) - Math.min(...seams), w - 0.004, y0, (Math.max(...seams) + Math.min(...seams)) / 2, GAP),
+  return [...seams.flatMap((f) => pair(0.022, y1 - y0, 0.01, w - 0.004, (y0 + y1) / 2, f, GAP)), ...pair(0.012, 0.012, Math.max(...seams) - Math.min(...seams), w - 0.004, y0, (Math.max(...seams) + Math.min(...seams)) / 2, GAP),
     ...seams.slice(1).flatMap((f) => pair(0.03, 0.03, 0.17, w - 0.003, y1 - 0.1, f + 0.16, PAINT)),
     ...[0, 1, 2].map((i) => box(0.86, 0.018, 0.02, 0, lamp - 0.17 + i * 0.045, front - 0.005, RIM)), ...pair(0.16, 0.07, 0.04, w * 0.72, 0.36, front - 0.03, FRONT), box(1.2, 0.03, 0.05, 0, 0.29, front - 0.02, DARK),
     box(0.62, 0.05, 0.03, 0, lamp + 0.33, back + 0.42, REAR), ...pair(0.12, 0.05, 0.05, w * 0.62, 0.27, back + 0.03, RIM)];
