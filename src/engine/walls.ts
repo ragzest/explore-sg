@@ -68,6 +68,20 @@ export const WALLS = /* glsl */ `
     wall = mix(wall, wall * vec3(.42, .43, .38), clamp(wet, 0., .7) * mix(.5, 1., uStreet) * (st == 11 || home ? .4 : 1.) * ink);
     return mix(before, wall, near);
   }
+  /** The foundation of a building on a slope, under its ground floor: blocks of stone below a coping, with stains from the weep holes. deep is in metres below the floor. */
+  vec3 plinth(vec3 wall, float u, float deep, float seed, float px, vec3 T, float ink){
+    vec3 tone = mix(fract(seed * 9.1) < .5 ? vec3(.40, .38, .34) : vec3(.31, .31, .31), wall, .12);
+    float coping = step(deep, .16), far = 1. - smoothstep(.12, .6, px);
+    vec2 slab = vec2(.9, .45), n = vec2(u, deep - .16) / slab; n.x += .5 * mod(floor(n.y), 2.);
+    vec2 e = (.5 - abs(fract(n) - .5)) * slab;
+    float joint = (1. - smoothstep(.008, .008 + px, min(e.x, e.y))) * min(1., .03 / max(px, .001));
+    vec3 stone = tone * (1. + far * ((h21(floor(n) + seed * 97.) - .5) * .20 - joint * .32));
+    if (px < .16) stone *= mix(1., skin(uGranite, vec2(u, -deep), 1.4, 1., T, 1. - smoothstep(.006, .03, px)), 1. - smoothstep(.03, .16, px));
+    float hole = abs(fract(u / 2.7) - .5) * 2.7, run = max(deep - .8, 0.);
+    stone *= 1. - far * (.5 * step(length(vec2(hole, deep - .8)), .05) + .35 * step(.8, deep) * exp(-run * 1.3) * smoothstep(.10 + .1 * run, 0., hole));
+    stone *= 1. - .35 * smoothstep(.45, .16, deep) * (1. - coping);
+    return mix(wall, mix(stone, vec3(.56, .54, .50), coping), ink);
+  }
   /** Window grilles: nearly every older home in Singapore has them. */
   float grille(vec2 p, vec4 box, float seed, float px){
     float a = abs(fract((p.x - box.x) / .13) - .5) * .13, b = seed < .5 ? abs(fract((p.y - box.y) / .42) - .5) * .42 : 1.;
