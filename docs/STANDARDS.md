@@ -108,6 +108,7 @@ Nothing passes through anything, and nothing stands where it cannot. One list se
 
 - **Who gives way.** Red lights and zebra crossings first, then whoever is behind. Two movers must never touch: slow down early instead of stopping dead. When a mover is stuck for 10 seconds, it may fade out where the camera does not look. It never jumps.
 - **Ground.** Everything rests on the ground or on a deck at its own level. Something wide on a slope sinks its lowest corner in, it does not float.
+- **Measuring movers.** `node tools/ride-audit.mjs --list` runs traffic and people in eight neighbourhoods without drawing, counts who leaves the road, enters a building or overlaps, and names the worst spots. It takes half a minute and runs on every pull request. When you fix something, lower its limit there.
 - Checks between movers look only at neighbours within about 60 m of each other and only near the camera, and cost less than 1 ms a frame in total.
 
 ## Assets
