@@ -286,7 +286,8 @@ const FRAG = /* glsl */ `
           } else if (kind == CORRIDOR) {
             float f = mod(id.x, 2.) * w + q.x, d = h21(vec2(floor(id.x * .5), id.y) + seed * 50.);
             view = mix(vBase, vec3(.9), .3) * .85;
-            if (f > .5 && f < 1.45 && q.y < 2.1) { view = mix(vec3(.30, .19, .12), .25 + .3 * cos(6.283 * (d + vec3(0., .33, .67))), step(.6, d)); view = mix(view, vec3(.55), .55 * step(.6, fract(f * 9.)) * fine); }
+            if (hdb) view = landing(vec2(f, q.y), 2. * w, d, mix(wall, vec3(.92, .91, .87), .6) * .86, px);
+            else if (f > .5 && f < 1.45 && q.y < 2.1) { view = mix(vec3(.30, .19, .12), .25 + .3 * cos(6.283 * (d + vec3(0., .33, .67))), step(.6, d)); view = mix(view, vec3(.55), .55 * step(.6, fract(f * 9.)) * fine); }
             else if (f > 2. && f < 2. * w - .5 && q.y > .95 && q.y < 2.15) { view = mix(vec3(.12, .14, .15), vec3(.5, .55, .57), .5 * step(.5, fract(q.y * 8.))); gGlow += vec3(1., .75, .45) * uNight * step(.6, d) * .5; }
           } else if (kind == BALCONY) {
             view = hdb ? mix(wall * .8, vec3(.12, .14, .15), step(box.x + .5, q.x) * step(q.x, box.z - .5) * step(q.y, 2.3)) : pane(q.xy, box, r, .12, T);
