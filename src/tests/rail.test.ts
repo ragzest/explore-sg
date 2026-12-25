@@ -28,6 +28,16 @@ describe('rail', () => {
       expect(near).toBeGreaterThan(300);
     }
   });
+  it('colours the map line by where it runs', () => {
+    const s = parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL('../../public/data/rail.bin', import.meta.url)))).buffer as ArrayBuffer);
+    const near = (x: number, y: number) => {
+      let best = Infinity, up = -1, c = 0;
+      s.r_n.forEach((n, i) => { for (let k = 0; k < n; k++, c++) { const d = Math.hypot(s.r_xy[c * 2] - x, s.r_xy[c * 2 + 1] - y); if (s.r_line[i] < 9 && d < best) { best = d; up = s.r_up[i]; } } });
+      return up;
+    };
+    for (const [x, y] of [[1737, -6927], [1540, -3040], [3150, -8620]]) expect(near(x, y)).toBe(0); // Dhoby Ghaut, Braddell, Raffles Place
+    for (const [x, y] of [[1803, 1122], [5519, -4808], [187, 7686]]) expect(near(x, y)).toBe(1); // Ang Mo Kio, Aljunied, Yishun
+  });
   it('keeps trains on grades that trains can climb', () => {
     const s = bin('routes.bin');
     let from = 0;

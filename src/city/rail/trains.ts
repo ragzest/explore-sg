@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Sections } from '../../data/schema';
+import type { LiveTrain } from '../live';
 
 /** A kind of train: how it moves and what it looks like. Sizes in metres, speeds in metres a second. */
 interface Stock { cars: number; long: number; wide: number; high: number; floor: number; top: number; pull: number; wait: number; row: number }
@@ -107,6 +108,8 @@ interface Run { from: number; n: number; d: Float32Array; line: number; stock: S
 export class Trains {
   readonly root = new THREE.Group();
   private runs: Run[] = [];
+  private time = 0;
+  private heard: LiveTrain[] = [];
   private xy: Float32Array; private lift: Float32Array;
   private meshes: THREE.InstancedMesh[];
   private material = new THREE.MeshLambertMaterial({ emissive: '#ffffff' });
@@ -149,11 +152,30 @@ export class Trains {
     return true;
   }
 
+  /** Seconds since train `k` of a service set out. */
+  private clock(r: Run, k: number) { return (this.time + r.first + k * r.gap + 600) % r.plan.total; }
+
+  /** Every train on the network, those in tunnels too, for parts that want to be heard and not seen. */
+  list = (): readonly LiveTrain[] => {
+    let i = 0;
+    for (const r of this.runs) for (let k = 0; k < r.trains; k++) {
+      const t = this.clock(r, k), s = r.plan.where(t), { d, n, from } = r, o = (this.heard[i++] ??= { x: 0, y: 0, up: 0, speed: 0, underground: false });
+      let lo = 1, hi = n - 1;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (d[m] < s) lo = m + 1; else hi = m; }
+      const q = from + lo, f = (s - d[lo - 1]) / (d[lo] - d[lo - 1] || 1), { xy, lift } = this;
+      o.x = xy[q * 2 - 2] + (xy[q * 2] - xy[q * 2 - 2]) * f; o.y = xy[q * 2 - 1] + (xy[q * 2 + 1] - xy[q * 2 - 1]) * f;
+      o.up = lift[q - 1] + (lift[q] - lift[q - 1]) * f; o.underground = o.up < -4.6;
+      o.speed = (r.plan.where(Math.min(r.plan.total, t + 0.5)) - r.plan.where(Math.max(0, t - 0.5)));
+    }
+    return this.heard;
+  };
+
   update(time: number, night: number, eye: THREE.Vector3, reach: number, stretch: number, ground: (x: number, y: number) => number) {
+    this.time = time;
     this.material.emissiveIntensity = 0.03 + 0.95 * night;
     const used = STOCK.map(() => 0), { m, a, b } = this, tall = Math.min(1.6, stretch);
     for (const r of this.runs) for (let k = 0; k < r.trains; k++) {
-      const now = (time + r.first + k * r.gap + 600) % r.plan.total, head = r.plan.where(now), { stock } = r, kind = stock.row < 2 ? k % 2 : stock.row, mesh = this.meshes[kind];
+      const head = r.plan.where(this.clock(r, k)), { stock } = r, kind = stock.row < 2 ? k % 2 : stock.row, mesh = this.meshes[kind];
       if (!this.at(r, head, a, ground, stretch) && !this.at(r, head + 70, a, ground, stretch) && !this.at(r, head - 70, a, ground, stretch)) continue;
       if ((a.x - eye.x) ** 2 + (a.z - eye.z) ** 2 > reach * reach) continue;
       for (let c = 0; c < stock.cars; c++) {

@@ -158,7 +158,7 @@ export class Engine {
   async start() {
     const parts = await manifests(this.opts.city);
     const [o, land, decks] = await Promise.all([
-      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]), cuts: parts.flatMap((m) => m.replaces ?? []) }),
+      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), rail: this.url('rail.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]), cuts: parts.flatMap((m) => m.replaces ?? []) }),
       loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
       loadContainer(this.url('decks.bin')).then((s) => new Decks(s)),
     ]);
@@ -725,7 +725,13 @@ export class Engine {
     U.uStreet.value = (this.mode === 'real' || trip ? 1 : 1 - THREE.MathUtils.smoothstep(dist, 500, 1500)) * (1 - U.uData.value);
     // Lines read as an overlay from afar, and tuck behind buildings up close
     // The coloured line is a map sign. At street level only the viaducts are there to see
-    if (this.railLine) { (this.railLine.material as THREE.Material).depthTest = dist < 9000; this.railLine.visible = !this.travel.active; }
+    if (this.railLine) {
+      const m = this.railLine.material as THREE.Material;
+      m.depthTest = dist < 9000;
+      // Up close the real track takes over, and a line over a tunnel would look painted on the ground
+      m.opacity = this.city?.takes('viaducts') ? THREE.MathUtils.smoothstep(dist, 900, 1100) : 1;
+      this.railLine.visible = !this.travel.active && m.opacity > 0;
+    }
     this.look(dt);
     // Hard tropical light on the street, softer light on the map
     const street = U.uStreet.value * (1 - this.sky.night);

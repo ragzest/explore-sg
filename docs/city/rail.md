@@ -8,7 +8,7 @@ Rebuild with `python pipeline/city/rail.py`, after `decks.py`.
 
 ## A trap in the data
 
-Overture joins OpenStreetMap ways and records which part of the joined line is a bridge (`between`). One North South Line piece is 13 km long, and only its first 56 m are a bridge. Read as a whole, it put a viaduct over Fort Canning Road. `tracks()` cuts every line at those marks first. `pipeline/build.py` still reads them whole for the coloured line of the map.
+Overture joins OpenStreetMap ways and records which part of the joined line is a bridge (`between`). One North South Line piece is 13 km long, and only its first 56 m are a bridge. Read as a whole, it put a viaduct over Fort Canning Road. `tracks()` cuts every line at those marks first, and so does `rail_pieces()` in `build.py`, for the coloured line of the map.
 
 ## What is worked out
 

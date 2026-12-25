@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Landmark } from '../data/schema';
 import { U } from './materials';
-import { dome, loft, localRing, M, mat, mesh, middle, oriented, resample, ribs, strut, v, type Ring } from './landmark-kit';
+import { dome, loft, localRing, M, mat, mesh, middle, oriented, resample, ribs, strut, v } from './landmark-kit';
+import { merlion } from './merlion';
 import { MONUMENTS } from './monuments';
+import { sands } from './sands';
 
 /**
  * Hand-made models for the places everyone looks for. Positions and outlines come from OpenStreetMap;
@@ -11,36 +13,11 @@ import { MONUMENTS } from './monuments';
  */
 /** Eased by the engine so landmarks light up after dark. */
 export function lightLandmarks(night: number) {
-  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6;
+  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34;
 }
 
 const BUILD: Record<string, (l: Landmark, g: THREE.Group) => ((t: number) => void) | void> = {
-  mbs(l, g) {
-    const deck = oriented(localRing(l, 3));
-    for (let i = 0; i < 3; i++) {
-      const ring = oriented(localRing(l, i)), [cx, cz] = middle(ring);
-      const c: Ring = resample(ring, 40);
-      // Two slabs that lean together: wide at the base, joined from about a third of the way up
-      const steps = [[0, 1.26], [20, 1.17], [45, 1.08], [75, 1.0], [130, 0.97], [193, 0.97]];
-      g.add(mesh(loft(c, steps, true), M.white));
-      const floors: number[] = [];
-      for (let y = 6; y < 190; y += 7) {
-        const s = steps.findIndex((q) => q[0] >= y), a = steps[s - 1], b = steps[s], f = (y - a[0]) / (b[0] - a[0]), k = (a[1] + (b[1] - a[1]) * f) * 1.006;
-        for (let j = 0; j < c.length; j++) {
-          const p = c[j], q = c[(j + 1) % c.length];
-          floors.push(cx + (p[0] - cx) * k, y, cz + (p[1] - cz) * k, cx + (q[0] - cx) * k, y, cz + (q[1] - cz) * k);
-        }
-      }
-      const lg = new THREE.BufferGeometry();
-      lg.setAttribute('position', new THREE.Float32BufferAttribute(floors, 3));
-      g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: '#8fb0bb', transparent: true, opacity: 0.75 })));
-    }
-    g.add(mesh(loft(deck, [[193, 0.9], [197, 0.985], [204, 1], [206, 0.99]], true), M.stone));
-    g.add(mesh(loft(deck, [[206, 0.86], [206.6, 0.86]]), M.green));
-    const [a, b] = [middle(localRing(l, 0)), middle(localRing(l, 1))];
-    const pool = new THREE.BoxGeometry(Math.hypot(b[0] - a[0], b[1] - a[1]) * 1.15, 1.2, 9).rotateY(-Math.atan2(b[1] - a[1], b[0] - a[0]));
-    g.add(mesh(pool.translate((a[0] + b[0]) / 2, 207, (a[1] + b[1]) / 2), M.pool));
-  },
+  mbs: sands,
   artscience(_, g) {
     const petals: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 10; i++) {
@@ -114,16 +91,7 @@ const BUILD: Record<string, (l: Landmark, g: THREE.Group) => ((t: number) => voi
     const [a, b] = [middle(localRing(l, 3)), middle(localRing(l, 8))];
     g.add(mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(v(a[0], 22, a[1]), v((a[0] + b[0]) / 2 + 22, 22, (a[1] + b[1]) / 2), v(b[0], 22, b[1])), 30, 1, 5), M.gold));
   },
-  merlion(_, g) {
-    const s = new THREE.Group();
-    const body = new THREE.LatheGeometry([[2.6, 0], [2.9, 1], [2.2, 2.6], [1.7, 4], [1.9, 5.2], [1.3, 6.4]].map(([a, b]) => new THREE.Vector2(a, b)), 14);
-    s.add(mesh(body, M.white), mesh(new THREE.IcosahedronGeometry(2, 1).scale(1, 1.05, 1).translate(0, 6.7, 0), M.white), mesh(new THREE.BoxGeometry(1.5, 1.2, 1.4).translate(1.8, 6.3, 0), M.white));
-    s.add(mesh(new THREE.CylinderGeometry(4.5, 5, 1.4, 20).translate(0, -0.2, 0), M.stone), mesh(new THREE.TorusGeometry(2.3, 0.5, 5, 9).rotateY(Math.PI / 2).translate(-0.1, 6.8, 0), M.white));
-    s.add(mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(v(2.4, 6.2, 0), v(7.5, 7.2, 0), v(9.5, 0, 0)), 14, 0.38, 6), M.pool));
-    s.scale.setScalar(1.9); // Slightly larger than life, or it would vanish beside the towers
-    s.position.y = 1;
-    g.add(s);
-  },
+  merlion: (_, g) => merlion(g),
   barrage(l, g) {
     const r = oriented(localRing(l, 0));
     g.add(mesh(loft(r, [[0, 1], [9, 0.99]], true), M.stone), mesh(loft(r, [[9, 0.97], [10.5, 0.93], [12, 0.6]]), M.green));
