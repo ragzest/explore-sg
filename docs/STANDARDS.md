@@ -46,7 +46,7 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. On 25 December 20
 | Triangles in any street view | 150,000; trees and building detail 500,000 | 6 million |
 | Draw calls in any street view | 30 | 700 |
 | Meshes per block | 3 | |
-| Files on disk | 5 MB, no file over 1 MB | 40 MB |
+| Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
 - Aim for: small street object 50 to 300 triangles near, 12 to 50 far. Station or petrol station 5,000. Hand-made landmark 20,000.

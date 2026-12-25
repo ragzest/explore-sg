@@ -14,8 +14,8 @@ PAD = .15        # seconds of a loop repeated at both ends, so that the player c
 SOURCES = []
 ESTIMATED = ("the sounds themselves, which are made in code and not recorded: bird calls follow published descriptions. Also which birds call where and how often, "
              "traffic volume, which crossings have sound, and when planes pass")
-LOOPS = ("road", "waves", "lapping", "cicadas", "crickets", "hawker", "crowd", "site", "fountain", "vents", "roost")
-PLACES = ("hawker", "site", "fountain", "roost")
+LOOPS = ("road", "waves", "lapping", "cicadas", "crickets", "hawker", "crowd", "site", "fountain", "vents", "roost", "train")
+PLACES = ("hawker", "site", "fountain", "roost", "train")
 
 
 def t_(seconds):
@@ -309,6 +309,13 @@ def roost(rng, s=18):
         x = myna(rng)[:int(rng.uniform(.25, 1.2) * RATE)]
         r.add(rng.uniform(0, s), x * np.hanning(len(x)) ** .3 * rng.uniform(.15, 1) ** 2)
     return r.x
+
+
+def train(rng, s=13):
+    """Steel wheels on a viaduct: a roar, a deep rumble from the concrete, and the hum of the motors."""
+    beat = .8 + .2 * wave(s, 3 * s) * wave(s, 4)
+    hum = sum(a * wave(s, round(f * s), rng.random()) for f, a in ((346, .5), (692, .3), (1038, .12)))
+    return (circle(rng, s, 350, 2400) * .8 + circle(rng, s, 40, 180) * 1.3) * beat + .12 * hum + .15 * circle(rng, s, 2400, 6000)
 
 
 def jet(rng, s=24):
