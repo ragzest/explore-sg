@@ -53,6 +53,8 @@ export class Travel {
     host.scene.add(this.rig);
   }
   get active() { return !!this.mode; }
+  /** True while the pause menu is open. */
+  get halted() { return this.menu; }
   /** Where the craft is now. */
   get pose(): Pose { return this.craft; }
   /** Code of the stop where the craft is waiting. */

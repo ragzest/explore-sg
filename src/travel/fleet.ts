@@ -1,0 +1,155 @@
+import * as THREE from 'three';
+import { U } from '../engine/materials';
+import type { BoatKind, Hull, Pose, WatersMeta } from '../data/waters';
+import { HULLS, Wake, buildBoat } from './modes/boats';
+import { buildShip, shipLamps, vesselMaterial, weld, type ShipKind } from './ships';
+
+/** Boats on each lane, and their speed in m/s. */
+const SERVICE: Record<string, [count: number, speed: number]> = { river: [5, 3.4], kallang: [5, 3.8], ubin: [4, 5], southern: [4, 9], hantu: [3, 9] };
+const PAINT = ['#27466b', '#23272b', '#7a2f2b', '#2f5e4e', '#3a4a58', '#8c5a2e', '#1f5f86'];
+const ALONG = [1, 0.5, 0, -0.5, -1];
+
+/** Space between two hulls, less than 0 when they touch. */
+export function between(a: Pose, ha: Hull, b: Pose, hb: Hull) {
+  const far = Math.hypot(a.x - b.x, a.y - b.y) - ha.length - hb.length;
+  if (far > 5) return far;
+  let least = Infinity;
+  const la = ha.length - ha.beam, lb = hb.length - hb.beam;
+  for (const s of ALONG) for (const t of ALONG)
+    least = Math.min(least, Math.hypot(a.x + Math.sin(a.heading) * la * s - b.x - Math.sin(b.heading) * lb * t, a.y + Math.cos(a.heading) * la * s - b.y - Math.cos(b.heading) * lb * t));
+  return least - ha.beam - hb.beam;
+}
+
+export interface Traveller extends Pose { hull: Hull }
+/** Another boat, sailing round and round its lane. */
+export interface Other extends Traveller { kind: BoatKind; lane: Lane; s: number; speed: number; cruise: number }
+
+/** A closed line that boats sail along. */
+export class Lane {
+  readonly length: number;
+  private d: Float64Array;
+  constructor(readonly id: string, readonly kind: BoatKind, private p: number[]) {
+    const n = p.length / 2;
+    this.d = new Float64Array(n);
+    for (let i = 1; i < n; i++) this.d[i] = this.d[i - 1] + Math.hypot(p[i * 2] - p[i * 2 - 2], p[i * 2 + 1] - p[i * 2 - 1]) / 10;
+    this.length = this.d[n - 1];
+  }
+  at(s: number): [number, number] {
+    const { d, p } = this, t = ((s % this.length) + this.length) % this.length;
+    let lo = 1, hi = d.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (d[mid] < t) lo = mid + 1; else hi = mid; }
+    const k = (t - d[lo - 1]) / (d[lo] - d[lo - 1] || 1), i = lo * 2;
+    return [(p[i - 2] + (p[i] - p[i - 2]) * k) / 10, (p[i - 1] + (p[i + 1] - p[i - 1]) * k) / 10];
+  }
+}
+
+/** Moves the other boats. It has no graphics, so it can be tested on its own. */
+export class Sailing {
+  readonly boats: Other[] = [];
+  constructor(meta: Pick<WatersMeta, 'lanes'>) {
+    for (const { id, boat, line } of meta.lanes) {
+      const lane = new Lane(id, boat, line), [count, cruise] = SERVICE[id] ?? [0, 0];
+      for (let i = 0; i < count; i++) {
+        const o: Other = { kind: boat, hull: HULLS[boat], lane, s: (lane.length * (i + 0.35)) / count, speed: cruise, cruise, x: 0, y: 0, heading: 0 };
+        this.put(o);
+        this.boats.push(o);
+      }
+    }
+  }
+  private put(o: Other) {
+    const reach = o.hull.length * 0.7, [x, y] = o.lane.at(o.s), [ax, ay] = o.lane.at(o.s + reach), [bx, by] = o.lane.at(o.s - reach);
+    o.x = x; o.y = y; o.heading = Math.atan2(ax - bx, ay - by);
+  }
+  /** Other boats give way to the traveller, and to whichever boat comes first in the list. */
+  update(dt: number, me: Traveller | null) {
+    this.boats.forEach((o, i) => {
+      const heed = (q: Traveller) => {
+        const dx = q.x - o.x, dy = q.y - o.y, ahead = dx * Math.sin(o.heading) + dy * Math.cos(o.heading), side = Math.abs(dx * Math.cos(o.heading) - dy * Math.sin(o.heading));
+        const room = ahead - o.hull.length - q.hull.length;
+        return ahead > 0 && room < 60 && side < o.hull.beam + q.hull.beam + 1 ? Math.sqrt(Math.max(0, 2 * 0.5 * (room - 4))) : Infinity;
+      };
+      let want = o.cruise;
+      if (me) want = Math.min(want, heed(me));
+      for (let k = 0; k < i; k++) if (Math.abs(this.boats[k].x - o.x) < 90 && Math.abs(this.boats[k].y - o.y) < 90) want = Math.min(want, heed(this.boats[k]));
+      o.speed += Math.max(-1.2 * dt, Math.min(0.5 * dt, want - o.speed));
+      o.s += o.speed * dt;
+      this.put(o);
+    });
+  }
+  /** Moves boats out of the way when the traveller appears among them. */
+  clear(me: Traveller) { for (const o of this.boats) for (let k = 0; k < 40 && between(o, o.hull, me, me.hull) < 12; k++) { o.s += 6; this.put(o); } }
+}
+
+/** The boats sailing now. The water course reads it to keep the traveller from passing through them. */
+export let others: readonly Other[] = [];
+
+/** Everything afloat that the user does not steer: ships at anchor and small boats on their rounds. */
+export class Fleet {
+  readonly root = new THREE.Group();
+  private sailing: Sailing;
+  private meshes = new Map<BoatKind, THREE.InstancedMesh>();
+  private wakes: Wake[];
+  private lamps: THREE.PointsMaterial;
+  private spot = new THREE.Vector3(NaN, 0, 0);
+  constructor(meta: WatersMeta, private water: (x: number, y: number) => number) {
+    const paint = vesselMaterial(), at = new THREE.Object3D(), lights: number[] = [], color = new THREE.Color(), lamp = new THREE.Vector3();
+    at.rotation.order = 'YXZ';
+    const tints = (n: number, f: (i: number) => string) => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) color.set(f(i)).toArray(a, i * 3); return new THREE.InstancedBufferAttribute(a, 3); };
+    for (const kind of new Set(meta.ships.map((s) => s.kind as ShipKind))) {
+      const list = meta.ships.filter((s) => s.kind === kind), g = buildShip(kind), mesh = new THREE.InstancedMesh(g, paint, list.length);
+      g.setAttribute('aTint', tints(list.length, (i) => PAINT[(i * 3 + kind.length) % PAINT.length]));
+      list.forEach((s, i) => {
+        at.position.set(s.x, water(s.x, s.y), -s.y); at.rotation.set(0, -s.heading, 0); at.scale.setScalar(s.size); at.updateMatrix();
+        mesh.setMatrixAt(i, at.matrix);
+        for (const p of shipLamps(kind)) lights.push(...lamp.set(...p).applyMatrix4(at.matrix).toArray());
+      });
+      this.root.add(mesh);
+    }
+    const glow = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(lights, 3));
+    this.lamps = new THREE.PointsMaterial({ color: '#ffe0a6', size: 2.4, sizeAttenuation: false, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.root.add(new THREE.Points(glow, this.lamps));
+
+    this.sailing = new Sailing(meta);
+    const boats = this.sailing.boats;
+    for (const kind of new Set(boats.map((b) => b.kind))) {
+      const g = weldBoat(kind), n = boats.filter((b) => b.kind === kind).length, mesh = new THREE.InstancedMesh(g, paint, n);
+      g.setAttribute('aTint', tints(n, () => '#ffffff'));
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      this.meshes.set(kind, mesh); this.root.add(mesh);
+    }
+    this.wakes = boats.map((b) => { const w = new Wake(b.hull.beam * 0.9); w.mesh.visible = false; this.root.add(w.mesh); return w; });
+  }
+  /** `me` is the user's own boat, when there is one. */
+  update(dt: number, eye: THREE.Vector3, me: Traveller | null) {
+    others = me && this.root.visible ? this.sailing.boats : [];
+    if (!this.root.visible) return;
+    if (me) { if (!(Math.hypot(me.x - this.spot.x, me.y - this.spot.y) < 30)) this.sailing.clear(me); this.spot.set(me.x, me.y, 0); } else this.spot.x = NaN;
+    this.sailing.update(dt, me);
+    this.lamps.opacity = U.uNight.value; this.lamps.visible = U.uNight.value > 0.02;
+    const m = new THREE.Matrix4(), used = new Map<BoatKind, number>(), foam = new THREE.Color('#ffffff').lerp(new THREE.Color('#46587c'), U.uNight.value);
+    this.sailing.boats.forEach((b, i) => {
+      const k = used.get(b.kind) ?? 0, sway = Math.sin(U.uTime.value * 1.3 + i * 2);
+      used.set(b.kind, k + 1);
+      m.makeRotationFromEuler(new THREE.Euler(0.008 * sway + b.speed * 0.003, -b.heading, 0.014 * Math.sin(U.uTime.value * 0.9 + i), 'YXZ')).setPosition(b.x, this.water(b.x, b.y) + 0.04 * sway, -b.y);
+      this.meshes.get(b.kind)!.setMatrixAt(k, m);
+      const wake = this.wakes[i], near = Math.hypot(eye.x - b.x, eye.y, eye.z + b.y) < 700;
+      if (near) wake.update(dt, b.x - Math.sin(b.heading) * b.hull.length * 0.93, -b.y + Math.cos(b.heading) * b.hull.length * 0.93, b.heading, Math.min(1, b.speed / b.cruise) * 0.8, foam, (x, z) => this.water(x, -z));
+      else if (wake.mesh.visible) wake.clear();
+      wake.mesh.visible = near;
+    });
+    for (const mesh of this.meshes.values()) mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** The detailed boat, joined into one mesh. */
+function weldBoat(kind: BoatKind) {
+  const { root } = buildBoat(kind), parts: Parameters<typeof weld>[0] = [];
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const m = o.material as THREE.MeshLambertMaterial, lit = m.emissive.getHex() !== 0;
+    parts.push({ g: (o.geometry as THREE.BufferGeometry).clone().applyMatrix4(o.matrixWorld), color: `#${m.color.getHexString()}`, glow: lit ? `#${m.emissive.getHexString()}` : undefined });
+  });
+  return weld(parts);
+}

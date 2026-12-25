@@ -6,7 +6,11 @@ export interface WaterArea { id: string; name: string; boat: BoatKind; x0: numbe
 export interface BoatPlace { id: string; name: string; area: string; x: number; y: number }
 /** `line` is x, y pairs in half metres, x east and y north. `mapped` routes follow a ferry line in OpenStreetMap. */
 export interface BoatRoute { id: string; name: string; note: string; area: string; boat: BoatKind; mapped: boolean; km: number; clear: number; stops: [string, number][]; line: number[] }
-export interface WatersMeta { step: number; areas: WaterArea[]; places: BoatPlace[]; routes: BoatRoute[] }
+/** An invented ship in a real anchorage. */
+export interface AnchoredShip { kind: string; x: number; y: number; heading: number; size: number }
+/** A closed line for other boats, x and y in tenths of a metre. It keeps to starboard of the guided route with the same id. */
+export interface BoatLane { id: string; boat: BoatKind; line: number[] }
+export interface WatersMeta { step: number; areas: WaterArea[]; places: BoatPlace[]; routes: BoatRoute[]; ships: AnchoredShip[]; lanes: BoatLane[] }
 
 /** Hull size in metres: half length and half beam. */
 export interface Hull { length: number; beam: number }
@@ -14,8 +18,8 @@ export interface Pose { x: number; y: number; heading: number }
 
 /** Grid nodes per cell of the name and reason maps. Keep in step with COARSE in pipeline/waters.py */
 const COARSE = 5;
-/** Keep in step with SOLID, TOO_SHALLOW, PROHIBITED and BORDER in pipeline/waters.py */
-const WHY = [undefined, undefined, 'Reef or mudflat, too shallow', 'Military waters, keep clear', 'Edge of Singapore waters'];
+/** Keep in step with SOLID, TOO_SHALLOW, PROHIBITED, BORDER and SHIP in pipeline/waters.py */
+const WHY = [undefined, undefined, 'Reef or mudflat, too shallow', 'Military waters, keep clear', 'Edge of Singapore waters', 'Ship at anchor, keep clear'];
 /** Points checked along the hull, from bow to stern. The middle comes last, so it has the final say. */
 const ALONG = [1, -1, 0.5, -0.5, 0];
 const NEAR = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
@@ -35,8 +39,14 @@ export class Waters {
     this.names = meta.areas.map((_, i) => s[`n${i}`] as Uint8Array); this.reasons = meta.areas.map((_, i) => s[`y${i}`] as Uint8Array);
   }
 
+  /** Routes, places and ships, without the maps of the water. */
+  static async meta(base: string) {
+    const r = await fetch(`${base}waters.json`);
+    if (!r.ok) throw new Error(`waters.json: HTTP ${r.status}`);
+    return r.json() as Promise<WatersMeta>;
+  }
   static async load(base: string) {
-    const [meta, s] = await Promise.all([fetch(`${base}waters.json`).then((r) => { if (!r.ok) throw new Error(`waters.json: HTTP ${r.status}`); return r.json() as Promise<WatersMeta>; }), loadContainer(`${base}waters.bin`)]);
+    const [meta, s] = await Promise.all([Waters.meta(base), loadContainer(`${base}waters.bin`)]);
     return new Waters(meta, s);
   }
 
