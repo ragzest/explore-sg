@@ -3,8 +3,8 @@ import * as THREE from 'three';
 /** Models are first built plain, then again with `fine` set for the few vehicles next to the camera. */
 export const detail = { fine: false };
 
-/** What a surface does: plain colour, takes the vehicle's paint, front light, rear light, glass, a lit sign, or a flashing lamp. */
-export const DO = { plain: 0, paint: 1, front: 2, rear: 3, glass: 4, sign: 5, flash: 6 } as const;
+/** What a surface does: plain colour, takes the vehicle's paint, front light, rear light, glass, a lit sign, a flashing lamp, or the window of a cabin that is lit at night. */
+export const DO = { plain: 0, paint: 1, front: 2, rear: 3, glass: 4, sign: 5, flash: 6, cabin: 9 } as const;
 export type Look = [colour: string, does?: number];
 export const PAINT: Look = ['#ffffff', DO.paint], GLASS: Look = ['#11171c', DO.glass], DARK: Look = ['#17191b'], TYRE: Look = ['#1b1c1d'], RIM: Look = ['#a9adb0'], FRONT: Look = ['#dfe6ea', DO.front], REAR: Look = ['#8f1512', DO.rear], PLATE: Look = ['#101113'];
 

@@ -270,6 +270,7 @@ const FRAG = /* glsl */ `
 
     if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), ink); }
     if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
+    if (y < 0. && !hdb && st != 5 && st != 10) wall = plinth(col, u, -y, seed, px, T, ink);
 
     // ---------------- what is seen through the opening
     vec3 view = wall; float mask = 0.;
@@ -415,7 +416,10 @@ const FRAG = /* glsl */ `
     float rim = min(room_.x - abs(in_.x), room_.y - abs(in_.y));
     if (role == 9) {
       // Flat roofs: concrete and waterproofing in sheets, dark where rain stands and dries, patched here and there
-      col = mix(col, vec3(.52, .51, .48), .72 * ink) * (.86 + .24 * grain) * (.86 + .22 * fract(seed * 7.3));
+      float sort = fract(seed * 13.7);
+      if (hdb) sort = sort < .6 ? .1 : .8; // HDB roofs are bare slabs: only the two grey concretes
+      vec3 cover = sort < .38 ? vec3(.40, .40, .38) : sort < .60 ? vec3(.29, .30, .30) : sort < .76 ? vec3(.27, .34, .30) : sort < .90 ? vec3(.52, .51, .48) : vec3(.40, .29, .23);
+      col = mix(col, cover * .86, .85 * ink) * (.86 + .24 * grain) * (.88 + .20 * fract(seed * 7.3));
       vec2 g = abs(fract(xz / 3.) - .5), sheet = floor(xz / vec2(6., 3.)); col *= 1. - .10 * close * step(.488, max(g.x, g.y));
       float pond = vnoise(xz * .13 + seed * 40.) * .7 + vnoise(xz * .55) * .3, some = ink * (1. - smoothstep(1.5, 5., w2));
       col *= 1. - some * (.20 * smoothstep(.52, .72, pond) + .12 * smoothstep(.03, .0, abs(pond - .53)) + .10 * (h21(sheet + floor(seed * 91.)) - .5));

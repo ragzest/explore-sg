@@ -13,6 +13,8 @@
 | Links between buildings, and roofed bridges that cross neither road nor water | 5.1 m |
 | Other bridges, such as over canals and in parks | 0.45 m |
 | Way down | Mapped stairs come down to the ground. Without any, the bridge becomes a ramp where there is room before the road, or else ends at a lift tower |
+| Stairs whose mapped line ends on a drawn road | No stair or ramp is lower than 4.2 m above asphalt. 173 flights are made shorter and steeper (at least 7.5 m long), 51 move aside by up to 1.2 m, 91 turn on their landing towards the nearest free pavement, and 23 become lift towers because nothing fits |
+| Low decks | End where the drawn asphalt begins |
 | Widths | 2.6 m, cycling 3.4 m, stairs 2.2 m |
 | Piers | At least 14 m apart, never on a road, nor in water used by boats |
 | Bougainvillea | On every footbridge over a road. Common on real ones, but not recorded one by one |
