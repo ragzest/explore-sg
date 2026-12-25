@@ -1,4 +1,5 @@
 import { loadContainer } from '../data/container';
+import { get } from '../data/version';
 import { signal } from '../engine/signals';
 import { wrap } from './path';
 import { HEAD, STEP, depth, later, slide, solids, type Mover, type Solid } from './solids';
@@ -52,7 +53,7 @@ export class Network {
   constructor(private url: (p: string) => string, private size: number, readonly surface?: Pick<Context, 'ground' | 'deck'>) {}
 
   private index() {
-    if (!this.list) (this.list = fetch(this.url('nav/index.json')).then((r) => { if (!r.ok) throw new Error(`nav: HTTP ${r.status}`); return r.json(); }).then((j) => ({ tiles: new Set<string>(j.tiles), names: j.names }))).catch(() => { this.list = undefined; });
+    if (!this.list) (this.list = get(this.url('nav/index.json')).then((r) => { if (!r.ok) throw new Error(`nav: HTTP ${r.status}`); return r.json(); }).then((j) => ({ tiles: new Set<string>(j.tiles), names: j.names }))).catch(() => { this.list = undefined; });
     return this.list;
   }
   /** Loads the tiles around a point and forgets the ones far behind. */
