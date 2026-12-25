@@ -164,7 +164,7 @@ export class Engine {
     this.bindPicking();
     const host: Host = this.host = {
       index, scene: this.scene, camera: this.camera, target: this.controls.target, canvas,
-      url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, night: () => this.sky.night,
+      url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, barrier: (x, y, dx, dy, level) => this.decks?.room(x, y, dx, dy, level) ?? null, night: () => this.sky.night,
       blocked: (ray, far) => { let d = Infinity; if (U.uShow.value.some((v) => v > 0.5)) for (const t of this.tiles.values()) d = Math.min(d, hitWall(ray, far, t.solids, t.data.solids, t.data.bounds, U.uShow.value)); return d; },
     };
     this.travel = new Travel(host, (s) => this.on.travel?.(s));
