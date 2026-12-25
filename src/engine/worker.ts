@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { loadContainer } from '../data/container';
 import type { BuildingMeta, Sections } from '../data/schema';
+import { cut } from '../city/cut';
 import { Decks } from './decks';
 import { buildRoadside } from './roadside';
 import { buildStreets } from './streets';
@@ -8,9 +9,12 @@ import { FOLLOW, Terrain } from './terrain';
 import { chunks, ground, packedLines, polygons, ribbons, type Line } from './geometry';
 import { blockNumbers, extrude } from './solids';
 
-export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; tileSize: number; tiles: [number, number][] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
+export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
 
 let terrain: Promise<Terrain>, flyovers: Promise<Decks>;
+/** Points inside buildings that a city part draws instead, as x, y pairs in scene metres. */
+let cuts: number[] = [];
+const cutsNear = (x: number, y: number, reach: number) => { const out: number[] = []; for (let i = 0; i < cuts.length; i += 2) if (Math.abs(cuts[i] - x) < reach && Math.abs(cuts[i + 1] - y) < reach) out.push(cuts[i], cuts[i + 1]); return out; };
 
 function buffers(v: unknown, out: Transferable[] = []): Transferable[] {
   if (ArrayBuffer.isView(v)) { if (!out.includes(v.buffer as ArrayBuffer)) out.push(v.buffer as ArrayBuffer); }
@@ -22,6 +26,7 @@ const roadLines = (s: Sections, scale: number) =>
   packedLines(s, 'l', scale, (i) => ({ cls: s.l_cls[i], half: s.l_w[i] / 20 })).sort((a, b) => b.cls - a.cls);
 
 async function overview(job: Extract<Job, { type: 'overview' }>) {
+  cuts = job.cuts;
   terrain = loadContainer(job.terrain).then((t) => new Terrain(t));
   flyovers = loadContainer(job.decks).then((d) => new Decks(d));
   const [s, land, network, decks] = await Promise.all([loadContainer(job.url), terrain, loadContainer(job.roads), flyovers]);
@@ -41,7 +46,7 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
   const split = splitByTile(s, job.tiles.length);
   const solids = job.tiles.map(([tx, ty], t) => {
     const ox = (tx + 0.5) * job.tileSize, oy = (ty + 0.5) * job.tileSize;
-    return lists[t].length ? extrude(split[t], 1, false, [], undefined, ox, oy, (x, y) => land.at(x + ox, y + oy)) : null;
+    return lists[t].length ? extrude(cut(split[t], 1, cutsNear(ox, oy, job.tileSize)), 1, false, [], undefined, ox, oy, (x, y) => land.at(x + ox, y + oy)) : null;
   });
   const surface = land.surface();
   return { ground: groundMesh, groundChunks: chunks(groundMesh, 6000), surfaceChunks: chunks(surface, 6000), shore: ribbons(shore), roads, deck: body, deckChunks: chunks(body, 3000), deckTop: top, deckTopChunks: chunks(top, 3000), surface, rail: ribbons(rail, FOLLOW), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
@@ -69,7 +74,8 @@ function splitByTile(s: Sections, n: number): Sections[] {
 }
 
 async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number }>) {
-  const [s, meta, land] = await Promise.all([loadContainer(`${url}.bin`), fetch(`${url}.json`).then((r) => r.json() as Promise<BuildingMeta[]>), terrain]);
+  const [whole, meta, land] = await Promise.all([loadContainer(`${url}.bin`), fetch(`${url}.json`).then((r) => r.json() as Promise<BuildingMeta[]>), terrain]);
+  const s = cut(whole, 0.1, cutsNear(ox, oy, 1500).map((v, i) => v - (i % 2 ? oy : ox)));
   const lay = (x: number, y: number) => land.at(x + ox, y + oy);
   const trees = new Float32Array(s.t_xy.length);
   for (let i = 0; i < trees.length; i += 2) { trees[i] = s.t_xy[i] / 10; trees[i + 1] = -s.t_xy[i + 1] / 10; }

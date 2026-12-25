@@ -5,26 +5,27 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
- * Serves the map files from a folder named after their contents, such as /data-1a2b3c4d5e/. Browsers cache map files
+ * Serves the map files and city parts from folders named after their contents, such as /data-1a2b3c4d5e/. Browsers cache map files
  * for a long time, and new code cannot read old ones, so every change to the data needs new addresses.
  */
 function versionedData(): Plugin {
-  let folder = 'data', out = 'dist';
+  const folders: Record<string, string> = { data: 'data', city: 'city' };
+  let out = 'dist';
   return {
     name: 'versioned-data',
     config(_, { command, isPreview }) {
-      if (command === 'build' && !isPreview) {
+      if (command === 'build' && !isPreview) for (const dir of Object.keys(folders)) {
         const hash = createHash('sha256');
-        for (const f of (readdirSync('public/data', { recursive: true }) as string[]).sort()) {
-          if (/\.\w+$/.test(f)) hash.update(f).update(readFileSync(join('public/data', f)));
+        for (const f of (readdirSync(`public/${dir}`, { recursive: true }) as string[]).sort()) {
+          if (/\.\w+$/.test(f)) hash.update(f).update(readFileSync(join('public', dir, f)));
         }
-        folder = `data-${hash.digest('hex').slice(0, 10)}`;
+        folders[dir] = `${dir}-${hash.digest('hex').slice(0, 10)}`;
       }
-      return { define: { __DATA__: JSON.stringify(folder) } };
+      return { define: { __DATA__: JSON.stringify(folders.data), __CITY__: JSON.stringify(folders.city) } };
     },
     configResolved(c) { out = c.build.outDir; },
     closeBundle() {
-      if (folder !== 'data' && existsSync(join(out, 'data'))) renameSync(join(out, 'data'), join(out, folder));
+      for (const [dir, to] of Object.entries(folders)) if (to !== dir && existsSync(join(out, dir))) renameSync(join(out, dir), join(out, to));
     },
   };
 }
