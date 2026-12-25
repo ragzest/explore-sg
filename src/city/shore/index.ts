@@ -65,10 +65,10 @@ function bank() {
   for (let i = 0; i < 12; i++) { const h = rnd(0.6, 1.5); parts.push(tinted(new THREE.ConeGeometry(rnd(0.12, 0.26), h, 3, 1, true).rotateZ(rnd(-0.25, 0.25)).translate(rnd(-STEP / 2, STEP / 2), h / 2 - 0.1, rnd(-0.5, 1.4)), ['#6f8a3c', '#587a35', '#8a9a4c'][i % 3], 0.15)); }
   return mergeGeometries(parts)!;
 }
-/** Low concrete wall with a grass verge behind it, a sloping side down to the water and the green railing of every town canal. */
+/** Low concrete wall with a grass verge behind it and the green railing of every town canal. */
 function canal(near: boolean) {
-  const side = tinted(new THREE.PlaneGeometry(STEP + 0.1, 1.5).rotateX(-Math.PI / 2 - 0.36).translate(0, 0.27, -0.75), '#a7a397'), w = STEP + 0.1;
-  const parts = [side, box(w, 0.7, 0.35, 0, 0.23, 0.12, '#bdb8ac')];
+  const w = STEP + 0.1;
+  const parts = [box(w, 0.7, 0.35, 0, 0.23, 0.12, '#bdb8ac')];
   if (!near) return mergeGeometries([...parts, box(w, 0.5, 0.05, 0, 1.2, 0.12, '#7d9184')])!;
   for (let x = -STEP / 2 + 0.75; x < STEP / 2; x += 1.5) parts.push(box(0.06, 1, 0.06, x, 1.05, 0.12, '#56705f'));
   for (const y of [0.8, 1.05, 1.3, 1.55]) parts.push(box(w, y > 1.5 ? 0.06 : 0.035, y > 1.5 ? 0.06 : 0.035, 0, y, 0.12, '#6a8674'));

@@ -126,6 +126,7 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 | `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18) | HDB |
 | The same files: every other style | Condominiums and commercial |
 
+- The stencil buffer is shared bit by bit. Bit 1 belongs to `canals`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.
 - Do not reformat or rename in files you do not own.

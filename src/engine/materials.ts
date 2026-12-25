@@ -91,8 +91,7 @@ vec3 asphalt(vec2 p, float away){
 vec3 paving(vec2 p, float away, bool plain){
   float n = plain ? .5 + (texture2D(uGrain, p / 4.).r - .5) * .6 : texture2D(uPaving, p / 4.8).r, w = texture2D(uWear, p / 31.).r - .5;
   vec3 tone = mix(vec3(.36, .335, .30), vec3(.40, .385, .36), smoothstep(.35, .65, vnoise(p * .012)));
-  vec2 lid = cover(p + 11., away, 17., .3);
-  return mix(tone * (.42 + 1.16 * n) * (1. + .4 * w), vec3(lid.y) * 1.3, lid.x);
+  return tone * (.42 + 1.16 * n) * (1. + .4 * w);
 }
 vec3 lawn(vec2 p, float away){
   float n = texture2D(uGrass, p / 3.7).r, m = texture2D(uGrass, vec2(p.y, p.x) / 23.).r;
