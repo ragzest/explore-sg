@@ -68,7 +68,7 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. On 25 December 20
 - Every item stands at a **recorded position**. Never scatter things at random and present them as real. If a dataset gives only an area, such as a forest, items inside it are filled in and `estimated` says so.
 - `measured` and `estimated` are shown to users in plain words. Say what is recorded and what is made up.
 - `sources` needs name, publisher, link, licence and date. How you matched, cleaned and estimated goes in your own note, `docs/city/<id>.md`. Leave `docs/DATA.md` alone, or every branch conflicts there.
-- Accepted: Singapore Open Data Licence, ODbL, CC BY, CC0, MIT, public domain. Not accepted: Google Maps or Street View, OneMap content that needs a token, anything marked proprietary, non-commercial or no-derivatives.
+- Accepted: Singapore Open Data Licence, ODbL, CC BY, CC0, MIT, public domain, CDLA-Permissive-2.0, Apache-2.0. The last two ask that their text goes with the data: it is in `public/licences/`, link it from the source's `credit`. In Overture's places layer check the licence of each record. Not accepted: Google Maps or Street View, OneMap content that needs a token, anything marked proprietary, non-commercial or no-derivatives.
 - Prefer the official register over OpenStreetMap, and OpenStreetMap over a guess. Do not mix duplicates: match the two within a stated distance.
 
 ## Location checks
