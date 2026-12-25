@@ -169,8 +169,11 @@ export class Engine {
       this.scene.add(o);
       return o;
     };
-    const sea = new THREE.PlaneGeometry(400000, 400000).rotateX(-Math.PI / 2);
-    sea.setAttribute('aKind', new THREE.Float32BufferAttribute([14, 14, 14, 14], 1));
+    // Fine cells where people sail: across one huge triangle, shadows land metres away from the boats that cast them
+    const sea = new THREE.PlaneGeometry(2, 2, 64, 64).rotateX(-Math.PI / 2), at = sea.getAttribute('position');
+    const spread = (v: number) => { const k = Math.round(v * 32), a = Math.abs(k); return Math.sign(k) * (a <= 28 ? a * 1000 : [45000, 75000, 120000, 200000][a - 29]); };
+    for (let i = 0; i < at.count; i++) at.setXYZ(i, spread(at.getX(i)), 0, spread(at.getZ(i)));
+    sea.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(14), 1));
     flat(sea, this.mat.ground, -20);
     const shore = geometry(o.shore);
     flat(shore, shoreMaterial(15, 620), -19);
