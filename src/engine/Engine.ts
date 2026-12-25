@@ -687,7 +687,8 @@ export class Engine {
     U.uPx.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / h;
 
     // Lines read as an overlay from afar, and tuck behind buildings up close
-    if (this.railLine) (this.railLine.material as THREE.Material).depthTest = dist < 9000;
+    // The coloured line is a map sign. At street level only the viaducts are there to see
+    if (this.railLine) { (this.railLine.material as THREE.Material).depthTest = dist < 9000; this.railLine.visible = !this.travel.active; }
     this.look(dt); this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);
     const now = performance.now();

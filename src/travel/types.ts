@@ -63,6 +63,8 @@ export interface Course {
   guide?(at: Pose, speed: number, steer: number, body: Body): Guide | null;
   /** Height of the surface in drawn scene units. Leave it out to follow the terrain. */
   height?(x: number, y: number): number;
+  /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
+  track?(at: Pose, level?: number): boolean;
   /** Turn round where a U-turn does not fit. */
   turn?(at: Pose): Pose;
 }
