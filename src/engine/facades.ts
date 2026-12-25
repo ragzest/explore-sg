@@ -215,7 +215,7 @@ const FRAG = /* glsl */ `
         kind = CORRIDOR; box = vec4(-.01, 1.08, w + .01, 2.52); depth = 1.35;
         if (p.y < 1.08) wall = mix(wall, accent, (fract(tint * 3.) > .5 ? .7 : .12) * ink);
       } else if (side == 1) { // stairs and lifts: a column of vents
-        kind = LOUVRE; box = vec4(w * .5 - .5, .7, w * .5 + .5, 2.2); depth = .2; wall = mix(wall, accent, .8 * ink);
+        kind = LOUVRE; box = vec4(w * .5 - min(.85, w * .3), .35, w * .5 + min(.85, w * .3), 2.5); depth = .16; wall = mix(wall, accent, .8 * ink);
       } else {
         kind = type == 3 && st < 4 ? BALCONY : WINDOW; box = hdbOpening(st, type, w); depth = type == 3 && st < 4 ? 1. : st == 4 ? .3 : .16;
         wall = mix(wall, accent, hdbAccent(st, type, scheme, id.y, floor(bay / (homes < .5 ? 4. : homes + 1.))) * ink);
@@ -322,6 +322,8 @@ const FRAG = /* glsl */ `
             if (k > .3 && c > .12 && c < .88 && q.y < 1.45) view = mix(vec3(.55), .4 + .35 * cos(6.283 * (k * 3. + vec3(0., .33, .67))), .6) * step(.35, q.y) * (q.y > .95 ? .25 : 1.) * .5;
           } else if (kind == ROLLER) {
             view = mix(vec3(.62, .65, .67), accent, .35 * step(.5, r)) * (.80 + .2 * smoothstep(.0, .5, abs(fract(q.y / .22) - .5) * 2.) * fine);
+          } else if (kind == LOUVRE && hdb) {
+            view = stairwell(q.xy - vec2(w * .5, 0.), box, id.y, seed, wall, px); sun *= .5;
           } else if (kind == LOUVRE) {
             vec3 wood = mix(uAccent[int(seed * 7.99)] * .75, vec3(.95, .92, .85), step(.75, fract(seed * 9.)));
             float half_ = abs(q.x - (box.x + box.z) * .5), slat = fract(q.y / .11);
