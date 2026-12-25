@@ -6,19 +6,27 @@ import { Traffic, type Kind } from './drive';
 import { MODELS, model } from './models';
 
 type Name = keyof typeof MODELS;
-/** Shares are a guess at the mix on an ordinary road. */
+const kind = (name: Name, share: number, length: number, width: number, top: number, least = 6) => ({ name, share, length, width, top, least });
+/** Out of about a hundred vehicles. Starts from the registered numbers, see docs/city/traffic.md. */
 const KINDS: (Kind & { name: Name; width: number })[] = [
-  { name: 'saloon', share: 27, length: 4.6, width: 1.9, top: 25, least: 6 }, { name: 'suv', share: 20, length: 4.5, width: 1.95, top: 25, least: 6 }, { name: 'hatch', share: 14, length: 3.95, width: 1.8, top: 25, least: 6 },
-  { name: 'taxi', share: 9, length: 4.6, width: 1.9, top: 25, least: 6 }, { name: 'van', share: 9, length: 4.75, width: 1.9, top: 19, least: 6 }, { name: 'lorry', share: 6, length: 6.25, width: 2.1, top: 16, least: 5 },
-  { name: 'bus', share: 4, length: 12, width: 2.55, top: 16, least: 4 }, { name: 'bike', share: 11, length: 1.95, width: 0.8, top: 24, least: 6 },
+  kind('saloon', 24, 4.6, 1.9, 25), kind('suv', 21, 4.5, 1.95, 25), kind('hatch', 12, 3.95, 1.8, 25), kind('taxi', 7, 4.6, 1.9, 25), kind('van', 8, 4.75, 1.9, 19), kind('lorry', 3.5, 6.25, 2.1, 16, 5), kind('crew', 2.5, 6.25, 2.1, 16, 5),
+  kind('tipper', 1.4, 7.8, 2.4, 16, 4), kind('mixer', 1.1, 8.3, 2.4, 16, 4), kind('trailer', 1.5, 13.7, 2.45, 16, 4), kind('bus', 2, 12, 2.55, 16, 4), kind('single', 2, 12, 2.55, 16, 4), kind('bike', 9, 1.95, 0.8, 24), kind('courier', 4, 1.95, 0.8, 19), kind('police', 0.6, 4.6, 1.9, 25), kind('ambulance', 0.5, 4.75, 1.9, 22),
 ];
+const times = (n: number, c: string) => Array<string>(n).fill(c);
 const CARS = ['#e9eaea', '#e9eaea', '#e9eaea', '#17181a', '#17181a', '#6d7276', '#6d7276', '#a9aeb2', '#a9aeb2', '#24344f', '#7d1a1c', '#4a3a30', '#31513f', '#2f6f9f'];
-const PAINTS: Record<Name, string[]> = { hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, suv: CARS, taxi: ['#1766b5', '#1766b5', '#1766b5', '#e9bd1f', '#c9202b', '#e8e8e4', '#2b8a5b'], van: ['#eeeeec', '#eeeeec', '#eeeeec', '#b9bcbd'], lorry: ['#eeeeec', '#3e6fa8', '#eeeeec', '#c5a23c'], bus: ['#4f9b3a', '#4f9b3a', '#4f9b3a', '#d8d8d4'], bike: ['#31343a', '#5d7f9f', '#8a2f2c', '#dedcd4', '#4d5a45'] };
+// Each operator's main colour, in proportion to its fleet in March 2026
+const TAXIS = [...times(22, '#1766b5'), ...times(9, '#e9bd1f'), ...times(8, '#c9202b'), ...times(7, '#6d1f2c'), ...times(2, '#a9683c'), '#0f5a3c'];
+const WHITE = '#eeeeec', BUSES = [...times(6, '#4f9b3a'), '#d8d8d4'];
+const PAINTS: Record<Name, string[]> = {
+  hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, suv: CARS, taxi: TAXIS, van: [WHITE, WHITE, WHITE, '#b9bcbd'], lorry: [WHITE, '#3e6fa8', WHITE, '#c5a23c'], crew: [WHITE, '#3e6fa8', WHITE, '#4f8a63'],
+  tipper: ['#d8792a', '#3b6ea5', '#c9a227', '#7c8488'], mixer: ['#3b7d4f', '#2f62a3', '#c23b30'], trailer: ['#a8402f', '#2c5f8a', '#d17a2c', '#3f7a58', '#8d9296'], bus: BUSES, single: BUSES,
+  bike: ['#31343a', '#5d7f9f', '#8a2f2c', '#dedcd4', '#4d5a45'], courier: ['#12a150', '#12a150', '#e0568f', '#e8692c'], police: [WHITE], ambulance: [WHITE],
+};
 
 const paint = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'traffic', {
   vertPars: 'attribute float aDo; attribute vec4 aLook; varying float vDo; varying float vBrake;',
   vert: 'vDo = aDo; vBrake = aLook.w;', vertEnd: '#ifdef USE_COLOR\nif (aDo > .5 && aDo < 1.5) vColor.rgb = aLook.rgb;\n#endif',
-  fragPars: 'varying float vDo; varying float vBrake; uniform float uNight;',
+  fragPars: 'varying float vDo; varying float vBrake; uniform float uNight, uTime;',
   fragEnd: /* glsl */ `{
     float shine = pow(1. - abs(dot(normalize(vViewPosition), normal)), 4.), day = 1. - uNight * .93;
     vec3 sky = vec3(.62, .74, .86) * day;
@@ -27,6 +35,7 @@ const paint = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'traf
     else if (vDo > .5 && vDo < 1.5) outgoingLight += sky * (.32 * shine + .04 * up);
     else if (vDo > 1.5 && vDo < 2.5) outgoingLight += vec3(1., .95, .82) * uNight * 2.4;
     else if (vDo > 2.5 && vDo < 3.5) outgoingLight += vec3(1., .06, .03) * (uNight * .7 + vBrake * 1.3);
+    else if (vDo > 5.5) outgoingLight += diffuseColor.rgb * step(.5, fract(uTime * 1.6 + (diffuseColor.r > diffuseColor.b ? .5 : 0.))) * 2.2;
     else if (vDo > 4.5) outgoingLight += diffuseColor.rgb * uNight * .9;
   }`,
 });
@@ -76,7 +85,7 @@ const open: Open = (city) => {
       at.y += 0.04;
       shade.setMatrixAt(n, m4.compose(at, q, size.set(k.width * 1.35, 1, k.length * 1.16)));
       at.add(step.set(0, 0, -(k.length / 2 + 6.5)).applyQuaternion(q));
-      beams.setMatrixAt(n++, m4.compose(at, q, size.set(k.name === 'bike' ? 2.4 : 5, 1, 13)));
+      beams.setMatrixAt(n++, m4.compose(at, q, size.set(k.width < 1 ? 2.4 : 5, 1, 13)));
     }
     shade.count = n; beams.count = city.night > 0.05 ? n : 0; beams.visible = city.night > 0.05;
     for (const s of sets) { s.m.visible = s.m.count > 0; s.m.instanceMatrix.needsUpdate = s.looks.needsUpdate = true; }

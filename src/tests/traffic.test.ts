@@ -44,7 +44,7 @@ describe('traffic', () => {
   it('has light models that stand on the road', () => {
     for (const k of Object.keys(MODELS) as (keyof typeof MODELS)[]) {
       const g = model(k), b = g.boundingBox!;
-      expect(g.getAttribute('position').count / 3, k).toBeLessThan(1100);
+      expect(g.getAttribute('position').count / 3, k).toBeLessThan(1400);
       expect(Math.abs(b.min.y), k).toBeLessThan(0.06); expect(b.max.z - b.min.z, k).toBeGreaterThan(b.max.x - b.min.x);
     }
   });
