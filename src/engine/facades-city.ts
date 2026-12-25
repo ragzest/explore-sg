@@ -30,7 +30,7 @@ export const CITY = /* glsl */ `
     return mix(c, vec3(.96), rows);
   }
   /** Stone floor, panelled wall with lift doors and rows of downlights, behind clear glass. */
-  vec3 lobby(vec2 p, vec4 box, float h){
+  vec3 lobby(vec2 p, vec4 box, float h, float along){
     vec3 q; int face = enter(p, box, 7., q);
     vec3 panel = h < .35 ? vec3(.42, .27, .15) : h < .7 ? vec3(.66, .62, .55) : vec3(.20, .21, .22), col;
     if (face == 0) {
@@ -43,15 +43,15 @@ export const CITY = /* glsl */ `
     else col = panel * .8;
     col *= mix(1., .55, clamp(q.z / 7., 0., 1.));
     // What stands on the floor, from back to front, as flat shapes 12 m apart: a reception desk with someone behind it, gates, armchairs, a plant
-    vec2 a = mix(p, q.xy, min(1., 5. / max(q.z, .01))); float x = mod(a.x + h * 40., 12.) - 6., n = h21(vec2(floor((a.x + h * 40.) / 12.), floor(h * 60.)));
+    vec2 a = mix(p, q.xy, min(1., 5. / max(q.z, .01))); float x = mod(a.x + along + h * 40., 12.) - 6., n = h21(vec2(floor((a.x + along + h * 40.) / 12.), floor(h * 60.)));
     if (q.z > 5.) {
       if (length(vec2(x + .4, (a.y - 1.58) * .85)) < .12) col = mix(vec3(.45, .28, .19), vec3(.66, .47, .36), n);
       else if (abs(x + .4) < .23 - .12 * smoothstep(1.3, 1.46, a.y) && a.y < 1.46) col = n < .5 ? vec3(.07, .08, .12) : vec3(.72, .74, .78);
       if (abs(x) < 1.7 && a.y < 1.12) col = a.y > 1.05 ? vec3(.80, .79, .76) : panel * (.55 + .2 * step(.03, fract(x / .85)));
     }
-    a = mix(p, q.xy, min(1., 3.4 / max(q.z, .01))); x = mod(a.x + h * 40. + 3.4, 12.) - 6.;
+    a = mix(p, q.xy, min(1., 3.4 / max(q.z, .01))); x = mod(a.x + along + h * 40. + 3.4, 12.) - 6.;
     if (q.z > 3.4 && abs(x) < 2.2 && a.y < 1.02) { float g = abs(fract(x / .88) - .5) * .88; if (g > .33) col = vec3(.60, .62, .63) * (.7 + .4 * step(.9, a.y)); else if (a.y > .3 && a.y < .95) col = mix(col, vec3(.62, .74, .76), .45); }
-    a = mix(p, q.xy, min(1., 1.6 / max(q.z, .01))); x = mod(a.x + h * 40. + 7., 12.) - 6.;
+    a = mix(p, q.xy, min(1., 1.6 / max(q.z, .01))); x = mod(a.x + along + h * 40. + 7., 12.) - 6.;
     if (q.z > 1.6) {
       float s = abs(abs(x) - .75); vec3 cloth = n < .3 ? vec3(.36, .18, .10) : n < .65 ? vec3(.16, .22, .28) : vec3(.55, .52, .46);
       if (s < .45 && a.y > .1 && a.y < (s > .33 ? .62 : .42)) col = cloth * (s > .33 ? .8 : 1.);
