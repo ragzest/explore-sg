@@ -114,6 +114,7 @@ export class Engine {
   private gate: Gate;
   /** Materials whose shader is known to be compiled, by the kind of object that wears them */
   private compiled = new WeakMap<THREE.Material, Set<string>>();
+  private sent = new WeakSet<THREE.Texture>();
   private nextShadow = 0;
   private owed = false;
   private shadowKey = '';
@@ -266,6 +267,14 @@ export class Engine {
     });
     if (!fresh.length || this.disposed) return;
     await Promise.race([this.renderer.compileAsync(o, this.camera, this.scene), new Promise((ok) => setTimeout(ok, 8000))]);
+    // Upload pictures one at a time too, with room for a frame in between
+    for (const [m] of fresh) for (const v of Object.values(m)) {
+      if (!(v instanceof THREE.Texture) || !v.image || v.isRenderTargetTexture || this.sent.has(v)) continue;
+      this.sent.add(v);
+      await new Promise((ok) => setTimeout(ok, 8));
+      if (this.disposed) return;
+      this.renderer.initTexture(v);
+    }
     for (const [m, kind] of fresh) this.compiled.set(m, (this.compiled.get(m) ?? new Set()).add(kind));
   }
 
