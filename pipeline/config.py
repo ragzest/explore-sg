@@ -31,3 +31,9 @@ TILE_M = 1500            # square tile edge
 TERRAIN_M = 60                               # grid spacing
 TERRAIN_BOX = (-26400, -22800, 29280, 13200) # scene metres: west, south, east, north
 CANOPY_M = 7.0           # how far forest canopy sits above ground in the 30 m surface model
+
+# --- Satellite building heights (Google Open Buildings 2.5D Temporal) ---
+GOOGLE_CELL = "v1/geotiffs/31da4_2023_06_30/"      # the S2 cell that holds Singapore, newest year
+SATELLITE_M = 4
+SATELLITE_BOX = (-26400, -23600, 29600, 14400)     # scene metres: west, south, east, north
+SATELLITE_TRUST = .3     # least mean building presence inside an outline
