@@ -3,7 +3,7 @@ import { patch, U } from '../../engine/materials';
 import { shiny } from '../kit';
 import { network } from '../../travel/network';
 import type { Open } from '../types';
-import { Traffic, type Kind } from './drive';
+import { Traffic, type Kind, type Thing } from './drive';
 import { MODELS, block, model } from './models';
 import { solids, type Mover } from '../../travel/solids';
 import { afoot, changes, standing, type Standing } from './standing';
@@ -127,13 +127,13 @@ const open: Open = (city) => {
   let still: { s: Standing; d: number; z: number; pitch: number }[] = [];
   // Riders cannot pass through vehicles, and whoever else moves can see them. The records are kept and filled in again
   let parked: Mover[] = [];
-  const records: Mover[] = [], wheels = (name: Name) => (SIZE[name].width < 1 ? 'cycle' : name === 'bus' || name === 'single' ? 'bus' : 'car');
+  const records: Mover[] = [], own = new Set<Mover>(), wheels = (name: Name) => (SIZE[name].width < 1 ? 'cycle' : name === 'bus' || name === 'single' ? 'bus' : 'car');
   solids.moving.add((x, y, reach, see) => {
     for (const v of parked) if (Math.abs(v.x - x) < reach && Math.abs(v.y - y) < reach) see(v);
     let n = 0;
     for (const v of flow.all) {
       if (Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach) continue;
-      const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = (records[n++] ??= {} as Mover);
+      const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = records[n] ?? (records[n] = {} as Mover); own.add(r); n++;
       r.id = v; r.kind = wheels(k.name); r.x = v.x; r.y = v.y; r.heading = v.heading; r.speed = v.speed; r.w = k.width; r.l = v.length; r.z0 = up; r.z1 = up + 1.4;
       see(r);
     }
@@ -166,6 +166,13 @@ const open: Open = (city) => {
     shade.setMatrixAt(n++, m4.compose(step, q, size.set(width * 1.35, 1, length * 1.16)));
   };
 
+  /** The user, buses and people on the road. Parked vehicles need no braking for: the lanes keep clear of them. */
+  const others = () => {
+    const out: Thing[] = [];
+    for (const m of solids.movers) if (!m.parked && (m.id === 'me' || m.kind === 'bus' || m.kind === 'cycle' || m.kind === 'car') && !own.has(m)) out.push({ x: m.x, y: m.y, heading: m.heading, speed: m.speed, length: m.l, width: m.w, z: city.ground(m.x, m.y) + m.z0 });
+    for (const list of afoot.values()) for (const p of list) out.push({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true });
+    return out;
+  };
   const tick = (dt: number, time: number) => {
     const { x, y, distance } = city.focus, night = city.night > 0.05, near = city.riding || distance < 900;
     // Heights are the drawn ones, so start again when the hills are stretched
@@ -173,8 +180,8 @@ const open: Open = (city) => {
     root.visible = near;
     if (!near) return;
     if ((load -= dt) <= 0) { load = 2; void net.load(x, y).catch(() => {}); }
-    const rider = city.rider, reach = city.riding ? 350 : THREE.MathUtils.clamp(distance * 0.9, 350, 800), most = (city.riding ? 90 : MOST) * (city.lite ? 0.45 : 1);
-    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), [...(rider ? [{ ...rider, length: 4, width: 1.8 }] : []), ...[...afoot.values()].flat().map((p) => ({ ...p, heading: 0, speed: 0, length: 0.6, afoot: true }))]);
+    const reach = city.riding ? 350 : THREE.MathUtils.clamp(distance * 0.9, 350, 800), most = (city.riding ? 90 : MOST) * (city.lite ? 0.45 : 1);
+    if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), others());
     for (const b of all) b.m.count = 0;
     n = t = lit = fine = 0;
     for (const v of flow.all) {

@@ -24,7 +24,7 @@ export function offset(set: LaneSet, way: number, lane: number, s: number, long:
 
 export interface Kind { name: string; length: number; width: number; /** Share of traffic. */ share: number; /** Top speed, m/s. */ top: number; /** Highest road class it uses, 6 being service roads. */ least: number }
 /** Something to brake for: the rider, or another vehicle. */
-export interface Thing { x: number; y: number; heading: number; speed: number; length: number; width?: number; /** Somebody on foot. */ afoot?: boolean }
+export interface Thing { x: number; y: number; heading: number; speed: number; length: number; width?: number; /** Somebody on foot. */ afoot?: boolean; /** Height above the sea. */ z?: number }
 interface Place { x: number; y: number; dx: number; dy: number }
 interface Leg { e: Edge; way: number; lane: number; from: number; /** Who gives way, for the first metres after a turn. */ yields?: number; /** The pieces of a junction between the last road and this one. */ over?: Edge[]; /** How far it has turned already, on a road so short that another turn would make it a U-turn. */ turned?: number }
 export interface Vehicle extends Thing {
@@ -36,7 +36,7 @@ export interface Vehicle extends Thing {
   stops: { at: number; group: number; phase: number }[];
   /** Junctions ahead, from and to on the path. Nobody drives into one without room to leave it. */
   boxes: { from: number; to: number }[];
-  next: Leg | null; rx: number; ry: number; still: number; gap: number; lead: number; pace: number;
+  next: Leg | null; rx: number; ry: number; still: number; gap: number; lead: number; /** Metres to something that stands in the way, not counting whom it lets go first. */ full: number; pace: number;
   /** Metres to the red light it stops at. */
   held: number;
   /** Points along the way ahead, from the nose on: x, y, direction, rank. `step` metres apart. */
@@ -68,8 +68,10 @@ export class Traffic {
   give(key: string, sets: LaneSet[]) { this.lanes.set(key, sets); }
   clear() { this.all.length = 0; this.near = []; this.look = 0; this.fresh = true; }
 
+  private others: Thing[] = [];
   /** `most` vehicles within `reach` metres of a point. `others` are things to brake for. */
   update(dt: number, time: number, x: number, y: number, reach: number, most: number, others: Thing[] = []) {
+    this.others = others;
     if ((this.look -= dt) <= 0) { this.look = 1.5; this.survey(x, y, reach); }
     for (let i = this.all.length - 1; i >= 0; i--) {
       const v = this.all[i], d = Math.hypot(v.x - x, v.y - y);
@@ -107,8 +109,8 @@ export class Traffic {
     if (Math.hypot(px - x, py - y) < away || this.all.some((v) => {
       const dx = px - v.x, dy = py - v.y, sx = Math.sin(v.heading), sy = Math.cos(v.heading), beside = Math.abs(dx * sy - dy * sx) > 2.7 && Math.abs(sx * at.dx + sy * at.dy) > 0.9, room = (v.length + this.kinds[kind].length) / 2;
       return Math.hypot(dx, dy) < (beside ? 1 : 9 + (dx * sx + dy * sy > 0 ? v.speed * 1.6 : 6)) + room;
-    })) return;
-    const v: Vehicle = { kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, pace: 0.82 + this.random() * 0.24, held: Infinity, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2 };
+    }) || this.others.some((o) => Math.hypot(o.x - px, o.y - py) < 10 + o.speed * 1.6 + (o.length + this.kinds[kind].length) / 2)) return;
+    const v: Vehicle = { kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2 };
     this.extend(v);
     if (v.path.length < W * 2) return;
     if (v.stops.length && v.stops[0].at - v.s < 32) return; // too late to brake for a red light
@@ -147,12 +149,12 @@ export class Traffic {
     const base = this.tail(v) - now.from;
     for (let s = now.from, last = false; !last; s += 6) { if (s >= stop - 1) { s = stop; last = true; } this.add(v, now, set, s, cap, s - now.from < 14 ? Math.max(rank, now.yields ?? 0) : rank); }
     for (const q of set.stops) if (q.way === now.way) { const at = q.way > 0 ? q.at : long - q.at; if (at > now.from - 2) this.light(v, base + Math.min(at, stop), q); }
-    // Lights on the pieces of the junction itself
-    let on = base + long, node = now.way > 0 ? now.e.b : now.e.a;
+    // Lights on the pieces of the junction itself hold the traffic before it. Waiting in the middle would close the road across
+    let node = now.way > 0 ? now.e.b : now.e.a, held = v.stops.some((o) => o.at > base + stop - 40);
     for (const o of next?.over ?? []) {
-      const w = o.a === node ? 1 : -1, l = o.d[o.d.length - 1];
-      for (const q of this.lanesOf(o)?.stops ?? []) if (q.way === w) this.light(v, Math.max(base + stop, on + (w > 0 ? q.at : l - q.at)), q);
-      on += l; node = w > 0 ? o.b : o.a;
+      const w = o.a === node ? 1 : -1, q = held ? undefined : this.lanesOf(o)?.stops.find((q) => q.way === w);
+      if (q) { this.light(v, base + stop, q); held = true; }
+      node = w > 0 ? o.b : o.a;
     }
     v.next = next;
     if (!next || !bend) return;
@@ -245,9 +247,9 @@ export class Traffic {
     // Small roads end somewhere. A main road without an end goes on in a tunnel that is not drawn, so drive on
     while (v.boxes.length && v.boxes[0].from < v.s + v.length * 0.2 - 0.5) v.boxes.shift();
     const box = v.boxes[0];
-    if (box && lead < 2.5) {
+    if (box && v.full < Infinity) {
       const d = box.from - v.s - v.length * 0.2;
-      if (gap > d && gap < box.to - box.from + d + v.length + 1 && d > (v.speed * v.speed) / 9 - 1) { gap = Math.max(0.1, d); lead = 0; v.held = Math.min(v.held, d); }
+      if (gap > d && v.full < box.to - box.from + d + v.length + 1 && d > (v.speed * v.speed) / 9 - 1) { gap = Math.max(0.1, d); lead = 0; v.held = Math.min(v.held, d); }
     }
     if (!v.next && P[P.length - 1] > 9) gap = Math.min(gap, Math.max(0.1, this.tail(v) - v.s + 3));
     // Intelligent driver model
@@ -257,7 +259,7 @@ export class Traffic {
     v.braking = go < -0.7 || (v.speed < 0.3 && gap < 6);
     v.speed = Math.max(0, v.speed + go * dt);
     v.still = v.speed < 0.2 ? v.still + dt : 0;
-    v.gap -= Math.max(0, close) * dt;
+    v.gap -= Math.max(0, close) * dt; v.full -= v.speed * dt;
     v.s += v.speed * dt; v.run += v.speed * dt;
     while ((v.at + 2) * W < P.length && P[(v.at + 1) * W + 3] < v.s) v.at++;
     const i = v.at * W, l = P[i + W + 3] - P[i + 3] || 1, t = (v.s - P[i + 3]) / l;
@@ -278,10 +280,10 @@ export class Traffic {
   /** Works out for every vehicle how far it is to whatever it has to stop for or follow. */
   private watch(others: Thing[]) {
     const all = this.all;
-    for (const v of all) { v.gap = Infinity; v.lead = 0; this.ahead(v); }
+    for (const v of all) { v.gap = v.full = Infinity; v.lead = 0; this.ahead(v); }
     for (let i = 0; i < all.length; i++) {
       const a = all[i], reach = AHEAD * a.step;
-      for (const o of others) if (Math.abs(o.x - a.x) + Math.abs(o.y - a.y) < reach * 1.4) this.behind(a, o);
+      for (const o of others) if ((o.z === undefined || Math.abs(o.z - a.z) < 4) && Math.abs(o.x - a.x) + Math.abs(o.y - a.y) < reach * 1.4) this.behind(a, o);
       for (let j = i + 1; j < all.length; j++) {
         const b = all[j], d = Math.hypot(a.x - b.x, a.y - b.y);
         if (d > Math.max(reach, AHEAD * b.step) + 10 || Math.abs(a.z - b.z) > 4) continue;
@@ -310,7 +312,9 @@ export class Traffic {
     }
     if (best === Infinity) return false;
     const gap = Math.max(0.1, best - (Math.abs(same) < 0.7 ? (o.width ?? 0.6) / 2 : 0.2));
-    if (gap < v.gap) { v.gap = gap; v.lead = o.afoot ? 0 : Math.max(0, o.speed * same); }
+    const lead = o.afoot ? 0 : Math.max(0, o.speed * same);
+    if (gap < v.gap) { v.gap = gap; v.lead = lead; }
+    if (lead < 2.5 && gap < v.full) v.full = gap;
     return true;
   }
   /** Where the ways of two vehicles meet, one of them gives way. */
@@ -324,8 +328,8 @@ export class Traffic {
         const da = i * a.step, db = j * b.step + t;
         if (da > a.held || db > b.held) return;
         const same = A[p + 2] * B[q + 2] + A[p + 3] * B[q + 3], first = this.first(a, da, A[p + 4], b, db, B[q + 4]), [v, d, o, e] = first ? [b, db, a, da] : [a, da, b, db];
-        // Joining the same lane means falling in behind, crossing means waiting before the spot
-        const gap = Math.max(0.1, same > 0.7 ? d - e - o.length : d - o.width! / 2 - 0.8);
+        // Joining the same lane means falling in behind, crossing means waiting before the spot, and so does joining behind somebody who stands
+        const gap = Math.max(0.1, Math.max(same > 0.7 ? d - e - o.length : 0, same > 0.7 && o.speed > 0.5 ? 0 : d - o.width! / 2 - 0.8));
         if (gap < v.gap) { v.gap = gap; v.lead = same > 0.7 ? o.speed * same : 0; }
         return;
       }
