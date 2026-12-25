@@ -1,0 +1,78 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { Crowd, K, mayCross, Paths, readPaths, type Path } from '../city/people/crowd';
+import { bake, BONES, CLIPS, ROWS, WIDTH } from '../city/people/gait';
+import { LOOKS } from '../city/people/looks';
+import { jointsOf, slices } from '../city/people/rider';
+import { parseContainer } from '../data/container';
+import { signal } from '../engine/signals';
+
+const root = new URL('../../public/city/people/', import.meta.url);
+const bin = (f: string) => parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL(f, root)))).buffer as ArrayBuffer);
+const casts = [0, 1, 2, 3].map((i) => bin(`cast_${i}.bin`));
+const dice = (seed = 7) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+const straight = (a: number, b: number, x0: number, x1: number, kind: number, busy = 5): Path => ({ a, b, kind, p: new Float32Array([x0, 0, (x0 + x1) / 2, 0, x1, 0]), d: new Float32Array([0, (x1 - x0) / 2, x1 - x0]), long: x1 - x0, room: 0.6, busy, group: 3, phase: 0 });
+
+describe('people', () => {
+  it('have four levels of detail each, light enough for a crowd', () => {
+    const each = casts.flatMap((s) => slices(s));
+    expect(each.length).toBe(LOOKS.length * 4);
+    each.forEach((l, i) => expect(l.indices / 3).toBeLessThan([6000, 1600, 420, 200][i % 4]));
+  });
+  it('walk with one foot on the ground, which does not slide', () => {
+    for (let n = 0; n < LOOKS.length; n++) {
+      const s = casts[n >> 2], joints = jointsOf(s, n % 4), { data, stride } = bake(joints), leg = joints[BONES.indexOf('upperLeg.R')].y;
+      expect(stride / leg).toBeGreaterThan(1.1); expect(stride / leg).toBeLessThan(1.9);
+      const at = (row: number, bone: string, p: THREE.Vector3) => { const o = (row * WIDTH + BONES.indexOf(bone) * 3) * 4, r = (k: number) => data[o + k * 4] * p.x + data[o + k * 4 + 1] * p.y + data[o + k * 4 + 2] * p.z + data[o + k * 4 + 3]; return new THREE.Vector3(r(0), r(1), r(2)); };
+      // While the right foot is flat, its place on the ground moves back exactly as fast as the body moves on
+      const ankle = joints[BONES.indexOf('foot.R')], f = CLIPS.walk.frames;
+      const z = [4, 6, 8, 10].map((i) => at(i, 'foot.R', ankle).z - (stride * i) / f);
+      expect(Math.max(...z) - Math.min(...z)).toBeLessThan(0.05);
+      for (let row = 0; row < ROWS; row++) {
+        const head = at(row, 'head', joints[4]);
+        expect(head.y).toBeGreaterThan(joints[4].y * 0.93); expect(Math.abs(head.x)).toBeLessThan(0.1);
+        const toe = joints[BONES.indexOf('toe.R')];
+        expect(at(row, 'foot.R', new THREE.Vector3(toe.x, 0, toe.z)).y).toBeGreaterThan(-0.001);
+      }
+    }
+  });
+  it('walk on paths that join up, across tiles as well', () => {
+    const p = new Paths(async () => [], () => false);
+    for (const k of ['0_-5', '1_-5', '0_-6', '1_-6']) { const [x, y] = k.split('_').map(Number); p.add(k, readPaths(bin(`walk_${k}.bin`), x, y)); }
+    const loose = [...p.at.values()].filter((l) => l.length < 2).length;
+    expect(p.at.size).toBeGreaterThan(1000);
+    expect(loose / p.at.size).toBeLessThan(0.45);
+    expect([...p.at.values()].some((l) => new Set(l.map((e) => Math.floor(e.p[0] / 1500))).size > 1)).toBe(true);
+  });
+  it('wait for the green man and then go over', () => {
+    const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);
+    paths.add('0_0', [straight(1, 2, 0, 40, K.PATH), over, straight(3, 4, 56, 96, K.PATH)]);
+    let waited = 0, crossed = 0, bad = 0;
+    const was = new Map<object, Path>();
+    for (let t = 0; t < 200; t += 0.1) {
+      crowd.update(0.1, t, 48, 0, 170, 8, 1, null);
+      for (const w of crowd.all) {
+        if (w.waiting && w.speed === 0) waited++;
+        if (!w.lead && was.has(w) && was.get(w) !== over && w.e === over) { crossed++; if (!mayCross(over, t, w.pace) && signal(t, 3, 0) !== 0) bad++; }
+        was.set(w, w.e);
+      }
+    }
+    expect(waited).toBeGreaterThan(20); expect(crossed).toBeGreaterThan(3); expect(bad).toBe(0);
+  });
+  it('keep to the footpath', () => {
+    const paths = new Paths(async () => [], (k) => k === '1_-6'), crowd = new Crowd(paths, dice());
+    paths.add('1_-6', readPaths(bin('walk_1_-6.bin'), 1, -6));
+    const all = paths.tiles.get('1_-6')!, seen: number[] = [];
+    for (let t = 0; t < 40; t += 0.05) crowd.update(0.05, t, 2290, -8135, 170, 100, 1, null);
+    expect(crowd.all.length).toBeGreaterThan(60);
+    for (const w of crowd.all) {
+      let best = Infinity;
+      for (const e of all) for (let i = 2; i < e.p.length; i += 2) { const ax = e.p[i - 2], ay = e.p[i - 1], dx = e.p[i] - ax, dy = e.p[i + 1] - ay, l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((w.x - ax) * dx + (w.y - ay) * dy) / l)); best = Math.min(best, Math.hypot(w.x - ax - dx * t, w.y - ay - dy * t)); }
+      seen.push(best);
+    }
+    expect(Math.max(...seen)).toBeLessThan(2.6);
+    expect(crowd.all.filter((w) => w.speed > 0.5).length).toBeGreaterThan(crowd.all.length * 0.4);
+  });
+});

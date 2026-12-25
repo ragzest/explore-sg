@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * How people move. Joint angles follow the published averages of healthy adults walking on the level (hip, knee and ankle
- * over one stride, after Winter's gait tables), written here as a few points on each curve. Nothing is motion captured.
+ * How people move. Joint angles follow the typical curves for adults who walk on the level (hip, knee and ankle
+ * over one stride, as gait textbooks show them), set by hand as a few points on each curve. Nothing is motion captured.
  */
 export const BONES = ['hips', 'spine', 'chest', 'neck', 'head', ...['L', 'R'].flatMap((s) => ['shoulder', 'upperArm', 'lowerArm', 'hand', 'upperLeg', 'lowerLeg', 'foot', 'toe'].map((b) => `${b}.${s}`))];
 export const PARENT = [-1, 0, 1, 2, 3, ...[5, 13].flatMap((s) => [2, s, s + 1, s + 2, 0, s + 4, s + 5, s + 6])];
@@ -32,14 +32,15 @@ const HIP = loop([[0, 25], [0.12, 21], [0.3, 4], [0.5, -11], [0.6, -5], [0.72, 1
 const KNEE = loop([[0, 4], [0.13, 17], [0.28, 9], [0.4, 5], [0.5, 10], [0.6, 34], [0.72, 60], [0.84, 38], [0.94, 6]]);
 const ANKLE = loop([[0, 1], [0.07, -5], [0.2, 3], [0.42, 9], [0.52, 4], [0.62, -16], [0.72, -7], [0.85, 1]]);
 
-/** Turns the arms from the way they were modelled, 45 degrees out, to hanging down. */
-function hang(joints: THREE.Vector3[], s: 'L' | 'R', out: number) {
-  const a = joints[at[`upperArm.${s}`]], b = joints[at[`lowerArm.${s}`]], c = joints[at[`hand.${s}`]], x = s === 'L' ? -1 : 1;
-  const upper = new THREE.Quaternion().setFromUnitVectors(b.clone().sub(a).normalize(), new THREE.Vector3(x * Math.sin(out), -Math.cos(out), 0));
-  // The forearm bends with the elbow, so it only has to follow the upper arm here
-  const fore = c.clone().sub(b).applyQuaternion(upper).normalize();
-  const lower = new THREE.Quaternion().setFromUnitVectors(fore, new THREE.Vector3(x * Math.sin(out * 0.4), -Math.cos(out * 0.4), 0));
-  return { upper, lower };
+/**
+ * Limbs were modelled spread out. This turns one to hang down, `out` radians from upright: `upper` for the first bone and
+ * `lower`, on top of that, for the second.
+ */
+function hang(joints: THREE.Vector3[], names: [string, string, string], s: 'L' | 'R', out: number, end: number) {
+  const [a, b, c] = names.map((n) => joints[at[`${n}.${s}`]]), x = s === 'L' ? -1 : 1, down = (v: number) => new THREE.Vector3(x * Math.sin(v), -Math.cos(v), 0);
+  const upper = new THREE.Quaternion().setFromUnitVectors(b.clone().sub(a).normalize(), down(out));
+  const lower = new THREE.Quaternion().setFromUnitVectors(c.clone().sub(b).applyQuaternion(upper).normalize(), down(end));
+  return { upper, back: upper.clone().invert(), lower, whole: lower.clone().multiply(upper) };
 }
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
@@ -57,25 +58,16 @@ function pose(clip: Clip, t: number, joints: THREE.Vector3[], wide: number) {
   set('neck', rot(Y, yaw * 0.5), rot(X, phone ? -12 : 1));
   set('head', rot(Y, phone ? 0 : walk ? yaw * 0.3 : 14 * Math.sin(w) * Math.sin(w * 0.5 + 0.6)), rot(X, phone ? -17 : 1));
   for (const s of ['L', 'R'] as const) {
-    const x = s === 'L' ? -1 : 1, u = t + (s === 'L' ? 0.5 : 0);
-    if (walk) {
-      set(`upperLeg.${s}`, rot(Z, -list), rot(X, HIP(u)));
-      set(`lowerLeg.${s}`, rot(X, -KNEE(u)));
-      set(`foot.${s}`, rot(X, ANKLE(u)), rot(Y, -x * 5));
-    } else {
-      const slack = s === 'R' ? 1 : 0;
-      set(`upperLeg.${s}`, rot(Z, -list + x * 3), rot(X, 1 + slack * 7)); set(`lowerLeg.${s}`, rot(X, -2 - slack * 12)); set(`foot.${s}`, rot(X, 1 + slack * 5), rot(Y, -x * 9));
-    }
-    const { upper, lower } = hang(joints, s, wide), swing = walk ? -Math.cos(u * TAU + 0.25) : 0;
-    if (phone && s === 'R') {
-      // Phone at chest height, elbow by the side
-      set('upperArm.R', rot(X, 27 + (walk ? 2 * swing : 0)), upper); set('lowerArm.R', rot(X, 88), rot(Z, 0), lower);
-      const turn = rot(Y, 32);
-      q[at['lowerArm.R']].copy(rot(X, 86)).multiply(new THREE.Quaternion()).premultiply(turn).multiply(lower);
-    } else {
-      set(`upperArm.${s}`, rot(X, 3 + 19 * swing), upper);
-      q[at[`lowerArm.${s}`]].copy(rot(X, walk ? 16 + 9 * swing : 9)).multiply(lower);
-    }
+    const x = s === 'L' ? -1 : 1, u = t + (s === 'L' ? 0.5 : 0), leg = hang(joints, ['upperLeg', 'lowerLeg', 'foot'], s, walk ? 0.0 : 0.035, walk ? 0.0 : 0.02), slack = s === 'R' ? 1 : 0;
+    const [hip, knee, ankle] = walk ? [HIP(u), KNEE(u), ANKLE(u)] : [1 + slack * 8, 2 + slack * 15, 1 + slack * 7];
+    set(`upperLeg.${s}`, rot(Z, -list), rot(X, hip), leg.upper);
+    set(`lowerLeg.${s}`, leg.back, rot(X, -knee), leg.lower, leg.upper);
+    set(`foot.${s}`, leg.whole.clone().invert(), rot(X, ankle), rot(Y, -x * (walk ? 5 : 11)));
+    const arm = hang(joints, ['upperArm', 'lowerArm', 'hand'], s, wide, wide * 0.4), swing = walk ? -Math.cos(u * TAU + 0.25) : 0;
+    // Phone at chest height, elbow by the side and the hand in front of the body
+    const held = phone && s === 'R', lift = held ? 24 + 2 * swing : 3 + 19 * swing, elbow = held ? 84 : walk ? 16 + 9 * swing : 9;
+    set(`upperArm.${s}`, rot(X, lift), arm.upper);
+    set(`lowerArm.${s}`, arm.back, rot(Y, held ? 30 : 0), rot(X, elbow), arm.lower, arm.upper);
   }
   return q;
 }

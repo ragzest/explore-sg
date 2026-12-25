@@ -45,9 +45,19 @@ export const U = {
   uBare: { value: 0 },
   /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
   uCover: { value: blank as THREE.Texture },
+  /** Fallen leaves, in colour. Also set by `cover`. */
+  uLitter: { value: blank as THREE.Texture },
 };
 
 /** Grass, trees and soil from pipeline/city/cover.py. p is x and z in scene metres. */
+const LITTER = /* glsl */ `uniform sampler2D uLitter;
+// Fallen leaves with thin grass coming through. Two scales, so the scan does not show as tiles
+vec3 forestFloor(vec2 p, float away){
+  vec3 a = texture2D(uLitter, p / 2.3).rgb, b = texture2D(uLitter, vec2(-p.y, p.x) / 5.3).rgb;
+  vec3 leaves = pow(mix(a, b, .35), vec3(1.9)) * 2.4;
+  float green = smoothstep(.42, .72, vnoise(p * .13) * .6 + vnoise(p * .7) * .4);
+  return mix(leaves, lawn(p, away) * vec3(.62, .60, .55), .12 + .6 * green);
+}`;
 const COVER = /* glsl */ `uniform sampler2D uCover;
 vec3 coverAt(vec2 p){ vec2 uv = vec2((p.x + 26400.) / 55680., 1. - (p.y + 13200.) / 36000.); return texture2D(uCover, uv).rgb * step(abs(uv.x - .5), .5) * step(abs(uv.y - .5), .5); }`;
 
@@ -146,7 +156,7 @@ export function groundMaterial() {
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
     vertEnd: NEARER,
     vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER} ${COVER}`,
+    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER} ${COVER} ${LITTER}`,
     normal: 'if (gWet > .99) slope = vec2(0.);',
     fragEnd: /* glsl */ `
       if (gWet > 0.) {
@@ -188,15 +198,14 @@ export function groundMaterial() {
           vec2 p = vec2(vGround.x, -vGround.y);
           vec3 real;
           if (k == 2 || k == 4 || k == 12 || k == 17) real = lawn(p, dist);
-          else if (k == 3 || k == 11) real = lawn(p, dist) * vec3(.62, .60, .55); // leaf litter in shade
+          else if (k == 3 || k == 11) real = forestFloor(p, dist);
           else if (k == 7) real = mix(col, lawn(p, dist), .55);
           else if (k == 9) real = paving(p, dist, false);
           else if (k == 6) real = col * (.8 + .4 * texture2D(uGrain, p / 3.).r);
           else real = paving(p, dist, true) * .92;
           if (k == 0) {
-            vec3 grass = lawn(p, dist);
             real = mix(real, vec3(.34, .25, .165) * (.7 + .6 * texture2D(uGrain, p / 3.).r) * (.8 + .4 * vnoise(p * .15)), grown.b);
-            real = mix(mix(real, grass, grown.r), grass * vec3(.62, .60, .55), grown.g);
+            real = mix(mix(real, lawn(p, dist), grown.r), forestFloor(p, dist), grown.g);
           }
           col = mix(col, real, close * (k == 6 ? 1. : .92));
         }
