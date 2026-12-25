@@ -1,3 +1,36 @@
 # Explore SG
 
-An interactive 3D miniature of Singapore in the browser, built from open data.
+Singapore as an interactive 3D miniature, in the browser. 245,000 buildings on their real footprints, HDB blocks with their numbers painted on, the MRT network, reservoirs, parks and a dozen hand-made landmarks. Built from open data.
+
+## Run it
+
+```sh
+npm install
+npm run dev
+```
+
+Needs Node 20.19 or newer. The processed map data is in `public/data`, so nothing else is required. There are no environment variables.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Local server |
+| `npm test` | Geometry, search and data checks |
+| `npm run build` | Type check and production build into `dist` |
+| `npm run preview` | Serve the production build |
+
+## Deploy on Vercel
+
+Import the repository at [vercel.com/new](https://vercel.com/new). `vercel.json` sets everything, so accept the defaults.
+
+## Controls
+
+Drag to move, scroll to zoom, right-drag to turn, double-click to go closer. Press `/` to search. Click any building for its details.
+
+## More
+
+- [Data sources, licences and how to refresh them](docs/DATA.md)
+- [Architecture and performance](docs/ARCHITECTURE.md)
+
+## Credits
+
+Map data © OpenStreetMap contributors (ODbL), through Overture Maps. HDB attributes from the NUS Urban Analytics Lab HDB 3D model, HDB Property Information and OneMap. This is a hobby project, not an official map.
