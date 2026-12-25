@@ -62,7 +62,7 @@ Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 
 **Boats are held by distance, not by outlines.** `Waters` stores metres of clear water on a grid, and never overstates it. `WaterCourse` checks five points along the hull and pushes any that touch back into open water, so a boat slides along a bank. The middle of the boat always keeps half a beam of water around it. The waters a boat starts in decide which of the three boats it is.
 
-**Other vessels are one draw call per kind.** `Fleet` draws ships at anchor and small boats as instances, on the map and on trips, under the Moving traffic layer. `Sailing` moves the boats without graphics: they give way to the traveller, and `WaterCourse` stops the traveller from passing through them.
+**Other vessels are one draw call per kind.** `Fleet` draws ships at anchor and small boats as instances, on the map and on trips, under the Moving traffic layer. Small boats more than 2.5 km from the camera are not drawn. `Sailing` moves the boats without graphics: they give way to the traveller and wait outside narrow stretches (`Lane.tight`), and `WaterCourse` stops the traveller from passing through them.
 
 **Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
 

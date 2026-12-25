@@ -15,7 +15,7 @@ interface Block { object: THREE.Object3D | null; lod: number; clear?(): void }
 /** Registers what is solid in an object, so that nobody rides through it. */
 const harden = (o: THREE.Object3D) => { const all: Solid[] = []; o.traverse((c) => { if (c.userData.solids) all.push(...c.userData.solids); }); return all.length ? solids.add(all) : undefined; };
 interface Live { m: Manifest; on: boolean; root: THREE.Group; part?: Part; failed?: boolean; has: Set<string>; tiles: Map<string, Promise<{ s: Sections; blocks: Map<string, Spot[]> }>>; blocks: Map<string, Block>; busy: Set<string>; settled: boolean }
-interface Host { index: Index; scene: THREE.Scene; lite: boolean; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void; ready(o: THREE.Object3D): Promise<void> }
+interface Host { index: Index; scene: THREE.Scene; lite: boolean; reach(): number; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void; ready(o: THREE.Object3D): Promise<void> }
 
 /** Fetches what each part says about itself. A part that is broken is left out, and the city goes on without it. */
 export async function manifests(base = '/city/'): Promise<Manifest[]> {
@@ -70,7 +70,7 @@ export class Parts {
   }
   /** Is some part, now loaded and switched on, drawing this instead of the base map? */
   takes(k: Stock) { return this.list.some((l) => l.on && l.part && !l.failed && l.m.takes?.includes(k)); }
-  private rings(l: Live) { const r = l.part?.rings ?? REACH; return this.h.lite ? r.map((v) => v * 0.6) : r; }
+  private rings(l: Live) { const r = l.part?.rings ?? REACH; const k = (this.h.lite ? 0.6 : 1) * this.h.reach(); return k === 1 ? r : r.map((v) => v * k); }
 
   private tile(l: Live, k: string) {
     let t = l.tiles.get(k);
