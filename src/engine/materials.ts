@@ -97,7 +97,7 @@ float band(float x, float a, float b, float w){ return smoothstep(a-w, a+w, x) *
 export const SURFACE = /* glsl */ `
 uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
 // Even light from the lamps along a street, which the pools under each post stand out from
-#define LAMPLIGHT (vec3(1., .82, .58) * .42)
+#define LAMPLIGHT (vec3(1., .9, .76) * .15)
 // The grain of a scanned surface tilts the ground a little, which patch() adds to the slope of a flat layer
 #define GRAINED
 vec2 gGrain = vec2(0.);

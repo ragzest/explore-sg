@@ -283,7 +283,7 @@ function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number
     for (let k = 0; k < m; k++) {
       const x = xy[k * 2], y = xy[k * 2 + 1], a = Math.max(0, k - 1) * 2, b = Math.min(m - 1, k + 1) * 2;
       const h: number | null = up ? top(x, y, xy[b] - xy[a], xy[b + 1] - xy[a + 1]) : lay(x, y);
-      if (h === null) lost = true;
+      if (h === null || (up && k && Math.abs(h - z[k - 1]) > 0.3 + 0.12 * Math.hypot(x - xy[k * 2 - 2], y - xy[k * 2 - 1]))) lost = true; // off the deck, or half on another one
       z.push(h ?? 0);
     }
     if (lost) continue;

@@ -18,6 +18,7 @@ from shapely.strtree import STRtree
 from config import OUT, TILE_M
 from container import pack, unpack
 from decks import kerbs, on_ground, raised, stations, steady, widths
+from footing import banked
 from roads import geojson, pieces
 
 SCALE = 40        # units per metre, so a tile fits 16 bits
@@ -27,6 +28,8 @@ MARGIN = 45
 STYLES = {"F": 1, "J": 2, "M": 3, "B": 4, "C": 5, "B1": 6, "A": 7, "A2": 8, "A5": 9, "E": 10, "A4": 11, "D": 12, "D1": 12, "H": 13,
           "K": 14, "I": 15, "G": 16, "N": 17, "L": 18, "A1": 19, "A3": 20, "S": 21, "O": 22, "P": 23, "T": 1, "R": 2, "B2": 24,
           "C1": 25, "Q": 26, "Q1": 26, "Q2": 26, "A8": 27, "U": 1, "X": 1, "Z": 1, "V": 28, "Y": 17, "A6": 19, "A7": 20}
+# Signs that hang over the road: height limits, lane names and lights on tunnel roofs
+OVERHEAD = {"1007", "2031", "3411", "3312"}
 LANES = ("B", "C", "M", "B2", "C1", "F", "I", "A")     # drawn along a carriageway
 ARROWS = {c: i for i, c in enumerate("ABCDEFGHIJKL")}
 BICYCLE = 12       # the mark on a cycling path, numbered on from the arrows
@@ -99,6 +102,10 @@ class Layers:
         paths = [p for p in ps if p["cls"] == 7 and not p["tunnel"] and not p["bridge"] and (p["level"] == 0 or p["kind"] == "cycleway" and p["level"] < 0)]
         self.cross = STRtree(np.array([p["geom"] for p in paths if p["sub"] == "crosswalk"], object))
         self.paths = [p for p in paths if p["sub"] not in ("crosswalk", "cycle_crossing")]
+        # A path mapped on top of a canal or a river lies on the bank, as it does for riders
+        dry = [i for i, p in enumerate(self.paths) if not p["covered"]]
+        for i, g in zip(dry, banked(np.array([self.paths[i]["geom"] for i in dry], object))):
+            self.paths[i] = dict(self.paths[i], geom=g)
         self.path = STRtree(np.array([p["geom"] for p in self.paths], object))
         rows, g = geojson("lta_lane")
         g, row = shapely.get_parts(g, return_index=True)
@@ -108,7 +115,11 @@ class Layers:
         self.painted = STRtree(g[self.lane_road])
         # Posts stand beside a road, never on it. Lights on an arm hang over it, so those don't count
         rows, light = geojson("lta_signal")
-        self.post = STRtree(np.concatenate([geojson("lta_lamp")[1], light[[any(k in (r["TYP_NAM"] or "") for k in ("Ground", "Pedestrian")) for r in rows]]]))
+        ground = light[[any(k in (r["TYP_NAM"] or "") for k in ("Ground", "Pedestrian")) for r in rows]]
+        rows, sign = geojson("lta_sign")
+        sign = sign[[str(r["TYP_NAM"]) not in OVERHEAD for r in rows]]
+        self.post = STRtree(np.concatenate([geojson("lta_lamp")[1], ground]))
+        self.sign = STRtree(np.concatenate([self.post.geometries, sign]))      # a sign may also stand in a road that is newer than it
         self.island = STRtree(self.islands(low, g))
         self.zigzag = STRtree(g[code == "K"])
         rows, g = geojson("lta_arrow")
@@ -130,6 +141,8 @@ class Layers:
         i, j = i[close], j[close]
         through = {k: shapely.union_all(shapely.buffer(self.road.geometries[j[i == k]], half[j[i == k]])) for k in np.unique(i)}
         self.hall = STRtree(np.array([minus(h, through[k]) if k in through else h for k, h in enumerate(halls)], object))
+        # Parking lots along the street, painted on asphalt that is sometimes newer than the kerb survey
+        self.lot = STRtree(shapely.make_valid(geojson("ura_lots")[1]))
         # HDB's own car parks, whose driveways have no kerbs or verges
         _, g = geojson("hdb_carparks")
         area = shapely.get_parts(shapely.polygonize([shapely.unary_union(shapely.set_precision(shapely.get_parts(g), 0.01))]))
@@ -319,7 +332,7 @@ def asphalt(L, box):
         gate = shapely.buffer(whole, 0.03, quad_segs=1)
         shapely.prepare(gate)
         rest = rest[(shapely.length(shapely.intersection(shapely.boundary(rest), gate)) > 1.5) | painted(rest)] if len(rest) else rest
-        rest = rest[~np.isin(np.arange(len(rest)), L.post.query(shapely.buffer(rest, -0.5), predicate="contains")[0]) | painted(rest)] if len(rest) else rest
+        rest = rest[~np.isin(np.arange(len(rest)), L.sign.query(shapely.buffer(rest, -0.5), predicate="contains")[0]) | painted(rest)] if len(rest) else rest
     whole = shapely.union_all(np.concatenate([core, rest]))
     # Close the hairlines left by the cuts, which kerb lines cross only where two roads share them
     whole = shapely.buffer(shapely.buffer(whole, 0.12, quad_segs=2, join_style="mitre"), -0.12, quad_segs=2, join_style="mitre")
@@ -331,10 +344,11 @@ def pavement(L, box, road):
     """(mapped footpaths, estimated pavements, estimated grass, concrete islands, red cycling paths), all without the road itself."""
     width = lambda p: {"cycleway": 2.2, "pedestrian": 4.0, "path": 1.3, "steps": 2.0}.get(p["kind"], 1.9 if p["sub"] == "sidewalk" else 1.7)
     hit = np.sort(L.path.query(box, predicate="intersects"))
-    ways = [shapely.buffer(L.path.geometries[i], width(L.paths[i]) / 2, quad_segs=2) for i in hit]
+    ways = np.array([shapely.buffer(L.path.geometries[i], width(L.paths[i]) / 2, quad_segs=2) for i in hit], object)
+    roofed = np.array([L.paths[i]["covered"] and L.paths[i]["kind"] != "cycleway" for i in hit], bool)
     red = near(L.red, box)
-    ways += list(red)
-    mapped = shapely.intersection(shapely.union_all(np.array(ways, object)), box) if ways else shapely.Polygon()
+    open_ = np.concatenate([ways[~roofed], red])
+    mapped = shapely.intersection(shapely.union_all(open_), box) if len(open_) else shapely.Polygon()
     rings = []
     for cls, (verge, wide) in BESIDE.items():
         axis = [shapely.LineString(xy) for p, xy in (L.roads[i] for i in L.road.query(box, predicate="intersects")) if p["cls"] == cls and not p["link"]]
@@ -353,12 +367,8 @@ def pavement(L, box, road):
         guess = shapely.union_all([shapely.difference(guess, shapely.union(shapely.buffer(mapped, 6, quad_segs=1), TOWN)),
                                    shapely.intersection(shapely.difference(guess, mapped), TOWN)])
     # Below a roof the ground is paved like a pavement, and the walkway above it is drawn elsewhere
-    roofed = [w for w, i in zip(ways, hit) if L.paths[i]["covered"] and L.paths[i]["kind"] != "cycleway"]
-    if roofed:
-        roofed = shapely.intersection(shapely.union_all(np.array(roofed, object)), box)
-        open_ = [w for w, i in zip(ways, hit) if not L.paths[i]["covered"] or L.paths[i]["kind"] == "cycleway"] + list(red)
-        mapped = shapely.intersection(shapely.union_all(np.array(open_, object)), box) if open_ else shapely.Polygon()
-        guess = shapely.union(guess, roofed)
+    if roofed.any():
+        guess = shapely.union(guess, shapely.intersection(shapely.union_all(ways[roofed]), box))
     tidy = lambda g: shapely.make_valid(shapely.simplify(shapely.buffer(shapely.buffer(minus(g, road), -0.25, quad_segs=1), 0.25, quad_segs=1), 0.08))
     mapped, guess = tidy(mapped), tidy(guess)
     red = tidy(shapely.intersection(shapely.union_all(red), box)) if len(red) else shapely.Polygon()
@@ -458,6 +468,10 @@ def cut(tile):
             wide = shapely.buffer(part, MARGIN, join_style="mitre")
             a, w = asphalt(L, wide)
             a = minus(unmapped(L, wide, a), shapely.union_all(np.concatenate([near(L.island, wide), near(L.hall, wide)])))
+            bays = near(L.lot, wide)
+            bays = bays[shapely.dwithin(bays, a, 0.6)] if len(bays) and not a.is_empty else bays[:0]
+            if len(bays):
+                a = shapely.buffer(shapely.buffer(shapely.union_all([a, *shapely.buffer(bays, 0.25, join_style="mitre")]), 0.4, quad_segs=2), -0.4, quad_segs=2)
             road.append(shapely.intersection(a, part))
             lots = near(L.park, wide)
             lots = shapely.buffer(shapely.union_all(lots), -0.4, quad_segs=1) if len(lots) else None

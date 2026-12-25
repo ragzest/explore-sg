@@ -24,7 +24,7 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
   for (let i = 0; i < s.l_turn.length; i++) {
     const x = s.l_xy[i * 2] * SCALE, y = s.l_xy[i * 2 + 1] * SCALE, t = s.l_turn[i] / 1000, z = foot(x, y, s.l_up[i]), kind = s.l_kind[i];
     lamps[kind].add(x, z, -y, t);
-    const reach = kind ? 2.2 : 1.1, size = kind ? 15 : 9;
+    const reach = kind ? 2.2 : 1.1, size = kind ? 16 : 11;
     for (const side of kind === 2 ? [1, -1] : [1]) (s.l_up[i] ? deckPools : pools).add(x + Math.sin(t) * reach * side, z, -(y + Math.cos(t) * reach * side), t, size);
   }
 
