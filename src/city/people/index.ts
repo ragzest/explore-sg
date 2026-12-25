@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { afoot } from '../traffic/standing';
 import { solids, type Mover } from '../../travel/solids';
 import type { Open } from '../types';
+import { pitAt, type Pit } from '../exits/pits';
 import { Benches } from './benches';
-import { Crowd, Paths, readPaths, type Walker } from './crowd';
+import { below, Crowd, Paths, readPaths, type Path, type Walker } from './crowd';
 import { Bodies, type Pose } from './draw';
 import { CLIPS, type Clip } from './gait';
 import { guests, host, MOST_GUESTS, type Guest } from './guests';
@@ -17,12 +18,19 @@ const SHADED = 60;
 const SOME = 40;
 const COLOURS = LOOKS.map((l) => ({ tops: l.tops.map((c) => new THREE.Color(c)), bottoms: l.bottoms.map((c) => new THREE.Color(c)) }));
 
-type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still' | 'runs' | 'bag'> & { pose?: Guest['pose'] };
+type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still' | 'runs' | 'bag' | 'rides'> & { pose?: Guest['pose'] };
 const GROWN = LOOKS.flatMap((l, i) => (l.child ? [] : [i])), part = (v: number, k: number) => (v * k) % 1;
 /** The looks of somebody whom another part moves. */
 const seen = ({ id, pose }: Guest): Seen => {
   const look = GROWN[Math.floor(part(id, 7919) * GROWN.length)];
-  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false, runs: false, bag: part(id, 53) < 0.5 && !pose };
+  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false, runs: false, rides: false, bag: part(id, 53) < 0.5 && !pose };
+};
+/** A way down into a station: the middle of the upper edge of the opening, and the way down. */
+interface Way { x: number; y: number; dx: number; dy: number; pit: Pit }
+/** Nothing while the entrance is not drawn from near by. */
+const wayDown = (e: Path): Way | undefined => {
+  const n = e.p.length, [i, j] = e.well === e.a ? [2, 0] : [n - 4, n - 2], x = e.p[i], y = e.p[i + 1], dx = e.p[j] - x, dy = e.p[j + 1] - y, l = Math.hypot(dx, dy), pit = pitAt(x, y);
+  return pit && { x, y, dx: dx / l, dy: dy / l, pit };
 };
 const poseOf = (clip: Clip, share: number, out: Pose) => {
   const c = CLIPS[clip], v = (share - Math.floor(share)) * c.frames, i = Math.floor(v) % c.frames;
@@ -35,7 +43,7 @@ const open: Open = (city) => {
   // Which tiles have paths. Small, and only asked for once somebody is near the ground
   const list = () => city.load('walks.bin').then((s) => { for (let i = 0; i < s.tile.length; i += 2) has.add(`${s.tile[i]}_${s.tile[i + 1]}`); });
   const paths = new Paths((k) => { const [x, y] = k.split('_').map(Number); return city.load(`walk_${k}.bin`).then((s) => readPaths(s, x, y)); }, (k) => has.has(k));
-  const crowd = new Crowd(paths), walk: Pose = { a: 0, b: 0, f: 0 }, stand: Pose = { a: 0, b: 0, f: 0 }, order: { w: Seen; d: number; up?: number }[] = [], known = new WeakMap<Guest, Seen>();
+  const crowd = new Crowd(paths), walk: Pose = { a: 0, b: 0, f: 0 }, stand: Pose = { a: 0, b: 0, f: 0 }, order: { w: Seen; d: number; up?: number; well?: Way }[] = [], known = new WeakMap<Guest, Seen>();
   // Whoever moves sees the people, and they see whoever drives
   const records = new WeakMap<object, Mover>(), cars: Mover[] = [];
   const vehicles = () => { cars.length = 0; for (const m of solids.movers) if (m.kind === 'car' || m.kind === 'bus' || m.kind === 'cycle') cars.push(m); return cars; };
@@ -71,7 +79,15 @@ const open: Open = (city) => {
     afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);
     order.length = 0;
-    for (const w of crowd.all) order.push({ w, d: Math.hypot(w.x - camera.x, w.y - camera.y, high - w.up), up: w.up ? city.ground(w.x, w.y) + w.up + 0.02 : undefined });
+    let open: Way | undefined, nearest = Infinity;
+    for (const w of crowd.all) {
+      const d = Math.hypot(w.x - camera.x, w.y - camera.y, high - w.up), deep = d < NEAR[2] ? below(w.e, w.s) : undefined, well = deep === undefined ? undefined : wayDown(w.e);
+      // Inside the door people stand on its floor, which is level
+      const up = well ? well.pit.floor + Math.min(0, w.up) + 0.02 : w.up ? city.ground(w.x, w.y) + w.up + 0.02 : undefined, sinks = well && w.up < 0;
+      if (sinks && d < nearest) { nearest = d; open = well; }
+      order.push({ w, d, up, well: sinks ? well : undefined });
+    }
+    if (open) bodies.pit(open.x, open.y, open.pit.floor + 0.015, open.dx, open.dy, open.pit.l, open.pit.w);
     const own = order.length;
     // Whoever keeps such a list keeps it only while somebody travels
     if (city.riding) for (const list of guests.values()) for (const g of list) {
@@ -84,14 +100,14 @@ const open: Open = (city) => {
     sat = order.length - own;
     order.sort((a, b) => a.d - b.d);
     let full = 0, shadows = 0;
-    order.forEach(({ w, d, up }, n) => {
-      const look = COLOURS[w.look], moves = Math.min(1, w.speed / 0.55), step = (w.runs ? bodies!.running : bodies!.stride)[w.look] * w.tall;
-      if (!w.still) w.phase += (w.speed * Math.min(dt, 0.1)) / step;
+    order.forEach(({ w, d, up, well }, n) => {
+      const look = COLOURS[w.look], moves = w.rides ? 0 : Math.min(1, w.speed / 0.55), step = (w.runs ? bodies!.running : bodies!.stride)[w.look] * w.tall;
+      if (!w.still && !w.rides) w.phase += (w.speed * Math.min(dt, 0.1)) / step;
       const level = d < NEAR[0] && full < (city.lite ? FULL / 2 : FULL) ? (full++, 0) : d < NEAR[1] ? 1 : d < NEAR[2] ? 2 : 3;
       if (d < SHADED && n < 40) shadows = n + 1;
       const still: Clip = w.pose === 'eat' ? 'eat' : w.pose ? (w.phone ? 'sitPhone' : 'sit') : w.phone ? 'phone' : 'stand', phone = w.phone && still !== 'eat', seconds = CLIPS[still].seconds;
       bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.runs ? 'run' : w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), w.pose ? 1 : 1 - moves,
-        phone, w.bag, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
+        phone, w.bag, well !== undefined && well.x === open!.x && well.y === open!.y, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
     });
     bodies.finish(order.length, shadows);
   };
