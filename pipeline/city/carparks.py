@@ -1,6 +1,6 @@
 """HDB surface car parks: the asphalt between the blocks, and the parking lots on it. Usage: python pipeline/city/carparks.py
 
-Needs building, segment and infrastructure.parquet from pipeline/download.py.
+Needs building, segment and infrastructure.parquet from pipeline/download.py, and the finished trees part: no lot is painted where a tree stands.
 """
 import csv
 import json
@@ -12,11 +12,12 @@ from shapely import STRtree
 
 from common import RAW, TILE_M, data_gov, open_data, publish, scene
 from config import OVERTURE_RELEASE
-from space import Space
+from space import Space, items
 
 KERBS, BLOCKS, REGISTER = "d_7e8ecc485c30c0f22eb323f02b9075f1", "d_16b157c52ed637edd6ba1232e026258d", "d_23f946fa557947f93a8043bbef41dd09"
 GAP = 16                    # metres: an opening in a kerb line that is still an entrance
 LOT_W, LOT_L = 2.4, 4.8     # the usual size of a car parking lot in Singapore
+TRUNK = .3                  # metres between the middle of a tree and a painted lot
 AISLE = 5.6                 # metres that must stay clear in front of a lot
 UNIT = .05                  # metres per step in the outlines
 HDB_NEAR = 45               # metres from an HDB building: further out, a mapped car park belongs to somebody else
@@ -101,7 +102,7 @@ def clear(areas):
     return np.array(out), walls
 
 
-def rows(area, drives, walls):
+def rows(area, drives, walls, trunks):
     """Lots along the straight kerbs: (x, y, heading into the aisle, how many). Only where a car could really turn in."""
     inside = shapely.buffer(area, .12)
     shapely.prepare(inside)
@@ -127,7 +128,7 @@ def rows(area, drives, walls):
             return shapely.polygons(c)
         lot = slab(LOT_W / 2 - .02, 0, LOT_L)
         ok = shapely.contains(inside, slab(LOT_W / 2 - .1, .15, LOT_L + AISLE)) & ~shapely.intersects(drives, slab(LOT_W / 2, .2, LOT_L + .6))
-        ok &= ~shapely.intersects(walls, lot)
+        ok &= ~shapely.intersects(walls, lot) & ~shapely.dwithin(trunks, lot, TRUNK)
         if taken:
             ok &= ~shapely.intersects(shapely.union_all(taken), slab(LOT_W / 2 - .05, .1, LOT_L + AISLE - .5))
         run = np.flatnonzero(np.diff(np.concatenate([[0], ok.astype(int), [0]])))
@@ -161,11 +162,13 @@ def main():
     print(f"{len(areas)} left after taking out buildings, {(before - shapely.area(areas).sum()) / 1e4:.1f} ha less")
     walls = np.concatenate([hdb, drawn, shapely.make_valid(overture("building"))])
     drive_tree, wall_tree, none = STRtree(drives), STRtree(walls), shapely.Point(1e7, 1e7)
+    trees = shapely.points(items("trees")[0])
+    tree_tree = STRtree(trees)
     lots, open_ = [], []
     for a in areas:
         near = shapely.union_all(drives[drive_tree.query(a)]) if len(drive_tree.query(a)) else none
         wall = shapely.union_all(walls[wall_tree.query(a)]) if len(wall_tree.query(a)) else none
-        lots.append(rows(a, near, wall))
+        lots.append(rows(a, near, wall, shapely.multipoints(trees[tree_tree.query(a, predicate="intersects")])))
         open_.append(mouths(a, near))
     count = sum(r[3] for l in lots for r in l)
 

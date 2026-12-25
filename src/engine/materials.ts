@@ -101,6 +101,8 @@ uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
 // The grain of a scanned surface tilts the ground a little, which patch() adds to the slope of a flat layer
 #define GRAINED
 vec2 gGrain = vec2(0.);
+// How much of a pixel is asphalt seen from the street. patch() takes some of the yellow sun off it: real tar in full sun is a neutral dark grey
+float gTar = 0.;
 vec2 lean(vec4 t){ vec2 n = t.gb * 2. - 1.; return vec2(-n.x, n.y); }
 // A round iron cover here and there, 65 cm across. Returns how far to blend, and its brightness
 vec2 cover(vec2 p, float away, float cell, float often){
@@ -120,10 +122,11 @@ vec3 asphalt(vec2 p, float away){
   vec4 a = texture2D(uGrain, p / 2.08), b = texture2D(uGrain, (mat2(.8, .6, -.6, .8) * p) / 3.7);
   gGrain = (lean(a) + .5 * lean(b)) * 1.1 * (1. - smoothstep(12., 45., away));
   float n = a.r * .62 + b.r * .5 - .06, w = texture2D(uWear, p / 24.).r - .5, w2 = texture2D(uWear, vec2(p.y, -p.x) / 71.).r - .5;
+  gTar = uStreet;
   float big = vnoise(p * .021) - .5;
   n = mix(n, .5, smoothstep(30., 140., away) * .7);
   vec2 lid = cover(p, away, 23., .4);
-  return mix(vec3(.196, .197, .199) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big), vec3(lid.y), lid.x);
+  return mix(vec3(.155, .158, .163) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big), vec3(lid.y), lid.x);
 }
 vec3 paving(vec2 p, float away, bool plain){
   vec4 t = plain ? texture2D(uGrain, p / 2.7) : texture2D(uPaving, p / 1.8);
@@ -154,7 +157,7 @@ export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T 
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.frag ?? ''}`)
-      .replace('#include <opaque_fragment>', `${p.fragEnd ?? ''}\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `#ifdef GRAINED\noutgoingLight -= reflectedLight.directDiffuse * gTar * vec3(.32, .28, .2);\n#endif\n${p.fragEnd ?? ''}\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => key;
   return m;
