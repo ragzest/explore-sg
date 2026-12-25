@@ -6,7 +6,7 @@ import { grounded, scatter } from '../kit';
 import { guest } from '../parked';
 import { standing, touch, type Standing } from '../traffic/standing';
 import type { Open, Spot } from '../types';
-import { car } from './car';
+import { car, farCar } from './car';
 
 /** HDB surface car parks: asphalt inside the surveyed kerbs, painted lots, and some parked cars. */
 const TILE = 1500, UNIT = 0.05, WIDE = 2.4, LONG = 4.8, BEND = 24, KERB = 0.13;
@@ -55,7 +55,7 @@ const paint = patch(new THREE.MeshLambertMaterial(), 'carpark-car', {
 });
 const inner = paint.onBeforeCompile;
 paint.onBeforeCompile = (s, r) => { inner.call(paint, s, r); s.uniforms.uHand = uHand; };
-const simple = car();
+const simple = car(), simplest = farCar();
 
 const chance = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
 
@@ -100,8 +100,8 @@ function surface(lots: Lot[]) {
   for (const { rows } of lots) for (const { x, y, heading, n } of rows) {
     const s = Math.sin(heading), c = Math.cos(heading), red = chance(y, x) < 0.14 ? 1 : 0;
     const v = (u: number, w: number) => [x + c * u + s * w, y - s * u + c * w];
-    for (let k = 0; k < n; k += 5) {
-      const a = k * WIDE, b = Math.min(n, k + 5) * WIDE;
+    for (let k = 0; k < n; k += 8) {
+      const a = k * WIDE, b = Math.min(n, k + 8) * WIDE;
       for (const [u, w] of [[a, 0], [b, LONG], [a, LONG], [a, 0], [b, 0], [b, LONG]]) add(v(k ? u : u || -0.06, w), u, w, red);
     }
   }
@@ -114,8 +114,12 @@ function surface(lots: Lot[]) {
 function edging(lots: Lot[]) {
   const P: number[] = [];
   for (const { rings, mouths } of lots) for (const ring of rings) for (let i = 0; i < ring.length; i += 2) {
-    const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dy = ring[j + 1] - ring[i + 1], l = Math.hypot(dx, dy), n = Math.ceil(l / 5);
+    const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dy = ring[j + 1] - ring[i + 1], l = Math.hypot(dx, dy);
     if (l < 0.02) continue;
+    // Short pieces only where there may be an opening, long ones that still follow the land elsewhere
+    let gate = false;
+    for (let m = 0; m < mouths.length && !gate; m += 2) gate = Math.hypot(mouths[m] - (ring[i] + ring[j]) / 2, mouths[m + 1] - (ring[i + 1] + ring[j + 1]) / 2) < l / 2 + 4;
+    const n = Math.ceil(l / (gate ? 5 : 15));
     const ox = (dy / l) * 0.14, oy = (-dx / l) * 0.14;   // the asphalt is on the left
     for (let k = 0; k < n; k++) {
       const ax = ring[i] + (dx * k) / n, ay = ring[i + 1] + (dy * k) / n, bx = ax + dx / n, by = ay + dy / n, mx = (ax + bx) / 2, my = (ay + by) / 2;
@@ -188,7 +192,7 @@ const open: Open = (city) => {
         const full = cars(lots), block = `${key} ${spots[0].i}`;
         if (lod === 0) near.set(block, detailed(full)); else near.delete(block);
         fresh = true;
-        if (full.length && !(city.lite && lod)) g.add(scatter(simple, paint, full, { shadow: false, colour: (s) => PAINT[s.kind] }));
+        if (full.length && !(city.lite && lod)) g.add(scatter(lod ? simplest : simple, paint, full, { shadow: false, colour: (s) => PAINT[s.kind] }));
       }
       return g;
     },

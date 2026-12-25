@@ -10,3 +10,5 @@
 - **Made up:** two chargers per site, their look, the sign and the way they face.
 - **Gaps:** most chargers in Singapore are run by operators that neither source lists.
 - Sites on the drawn asphalt move to the nearest free spot: up to 5 m for a mapped one, 15 m for a listed one. 3 of 149 find none and are left out.
+
+**Close up:** The screen and labels are made up. The pictures come from one sheet drawn in `src/city/sheet.ts`, shared by petrol stations, chargers, walkways and furniture.

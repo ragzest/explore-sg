@@ -227,10 +227,10 @@ export class Crowd {
       if (!w.moved || w.still) continue;
       this.around(w, w.e); if (w.next) this.around(w, w.next);
       if (w.e.kind === K.PATH) {
-        // Out of a bicycle that stands on the footpath, by the shortest way. The step aside comes from step()
-        for (const c of this.bikes) {
+        // Out of a bicycle that stands on the footpath, or a bus where the path runs on the road, by the shortest way. The step aside comes from step()
+        for (const c of cars) {
           const dx = w.x - c.x, dy = w.y - c.y;
-          if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 3 || Math.abs(dy) > 3) continue;
+          if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
           const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, a = c.l / 2 + BODY - Math.abs(f), b = c.w / 2 + BODY - Math.abs(side);
           if (a <= 0 || b <= 0) continue;
           const go = Math.min(a, b, 0.12), u = a < b ? (f < 0 ? -go : go) : 0, v = a < b ? 0 : side < 0 ? -go : go;
@@ -244,6 +244,9 @@ export class Crowd {
         if (Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
         const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, end = c.l / 2 + 0.3;
         if (Math.abs(f) >= end || Math.abs(side) >= c.w / 2 + 0.3) continue;
+        // One that stands along the path is passed at its side
+        const p = along(w.e, w.s);
+        if (Math.abs(p.dx * s + p.dy * k) > 0.7) { const go = Math.min(c.w / 2 + 0.3 - Math.abs(side), 0.06) * (side < 0 ? -1 : 1); w.x += k * go; w.y -= s * go; continue; }
         const go = Math.min(end - Math.abs(f), 0.06) * (f < 0 ? -1 : 1);
         w.x += s * go; w.y += k * go;
       }

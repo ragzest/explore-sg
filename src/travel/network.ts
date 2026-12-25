@@ -1,4 +1,5 @@
 import { loadContainer } from '../data/container';
+import { get } from '../data/version';
 import { signal } from '../engine/signals';
 import { wrap } from './path';
 import { HEAD, STEP, depth, later, slide, solids, type Mover, type Solid } from './solids';
@@ -52,7 +53,7 @@ export class Network {
   constructor(private url: (p: string) => string, private size: number, readonly surface?: Pick<Context, 'ground' | 'deck'>) {}
 
   private index() {
-    if (!this.list) (this.list = fetch(this.url('nav/index.json')).then((r) => { if (!r.ok) throw new Error(`nav: HTTP ${r.status}`); return r.json(); }).then((j) => ({ tiles: new Set<string>(j.tiles), names: j.names }))).catch(() => { this.list = undefined; });
+    if (!this.list) (this.list = get(this.url('nav/index.json')).then((r) => { if (!r.ok) throw new Error(`nav: HTTP ${r.status}`); return r.json(); }).then((j) => ({ tiles: new Set<string>(j.tiles), names: j.names }))).catch(() => { this.list = undefined; });
     return this.list;
   }
   /** Loads the tiles around a point and forgets the ones far behind. */
@@ -208,7 +209,7 @@ export class NetworkCourse implements Course {
         if (!(e.flags & this.bit) || Math.hypot(e.p[0] - at.x, e.p[1] - at.y) > e.d[e.d.length - 1] + 12) continue;
         const n = nearest(e, at.x, at.y);
         if (n.dist > e.half + 1.5) continue;
-        const s = n.dist + (1 - Math.abs(n.dx * hx + n.dy * hy)) * 12 + (level !== undefined && levelOf(e) !== level ? 6 : 0) - (e === this.now ? 0.3 : 0);
+        const s = n.dist + (1 - Math.abs(n.dx * hx + n.dy * hy)) * 12 + (level !== undefined && levelOf(e) !== level ? 5 : 0) - (e === this.now ? 0.3 : 0);
         if (s < score) { score = s; best = e; }
       }
       return best && score < 6 ? best : null;
@@ -318,6 +319,18 @@ export class NetworkCourse implements Course {
     return { x: g.x + nx * best, y: g.y + ny * best, maxSpeed: Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.4 * Math.max(0, room - 1.5))), hold: true };
   }
   /** The road to take from a junction, which is reached in direction `h`. */
+  /** The road out of a junction that a guided trip takes: the one that stays closest to its line. */
+  private along(node: number, seen: Set<Edge>, line: (d: number) => Pose) {
+    let next: Edge | null = null, way = 1, score = 9;
+    for (const o of this.net.at.get(node) ?? []) {
+      if (seen.has(o) || !(o.flags & this.bit)) continue;
+      const w = o.a === node ? 1 : -1, len = o.d[o.d.length - 1];
+      let off = 0;
+      for (const d of [Math.min(len, 5), Math.min(len, 14)]) { const p = along(o, w > 0 ? d : len - d), q = line(d); off += Math.hypot(p.x - q.x, p.y - q.y); }
+      if (off < score) { score = off; next = o; way = w; }
+    }
+    return next && { e: next, way };
+  }
   private onward(e: Edge, node: number, h: number, steer: number, seen: Set<Edge>) {
     let next: Edge | null = null, way = 1, score = 3.4;
     for (const o of this.net.at.get(node) ?? []) {
@@ -330,8 +343,9 @@ export class NetworkCourse implements Course {
     }
     return next && { e: next, way };
   }
+  rank() { return this.now ? this.now.cls * 2 : 12; }
   /** Metres from the nose to the stop line of a light ahead that is not green, if there is still room to brake for it. */
-  light(at: Pose, speed: number, body: Body): number | null {
+  light(at: Pose, speed: number, body: Body, any = false, route?: (ahead: number) => Pose): number | null {
     const { stops, clock } = this.net;
     if (!this.now || !stops) return null;
     const n = nearest(this.now, at.x, at.y), far = 14 + (speed * speed) / (body.brake * 0.6), nose = body.length / 2 + 0.6, need = (speed * speed) / (2 * body.brake * 0.75);
@@ -344,12 +358,12 @@ export class NetworkCourse implements Course {
       if (e.cls <= 6) for (const q of stops(e) ?? []) {
         const d = gone + (q.at - s) * way - nose;
         // Past the line already, or too close to stop: go on
-        if (q.way === way && d > -0.4 && d < far && d + 0.6 >= need && d < best && signal(clock, q.group, q.phase) > 0) best = d;
+        if (q.way === way && d > -0.4 && d < far && d < best && (any || (d + 0.6 >= need && signal(clock, q.group, q.phase) > 0))) best = d;
       }
       if (best < Infinity) return Math.max(0, best);
       gone += way > 0 ? len - s : s;
       if (gone > far) return null;
-      const q = along(e, way > 0 ? len : 0), on = this.onward(e, way > 0 ? e.b : e.a, Math.atan2(q.dx * way, q.dy * way), 0, seen);
+      const q = along(e, way > 0 ? len : 0), node = way > 0 ? e.b : e.a, on = route ? this.along(node, seen, (d) => route(gone + d)) : this.onward(e, node, Math.atan2(q.dx * way, q.dy * way), 0, seen);
       if (!on) return null;
       e = on.e; way = on.way; s = way > 0 ? 0 : e.d[e.d.length - 1]; seen.add(e);
     }

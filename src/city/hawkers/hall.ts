@@ -1,0 +1,256 @@
+import earcut from 'earcut';
+import type { Sections } from '../../data/schema';
+import { pointInRing } from '../../engine/geometry';
+import { inset } from '../../engine/solids';
+import type { Builder, Uv } from '../build';
+import ATLAS from './atlas.json';
+
+/** What pipeline/city/hawkers.py puts into a hall. */
+export const COOKED = 0, FRESH = 1, TABLE = 2, POST = 3, TRAYS = 4;
+export type P = [number, number];
+const UNIT = 0.025;
+
+/** One hall as its outline and place, enough to draw it from afar. */
+export interface Hall {
+  ref: number; mid: P; angle: number; ring: P[]; top: number; ridge: number[]; stalls: number; slabs: number;
+  /** A number from 0 to 1 that is this hall's own. */
+  seed: number;
+  /** The highest ground under it, and how far the land falls from there, in metres. Filled in when the ground is known. */
+  foot: P; fall: number;
+}
+/** One thing in a hall: its kind, its place in scene metres and the way its front faces, clockwise from north. */
+export interface Item { kind: number; x: number; y: number; face: number; seed: number }
+
+const hash = (x: number, y: number) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+export function halls(s: Sections): Hall[] {
+  let k = 0;
+  return Array.from(s.n, (n, ref) => {
+    const mid: P = [s.mid[ref * 2], s.mid[ref * 2 + 1]], angle = s.ang[ref];
+    const ring = Array.from({ length: n }, (): P => [s.xy[k * 2] * UNIT, s.xy[k++ * 2 + 1] * UNIT]);
+    return { ref, mid, angle, ring, top: s.top[ref] / 10, ridge: [0, 1, 2, 3].map((i) => s.ridge[ref * 4 + i] * UNIT), stalls: s.cooked[ref], slabs: s.wet[ref], seed: hash(Math.round(mid[0]), Math.round(mid[1])), foot: mid, fall: 0 };
+  });
+}
+/** From the hall's own axes to scene metres. */
+export const place = (h: Hall, u: number, v: number): P => { const c = Math.cos(h.angle), s = Math.sin(h.angle); return [h.mid[0] + u * c - v * s, h.mid[1] + u * s + v * c]; };
+/** Quarter turns from the hall's length to a heading. */
+export const heading = (h: Hall, quarters: number) => Math.PI / 2 - h.angle - (quarters * Math.PI) / 2;
+export const items = (h: Hall, s: Sections): Item[] => Array.from(s.kind, (kind, i) => {
+  const [x, y] = place(h, s.at[i * 2] * UNIT, s.at[i * 2 + 1] * UNIT);
+  return { kind, x, y, face: heading(h, s.dir[i]), seed: hash(Math.round(x * 4), Math.round(y * 4)) };
+});
+
+/**
+ * Heights above the highest ground under the hall. Two floors when the record says so: the upper one is closed. The roof is level and
+ * the floor follows the land, which falls by a metre or two under some halls, so there the roof hangs a little lower.
+ */
+export function heights(h: Hall) {
+  const two = h.top > 7.6, clear = Math.max(2.95, (two ? 3.7 : h.top - 1.6) - Math.min(0.8, h.fall / 2));
+  return { two, clear, band: clear + (two ? 0.8 : 1), top: two ? h.top - 0.5 : clear + 1 };
+}
+export const FLOOR = 0.12;
+
+const part = (name: Exclude<keyof typeof ATLAS, 'size' | 'letters'>, i = 0, trim = 0.6): Uv => {
+  const l = ATLAS[name], [x, y, w, h] = l[i % l.length], S = ATLAS.size;
+  return [(x + trim) / S, 1 - (y + h - trim) / S, (x + w - trim) / S, 1 - (y + trim) / S];
+};
+export const SIGNS = ATLAS.sign.length;
+
+/** Fascia, wall and roof. Made up, in the kind of colours that town councils use. */
+const LOOKS = [['#c9482f', '#efe8da', '#a9b3b5'], ['#1f6f8f', '#e9ecea', '#8fa3ab'], ['#2f7a4d', '#f0ead9', '#7d8f7f'], ['#d98a26', '#f1ebdd', '#b08a6c'], ['#5a4a86', '#eceaf0', '#9aa0a8'], ['#a83a3a', '#e8e4dc', '#8c5a4a'], ['#e0b23a', '#eef0ee', '#a5adad'], ['#35566f', '#e4e2da', '#66727a']];
+export const look = (h: Hall) => LOOKS[Math.floor(h.seed * 7.999)];
+const TABLETOPS = ['#d9d4c6', '#c8553d', '#e2c14d', '#6fa08c', '#b9c7cc', '#d9d4c6'], STOOLS = ['#b8432f', '#2f6c8f', '#d9a02e', '#3f8059', '#8a8d8c', '#a8573c'];
+
+type V3 = [number, number, number];
+
+/** Roof, fascia and whatever stands on the roof. Seen from everywhere. */
+export function shell(b: Builder, h: Hall) {
+  const [fascia, wall, tiles] = look(h), { two, clear, band, top } = heights(h), ring = h.ring.map(([u, v]) => place(h, u, v)), flat = ring.flat();
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, n: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0];
+    if (l < 0.05) return;
+    const side = (z0: number, z1: number) => b.quad([...p, z0], [...q, z0], [...q, z1], [...p, z1], n);
+    b.paint(fascia, 0.12); side(clear + 0.18, band);
+    b.paint(wall, 0.12); side(clear, clear + 0.18);
+    if (!two) return;
+    b.paint(wall, 0.04); side(band, top);
+    // Windows of the upper floor
+    for (let k = 0, m = Math.floor(l / 5.5); k < m; k++) {
+      const at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * (k + f) / m + n[0] * 0.03, p[1] + (q[1] - p[1]) * (k + f) / m + n[1] * 0.03, z];
+      b.paint('#33434a', 0.5); b.quad(at(0.14, band + 0.9), at(0.86, band + 0.9), at(0.86, top - 0.8), at(0.14, top - 0.8), n);
+      b.paint('#e9ebe8', 0.1); b.quad(at(0.49, band + 0.9), at(0.51, band + 0.9), at(0.51, top - 0.8), at(0.49, top - 0.8), n);
+    }
+  });
+  b.paint(tiles);
+  for (let k = 0, t = earcut(flat); k < t.length; k += 3) b.tri([...ring[t[k]], top], [...ring[t[k + 1]], top], [...ring[t[k + 2]], top], [0, 0, 1]);
+  const [u, v, L, w] = h.ridge;
+  if (!L) return;
+  // The raised strip: louvres under a low double pitch
+  const at = (a: number, c: number, z: number): V3 => [...place(h, u + a, v + c), z], up = top + 1.25, along: V3 = [Math.cos(h.angle), Math.sin(h.angle), 0], out: V3 = [-along[1], along[0], 0];
+  for (const s of [-1, 1]) {
+    const o: V3 = [out[0] * s, out[1] * s, 0], e: V3 = [along[0] * s, along[1] * s, 0];
+    b.paint('#5d686b', 0.5); b.quad(at(-L * s, w * s, top), at(L * s, w * s, top), at(L * s, w * s, up), at(-L * s, w * s, up), o);
+    b.paint(wall); b.quad(at(L * s, -w * s, top), at(L * s, w * s, top), at(L * s, w * s, up), at(L * s, -w * s, up), e);
+    b.tri(at(L * s, -w * s, up), at(L * s, w * s, up), at(L * s, 0, up + 0.9), e);
+    b.paint(tiles);
+    const E = L + 0.4, W = w + 0.7, drop = up - 0.24;
+    b.quad(at(-E, W * s, drop), at(E, W * s, drop), at(E, 0, up + 0.94), at(-E, 0, up + 0.94), [o[0] * 0.33, o[1] * 0.33, 0.94]);
+    b.paint(fascia); b.quad(at(-E, W * s, drop - 0.16), at(E, W * s, drop - 0.16), at(E, W * s, drop), at(-E, W * s, drop), o);
+  }
+}
+
+/** Dark walls inside, with a hint of lit stalls. Stands in for everything in the hall when it is too far off to see. */
+export function core(b: Builder, h: Hall) {
+  const flat = inset(h.ring.flat(), h.ring.length, 1.8), { clear } = heights(h), n = h.ring.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, p = place(h, flat[i * 2], flat[i * 2 + 1]), q = place(h, flat[j * 2], flat[j * 2 + 1]), l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.round(l / 14));
+    if (l < 1) continue;
+    const o: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * f + o[0] * 0.1, p[1] + (q[1] - p[1]) * f + o[1] * 0.1, z];
+    b.paint('#4a4844', 0.3); b.quad(...([[0, -2], [1, -2], [1, clear], [0, clear]].map(([f, z]) => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, z]) as [V3, V3, V3, V3]), o);
+    for (let k = 0; k < m; k++) {
+      b.paint('#6d6a64', 0.8); b.quad(at(k / m, 0), at((k + 1) / m, 0), at((k + 1) / m, 1.9), at(k / m, 1.9), o, part('kitchen', k + h.ref), true);
+      b.paint('#8a8782', 1); b.quad(at(k / m, 1.9), at((k + 1) / m, 1.9), at((k + 1) / m, 2.6), at(k / m, 2.6), o, part('sign', k * 7 + h.ref * 3), true);
+    }
+  }
+}
+
+/** The floor, the ceiling and the sheets of the roof, in squares of 6 m that each show one picture. */
+export function surfaces(b: Builder, h: Hall, s: Sections, near: boolean) {
+  const [, , tiles] = look(h), { two, clear, top } = heights(h), ground = part('floor', h.seed * 10 % 1 > 0.7 ? 1 : 0), over = part('ceiling'), roof = part('roof');
+  for (let k = 0; k < s.tri.length; k += 6) {
+    const c = [0, 1, 2].map((i): P => [s.tri[k + i * 2] * UNIT, s.tri[k + i * 2 + 1] * UNIT]);
+    const cu = Math.floor((c[0][0] + c[1][0] + c[2][0]) / 18) * 6, cv = Math.floor((c[0][1] + c[1][1] + c[2][1]) / 18) * 6;
+    const uv = (r: Uv) => c.map(([u, v]): P => [r[0] + (r[2] - r[0]) * Math.min(1, Math.max(0, (u - cu) / 6)), r[1] + (r[3] - r[1]) * Math.min(1, Math.max(0, (v - cv) / 6))]) as [P, P, P];
+    const at = (z: number) => c.map(([u, v]): V3 => [...place(h, u, v), z]) as [V3, V3, V3];
+    b.paint('#ffffff', 0.35); b.tri(...at(FLOOR), [0, 0, 1], uv(ground), true);
+    b.paint('#f2f1ec', 0.5); b.tri(...at(clear), [0, 0, -1], uv(over));
+    if (near) { b.paint(two ? '#c4c6c2' : tiles); b.tri(...at(top + 0.05), [0, 0, 1], uv(roof)); }
+  }
+  // The step up to the floor
+  b.paint('#9b978d');
+  const ring = h.ring.map(([u, v]) => place(h, u, v));
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.ceil(l / 6)), at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, z];
+    if (l > 0.05) for (let k = 0; k < m; k++) b.quad(at(k / m, 0), at((k + 1) / m, 0), at((k + 1) / m, FLOOR), at(k / m, FLOOR), [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], undefined, true);
+  });
+}
+
+/** The name of the centre on its long sides, letter by letter. */
+export function name(b: Builder, h: Hall, s: Sections) {
+  const text = String.fromCharCode(...s.sign), { clear, band } = heights(h), tall = Math.min(0.78, band - clear - 0.28);
+  for (let i = 0; i < s.s_dir.length; i++) {
+    const [x, y] = place(h, s.s_xy[i * 2] * UNIT, s.s_xy[i * 2 + 1] * UNIT), face = Math.PI / 2 - h.angle - s.s_dir[i] / 1e4, room = s.s_len[i] / 40 - 1;
+    // Narrow letters take half the room. `sum` is the length of the name in letters
+    const step = Array.from(text, (c) => ("I'.-/".includes(c) ? 0.52 : c === ' ' ? 0.55 : 'MW'.includes(c) ? 1.1 : 1)), sum = step.reduce((n, v) => n + v, 0);
+    const wide = Math.min(tall * 0.63, room / (sum + 1)), high = Math.min(tall, wide / 0.55), z = (clear + 0.18 + band) / 2;
+    const r = [Math.cos(face), -Math.sin(face)], f = [Math.sin(face), Math.cos(face)];
+    b.paint('#ffffff', 0.7); b.box(x + f[0] * 0.05, y + f[1] * 0.05, face, wide * (sum + 1), 0.08, z - high / 2 - 0.06, z + high / 2 + 0.06, true);
+    let left = sum / 2; // seen from the front, the heading's right hand is on the left
+    for (let k = 0; k < text.length; k++) {
+      const g = ATLAS.letters.indexOf(text[k]), o = (left - step[k] / 2) * wide, full = part('letter', g < 0 ? 0 : g, 0.8), trim = (full[2] - full[0]) * Math.max(0, 1 - step[k]) / 2;
+      left -= step[k];
+      if (g >= 0) b.panel(x + r[0] * o, y + r[1] * o, face, 0.1, wide * step[k], z - high / 2, z + high / 2, [full[0] + trim, full[1], full[2] - trim, full[3]]);
+    }
+  }
+}
+
+/** A many-sided disc with an edge, lying at height z. */
+function disc(b: Builder, x: number, y: number, r: number, z: number, thick: number, sides: number, turn = 0) {
+  const at = (k: number, up: number): V3 => { const a = turn + (k / sides) * Math.PI * 2; return [x + Math.cos(a) * r, y + Math.sin(a) * r, up]; };
+  for (let k = 0; k < sides; k++) {
+    if (k > 1) b.tri(at(0, z), at(k - 1, z), at(k, z), [0, 0, 1]);
+    if (thick) { const a = turn + ((k + 0.5) / sides) * Math.PI * 2; b.quad(at(k, z - thick), at(k + 1, z - thick), at(k + 1, z), at(k, z), [Math.cos(a), Math.sin(a), 0]); }
+  }
+}
+
+/** A thin leg with three sides. */
+function leg(b: Builder, x: number, y: number, r: number, z0: number, z1: number) {
+  const at = (k: number, z: number): V3 => [x + Math.cos(k * 2.0944) * r, y + Math.sin(k * 2.0944) * r, z];
+  for (let k = 0; k < 3; k++) b.quad(at(k, z0), at(k + 1, z0), at(k + 1, z1), at(k, z1), [Math.cos((k + 0.5) * 2.0944), Math.sin((k + 0.5) * 2.0944), 0]);
+}
+
+/** Seats of a table, as angles around it. */
+export const SEATS = 4, SEAT_AT = 0.82;
+export const seatOf = (t: Item, k: number) => { const a = t.face + ((k + 0.5) / SEATS) * Math.PI * 2; return { x: t.x + Math.sin(a) * SEAT_AT, y: t.y + Math.cos(a) * SEAT_AT, heading: a + Math.PI }; };
+
+/** Draws one thing, on the floor below it. `near` adds everything smaller than half a metre. */
+export function furnish(b: Builder, h: Hall, t: Item, near: boolean) {
+  const { clear } = heights(h), [fascia, wall] = look(h), F = FLOOR, f: P = [Math.sin(t.face), Math.cos(t.face)], r: P = [f[1], -f[0]];
+  const at = (a: number, o: number): P => [t.x + r[0] * a + f[0] * o, t.y + r[1] * a + f[1] * o];
+  const box = (a: number, o: number, w: number, d: number, z0: number, z1: number, under = false) => b.box(...at(a, o), t.face, w, d, F + z0, F + z1, under);
+  const panel = (a: number, o: number, w: number, z0: number, z1: number, uv: Uv, back = false) => b.panel(...at(a, o), t.face + (back ? Math.PI : 0), 0, w, F + z0, F + z1, uv);
+  const upright = (a: number, o0: number, o1: number, z1: number, s: number, uv: Uv) => { const p = at(a, o0), q = at(a, o1); b.quad([...p, F], [...q, F], [...q, F + z1], [...p, F + z1], [r[0] * s, r[1] * s, 0], uv); };
+  const pick = (n: number, k = 1) => Math.floor(((t.seed * 97.13 * k) % 1) * n);
+
+  b.at(t.x, t.y);
+  if (t.kind === POST) {
+    b.at(...h.foot).paint(wall, 0.15); b.post(t.x, t.y, Math.PI / 2 - h.angle, 0.36, 0.36, clear);
+    if (near) { b.at(t.x, t.y); b.paint(fascia, 0.1); b.box(t.x, t.y, Math.PI / 2 - h.angle, 0.4, 0.4, F, F + 1.1); }
+  } else if (t.kind === TABLE) {
+    const top = TABLETOPS[Math.floor(h.seed * 31) % 6], stool = STOOLS[Math.floor(h.seed * 53) % 6];
+    if (!near) { b.paint(top, 0.35); disc(b, t.x, t.y, 0.52, F + 0.75, 0, 6); b.paint(stool, 0.2); b.box(t.x, t.y, t.face, 1.3, 1.3, F + 0.4, F + 0.44); return; }
+    b.paint(top, 0.35); disc(b, t.x, t.y, 0.52, F + 0.75, 0.05, 9);
+    b.paint('#7d8486', 0.1); leg(b, t.x, t.y, 0.08, F, F + 0.7);
+    for (let k = 0; k < SEATS; k++) { const s = seatOf(t, k); b.paint(stool, 0.25); disc(b, s.x, s.y, 0.17, F + 0.45, 0.05, 6); b.paint('#7d8486', 0.1); leg(b, s.x, s.y, 0.04, F, F + 0.41); }
+    // What the last guests left, or the next ones are eating
+    for (let k = 0; k < SEATS; k++) if ((t.seed * 31.7 * (k + 1)) % 1 < 0.38) {
+      const s = seatOf(t, k), x = t.x + (s.x - t.x) * 0.36, y = t.y + (s.y - t.y) * 0.36;
+      b.paint(['#efece4', '#7fb09a', '#e2c14d', '#efece4'][pick(4, k + 2)], 0.35); disc(b, x, y, 0.115, F + 0.8, 0.045, 6);
+      b.paint(['#c98a3c', '#8a4a26', '#6d9a40', '#e0b25a'][pick(4, k + 3)], 0.35); disc(b, x, y, 0.085, F + 0.806, 0, 5);
+    }
+  } else if (t.kind === COOKED) {
+    const shut = t.seed < 0.1, sign = part('sign', pick(SIGNS, 3)), tile = part('wall');
+    b.paint('#ffffff', 0.3); upright(-1.33, -1.3, 1.3, 2.75, 1, tile); upright(1.33, -1.3, 1.3, 2.75, -1, tile);
+    b.paint('#ffffff', 1.05); panel(0, 1.34, 2.62, 2.05, 2.82, sign);
+    if (near) { b.paint('#2d2f30', 0.1); box(0, 1.24, 2.7, 0.18, 2, 2.87, true); }
+    if (shut) { b.paint('#ffffff', 0.15); panel(0, 1.15, 2.62, 0, 2.05, part('shutter')); return; }
+    b.paint('#ffffff', 0.85); panel(0, -1.27, 2.62, 0, 2.6, part('kitchen', pick(4, 5)));
+    b.paint(['#d5dadb', '#c94b34', '#2f7a68', '#e4d9c0', '#3d6f9a'][pick(5, 7)], 0.3); 
+    if (!near) { panel(0, 1.2, 2.6, 0, 0.92, part('wall')); return; }
+    panel(0, 1.225, 2.6, 0, 0.88, part('wall')); b.paint('#c4cacc', 0.45); box(0, 0.93, 2.6, 0.6, 0.88, 0.94);
+    // The glass case with the food, and pots beside it
+    const left = pick(2, 9) ? 1 : -1;
+    b.paint('#ffffff', 0.95); panel(0.5 * left, 1.19, 1.3, 0.94, 1.5, part('food', pick(8, 11)));
+    b.paint('#aeb6b8', 0.3); box(0.5 * left, 0.98, 1.36, 0.4, 1.5, 1.54, true); box(-0.17 * left, 0.98, 0.03, 0.4, 0.94, 1.5); box(1.17 * left, 0.98, 0.03, 0.4, 0.94, 1.5);
+    for (const [a, c, s] of [[-0.55, '#b9c0c2', 0.17], [-0.95, '#5c6164', 0.13]] as const) { const p = at(a * left, 0.95); b.paint(c, 0.3); disc(b, ...p, s, F + 1.2 - s * 0.2, 0.26, 8); }
+    b.paint('#ffffff', 0.9); if (pick(3, 13)) panel(-0.85 * left, 1.235, 0.6, 0.12, 0.8, part('poster'));
+    // A strip light over the counter
+    b.paint('#fbfaf2', 1.6); box(0, 0.2, 1.3, 0.08, 2.5, 2.55, true);
+  } else if (t.kind === FRESH) {
+    const kind = pick(8, 3), goods = part('goods', kind), cold = kind === 2 || kind === 3;
+    const p = [at(-1.1, -0.55), at(1.1, -0.55), at(1.1, 0.6), at(-1.1, 0.6)], z = [0.96, 0.96, 0.8, 0.8].map((v) => v + F);
+    b.paint('#ffffff', 0.3); panel(0, 0.6, 2.2, 0, 0.8, part('wall'));
+    b.paint('#ffffff', 0.7); b.quad([...p[3], z[3]], [...p[2], z[2]], [...p[1], z[1]], [...p[0], z[0]], [f[0] * 0.18, f[1] * 0.18, 0.98], goods);
+    if (!near) return;
+    b.paint('#dfe2df', 0.25);
+    for (const s of [-1, 1]) { const a = s === 1 ? [p[1], p[2]] : [p[3], p[0]]; b.quad([...a[0], F], [...a[1], F], [...a[1], z[s === 1 ? 2 : 0]], [...a[0], z[s === 1 ? 1 : 3]], [r[0] * s, r[1] * s, 0]); }
+    panel(0, -0.55, 2.2, 0, 0.96, part('wall'), true);
+    // Boxes on the floor, and a lamp in a red shade
+    for (const [a, o] of [[-0.75, 0.95], [0.1, 0.95], [0.8, -0.95]]) if ((t.seed * 43 * (a + 2)) % 1 < 0.6) {
+      b.paint(cold ? '#eef1f1' : ['#2f6fa8', '#c8452f', '#3f8f56', '#e8e6de'][pick(4, a + 4)], 0.25); box(a, o, 0.56, 0.4, 0, 0.3);
+      const q = [at(a - 0.25, o - 0.17), at(a + 0.25, o - 0.17), at(a + 0.25, o + 0.17), at(a - 0.25, o + 0.17)]; b.paint('#ffffff', 0.5); b.quad([...q[3], F + 0.305], [...q[2], F + 0.305], [...q[1], F + 0.305], [...q[0], F + 0.305], [0, 0, 1], goods);
+    }
+    const lamp = at(0, 0.1); b.paint('#33302c'); b.box(...lamp, t.face, 0.02, 0.02, F + 2.1, Math.max(clear, 3)); b.paint(cold ? '#c4291f' : '#e9e6da', 0.9); disc(b, ...lamp, 0.2, F + 2.1, 0.14, 7); b.paint('#fff3cf', 2); b.panel(...lamp, t.face, 0.02, 0.16, F + 1.88, F + 1.99, [0.001, 0.001, 0.001, 0.001]);
+  } else if (t.kind === TRAYS) {
+    b.paint('#ffffff', 0.5); panel(0, 0.36, 1.5, 0, 1.9, part('rack')); b.paint('#aab1b3', 0.15); box(0, 0.05, 1.56, 0.58, 0, 1.9);
+  }
+}
+
+/** Fans and strip lights under the ceiling, over the seats. */
+export function overhead(b: Builder, h: Hall, tables: Item[]) {
+  const { clear } = heights(h), hung: P[] = [], flat = h.ring.flatMap(([u, v]) => place(h, u, v));
+  b.at(...h.foot);
+  for (const t of tables) {
+    if (hung.some(([x, y]) => Math.hypot(x - t.x, y - t.y) < 6.2)) continue;
+    hung.push([t.x, t.y]);
+    const z = clear - 0.75, turn = t.seed * 6.28;
+    b.paint('#e9ebea', 0.2); b.box(t.x, t.y, 0, 0.05, 0.05, z, clear); disc(b, t.x, t.y, 0.13, z + 0.06, 0.14, 6);
+    for (let k = 0; k < 3; k++) {
+      const a = turn + (k / 3) * Math.PI * 2, d = [Math.cos(a), Math.sin(a)], q = (l: number, w: number): V3 => [t.x + d[0] * l - d[1] * w, t.y + d[1] * l + d[0] * w, z];
+      for (const n of [1, -1]) b.quad(q(0.1, -0.07), q(0.78, -0.09), q(0.78, 0.09), q(0.1, 0.07), [0, 0, n]);
+    }
+    const x = t.x + Math.cos(h.angle) * 3.1, y = t.y + Math.sin(h.angle) * 3.1;
+    if (!pointInRing(flat, h.ring.length, x, y)) continue;
+    b.paint('#fdfcf4', 1.8); b.box(x, y, Math.PI / 2 - h.angle, 0.12, 1.3, clear - 0.28, clear - 0.22, true);
+  }
+}

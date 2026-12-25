@@ -1,5 +1,5 @@
 import type { Sections } from '../data/schema';
-import type { Builder } from './build';
+import type { Builder, Uv } from './build';
 import type { Spot } from './types';
 
 /** A short straight piece of a path, from the sections that pipeline/city/spans.py writes. */
@@ -23,4 +23,10 @@ export function beam(b: Builder, s: Span, o0: number, o1: number, z0: number, z1
   if (top) b.quad(q(0, o0, z1), q(1, o0, z1), q(1, o1, z1), q(0, o1, z1), [0, 0, 1], undefined, true);
   if (under) b.quad(q(0, o0, z0), q(1, o0, z0), q(1, o1, z0), q(0, o1, z0), [0, 0, -1], undefined, true);
   if (walls) for (const [o, k] of [[o0, -1], [o1, 1]]) b.quad(q(0, o, z0), q(1, o, z0), q(1, o, z1), q(0, o, z1), [-dy * k, dx * k, 0], undefined, true);
+}
+
+/** A flat strip along the span with a picture, `long` metres of path for the whole width of the cell. `up` is the side it is seen from. */
+export function strip(b: Builder, s: Span, o0: number, o1: number, z: number, uv: Uv, long: number, up: 1 | -1 = 1) {
+  const n = Math.max(1, Math.ceil((s.half * 2) / long - 0.05)), r = uv[0] + (uv[2] - uv[0]) * Math.min(1, (s.half * 2) / n / long);
+  for (let k = 0; k < n; k++) b.quad(on(s, k / n, o0, z), on(s, (k + 1) / n, o0, z), on(s, (k + 1) / n, o1, z), on(s, k / n, o1, z), [0, 0, up], [uv[0], uv[1], r, uv[3]], true);
 }

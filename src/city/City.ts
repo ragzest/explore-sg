@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadContainer } from '../data/container';
+import { get } from '../data/version';
 import type { Index, Sections } from '../data/schema';
 import { U } from '../engine/materials';
 import { TILE, unpack, wanted } from './blocks';
@@ -21,7 +22,7 @@ interface Host { index: Index; scene: THREE.Scene; lite: boolean; reach(): numbe
 export async function manifests(base = '/city/'): Promise<Manifest[]> {
   const ids = Object.keys(CODE).map((k) => k.split('/')[1]).sort();
   const got = await Promise.allSettled(ids.map(async (id) => {
-    const r = await fetch(`${base}${id}/manifest.json`);
+    const r = await get(`${base}${id}/manifest.json`);
     if (!r.ok) throw new Error(`${id}: HTTP ${r.status}`);
     return (await r.json()) as Manifest;
   }));

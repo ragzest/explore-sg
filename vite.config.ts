@@ -23,6 +23,8 @@ function versionedData(): Plugin {
       }
       return { define: { __DATA__: JSON.stringify(folders.data), __CITY__: JSON.stringify(folders.city) } };
     },
+    // A page that is still open compares this with the live one, see src/data/version.ts
+    transformIndexHtml: () => [{ tag: 'meta', attrs: { name: 'files', content: `${folders.data} ${folders.city}` }, injectTo: 'head' }],
     configResolved(c) { out = c.build.outDir; },
     closeBundle() {
       for (const [dir, to] of Object.entries(folders)) if (to !== dir && existsSync(join(out, dir))) renameSync(join(out, dir), join(out, to));

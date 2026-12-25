@@ -88,6 +88,13 @@ const FRAG_PARS = /* glsl */ `
   }
   float line(float x, float at, float half_, float w){ return 1. - smoothstep(half_, half_ + w, abs(x - at)); }
 
+  /** Lines of the lots along all four sides of a car park deck: "half_" is half its size. Cars are put in them by park() in estate.ts. */
+  float lots(vec2 at, vec2 half_, float w){
+    vec2 in_ = half_ - abs(at); bool ends = in_.x < in_.y;
+    float rim = ends ? in_.x : in_.y, size = ends ? half_.y : half_.x, along = ends ? at.y * sign(at.x) : -at.x * sign(at.y), d = along + size - 5.25;
+    if (d < -.1 || rim > 5.1 || d > floor((size * 2. - 12.5) / 2.5 + 1.) * 2.5 + .1) return 0.;
+    return (1. - smoothstep(.05, .05 + w, abs(fract(d / 2.5 + .5) - .5) * 2.5)) * (1. - smoothstep(5., 5. + w, rim)) * (1. - smoothstep(.12, .5, w));
+  }
   vec3 paint(float h){
     int i = int(h * 7.99);
     return i == 0 ? vec3(.52, .05, .05) : i == 1 ? vec3(.03, .20, .11) : i == 2 ? vec3(.03, .08, .24) : i == 3 ? vec3(.90, .88, .82) : i == 4 ? vec3(.86, .55, .08) : i == 5 ? vec3(.03, .27, .30) : i == 6 ? vec3(.05, .05, .055) : vec3(.72, .24, .06);
@@ -224,6 +231,7 @@ const FRAG = /* glsl */ `
     }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
+    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), ink); }
     if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
 
     // ---------------- what is seen through the opening
@@ -357,6 +365,9 @@ const FRAG = /* glsl */ `
     // ---------------- roofs, columns and rooftop plant
     vec2 xz = vWp.xz; float grain = vnoise(xz * .35) * .5 + vnoise(xz * 2.3) * .5 * mid, w2 = max(fwidth(vWp.x), fwidth(vWp.z));
     float close = 1. - smoothstep(.03, .14, w2);
+    // Floors and ceilings know where they are in the building, see cap3() in solids.ts: metres from its middle, its half size, and how far the open side is
+    bool placed = vW.z < -.5; float packed_ = floor(-vW.z - .5); vec2 in_ = vec2(u, vSpan), room_ = vec2(mod(packed_, 512.), floor(packed_ / 512.)) * .25;
+    float rim = min(room_.x - abs(in_.x), room_.y - abs(in_.y));
     if (role == 9) { col = mix(col, vec3(.52, .51, .48), .72 * ink) * (.86 + .24 * grain); vec2 g = abs(fract(xz / 3.) - .5); col *= 1. - .10 * close * step(.488, max(g.x, g.y)); }
     else if (role == 10) {
       float s = fract(u / .28); gN = normalize(vWorldN + T * (s - .5) * .9 * close); float row = fract(vWp.y / .16);
@@ -375,34 +386,89 @@ const FRAG = /* glsl */ `
         vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float tiled = step(.4, fract(seed * 3.1));
         if (y > .14 && y < 1.36) { col = mix(mix(accent, vec3(dot(accent, vec3(.33))), .25) * .8, vec3(.42, .36, .30), tiled); col *= 1. - tiled * .3 * close * step(.46, max(t.x, t.y)); }
         col *= skin(uPlaster, at, 1.4, 1.2, T, close) * (1. - .35 * smoothstep(.5, .0, y - .14 - .25 * vnoise(at * 6.)));
+        gSun = 1. - smoothstep(1.9, 2.4, y);
       }
     }
-    else if (role == 14) { col = mix(col, vec3(.85), .4) * .85; gAo = .75; gGlow += vec3(1., .92, .75) * uNight * .22 * smoothstep(.6, .9, vnoise(xz * .35 + 3.)); if (st == 5) col *= .72; if (hdb || st == 5) {
-        gGlow += col * uNight * .25;
-        // Under the first floor: bare painted slab, beams, pipes and strip lights
-        vec2 g = xz, b = abs(fract(g / 6.) - .5) * 6.; float beam = 1. - smoothstep(.16, .16 + w2, min(b.x, b.y));
-        col *= mix(1., .55 + .9 * texture2D(uPlaster, g / 3.4).b, close) * mix(1., .74, beam * mid);
-        vec2 l = abs(fract(g / 3. + .5) - .5) * 3.; float strip = band(l.x, -1., .62, w2) * band(l.y, -1., .05, w2) * step(.25, h21(floor(g / 3. + .5)));
+    else if (role == 14) {
+      col = mix(col, vec3(.85), .4) * .85; gAo = .75; gGlow += vec3(1., .92, .75) * uNight * .22 * smoothstep(.6, .9, vnoise(xz * .35 + 3.));
+      if (hdb || st == 5) {
+        // Under the first floor: painted slab, beams, pipes and strip lights
+        vec2 g = placed ? in_ : xz, b = abs(fract(g / vec2(6., 5.) + .5) - .5) * vec2(6., 5.); float beam = 1. - smoothstep(.16, .16 + w2, min(b.x, b.y));
+        // Daylight reaches in from the open sides, by way of the floor
+        float day = placed ? exp(-max(rim, 0.) / 4.5) : .3;
+        if (st == 5) col *= .72; else { col = mix(col, vec3(.86, .85, .81), .6); gAo = .62 + .4 * day; }
+        gGlow += col * (uNight * .25 + (1. - uNight) * vec3(.17, .165, .15) * (st == 5 ? .5 * day : .35 + day));
+        col *= mix(1., .75 + .5 * texture2D(uPlaster, g / 3.4).b, close);
+        // Beams hang below the slab: one side catches the light, and a soft line lies beside them
+        float side_ = b.x < b.y ? fract(g.x / 6. + .5) - .5 : fract(g.y / 5. + .5) - .5;
+        float soft = (1. - smoothstep(.16, .55, min(b.x, b.y))) * (1. - beam);
+        float dim = (1. - .20 * soft * mid) * mix(1., side_ > 0. ? .92 : .80, beam * mid); col *= dim; gGlow *= dim;
+        vec2 l = abs(fract(g / vec2(6., 5.)) - .5) * vec2(6., 5.); float strip = band(l.x, -1., .62, w2) * band(l.y, -1., .06, w2);
         col = mix(col, vec3(.92), strip); gGlow += vec3(1., .96, .86) * strip * mix(.25, 1.6, uNight);
-        col *= 1. - .3 * close * band(abs(fract(g.x / 6. + .17) - .5) * 6., -1., .035, w2);
-      } }
-    else if (role == 15) { vec2 t = abs(fract(xz / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y))); if (hdb) col *= mix(1., (.5 + texture2D(uPlaster, xz / 2.6).b) * (.93 + .14 * h21(floor(xz / .6))) * (1. - .22 * smoothstep(.55, .8, vnoise(xz * .7))), close); gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4; }
-    else if (role == 16) { // lift lobby: tiles, doors, letterboxes
-      vec2 t = abs(fract(vec2(u, y) / .3) - .5); col = mix(col, accent, y < 1.2 ? .55 : .1) * (1. - .12 * close * step(.46, max(t.x, t.y)));
-      if (hdb) col *= skin(uPlaster, vec2(u, y), 2., .8, T, close) * (1. - .3 * smoothstep(.5, .0, y - .14 - .25 * vnoise(vec2(u, y) * 6.)));
-      float c = abs(u - vSpan * .5); if (c < 1.1 && y < 2.2 && vSpan > 5.) col = mix(vec3(.55, .57, .58), vec3(.2), line(c, 0., .015, px));
-      else if (c > 1.5 && y > .7 && y < 1.7 && vSpan > 5.) { vec2 b = abs(fract(vec2(u / .3, y / .16)) - .5); col = mix(vec3(.62, .65, .66), vec3(.25), step(.42, max(b.x, b.y)) * close); }
-      gGlow += col * vec3(1., .9, .7) * uNight * .5; gAo = .7;
+        float pipe = abs(fract(g.y / 10. + .33) - .5) * 10.; col *= 1. - .22 * close * band(pipe, .035, .07, w2);
+      }
+    }
+    else if (role == 15) {
+      vec2 g = placed ? in_ : xz;
+      if (st == 5) { // LOTS: bare concrete, darker where tyres run, white lines
+        col = vec3(.42, .415, .40) * (.86 + .24 * grain) * mix(1., .6 + .8 * texture2D(uPlaster, g / 3.1).b, close);
+        if (placed) { col *= 1. - .16 * smoothstep(4.6, 5.6, rim) * (1. - smoothstep(9., 11., rim)); col = mix(col, vec3(.86), lots(in_, room_, w2)); }
+      } else {
+        vec2 t = abs(fract(g / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y)));
+        if (hdb) col *= mix(1., (.5 + texture2D(uPlaster, g / 2.6).b) * (.93 + .14 * h21(floor(g / .6))) * (1. - .22 * smoothstep(.55, .8, vnoise(xz * .7))), close);
+      }
+      gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4;
+    }
+    else if (role == 16) { // the lift core of a void deck: lifts on one long side, a riser and hose reel on the other, stairs at the ends
+      float c = u - vSpan * .5, v = y - .14; vec2 t = abs(fract(vec2(u, v) / .3) - .5);
+      col = mix(col, accent, v < 1.2 ? .55 : .1) * (1. - .12 * close * step(.46, max(t.x, t.y)));
+      if (hdb) {
+        col *= skin(uPlaster, vec2(u, y), 2., .8, T, close) * (1. - .3 * smoothstep(.5, .0, v - .25 * vnoise(vec2(u, y) * 6.)));
+        // No sun gets this far in at the height of the ceiling, and the shadow map is too coarse to know
+        gSun = 1. - smoothstep(1.7, 2.2, y);
+        gAo = .7 * mix(.72, 1., smoothstep(0., .5, 3.1 - v)); gGlow += col * (1. - uNight) * .07;
+        if (vSpan > 5.6 && dot(vWorldN.xz, vec2(.83, .56)) > 0.) {
+          float d = abs(abs(c) - .95), lift = band(d, -1., .45, px) * band(v, -1., 2.1, px), frame_ = band(d, -1., .54, px) * band(v, -1., 2.19, px);
+          vec3 steel = vec3(.50, .52, .53) * (.9 + .16 * vnoise(vec2(u * 60., v * 1.5))) * (.85 + .3 * smoothstep(0., 2.1, v));
+          col = mix(col, vec3(.33, .34, .35), frame_); col = mix(col, steel, lift); col *= 1. - .75 * lift * line(d, 0., .006, px);
+          float call = band(abs(c), -1., .075, px) * band(v, .9, 1.3, px); col = mix(col, vec3(.45, .46, .47), call);
+          float lamp = 1. - smoothstep(.018, .018 + px, min(length(vec2(c, v - 1.05)), length(vec2(c, v - 1.17)))); col = mix(col, vec3(1., .55, .2), lamp); gGlow += vec3(1., .45, .1) * lamp * .5;
+          float shown = band(d, -1., .17, px) * band(v, 2.27, 2.42, px); col = mix(col, vec3(.02), shown);
+          float digit = shown * band(d, .02, .05, px) * band(v, 2.30, 2.39, px); gGlow += vec3(1., .12, .05) * digit;
+          // Notices in frames beside the lifts
+          float e = abs(c) - 2.35, sheet = floor((v - 1.) / .42), paper = band(abs(e), -1., .16, px) * band(abs(v - 1.21 - sheet * .42), -1., .18, px) * step(0., sheet) * step(sheet, 1.);
+          col = mix(col, mix(vec3(.84, .83, .78), paint(h21(vec2(sheet, seed * 50. + sign(c)))), .35 * step(.1, abs(v - 1.21 - sheet * .42))), paper);
+        } else if (vSpan > 5.6) {
+          float door = band(abs(c - 2.35), -1., .5, px) * band(v, .1, 2.1, px); col = mix(col, vec3(.40, .42, .42), door);
+          col *= 1. - .6 * door * max(line(c, 2.35, .006, px), step(.5, fract(v / .05)) * step(v, .7) * step(.25, v) * step(.08, abs(c - 2.35)) * step(abs(c - 2.35), .42) * fine);
+          float reel = band(abs(c + 2.35), -1., .42, px) * band(v, .35, 1.45, px), edge_ = band(abs(c + 2.35), -1., .37, px) * band(v, .4, 1.4, px);
+          col = mix(col, mix(vec3(.30, .02, .02), vec3(.52, .035, .03), edge_), reel); col = mix(col, vec3(.85), edge_ * band(v, 1.12, 1.22, px) * band(abs(c + 2.35), -1., .24, px) * step(.35, fract(c / .075)));
+        } else {
+          // Stairs going up behind an open doorway
+          float way = band(abs(c), -1., .62, px) * band(v, -1., 2.15, px);
+          vec3 d = vec3(dot(V, T), V.y / max(uLift, .2), max(-dot(V, vWorldN), 1e-3));
+          float side_ = ((d.x > 0. ? .62 : -.62) - c) / (abs(d.x) < 1e-4 ? 1e-4 : d.x), flight = max(v, 0.) / max(.6 * d.z - d.y, 1e-3), go = min(side_, flight), z = d.z * go, at_ = v + d.y * go;
+          vec3 up = side_ < flight ? mix(vec3(.60, .60, .57), accent, at_ < z * .6 + 1. ? .4 : 0.) : mix(vec3(.40, .39, .37), vec3(.20, .195, .185), step(.45, fract(z / .28)));
+          if (side_ >= flight) up = mix(up, vec3(.55, .43, .08), step(.86, fract(z / .28 + .41)) * .8);
+          up *= mix(.75, .10, clamp(z / 3.2, 0., 1.)) * (d.y > 0. && at_ > 2.6 ? .4 : 1.);
+          col = mix(col, up, way); gSun *= 1. - way;
+          col = mix(col, vec3(.02, .22, .10), band(abs(c), -1., .24, px) * band(v, 2.27, 2.45, px));
+          gGlow += vec3(.1, .8, .35) * band(abs(c), -1., .2, px) * band(v, 2.31, 2.41, px) * .35;
+        }
+      } else gAo = .7;
+      gGlow += col * vec3(1., .9, .7) * uNight * .5;
     }
     else if (role == 17) { col = mix(col, vec3(.66, .69, .70), .5 * ink) * (.93 + .1 * grain); if (vWorldN.y > .5) { float k = dot(xz, vec2(.92, .39)) / .9; gN = normalize(vWorldN + vec3(.92, 0., .39) * cos(k * 6.283) * .22 * (1. - smoothstep(.12, .5, w2))); col = mix(col, vec3(.80, .86, .88), .5 * step(.93, fract(k / 9.)) * ink); } }
-    else if (role == 18) { col = vec3(.50, .50, .49) * (.88 + .2 * grain); float a = vStyle.w; vec2 g = vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8))); col = mix(col, vec3(.9), .7 * (1. - smoothstep(.05, .05 + w2, abs(fract(g.x / 2.5) - .5) * 2.5)) * step(.45, fract(g.y / 16.)) * (1. - smoothstep(.1, .4, w2))); }
-    if (role > 12 && role < 17 && y < 2.) gAo *= .85;
+    else if (role == 18) { col = vec3(.40, .395, .38) * (.88 + .2 * grain); if (placed) col = mix(col, vec3(.9), .8 * lots(in_, room_, w2)); }
+    if (role > 12 && role < 17) gAo *= mix(.8, 1., smoothstep(0., 2., y));
   }
   // The data view keeps the shapes but lets the colour speak
   col = mix(col, vBase * (.55 + .45 * clamp(dot(col, vec3(.4)) / max(dot(vBase, vec3(.4)), .05), 0., 1.15)), uData);
   gGlow *= 1. - .7 * uData;
   // Painted walls lose their warmth after dark, so lit windows stand out
-  diffuseColor.rgb = mix(col, col * vec3(.50, .56, .74), uNight);`;
+  diffuseColor.rgb = mix(col, col * mix(vec3(.50, .56, .74), vec3(.60, .58, .56), uStreet), uNight);
+  // Street lamps light the lowest floors, as they do the road
+  gGlow += diffuseColor.rgb * vec3(1., .82, .58) * .5 * uNight * uStreet * (1. - .7 * uData) * exp(-max(y, 0.) / 7.);`;
 
 export function buildingMaterial() {
   const m = patch(new THREE.MeshLambertMaterial(), 'building', { vertPars: VERT_PARS, vert: VERT, vertEnd: CULL, fragPars: FRAG_PARS, frag: FRAG, fragEnd: 'outgoingLight += gGlow;' });

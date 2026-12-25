@@ -14,6 +14,8 @@ export class Decks {
   readonly left: Float32Array; readonly right: Float32Array;
   readonly stretches: Stretch[] = [];
   private fit: ArrayLike<number>;
+  /** Metres of median that this deck builds beyond its parapets, half of the narrow gap to a deck beside it. */
+  private midl: Float32Array; private midr: Float32Array;
   /** 1 on a bridge, 0 on the embankment before it. */
   private open: Uint8Array;
   private grid = new Map<number, number[]>();
@@ -23,6 +25,7 @@ export class Decks {
     this.x = new Float32Array(n); this.y = new Float32Array(n);
     for (let i = 0; i < n; i++) { this.x[i] = s.d_xy[i * 2] / 10; this.y[i] = s.d_xy[i * 2 + 1] / 10; }
     this.lift = tenth(s.d_lift, 100); this.left = tenth(s.d_left); this.right = tenth(s.d_right);
+    this.midl = tenth(s.d_midl ?? new Uint8Array(n)); this.midr = tenth(s.d_midr ?? new Uint8Array(n));
     this.fit = s.d_fit; this.open = new Uint8Array(n);
     let from = 0;
     for (let i = 0; i < s.d_n.length; i++) {
@@ -115,9 +118,13 @@ export class Decks {
         const slab = Math.min(1.9, Math.max(0.3, this.lift[k] * 0.4)), lip = Math.min(0.9, slab);
         // Without a parapet the side is flush, so nothing sticks out into the road beside it
         const wl = hl ? 0.35 : 0.02, wr = hr ? 0.35 : 0.02;
-        const rim = open
-          ? [at(l, zl), at(l, zl + hl), at(l + wl, zl + hl), at(l + wl, zl - lip), at(l * 0.55, z - slab), at(-r * 0.55, z - slab), at(-r - wr, zr - lip), at(-r - wr, zr + hr), at(-r, zr + hr), at(-r, zr)]
-          : [at(l, zl), at(l, zl + hl), at(l + wl, zl + hl), at(l + wl, gl - 1), at(l + wl, gl - 1), at(-r - wr, gr - 1), at(-r - wr, gr - 1), at(-r - wr, zr + hr), at(-r, zr + hr), at(-r, zr)];
+        // A median reaches from the parapet to the middle of the gap
+        const ml = l + wl + this.midl[k], mr = r + wr + this.midr[k], fl = this.midl[k] ? zl + (hl ? hl * 0.6 : 0.14) : zl + hl, fr = this.midr[k] ? zr + (hr ? hr * 0.6 : 0.14) : zr + hr;
+        const rim = [
+          at(l, zl), at(l, zl + hl), at(l + wl, zl + hl), at(l + wl, fl), at(ml, fl),
+          ...(open ? [at(ml, zl - lip), at(l * 0.55, z - slab), at(-r * 0.55, z - slab), at(-mr, zr - lip)] : [at(ml, gl - 1), at(ml, gl - 1), at(-mr, gr - 1), at(-mr, gr - 1)]),
+          at(-mr, fr), at(-r - wr, fr), at(-r - wr, zr + hr), at(-r, zr + hr), at(-r, zr),
+        ];
         if (last) u += Math.hypot(x - last.x, y - last.y);
         TP.push(x + nx * l, zl + 0.02, -(y + ny * l), x - nx * r, zr + 0.02, -(y - ny * r));
         TR.push(cls, r, u, l, cls, r, u, -r); tv += 2;
