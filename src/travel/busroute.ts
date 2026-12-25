@@ -15,7 +15,8 @@ export function busNetwork(ctx: Pick<Context, 'index' | 'url'>) {
     p = Promise.all([
       fetch(ctx.url('../bus/bus.json')).then((r) => { if (!r.ok) throw new Error(`bus.json: HTTP ${r.status}`); return r.json() as Promise<BusFile>; }),
       loadContainer(ctx.url('../bus/bus.bin')),
-    ]).then(([file, s]) => new BusNetwork(file, s));
+      loadContainer(ctx.url('../bus/lanes.bin')),
+    ]).then(([file, s, lanes]) => new BusNetwork(file, s, lanes));
     p.catch(() => nets.delete(ctx.index));
     nets.set(ctx.index, p);
   }
@@ -25,11 +26,31 @@ export function busNetwork(ctx: Pick<Context, 'index' | 'url'>) {
 /** Bus limits by road width: LTA publishes no limit with the routes, so these are typical values. */
 const typical = (w: number) => (w >= 14 ? 60 : w >= 9 ? 50 : w >= 6 ? 40 : 20) / 3.6;
 
+/** In a tight left turn the lane can fold back over itself. Such a piece becomes an even arc between its ends. */
+function unfold(p: Float64Array, x: Float64Array, y: Float64Array) {
+  const n = x.length, bad = new Uint8Array(n);
+  for (let i = 1; i < n; i++) {
+    const dx = p[i * 2] - p[i * 2 - 2], dy = p[i * 2 + 1] - p[i * 2 - 1], ex = x[i] - x[i - 1], ey = y[i] - y[i - 1], l = Math.hypot(dx, dy) * Math.hypot(ex, ey);
+    if (dx * ex + dy * ey < 0.6 * l || Math.hypot(dx, dy) < 0.25 * Math.hypot(ex, ey)) for (let k = Math.max(1, i - 3); k <= Math.min(n - 2, i + 2); k++) bad[k] = 1;
+  }
+  for (let a = 1; a < n - 1; a++) if (bad[a]) {
+    let b = a;
+    while (b < n - 1 && bad[b]) b++;
+    const q = a - 1, at = (i: number) => [p[i * 2], p[i * 2 + 1]], [x0, y0] = at(q), [x3, y3] = at(b), before = Math.max(0, q - 1), after = Math.min(n - 1, b + 1), reach = Math.hypot(x3 - x0, y3 - y0) / 3;
+    const way = (i: number, j: number) => { const [ax, ay] = at(i), [bx, by] = at(j), l = Math.hypot(bx - ax, by - ay) || 1; return [((bx - ax) / l) * reach, ((by - ay) / l) * reach]; }, [ux, uy] = way(before, q), [vx, vy] = way(b, after);
+    for (let i = a; i < b; i++) {
+      const t = (i - q) / (b - q), s = 1 - t, c0 = s * s * s, c1 = 3 * s * s * t, c2 = 3 * s * t * t, c3 = t * t * t;
+      p[i * 2] = c0 * x0 + c1 * (x0 + ux) + c2 * (x3 - vx) + c3 * x3; p[i * 2 + 1] = c0 * y0 + c1 * (y0 + uy) + c2 * (y3 - vy) + c3 * y3;
+    }
+    a = b;
+  }
+}
+
 /**
- * Moves the middle of the road into the bus's lane. Singapore drives on the left, and a bus keeps
- * closer to the kerb where it calls at a stop.
+ * Moves the middle of the road into the bus's lane, the same that the traffic keeps to. Where that is not known, it
+ * stays on the left and closer to the kerb at a stop.
  */
-export function laneLine({ xy, width, at }: BusPath, step = 4) {
+export function laneLine({ xy, width, at, lane }: BusPath, step = 4) {
   const total = at[at.length - 1], n = Math.max(2, Math.ceil(total / step) + 1), gap = total / (n - 1);
   const x = new Float64Array(n), y = new Float64Array(n), w = new Float64Array(n), src = new Int32Array(n);
   for (let i = 0, k = 0, d = 0; i < n; i++) {
@@ -50,11 +71,19 @@ export function laneLine({ xy, width, at }: BusPath, step = 4) {
     const c = Math.round(a / gap);
     for (let j = Math.max(0, c - 6); j <= Math.min(n - 1, c + 4); j++) left[j] = Math.max(left[j], w[j] / 2 - HALF - 0.35);
   }
-  const X = smooth(x, 1), Y = smooth(y, 1), L = smooth(left, 4), points = new Float64Array(n * 2);
+  if (lane) for (let i = 0, k = 0; i < n; i++) {
+    const s = i * gap;
+    while (k < lane.at.length - 2 && lane.at[k + 1] < s) k++;
+    const t = Math.max(0, Math.min(1, (s - lane.at[k]) / (lane.at[k + 1] - lane.at[k] || 1))), o = lane.left[k] + (lane.left[k + 1] - lane.left[k]) * t;
+    if (!Number.isNaN(o)) left[i] = o;
+  }
+  // A change of lane takes about 60 m
+  const X = smooth(x, 1), Y = smooth(y, 1), L = smooth(smooth(left, 4), 4), points = new Float64Array(n * 2);
   for (let i = 0; i < n; i++) {
     const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = X[b] - X[a], dy = Y[b] - Y[a], l = Math.hypot(dx, dy) || 1;
     points[i * 2] = X[i] - (dy / l) * L[i]; points[i * 2 + 1] = Y[i] + (dx / l) * L[i];
   }
+  unfold(points, X, Y);
   // Stops are measured along the new line
   const along = new Float64Array(n);
   for (let i = 1; i < n; i++) along[i] = along[i - 1] + Math.hypot(points[i * 2] - points[i * 2 - 2], points[i * 2 + 1] - points[i * 2 - 1]);
