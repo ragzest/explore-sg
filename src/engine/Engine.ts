@@ -16,6 +16,7 @@ import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
 import { buildSky } from './sky';
+import { mirrorSky } from './reflect';
 import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
@@ -26,6 +27,8 @@ import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, OverviewData, StreetTile, TileData } from './worker';
 
+/** Colour of a street lit by lamps, on what they do not shine at directly. */
+const LAMPS = new THREE.Color('#a8957c');
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
@@ -53,6 +56,7 @@ export class Engine {
   private scene = new THREE.Scene();
   private sun = new THREE.DirectionalLight();
   private hemi = new THREE.HemisphereLight();
+  private shade = new THREE.Color();
   private worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
   private jobs = new Map<number, { ok(v: never): void; fail(e: Error): void }>();
   private jobId = 0;
@@ -66,6 +70,8 @@ export class Engine {
   private failed = new Set<number>();
   private layers: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
   private roadMeshes: THREE.Object3D[] = [];
+  /** Parts of the island-wide layers, with how far off they are still worth drawing on a road trip */
+  private pieces: { o: THREE.Mesh; x: number; z: number; reach: number }[] = [];
   private streets?: StreetLayer;
   private rail = new THREE.Group();
   private borders = new THREE.Group();
@@ -83,6 +89,7 @@ export class Engine {
   private railLine?: THREE.Mesh;
   private viaducts: THREE.Object3D[] = [];
   private dome!: THREE.Mesh;
+  private mirrored = false; // the reflected sky matches the time of day
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
   private skyTo: Sky = SKIES.day;
   private dataTo = 0;
@@ -182,7 +189,7 @@ export class Engine {
     sea.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(14), 1));
     flat(sea, this.mat.ground, -20);
     loadWater(this.url('shore.webp'));
-    const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number) => {
+    const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number, reach = Infinity) => {
       const whole = geometry(m), out: THREE.Mesh[] = [];
       for (const c of parts) {
         const g = new THREE.BufferGeometry();
@@ -192,18 +199,18 @@ export class Engine {
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + land.max * 5);
         const o = flat(g, material, order);
         o.frustumCulled = true;
+        if (reach < Infinity) this.pieces.push({ o, x: c.centre[0], z: c.centre[2], reach: reach + c.radius });
         out.push(o);
       }
       return out;
     };
     split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
-    split(o.ground, o.groundChunks, this.mat.ground, -17);
-    const roads = geometry(o.roads);
-    this.roadMeshes.push(flat(roads, this.mat.roadCase, -11), flat(roads, this.mat.roadFill, -10));
+    split(o.ground, o.groundChunks, this.mat.ground, -17, 8000);
+    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, 5000), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
     // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
-    const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
+    const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9, 2500), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
-    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8));
+    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8, 2500));
     o.solids.forEach((s, i) => {
       if (!s) { this.far.push(null); return; }
       const m = this.solidMesh(geometry(s), i);
@@ -397,7 +404,7 @@ export class Engine {
     this.scene.add(group);
     const tile = { group, solids, trees, data: d, used: this.frame };
     this.tiles.set(i, tile);
-    if (this.far[i]) this.far[i]!.visible = false;
+    this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
     return tile;
   }
@@ -408,16 +415,31 @@ export class Engine {
     this.scene.remove(t.group);
     t.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     this.tiles.delete(i);
-    if (this.far[i]) this.far[i]!.visible = true;
+    this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
   }
 
+  private get afloat() { return this.travel.active && this.travel.mode?.id === 'boat'; }
+
+  /** Simplified buildings stand in for tiles that are not loaded. On a road, what is too far off to see between the buildings is left out. */
+  private showFar() {
+    const s = this.index.tileSize, c = this.camera.position, road = this.travel.active && !this.afloat, limit = road ? 8000 : Infinity;
+    this.far.forEach((m, i) => {
+      const t = this.index.tiles[i];
+      if (m) m.visible = !this.tiles.has(i) && Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z) < limit;
+    });
+    // By layer, because `visible` belongs to the switches in the panel
+    for (const p of this.pieces) p.o.layers.set(road && Math.hypot(p.x - c.x, p.z - c.z) > p.reach ? 31 : 0);
+  }
+
   private stream() {
+    this.showFar();
     const s = this.index.tileSize, dist = this.controls.getDistance(), wanted: number[] = [];
     if (dist < 8500) {
       // Aim a little ahead of the target, where a tilted camera is looking
       const f = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).setY(0).normalize().multiplyScalar(dist * 0.18).add(this.controls.target);
-      const reach = THREE.MathUtils.clamp(dist * 0.95, 1500, 4200);
+      // On a road, buildings and trees hide what is further off. From a boat the shore stays in view
+      const reach = this.travel.active && !this.afloat ? 900 : THREE.MathUtils.clamp(dist * 0.95, 1500, 4200);
       const near = this.index.tiles.map((t, i) => ({ i, d: Math.hypot((t[0] + 0.5) * s - f.x, -(t[1] + 0.5) * s - f.z) })).filter((t) => t.d < reach + s * 0.6).sort((a, b) => a.d - b.d).slice(0, this.maxTiles);
       wanted.push(...near.map((t) => t.i));
     }
@@ -627,7 +649,7 @@ export class Engine {
       s.sun.lerp(to.sun, k); s.top.lerp(to.top, k); s.horizon.lerp(to.horizon, k); s.ground.lerp(to.ground, k); s.dir.lerp(to.dir, k).normalize();
       s.sunPower += (to.sunPower - s.sunPower) * k; s.ambient += (to.ambient - s.ambient) * k; s.night += (to.night - s.night) * k; s.exposure += (to.exposure - s.exposure) * k;
       this.sun.color.copy(s.sun); this.sun.intensity = s.sunPower;
-      this.hemi.color.copy(s.top).lerp(new THREE.Color('#ffffff'), 0.45 * (1 - s.night)); this.hemi.groundColor.copy(s.ground); this.hemi.intensity = s.ambient;
+      this.hemi.color.copy(s.top).lerp(new THREE.Color('#ffffff'), 0.45 * (1 - s.night)); this.shade.copy(this.hemi.color); this.hemi.groundColor.copy(s.ground); this.hemi.intensity = s.ambient;
       this.renderer.toneMappingExposure = s.exposure;
       this.scene.background = s.horizon; (this.scene.fog as THREE.Fog).color.copy(s.horizon);
       U.uNight.value = s.night; U.uSky.value.copy(s.horizon); U.uSunDir.value.copy(s.dir);
@@ -738,9 +760,13 @@ export class Engine {
       this.railLine.visible = !this.travel.active && m.opacity > 0;
     }
     this.look(dt);
+    if (this.settle > 0) this.mirrored = false; else if (!this.mirrored && U.uStreet.value > 0.01) this.mirrored = mirrorSky(this.renderer, this.dome, this.sky.ground);
     // Hard tropical light on the street, softer light on the map
     const street = U.uStreet.value * (1 - this.sky.night);
-    this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street);
+    // After dark, streets are lit from all sides by lamps and windows, so the shade there is grey rather than navy
+    const lit = U.uStreet.value * this.sky.night;
+    this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street + 0.5 * lit);
+    this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(this.travel.halted ? 0 : dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);

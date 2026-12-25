@@ -14,11 +14,11 @@ from reference import plain
 
 REF = json.loads((ROOT / "pipeline" / "tests" / "reference.json").read_text())
 INDEX = json.loads((ROOT / "public" / "data" / "index.json").read_text())
-STATIONS = [dict(s, name=s["name"].upper()) for s in INDEX["stations"]]
+STATIONS = [dict(s, name=s["name"].upper()) for s in json.loads((ROOT / "public" / "data" / "stations.json").read_text())]
 
 KNOWN = {
-    "station status": {"BRIGHT HILL", "HOUGANG", "TOH GUAN", "BEDOK SOUTH", "SUNGEI BEDOK", "XILIN"},
-    "station missing": {"IMBIAH", "RESORTS WORLD", "BEACH"},
+    "station status": set(),
+    "station missing": set(),
     "unfinished tower": {"Skywaters Residences", "Newport Residences", "Zyon Grand"},
 }
 # In LTA's list of exits, but trains pass without stopping
