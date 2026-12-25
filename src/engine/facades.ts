@@ -306,7 +306,7 @@ const FRAG = /* glsl */ `
             if (open_ && half_ < (box.z - box.x) * .3) view = pane(q.xy, box, r, .1, T);
             view = mix(view, wood * .55, max(line(half_, 0., .015, px), line(q.y, .95, .03, px)));
           } else if (kind == LOBBY) {
-            view = lobby(q.xy, vec4(-20., 0., w + 20., box.w), fract(vStyle.z * .37)); ao = 1.; sun *= .25;
+            view = lobby(q.xy, vec4(-20., 0., w + 20., box.w), fract(vStyle.z * .37), id.x * w); ao = 1.; sun *= .25;
             gGlow += view * mix(.7, 1.1, uNight); view *= .25;
             float bars = max(line(q.x, box.x, .04, px), line(q.x, box.z, .04, px)), f = .08 + .7 * pow(1. - abs(dot(V, vWorldN)), 4.);
             bars = max(bars, max(line(q.y, 2.6, .04, px), line(q.y, box.w, .06, px)));
