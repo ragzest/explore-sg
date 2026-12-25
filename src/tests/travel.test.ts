@@ -32,7 +32,7 @@ function around(x: number, y: number, surface?: Network['surface']) {
 
 describe('riding and driving', () => {
   const places: [string, number, number][] = [['Marina Bay', 2290, -8135], ['Ang Mo Kio', 1500, 2100], ['Tampines', 13400, 500]];
-  for (const mode of MODES.filter((m) => m.id === 'car' || m.id === 'bicycle')) for (const [name, x, y] of places) {
+  for (const mode of MODES.filter((m) => ['car', 'bicycle', 'scooter'].includes(m.id))) for (const [name, x, y] of places) {
     it(`${mode.name} never enters a building in ${name}`, async () => {
       const { net, walls } = around(x, y), bit = mode.id === 'car' ? F.CAR : F.BIKE, course = new NetworkCourse(net, bit, { oneWay: mode.id === 'car' });
       const boxes = walls.map((w) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (let i = 0; i < w.length; i += 2) { a = Math.min(a, w[i]); b = Math.max(b, w[i]); c = Math.min(c, w[i + 1]); d = Math.max(d, w[i + 1]); } return [a, b, c, d]; });
