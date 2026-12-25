@@ -8,7 +8,8 @@ import { buildingDepth, buildingMaterial } from './facades';
 import { dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
-import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { loadWater } from './water';
 import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
@@ -157,7 +158,7 @@ export class Engine {
   async start() {
     const parts = await manifests(this.opts.city);
     const [o, land, decks] = await Promise.all([
-      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]), cuts: parts.flatMap((m) => m.replaces ?? []) }),
+      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), roads: this.url('roads.bin'), decks: this.url('decks.bin'), rail: this.url('rail.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]), cuts: parts.flatMap((m) => m.replaces ?? []) }),
       loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
       loadContainer(this.url('decks.bin')).then((s) => new Decks(s)),
     ]);
@@ -178,9 +179,7 @@ export class Engine {
     for (let i = 0; i < at.count; i++) at.setXYZ(i, spread(at.getX(i)), 0, spread(at.getZ(i)));
     sea.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(14), 1));
     flat(sea, this.mat.ground, -20);
-    const shore = geometry(o.shore);
-    flat(shore, shoreMaterial(15, 620), -19);
-    flat(shore, shoreMaterial(16, 190), -18);
+    loadWater(this.url('shore.webp'));
     const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number) => {
       const whole = geometry(m), out: THREE.Mesh[] = [];
       for (const c of parts) {
@@ -226,7 +225,7 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, night: () => this.sky.night, speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -726,7 +725,13 @@ export class Engine {
     U.uStreet.value = (this.mode === 'real' || trip ? 1 : 1 - THREE.MathUtils.smoothstep(dist, 500, 1500)) * (1 - U.uData.value);
     // Lines read as an overlay from afar, and tuck behind buildings up close
     // The coloured line is a map sign. At street level only the viaducts are there to see
-    if (this.railLine) { (this.railLine.material as THREE.Material).depthTest = dist < 9000; this.railLine.visible = !this.travel.active; }
+    if (this.railLine) {
+      const m = this.railLine.material as THREE.Material;
+      m.depthTest = dist < 9000;
+      // Up close the real track takes over, and a line over a tunnel would look painted on the ground
+      m.opacity = this.city?.takes('viaducts') ? THREE.MathUtils.smoothstep(dist, 900, 1100) : 1;
+      this.railLine.visible = !this.travel.active && m.opacity > 0;
+    }
     this.look(dt);
     // Hard tropical light on the street, softer light on the map
     const street = U.uStreet.value * (1 - this.sky.night);
@@ -739,7 +744,7 @@ export class Engine {
     let pending = -1;
     if (this.born >= 0 && now > this.nextStream) { this.nextStream = now + 220; pending = this.stream(); }
     if (this.city) {
-      this.city.update(this.camera, dt, now);
+      this.city.update(this.camera, this.travel.halted ? 0 : dt, now);
       const own = this.city.takes('viaducts');
       for (const o of this.viaducts) o.visible = !own;
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');

@@ -1,0 +1,88 @@
+import * as THREE from 'three';
+import { patch } from '../engine/materials';
+
+type V2 = readonly [number, number];
+type V3 = readonly [number, number, number];
+/** A patch of the texture: left, bottom, right, top, from 0 to 1. The bottom left pixel is white, for plain colours. */
+export type Uv = readonly [number, number, number, number];
+const PLAIN: Uv = [0.001, 0.001, 0.001, 0.001];
+
+/**
+ * Collects many small shapes of a block into one mesh, so a whole petrol station costs one draw call.
+ *
+ * Coordinates are scene metres, x east, y north, and z up from the ground. Each shape stands on the ground of one point,
+ * its anchor. So a canopy stays level on a slope and a pump under it still touches the ground.
+ */
+export class Builder {
+  private p: number[] = []; private n: number[] = []; private c: number[] = []; private a: number[] = []; private u: number[] = []; private g: number[] = [];
+  private ox = 0; private oy = 0;
+  private col = new THREE.Color('#fff');
+  private shine = 0;
+  /** Corners at height 0 stand on their own ground instead of the anchor's. */
+  private feet = false;
+  constructor(private cx: number, private cy: number) {}
+
+  /** Following shapes stand on the ground at this point. */
+  at(x: number, y: number) { this.ox = x; this.oy = y; return this; }
+  /** Colour of the following shapes, and how much they light up at night. */
+  paint(colour: THREE.ColorRepresentation, shine = 0) { this.col.set(colour); this.shine = shine; return this; }
+  /**
+   * An upright post from the ground below it up to `z1` above the anchor, such as a column under a level roof. The ground
+   * hides nothing that is less than half a metre under it, so never sink a shape into it to be safe: use this.
+   */
+  post(x: number, y: number, heading: number, w: number, d: number, z1: number) { this.feet = true; this.box(x, y, heading, w, d, 0, z1); this.feet = false; }
+  get size() { return this.p.length / 9; }
+
+  /** One triangle. It faces the side that `n` points to, whatever the order of its corners. */
+  tri(a: V3, b: V3, c: V3, n: V3, uv?: [V2, V2, V2], own = false) {
+    const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const flip = (e[1] * f[2] - e[2] * f[1]) * n[0] + (e[2] * f[0] - e[0] * f[2]) * n[1] + (e[0] * f[1] - e[1] * f[0]) * n[2] < 0;
+    for (const k of flip ? [0, 2, 1] : [0, 1, 2]) {
+      const v = k === 0 ? a : k === 1 ? b : c, t = uv ? uv[k] : [PLAIN[0], PLAIN[1]];
+      this.p.push(v[0] - this.cx, v[2], this.cy - v[1]); this.n.push(n[0] * 127, n[2] * 127, -n[1] * 127, 0);
+      this.c.push(this.col.r, this.col.g, this.col.b); this.g.push(this.shine);
+      if (own || (this.feet && v[2] === 0)) this.a.push(v[0] - this.cx, this.cy - v[1]); else this.a.push(this.ox - this.cx, this.cy - this.oy);
+      this.u.push(t[0], t[1]);
+    }
+  }
+  /** Four corners in order: bottom left, bottom right, top right, top left, as seen from the front. */
+  quad(a: V3, b: V3, c: V3, d: V3, n: V3, uv: Uv = PLAIN) {
+    const [l, o, r, t] = uv;
+    this.tri(a, b, c, n, [[l, o], [r, o], [r, t]]); this.tri(a, c, d, n, [[l, o], [r, t], [l, t]]);
+  }
+  /** An upright box around a point: `w` along the heading's right hand, `d` along the heading, from z0 to z1. No underside. */
+  box(x: number, y: number, heading: number, w: number, d: number, z0: number, z1: number, under = false) {
+    const f = [Math.sin(heading), Math.cos(heading)], r = [f[1], -f[0]];
+    const q = (i: number, j: number, z: number): V3 => [x + r[0] * i * w / 2 + f[0] * j * d / 2, y + r[1] * i * w / 2 + f[1] * j * d / 2, z];
+    for (const [i, j, k, l, n] of [[1, 1, -1, 1, f], [-1, -1, 1, -1, [-f[0], -f[1]]], [1, -1, 1, 1, r], [-1, 1, -1, -1, [-r[0], -r[1]]]] as [number, number, number, number, number[]][])
+      this.quad(q(i, j, z0), q(k, l, z0), q(k, l, z1), q(i, j, z1), [n[0], n[1], 0]);
+    this.quad(q(-1, -1, z1), q(1, -1, z1), q(1, 1, z1), q(-1, 1, z1), [0, 0, 1]);
+    if (under) this.quad(q(-1, -1, z0), q(1, -1, z0), q(1, 1, z0), q(-1, 1, z0), [0, 0, -1]);
+  }
+  /** An upright panel with a picture, facing along the heading, its centre `out` metres in front of the point. */
+  panel(x: number, y: number, heading: number, out: number, w: number, z0: number, z1: number, uv: Uv) {
+    const f = [Math.sin(heading), Math.cos(heading)], r = [f[1], -f[0]], cx = x + f[0] * out, cy = y + f[1] * out;
+    // Seen from the front, the heading's right hand is on the left
+    const q = (i: number, z: number): V3 => [cx - r[0] * i * w / 2, cy - r[1] * i * w / 2, z];
+    this.quad(q(-1, z0), q(1, z0), q(1, z1), q(-1, z1), [f[0], f[1], 0], uv);
+  }
+
+  mesh(material: THREE.Material, shadow = true) {
+    const g = new THREE.BufferGeometry(), f = (v: number[], k: number) => new THREE.BufferAttribute(new Float32Array(v), k);
+    g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.n), 4, true));
+    g.setAttribute('color', f(this.c, 3)); g.setAttribute('uv', f(this.u, 2)); g.setAttribute('aAt', f(this.a, 2)); g.setAttribute('aGlow', f(this.g, 1));
+    g.computeBoundingSphere(); g.boundingSphere!.radius += 800; // the ground is added in the shader
+    const m = new THREE.Mesh(g, material);
+    m.position.set(this.cx, 0, -this.cy);
+    m.userData.own = true; m.customDepthMaterial = depth; m.castShadow = shadow; m.receiveShadow = true;
+    return m;
+  }
+}
+
+const VERT = 'transformed.y += terra(aAt + modelMatrix[3].xz).x * uLift;';
+const depth = patch(new THREE.MeshDepthMaterial(), 'built-depth', { vertPars: 'attribute vec2 aAt;', vert: VERT });
+/** The material for Builder meshes. Create it once, at the top of the module. */
+export const built = (map?: THREE.Texture) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: map ?? null }), map ? 'built-map' : 'built', {
+  vertPars: 'attribute vec2 aAt; attribute float aGlow; varying float vGlow;', vert: `${VERT} vGlow = aGlow;`,
+  fragPars: 'varying float vGlow; uniform float uNight;', fragEnd: 'outgoingLight += diffuseColor.rgb * vGlow * uNight;',
+});

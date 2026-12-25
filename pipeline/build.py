@@ -14,6 +14,7 @@ import pyarrow.parquet as pq
 import pyproj
 import rasterio
 import shapely
+from shapely.ops import substring
 from shapely.strtree import STRtree
 
 import heights as H
@@ -21,6 +22,7 @@ import styles as S
 from config import (CRS_SG, CRS_WGS84, HDB_DATE, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT,
                     SATELLITE_BOX, SATELLITE_M, SATELLITE_TRUST, TILE_M)
 from container import pack
+from roads import ranges
 
 TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
 report = collections.OrderedDict()
@@ -620,9 +622,8 @@ LINE_OF = {"NS": 1, "EW": 2, "CG": 2, "NE": 3, "CC": 4, "CE": 4, "DT": 5, "TE": 
 NOT_OPEN = {"CC18", "TE10", "TE21", "TE22A"}
 
 
-def flagged(flags, names, whole=False):
-    """whole=True ignores flags that cover only part of a segment."""
-    return any(v in names for r in flags or [] if not (whole and r["between"]) for v in r["values"])
+def flagged(flags, names):
+    return any(v in names for r in flags or [] for v in r["values"])
 
 
 def build_transport(land):
@@ -638,9 +639,19 @@ def build_transport(land):
         if r["subtype"] == "road" and r["class"] in ROADS and not flagged(r["road_flags"], ("is_tunnel", "is_under_construction", "is_abandoned")):
             roads.append((*ROADS[r["class"]], flagged(r["road_flags"], ("is_bridge",)), g_, name_of(r["names"])))
         elif r["subtype"] == "rail" and not flagged(r["rail_flags"], ("is_abandoned", "is_disused")) and r["class"] != "standard_gauge":
-            rails.append((r, g_))
+            rails += rail_pieces(r, g_)
     report["road_segments"] = len(roads)
     return roads, rails
+
+
+def rail_pieces(r, g):
+    """[(record, line, on a bridge, being built)]. Overture joins ways and marks which part of the joined line is a bridge:
+    one North South Line piece is 13 km long and only its first 56 m are, so each part is judged on its own."""
+    flags = [(a, b, f["values"]) for a, b, f in ranges(r["rail_flags"])]
+    cuts = sorted({0, 1, *(v for a, b, _ in flags for v in (a, b))})
+    for a, b in zip(cuts[:-1], cuts[1:]):
+        on = {v for s, e, vs in flags if s <= (a + b) / 2 <= e for v in vs}
+        yield r, g if (a, b) == (0, 1) else substring(g, a, b, normalized=True), "is_bridge" in on, "is_under_construction" in on
 
 
 def build_rail(rails, land):
@@ -658,9 +669,9 @@ def build_rail(rails, land):
     graph, geo = collections.defaultdict(list), []
     key = lambda c: (round(c[0]), round(c[1]))
     future = []
-    for r, g_ in rails:
+    for r, g_, up, building in rails:
         name = name_of(r["names"]) or ""
-        if r["class"] == "unknown" or flagged(r["rail_flags"], ("is_under_construction",), whole=True):
+        if r["class"] == "unknown" or building:
             if "KTM" not in name and "Corridor" not in name:
                 future.append(g_)
             continue
@@ -670,7 +681,7 @@ def build_rail(rails, land):
             if d == 0:
                 continue
             e = len(geo)
-            geo.append((a, b, flagged(r["rail_flags"], ("is_bridge",)), "Sentosa" in name))
+            geo.append((a, b, up, "Sentosa" in name))
             graph[key(a)].append((key(b), d, e))
             graph[key(b)].append((key(a), d, e))
     nodes = list(graph)
@@ -891,7 +902,7 @@ def main():
     buildings, landmarks = build_buildings(land, landuse)
     roads, rails = build_transport(land)
     open_passages(buildings, roads)
-    rail_lines, stations = build_rail(rails, land)
+    _, stations = build_rail(rails, land)      # the lines themselves go out with lines.py
     trees = build_trees(items, buildings, roads, land_t, land_g)
 
     # Other steps keep their files beside these, so clear only what this one writes
@@ -899,7 +910,7 @@ def main():
     (OUT / "tiles").mkdir(parents=True)
 
     # Overview: whole island at 1 m precision (int16 covers +-32 km)
-    ov_a, ov_l, ov_r = Shapes((0, 0), 1), Shapes((0, 0), 1), Shapes((0, 0), 1)
+    ov_a, ov_l = Shapes((0, 0), 1), Shapes((0, 0), 1)
     for p in polygons(land.simplify(2)):
         ov_a.add(rings_of(p, 200), kind=A_LAND)
     for p in polygons(other.simplify(25)):
@@ -919,8 +930,6 @@ def main():
         else:
             c = g.centroid
             detail[tile_of(c.x, c.y)]["roads"].append((cls, w, g))
-    for line, up, g in rail_lines:
-        ov_r.add_line(np.asarray(g.simplify(.7).coords)[:, :2], line=line, up=int(up))
     for i, b in enumerate(buildings):
         detail[tile_of(*b["xy"])]["buildings"].append(b)
     tt = np.floor(trees / TILE_M).astype(int)
@@ -982,7 +991,6 @@ def main():
 
     (OUT / "overview.bin").write_bytes(pack({
         **ov_a.sections("a", dict(kind="u1")), **ov_l.sections("l", dict(cls="u1", w="u1"), lines=True),
-        **ov_r.sections("r", dict(line="u1", up="u1"), lines=True),
         **ov_b.sections("b", dict(tile="u2", base="u2", top="u2", cat="u1", year="u1", levels="u1", src="u1", **LOOK_TYPES))}))
     report["overview_solids"] = len(ov_b.nrings)
 

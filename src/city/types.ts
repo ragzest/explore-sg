@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { Index, Sections } from '../data/schema';
+import type { Context, Pose } from '../travel/types';
 
 /** Things the base map draws until a part draws them better. */
 export type Stock = 'trees' | 'viaducts' | 'trains';
@@ -30,6 +31,12 @@ export interface City {
   /** 0 by day, 1 at night. */
   readonly night: number;
   readonly eye: THREE.Vector3;
+  /** The place people look at: the rider, or the middle of the map and how far off the camera is. */
+  readonly focus: { x: number; y: number; distance: number };
+  /** Whoever is out on the roads. */
+  readonly rider: (Pose & { speed: number }) | null;
+  /** What the travel modes know about roads: drawn heights of the ground and flyovers. Pass it to network(). */
+  readonly roads: Context;
   /** Where the camera looks, radians clockwise from north. */
   readonly facing: number;
   /** Where a part may play sound. Never open an AudioContext of your own. It can become null at any time, when the sound is switched off or the trip ends: stop your nodes then. */
