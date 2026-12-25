@@ -4,6 +4,7 @@ import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
 import { manifests, Parts } from '../city/City';
 import { Decks } from './decks';
+import { fittingMeshes, showFittings } from './fittings-mesh';
 import { buildingDepth, buildingMaterial } from './facades';
 import { dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
@@ -376,6 +377,9 @@ export class Engine {
     for (const r of [c, f]) if (r) { r.userData.road = true; r.visible = this.layers.roads; }
     const nums = lay(d.numbers, this.numbers, 2);
     if (nums) { nums.geometry.computeVertexNormals(); nums.scale.y = solids.scale.y; nums.userData.number = true; nums.visible = this.layers.hdb; }
+    const fit = fittingMeshes(d.fittings);
+    fit.position.copy(solids.position).setY(0);
+    group.add(fit);
     let trees: THREE.Mesh | undefined;
     const n = Math.min(d.trees.length / 2, this.lite ? 1800 : 9000);
     if (n) {
@@ -440,7 +444,7 @@ export class Engine {
     for (const [i] of spare.slice(dist < 14000 ? 6 : 0)) this.dropTile(i);
     const trip = this.travel.active, t = trip ? this.camera.position : this.controls.target;
     const streets = this.streets?.stream(t.x, -t.z, (trip || dist < 1400) && this.mode !== 'data' ? 800 : 0, this.camera.position) ?? 0;
-    for (const [i, { group }] of this.tiles) for (const o of group.children) if (o.userData.road) o.visible = this.layers.roads && !this.streets?.has(this.index.tiles[i][0], this.index.tiles[i][1]);
+    for (const [i, { group }] of this.tiles) for (const o of group.children) if (o.userData.fittings) showFittings(o, this.camera, this.lite ? 0.6 : 1); else if (o.userData.road) o.visible = this.layers.roads && !this.streets?.has(this.index.tiles[i][0], this.index.tiles[i][1]);
     return streets + wanted.filter((i) => !this.tiles.has(i) && !this.failed.has(i)).length;
   }
 
