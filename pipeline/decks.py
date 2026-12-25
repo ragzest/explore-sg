@@ -16,7 +16,7 @@ from shapely.strtree import STRtree
 from config import OUT, TERRAIN_BOX
 from container import pack, unpack
 from roads import geojson, pieces
-from waters import published
+from waters import unbridged
 
 CLEAR_ROAD, CLEAR_PATH = 6.2, 3.6   # metres from one road surface to the next, and over a footpath
 CLEAR_RIVER, CLEAR_SEA = 6.2, 10      # over water that boats use: a bumboat's canopy, a ferry's wheelhouse
@@ -143,7 +143,7 @@ def raised():
                 need[n] = max(need[n], min(CLEAR_ROAD * storey(p), 0.4 + GRADE_DECK * max(0, inland.get(n, 60) - 20)))
     # Boats need to pass too
     span = np.array(sorted(bridge))
-    for area, g in published().items():
+    for area, g in unbridged().items():
         for n in span[g.at(where[span]) > 0].tolist():
             need[n] = max(need[n], CLEAR_SEA if area == "sea" else CLEAR_RIVER)
     # What passes underneath
@@ -223,6 +223,18 @@ def steady(xy, wide, slope=0.15):
     return wide
 
 
+def leaps(xy, waters, most=60, main=25):
+    """Stations over a river, harbour or lake where no pier stands, so that boats can sail through: all of a crossing of up to
+    `most` metres, as on the Singapore River, and `main` metres either side of midstream on a longer one. Real bridges have
+    their longest span there too, but where their piers stand is an estimate. pipeline/waters.py keeps boats off the others."""
+    wet = np.any([g.at(xy) > 0 for g in waters], axis=0)
+    d, out = np.r_[0, np.cumsum(np.hypot(*np.diff(xy, axis=0).T))], np.zeros(len(xy), bool)
+    cut = np.flatnonzero(np.diff(np.r_[0, wet.astype(int), 0]))
+    for a, b in zip(cut[::2], cut[1::2]):
+        out[a:b] = (d[b - 1] - d[a] < most) | (np.abs(d[a:b] - (d[a] + d[b - 1]) / 2) < main)
+    return out
+
+
 def fittings(rows):
     """Which deck edges carry a parapet, and where piers can stand without landing on a road."""
     strips = []
@@ -239,6 +251,7 @@ def fittings(rows):
     tree, owner, height = STRtree(np.concatenate(quads)), np.array(owner), np.concatenate(height)
     flat = [p for p in pieces() if p["cls"] <= 6 and not p["tunnel"] and not p["bridge"] and p["level"] <= 0]
     roads, half = STRtree(np.array([p["geom"] for p in flat], object)), np.array([p["width"] / 2 for p in flat])
+    waters = [g for a, g in unbridged().items() if a != "sea"]
     out = []
     for i, ((a, b), (p, xy, lift, _, _)) in enumerate(zip(strips, rows)):
         rail = np.zeros(len(xy), int)
@@ -260,7 +273,7 @@ def fittings(rows):
             q, hit = roads.query(pt, predicate="dwithin", distance=11)
             near = shapely.distance(pt[q], roads.geometries[hit]) < half[hit] + 1.5
             spot[q[near]] = False
-            pier = (spot & (lift > 3.2)).astype(int)
+            pier = (spot & (lift > 3.2) & ~leaps(xy, waters)).astype(int)
         out.append((rail, pier))
     return out
 

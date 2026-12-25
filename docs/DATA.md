@@ -102,7 +102,7 @@ OSM marks basements with a level below zero, but also gives one to stations, sho
 `pipeline/waters.py` decides where a boat may go. It does not use every water polygon. A spot counts only if all of these hold:
 
 - **Mapped as water**, and inside Singapore's limits (OpenStreetMap limits, SLA boundary with Malaysia).
-- **Clear of anything solid:** land from both OpenStreetMap and SLA, piers, breakwaters, dams and weirs. The Marina Barrage and the Causeway are real barriers here.
+- **Clear of anything solid:** land from both OpenStreetMap and SLA, piers, breakwaters, dams, weirs, and the feet of road bridges and MRT viaducts. The Marina Barrage and the Causeway are real barriers here.
 - **Deep enough:** not a reef or rock in OpenStreetMap, and not a reef, seagrass, mudflat or shore in the NParks survey. The one exception is a 30 m strip along each mapped ferry line, because ferries prove those channels.
 - **Allowed:** outside the waters MINDEF tells the public to avoid. The islands and bases are named in its notices, but the circles around them (`BOAT_PROHIBITED`) are estimates.
 - **Connected** to a known boating spot. Inland that means Marina Bay with its rivers, and MacRitchie, Bedok, Lower Seletar, Pandan and Jurong Lake. Other reservoirs and all drains and ponds are left out.
@@ -113,7 +113,7 @@ There is no open depth chart, fairway or anchorage data in these sources, so dep
 
 **The colour of the water** comes from `public/data/shore.webp`, made by `pipeline/shoremap.py` on a 40 m grid. It holds the distance to land, the reefs, flats and beaches of the NParks coastal habitat map, and how muddy the water is. Mud is an estimate: more behind the Causeway and beside mangroves and mudflats. Wide inland water is drawn as a clear reservoir, narrow water as a silty river or canal. Wave size, and the lamps that shine on the water at night, are made up, though the lamps only appear where there are buildings.
 
-**Ships and other boats are invented.** Ships lie in nine real anchorages of the port. Their positions were read from extracts of the Port Regulations and MPA's port information, and `BOAT_ANCHORAGES` replaces each outline with a circle, so the edges are estimates. Which ships are there, and how many, is made up. Their hulls are cut out of the water map, so no boat or route passes through one. Other boats keep to starboard of the guided routes and turn back where the water is too narrow to pass.
+**Ships and other boats are invented.** Ships lie in nine real anchorages of the port. Their positions were read from extracts of the Port Regulations and MPA's port information, and `BOAT_ANCHORAGES` replaces each outline with a circle, so the edges are estimates. Which ships are there, and how many, is made up. Their hulls are cut out of the water map, so no boat or route passes through one. Other boats keep to starboard of the guided routes, and wait outside stretches too narrow for two boats while another comes through. No bridge stands in the middle of the river: `decks.py` leaves the piers of road bridges out of the fairway, so those spans are estimates.
 
 The browser gets a grid of distances to the nearest obstacle, always rounded down. `src/data/waters.ts` reads it so that a boat can never be shown closer to land than it is.
 
@@ -142,6 +142,7 @@ python pipeline/shoremap.py           # about 10 s, must follow build.py
 python pipeline/waters.py             # about 60 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
+python pipeline/waters.py             # again, so that boats keep clear of the bridge piers decks.py has just placed
 python pipeline/lines.py              # about 5 s, the coloured MRT lines and the list of stations, must follow build.py
 python pipeline/streets.py            # about 25 min on 4 cores, must follow decks.py
 python pipeline/roadside.py           # about 40 s, must follow streets.py
