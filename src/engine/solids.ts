@@ -194,6 +194,14 @@ export const rampOf = (b: { x: number; y: number; w: number; d: number; angle: n
   const clear = [-1, -0.5, 0, 0.5, 1].every((f) => [-1, 1].every((g) => { const p = f * (long + 5), q = g * (wide + 9); return pointInRing(flat, n, b.x + p * c - q * e, b.y + p * e + q * c); }));
   return clear ? { long, wide } : null;
 };
+/** Half the length and width of a building in steps of 25 cm, the way the shader gets them for floors and ceilings. */
+export const roundBox = (b: { w: number; d: number }) => [Math.min(511, Math.round(b.w * 4)), Math.min(255, Math.round(b.d * 4))];
+/** Lift and stair cores in a void deck, along its middle line, with half their length and width. */
+export const coresOf = (b: { x: number; y: number; w: number; d: number; angle: number }, flat: number[], n: number) => {
+  const count = Math.max(1, Math.round(b.w / 16)), w = Math.min(3.4, b.w * 0.3), d = Math.min(2.6, b.d * 0.42), c = Math.cos(b.angle), e = Math.sin(b.angle);
+  const at = Array.from({ length: count }, (_, q) => { const p = ((q + 0.5) / count - 0.5) * 2 * b.w; return [b.x + c * p, b.y + e * p]; });
+  return { w, d, at: at.filter(([x, y]) => [[w, d], [-w, d], [w, -d], [-w, -d], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * c - h * e, y + g * e + h * c))) };
+};
 export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
@@ -248,8 +256,15 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       return r;
     };
     const cap3 = (pts: number[], hole: number[], y: number, up = true) => {
-      const k = v, tri = earcut(pts, hole);
-      for (let j = 0; j < pts.length / 2; j++) vert(pts[j * 2], y, -pts[j * 2 + 1], 0, up ? 1 : -1, 0);
+      const k = v, tri = earcut(pts, hole), was = span, inside = face === FACE.SOFFIT || face === FACE.FLOOR || face === FACE.PARKING;
+      // Beams, tiles and painted lots line up with the building, so floors and ceilings carry their place in it: metres from the middle, along and across
+      const o = inside ? boxOf(flat, n) : null, c = o ? Math.cos(o.angle) : 0, e = o ? Math.sin(o.angle) : 0, size = o ? roundBox(o) : [0, 0];
+      for (let j = 0; j < pts.length / 2; j++) {
+        const x = pts[j * 2], z = pts[j * 2 + 1], p = o ? x - o.x : 0, q = o ? z - o.y : 0;
+        if (o) span = q * c - p * e;
+        vert(x, y, -z, 0, up ? 1 : -1, 0, p * c + q * e, o ? -1 - size[0] - 512 * size[1] : height);
+      }
+      span = was;
       for (let t = 0; t < tri.length; t += 3) {
         const [p, q, r] = [tri[t], tri[t + 1], tri[t + 2]];
         const area = (pts[q * 2] - pts[p * 2]) * (pts[r * 2 + 1] - pts[p * 2 + 1]) - (pts[r * 2] - pts[p * 2]) * (pts[q * 2 + 1] - pts[p * 2 + 1]);
@@ -305,11 +320,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         cap3(lip, [], floor);
         face = FACE.CONCRETE;
         for (let j = 0; j < n; j++) { const k = (j + 1) % n; quad([[lip[j * 2], lip[j * 2 + 1], foot], [lip[k * 2], lip[k * 2 + 1], foot], [lip[k * 2], lip[k * 2 + 1], floor], [lip[j * 2], lip[j * 2 + 1], floor]]); }
-        const cores = Math.max(1, Math.round(b.w / 16)), cw = Math.min(3.4, b.w * 0.3), cd = Math.min(2.6, b.d * 0.42);
-        for (let q = 0; q < cores; q++) {
-          const p = ((q + 0.5) / cores - 0.5) * 2 * b.w, x = b.x + ax * p, y = b.y + ay * p;
-          if ([[cw, cd], [-cw, cd], [cw, -cd], [-cw, -cd], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * ax - h * ay, y + g * ay + h * ax))) box(x, y, cw, cd, b.angle, floor, base, FACE.CORE);
-        }
+        const cores = coresOf(b, flat, n);
+        for (const [x, y] of cores.at) box(x, y, cores.w, cores.d, b.angle, floor, base, FACE.CORE);
       }
     }
 

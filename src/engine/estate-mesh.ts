@@ -37,7 +37,9 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
         col *= .82 + .25 * vnoise(flat_ * 7. + vSeed * 30.);
       } else if (vPart == 2) {
         // Each half metre of pole holds a shirt, a towel or trousers
-        float c = floor(at.z / .46), h = h21(vec2(c, floor(vTone.r * 255.) + 1.) + vTone.g), x = fract(at.z / .46) - .5, y = 1. - vBox.y;
+        // The tone is a seed here. It reaches each pixel with a tiny error, so round it, or every pixel would hang out its own shirt
+        vec2 own = floor(vTone.rg * 255. + .5);
+        float c = floor(at.z / .46), h = h21(vec2(c, own.x + 1.) + own.y / 256.), x = fract(at.z / .46) - .5, y = 1. - vBox.y;
         float half_ = h < .4 ? (y < .28 ? .47 : .30) : h < .7 ? .42 : (y < .2 ? .30 : abs(x) < .035 ? 0. : .28);
         if (h < .7 && abs(x) > half_ || h >= .7 && (half_ == 0. || abs(x) > half_) || y > .6 + .4 * h21(vec2(c, h)) || h21(vec2(h, c + 3.)) < .12) discard;
         vec3 dye = .50 + .17 * cos(6.283 * (h * 7.3 + vec3(0., .33, .67)));
@@ -52,6 +54,15 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
         vec3 q = (vBox - vec3(0., .5, .5)) * 2.;
         if (length(vec2(face ? q.x : side ? q.z : q.x, side || face ? q.y : q.z)) > .72 + .5 * vnoise(flat_ * 22. + vSeed * 90.)) discard;
         col *= .45 + 1.1 * vnoise(flat_ * 31. + vSeed * 70.);
+      } else if (vPart == 8 && face) {
+        // Letterboxes: rows of steel doors, each with a slot, a number and a lock
+        vec2 q = (at.xy + vec2(1.2, 0.)) / vec2(.3, .16), id = floor(q), f = (fract(q) - .5) * vec2(.3, .16);
+        float s = 1. - smoothstep(.004, .012, px), edge = max(abs(f.x) - .138, abs(f.y) - .068);
+        col *= .82 + .22 * h21(id + vSeed) + .12 * f.y / .07;
+        col = mix(col, vec3(.10), smoothstep(-px, px, edge) * mix(.35, .9, s));
+        col = mix(col, vec3(.06), (1. - smoothstep(0., px, max(abs(f.x) - .085, abs(f.y - .035) - .008))) * s);
+        col = mix(col, vec3(.12, .16, .30), (1. - smoothstep(0., px, max(abs(f.x + .07) - .035, abs(f.y + .02) - .014))) * s);
+        col = mix(col, vec3(.75, .68, .45), (1. - smoothstep(.010, .010 + px, length(f - vec2(.10, -.02)))) * s);
       }
       col = mix(col, vec3(dot(col, vec3(.33))), uData);
       diffuseColor.rgb = mix(col, col * vec3(.50, .56, .74), uNight);`,
