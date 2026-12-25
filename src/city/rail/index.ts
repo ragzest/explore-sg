@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { U } from '../../engine/materials';
+import { live } from '../live';
 import type { Open } from '../types';
 import { tall, trackMaterial } from './material';
 import { buildTrack } from './track';
@@ -13,6 +14,7 @@ const open: Open = async (city) => {
   const root = new THREE.Group(), decks = buildTrack(track, material), trains = new Trains(routes);
   for (const m of decks.children) (m as THREE.Mesh).customDepthMaterial = depth;
   root.add(decks, trains.root);
+  live.trains = trains.list;
   return {
     root,
     tick(_, time) {
