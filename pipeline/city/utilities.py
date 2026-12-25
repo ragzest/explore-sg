@@ -35,13 +35,12 @@ def main():
         if not drawn(p, 1200):
             continue
         if c == "substation":
-            tags = dict(r["source_tags"] or [])
             if g.geom_type != "Polygon" or not AREA[0] <= g.area <= AREA[1]:
                 said["substation without a small outline"] += 1
                 continue
             own = [o for o in drawn(g) if o.intersection(g).area > .5 * min(o.area, g.area)]
-            if not own and tags.get("building", "no") == "no":
-                said["substation in the open"] += 1
+            if not own:      # In the open or below ground: there is no building to draw
+                said["substation without a building"] += 1
                 continue
             if any(o.area > 1.6 * g.area for o in own):
                 said["substation inside a larger building"] += 1
