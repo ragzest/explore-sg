@@ -1,0 +1,14 @@
+[
+ {"id": "mbs", "name": "Marina Bay Sands", "replaces": ["w116801004", "w172307472", "w172307471", "w116800998"], "height": 207, "note": "Three hotel towers joined by the SkyPark, a 340 m rooftop deck."},
+ {"id": "artscience", "name": "ArtScience Museum", "at": [103.85926, 1.28622], "replaces": ["w827855854"], "height": 60, "note": "A lotus-shaped museum on the edge of Marina Bay."},
+ {"id": "flyer", "name": "Singapore Flyer", "replaces": ["w230082125"], "parts_of": ["w51761904"], "height": 165, "note": "A 165 m observation wheel on the Marina waterfront."},
+ {"id": "flowerdome", "name": "Flower Dome", "replaces": ["w171142595"], "height": 38, "note": "The larger of the two cooled conservatories at Gardens by the Bay."},
+ {"id": "cloudforest", "name": "Cloud Forest", "replaces": ["w171142597"], "height": 54, "note": "A misty conservatory at Gardens by the Bay with an indoor waterfall."},
+ {"id": "supertrees", "name": "Supertree Grove", "at": [103.86393, 1.28194], "trees": ["w681695788", "w681695785", "w681693637", "w572839873", "w681695795", "w681695799", "w681695804", "w572839881", "w572839866", "w681695778"], "height": 50, "note": "Vertical gardens up to 50 m tall that light up every night."},
+ {"id": "esplanade", "name": "Esplanade, Theatres on the Bay", "replaces": ["w256163012", "w256163011"], "height": 35, "note": "Two spiked shells that locals nicknamed the Durian."},
+ {"id": "merlion", "name": "Merlion", "at": [103.8545, 1.28679], "height": 9, "note": "Half lion, half fish: the 8.6 m statue that watches over Marina Bay."},
+ {"id": "stadium", "name": "National Stadium", "replaces": ["w182827369"], "height": 80, "note": "The centrepiece of the Singapore Sports Hub, with a vast retractable roof."},
+ {"id": "jewel", "name": "Jewel Changi Airport", "replaces": ["w744520551"], "height": 37, "note": "A glass dome with a 40 m indoor waterfall, linking the terminals at Changi."},
+ {"id": "barrage", "name": "Marina Barrage", "replaces": ["w150819013"], "height": 12, "note": "A dam that keeps Marina Reservoir fresh, topped by a public green roof."},
+ {"id": "helix", "name": "Helix Bridge", "at": [103.86052, 1.28745], "height": 10, "note": "A footbridge shaped like a DNA double helix.", "path": [[3016, -7881], [3027, -7912], [3034, -7946], [3038, -7983], [3039, -8000], [3037, -8033], [3031, -8063], [3024, -8086], [3015, -8109], [3007, -8127], [2998, -8143]]}
+]

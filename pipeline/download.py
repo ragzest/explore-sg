@@ -1,0 +1,60 @@
+"""Download source data into data/raw. Usage: python pipeline/download.py [--force]"""
+import sys
+import urllib.request
+
+import pyarrow.compute as pc
+import pyarrow.dataset as ds
+import pyarrow.fs as fs
+import pyarrow.parquet as pq
+
+from config import BBOX, OVERTURE_RELEASE, RAW
+
+NUS_URL = "https://raw.githubusercontent.com/ualsg/hdb3d-data/master/hdb.json"
+
+LAYERS = {
+    "building": "buildings/building",
+    "building_part": "buildings/building_part",
+    "water": "base/water",
+    "land": "base/land",
+    "land_use": "base/land_use",
+    "infrastructure": "base/infrastructure",
+    "segment": "transportation/segment",
+    "place": "places/place",
+    "division_area": "divisions/division_area",
+}
+
+
+def s3():
+    import os
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    return fs.S3FileSystem(anonymous=True, region="us-west-2", proxy_options=proxy or None)
+
+
+def overture(name, path, filesystem):
+    theme, typ = path.split("/")
+    root = f"overturemaps-us-west-2/release/{OVERTURE_RELEASE}/theme={theme}/type={typ}/"
+    x0, y0, x1, y1 = BBOX
+    f = pc.field
+    keep = (
+        (f("bbox", "xmin") < x1) & (f("bbox", "xmax") > x0)
+        & (f("bbox", "ymin") < y1) & (f("bbox", "ymax") > y0)
+    )
+    table = ds.dataset(root, filesystem=filesystem).to_table(filter=keep)
+    pq.write_table(table, RAW / f"{name}.parquet")
+    print(f"{name}: {table.num_rows} features", flush=True)
+
+
+def main():
+    force = "--force" in sys.argv
+    RAW.mkdir(parents=True, exist_ok=True)
+    nus = RAW / "nus_hdb.json"
+    if force or not nus.exists():
+        urllib.request.urlretrieve(NUS_URL, nus)
+    filesystem = s3()
+    for name, path in LAYERS.items():
+        if force or not (RAW / f"{name}.parquet").exists():
+            overture(name, path, filesystem)
+
+
+if __name__ == "__main__":
+    main()

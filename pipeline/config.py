@@ -1,0 +1,27 @@
+"""Shared settings for the data pipeline. Everything tunable lives here."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RAW = ROOT / "data" / "raw"          # downloads, git-ignored
+OUT = ROOT / "public" / "data"       # browser assets, committed
+
+# lon/lat window that covers Singapore and its islands
+BBOX = (103.59, 1.15, 104.10, 1.48)
+
+# SVY21 / Singapore TM: metres. The scene origin is a point near the centre of
+# the main island, so scene x = E - ORIGIN_E and scene z = -(N - ORIGIN_N).
+CRS_WGS84 = "EPSG:4326"
+CRS_SG = "EPSG:3414"
+ORIGIN_E, ORIGIN_N = 28000.0, 38000.0
+
+OVERTURE_RELEASE = "2026-12-16.0"
+
+# --- Height assumptions (metres) ---
+HDB_FLOOR_M = 2.8        # typical HDB floor-to-floor height
+HDB_GROUND_FLOOR_M = 3.6 # void deck / shop level
+HDB_ROOF_M = 2.0         # parapet, water tank and lift motor room allowance
+CARPARK_FLOOR_M = 2.9
+GENERIC_FLOOR_M = 3.3
+MIN_HEIGHT_M, MAX_HEIGHT_M = 2.5, 320.0
+
+TILE_M = 1500            # square tile edge
