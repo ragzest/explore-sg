@@ -50,7 +50,7 @@ These compare the files that the app loads with each other, for the whole island
 | `traffic-stale` | `traffic.py` has not run since `nav.py`, so lanes belong to the wrong roads |
 | `paths-water`, `people-water` | A path crosses open water, over 3 m from the bank, where no road, pavement, pier or deck is drawn |
 | `people-road` | A pavement, not a crossing, runs along the asphalt |
-| `boats` | A boat route crosses land, shallows or a building |
+| `boats` | A boat route or lane has less clear water than half the width of its boat, or crosses a building |
 | `lots-walls`, `lots-lots`, `lots-lanes` | A parking lot in use reaches into a building, another lot or a driven lane |
 | `floating` | Part of a building starts in the air with nothing under it. Roofs on posts and shelters don't count |
 | `doubled` | Two different buildings share ground and neither lies inside the other |

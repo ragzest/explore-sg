@@ -20,6 +20,7 @@ sys.path[:0] = [str(HERE), str(HERE / "city")]
 from config import OUT, TILE_M  # noqa: E402
 from container import unpack  # noqa: E402
 from space import polygons  # noqa: E402
+from waters import published  # noqa: E402
 
 PUBLIC = OUT.parent
 CITY = PUBLIC / "city"
@@ -225,19 +226,15 @@ def stale():
 
 
 def afloat():
-    """Metres of land, building or shallow water in the way of each boat route, ship and moving boat."""
-    w, s = json.loads((OUT / "waters.json").read_text()), unpack((OUT / "waters.bin").read_bytes())[1]
-    grid = {a["id"]: (a, np.cumsum(s[f"m{i}"].reshape(a["h"], a["w"]), 0, dtype="u1")) for i, a in enumerate(w["areas"])}
+    """Metres of each route and lane where half the width of the boat does not fit in clear water, or that run through a building."""
+    w, grid = json.loads((OUT / "waters.json").read_text()), published()
     area = {r["id"]: r["area"] for r in w["routes"]}
-    todo = [(area[r["id"]], np.reshape(r["line"], (-1, 2)) / 2) for r in w["routes"]] + [(area[r["id"]], np.reshape(r["line"], (-1, 2)) / 10) for r in w["lanes"]]
-    line = [shapely.segmentize(shapely.LineString(xy), 2) for _, xy in todo]
-    bad = []
-    for (name, _), g in zip(todo, line):
-        a, m = grid[name]
-        xy = shapely.get_coordinates(g)
-        col, row = np.rint((xy[:, 0] - a["x0"]) / a["cell"]).astype(int), np.rint((a["y1"] - xy[:, 1]) / a["cell"]).astype(int)
-        bad.append(2 * (m[row, col] == 0).sum())
-    return np.array(line, object), np.array(bad, float) + metres_in(np.array(line, object), walls())
+    todo = [(r, np.reshape(r["line"], (-1, 2)) / 2) for r in w["routes"]] + [(r, np.reshape(r["line"], (-1, 2)) / 10) for r in w["lanes"]]
+    line = np.array([shapely.segmentize(shapely.LineString(xy), 2) for _, xy in todo], object)
+    half = [1.9 if r["boat"] == "bumboat" else 2.8 for r, _ in todo]
+    # Clearance between the nodes of the grid, as the boats read it. The nearest node alone can be on the bank
+    bad = [2.0 * (grid[area[r["id"]]].at(shapely.get_coordinates(g)) < b).sum() for (r, _), g, b in zip(todo, line, half)]
+    return line, np.array(bad) + metres_in(line, walls())
 
 
 def floating():
@@ -308,7 +305,7 @@ CHECKS = {
     "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
     "people-water": ("footpaths over open water without a deck, over 3 m", 3, lambda: (footpaths()[0], metres_wet(footpaths()[0]))),
     "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),
-    "boats": ("boat routes over land or shallows, over 2 m", 2, afloat),
+    "boats": ("boat routes and lanes without room for the hull", 0, afloat),
     "lots-walls": ("parking lots in use that reach into a building, over 1 m²", 1, lambda: (lots(), overlap(lots(), walls()))),
     "lots-lots": ("parking lots in use that overlap another one, over 1 m²", 1, lambda: (lots(), overlap(lots()))),
     "lots-lanes": ("parking lots in use that a driven lane runs through, over .5 m", .5, lambda: (lots(), in_lane(lots()))),
