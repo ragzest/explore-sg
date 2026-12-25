@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WATER, WATER_U } from './water';
 import { ACCENTS, PALETTES, RAMPS, SOURCE_COLOURS, TYPE_COLOURS, vecs } from './palette';
 
 const clone = (v: THREE.Vector3[]) => v.map((x) => x.clone());
@@ -29,6 +30,7 @@ export const U = {
   uLift: { value: 1 },
   /** How much street surfaces look like real materials: 1 at street level, 0 on the map. */
   uStreet: { value: 0 },
+  ...WATER_U,
   /** One texel per tile that has its own street surfaces, see street-layer.ts */
   uPaved: { value: null as THREE.Texture | null },
   uGrain: { value: null as THREE.Texture | null },
@@ -83,7 +85,7 @@ vec3 lawn(vec2 p, float away){
 /** True where a point lies on a tile that has its own street surfaces. */
 export const PAVED = /* glsl */ `uniform sampler2D uPaved; bool paved(vec2 xz){ return texture2D(uPaved, (floor(vec2(xz.x, -xz.y) / 1500.) + 32.5) / 64.).r > .5; }`;
 
-export type Patch = { flat?: boolean; vertPars?: string; vert?: string; vertEnd?: string; fragPars?: string; frag?: string; fragEnd?: string };
+export type Patch = { flat?: boolean; vertPars?: string; vert?: string; /** changes `slope`, the tilt of a flat layer, before it is lit */ normal?: string; vertEnd?: string; fragPars?: string; frag?: string; fragEnd?: string };
 export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
@@ -93,7 +95,7 @@ export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T 
       .replace('#include <beginnormal_vertex>', p.flat ? 'vec3 objectNormal = vec3(0., 1., 0.);' : '#include <beginnormal_vertex>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${p.vert ?? ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (modelMatrix * vec4(transformed, 1.)).xz;' : ''}\n${p.vertEnd ?? ''}`);
-    if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec2 slope = terra(vGround).yz * uLift * RELIEF; vec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;');
+    if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''} vec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.frag ?? ''}`)
@@ -110,25 +112,28 @@ export function groundMaterial() {
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
     vertEnd: NEARER,
     vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
-    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; ${SURFACE}`,
+    fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass; float gWet; vec3 gBody; vec2 gSlope; ${SURFACE} ${WATER}`,
+    normal: 'if (gWet > .99) slope = vec2(0.);',
+    fragEnd: /* glsl */ `
+      if (gWet > 0.) {
+        // Water lets light in, so shadows on it are faint
+        vec3 light = reflectedLight.indirectDiffuse;
+        #if NUM_DIR_LIGHTS > 0
+          light += directionalLights[0].color * max(uSunDir.y, 0.) * diffuseColor.rgb * RECIPROCAL_PI;
+        #endif
+        outgoingLight = mix(outgoingLight, waterTop(mix(outgoingLight, light, .65), gSlope, vWp, distance(cameraPosition, vWp), int(vKind + .5)), gWet);
+      }`,
     frag: /* glsl */ `
       int k = int(vKind + .5);
       if (uAreaShow[k] < .5) discard;
       vec3 col = uAreaCol[k];
       float dist = distance(cameraPosition, vWp);
-      if (k == 1) col = mix(col, mix(uAreaCol[14], uSky, .10 + .75 * pow(1. - max(normalize(cameraPosition - vWp).y, 0.), 4.)), smoothstep(.72, .97, max(abs(vWp.x) / 32700., abs(vWp.z) / 24000.)));
-      bool wet = k == 5 || k == 8 || k == 14 || k == 15 || k == 16;
+      bool wet = k == 5 || k == 8 || k == 14;
+      // Johor and Batam end at the edge of the map, where they turn into sea
+      gWet = wet ? 1. : k == 1 ? smoothstep(.72, .97, max(abs(vWp.x) / 32700., abs(vWp.z) / 24000.)) : 0.;
+      if (gWet > 0.) gBody = waterBody(wet ? k : 14, vWp.xz, dist, gSlope);
       if (wet) {
-        vec2 p = vWp.xz;
-        float fade = 1. - smoothstep(600., 5200., dist);
-        float n = vnoise(p * .045 + uTime * vec2(.22, .13)) + .5 * vnoise(p * .12 - uTime * vec2(.18, .3));
-        float big = vnoise(p * .0011 + uTime * .006) * .6 + vnoise(p * .0004) * .4;
-        col *= .95 + .10 * big;
-        col += (n - .75) * .10 * fade * (1. - uData);
-        vec3 V = normalize(cameraPosition - vWp);
-        col = mix(col, uSky, (.10 + .75 * pow(1. - max(V.y, 0.), 4.)) * (1. - .6 * uData));
-        float s = pow(max(dot(normalize(V + uSunDir + vec3(n - .75, 0., big - .5) * .25), vec3(0., 1., 0.)), 0.), 260.);
-        col += vec3(1., .92, .75) * s * .55 * (1. - uNight * .7) * (1. - uData);
+        col = gBody;
       } else {
         float g = (k == 2 || k == 3 || k == 4 || k == 11 || k == 12) ? .16 : .04;
         float far = 1. - smoothstep(2500., 14000., dist);
@@ -211,12 +216,6 @@ function withRibbon<T extends THREE.Material>(m: T, grow: number, minPx: number)
   const inner = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => { inner.call(m, s, r); s.uniforms.uGrow = { value: grow }; s.uniforms.uMinPx = { value: minPx }; };
   return m;
-}
-
-export function shoreMaterial(kind: number, width: number) {
-  const m = new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide });
-  patch(m, `shore-${kind}`, { flat: true, vertPars: RIBBON_PARS + 'varying float vEdge;', vert: RIBBON_VERT + 'transformed.y = 0.; vEdge = max(abs(position.x) / 32700., abs(position.z) / 24000.);', fragPars: 'varying float vEdge; uniform vec3 uAreaCol[18], uSky;', frag: `diffuseColor.rgb = mix(mix(uAreaCol[${kind}], uAreaCol[14], smoothstep(.72, .97, vEdge)), uSky, .12);` });
-  return withRibbon(m, width, 0);
 }
 
 export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; opacity?: number; grow?: number; depthTest?: boolean; key: string }) {

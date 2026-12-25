@@ -98,6 +98,8 @@ Four guided routes follow ferry lines mapped in OpenStreetMap. The two Marina Ba
 
 There is no open depth chart, fairway or anchorage data in these sources, so depth is inferred from habitats only. This is for exploring, **not for navigation**.
 
+**The colour of the water** comes from `public/data/shore.webp`, made by `pipeline/shoremap.py` on a 40 m grid. It holds the distance to land, the reefs, flats and beaches of the NParks coastal habitat map, and how muddy the water is. Mud is an estimate: more behind the Causeway and beside mangroves and mudflats. Wide inland water is drawn as a clear reservoir, narrow water as a silty river or canal. Wave size, and the lamps that shine on the water at night, are made up, though the lamps only appear where there are buildings.
+
 **Ships and other boats are invented.** Ships lie in nine real anchorages of the port. Their positions were read from extracts of the Port Regulations and MPA's port information, and `BOAT_ANCHORAGES` replaces each outline with a circle, so the edges are estimates. Which ships are there, and how many, is made up. Their hulls are cut out of the water map, so no boat or route passes through one. Other boats keep to starboard of the guided routes and turn back where the water is too narrow to pass.
 
 The browser gets a grid of distances to the nearest obstacle, always rounded down. `src/data/waters.ts` reads it so that a boat can never be shown closer to land than it is.
@@ -123,6 +125,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r pipeline/requirements.txt
 python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
+python pipeline/shoremap.py           # about 10 s, must follow build.py
 python pipeline/waters.py             # about 60 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
