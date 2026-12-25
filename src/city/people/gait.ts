@@ -1,0 +1,124 @@
+import * as THREE from 'three';
+
+/**
+ * How people move. Joint angles follow the published averages of healthy adults walking on the level (hip, knee and ankle
+ * over one stride, after Winter's gait tables), written here as a few points on each curve. Nothing is motion captured.
+ */
+export const BONES = ['hips', 'spine', 'chest', 'neck', 'head', ...['L', 'R'].flatMap((s) => ['shoulder', 'upperArm', 'lowerArm', 'hand', 'upperLeg', 'lowerLeg', 'foot', 'toe'].map((b) => `${b}.${s}`))];
+export const PARENT = [-1, 0, 1, 2, 3, ...[5, 13].flatMap((s) => [2, s, s + 1, s + 2, 0, s + 4, s + 5, s + 6])];
+const at = Object.fromEntries(BONES.map((b, i) => [b, i]));
+const TAU = Math.PI * 2, DEG = Math.PI / 180;
+
+export type Clip = 'walk' | 'walkPhone' | 'stand' | 'phone';
+/** First row and number of rows of each clip in a person's part of the pose texture. */
+export const CLIPS: Record<Clip, { from: number; frames: number; seconds: number }> = {
+  walk: { from: 0, frames: 24, seconds: 1 }, walkPhone: { from: 24, frames: 24, seconds: 1 }, stand: { from: 48, frames: 16, seconds: 8 }, phone: { from: 64, frames: 16, seconds: 9 },
+};
+export const ROWS = 80, WIDTH = BONES.length * 3;
+
+/** A closed curve through [share of the stride, degrees]. */
+const loop = (pts: [number, number][]) => (t: number) => {
+  t -= Math.floor(t);
+  const n = pts.length;
+  let i = 0;
+  while (i < n - 1 && pts[i + 1][0] <= t) i++;
+  const p = (k: number): [number, number] => { const q = pts[((k % n) + n) % n]; return [q[0] + Math.floor(k / n), q[1]]; };
+  const [a, b, c, d] = [p(i - 1), p(i), p(i + 1), p(i + 2)], w = c[0] - b[0], u = (t - b[0]) / w;
+  const m0 = ((c[1] - a[1]) / (c[0] - a[0])) * w, m1 = ((d[1] - b[1]) / (d[0] - b[0])) * w, u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * b[1] + (u3 - 2 * u2 + u) * m0 + (3 * u2 - 2 * u3) * c[1] + (u3 - u2) * m1;
+};
+// The stride starts when the heel of that foot lands. Bending forward is positive, and so is lifting the toes
+const HIP = loop([[0, 25], [0.12, 21], [0.3, 4], [0.5, -11], [0.6, -5], [0.72, 14], [0.86, 27], [0.94, 27]]);
+const KNEE = loop([[0, 4], [0.13, 17], [0.28, 9], [0.4, 5], [0.5, 10], [0.6, 34], [0.72, 60], [0.84, 38], [0.94, 6]]);
+const ANKLE = loop([[0, 1], [0.07, -5], [0.2, 3], [0.42, 9], [0.52, 4], [0.62, -16], [0.72, -7], [0.85, 1]]);
+
+/** Turns the arms from the way they were modelled, 45 degrees out, to hanging down. */
+function hang(joints: THREE.Vector3[], s: 'L' | 'R', out: number) {
+  const a = joints[at[`upperArm.${s}`]], b = joints[at[`lowerArm.${s}`]], c = joints[at[`hand.${s}`]], x = s === 'L' ? -1 : 1;
+  const upper = new THREE.Quaternion().setFromUnitVectors(b.clone().sub(a).normalize(), new THREE.Vector3(x * Math.sin(out), -Math.cos(out), 0));
+  // The forearm bends with the elbow, so it only has to follow the upper arm here
+  const fore = c.clone().sub(b).applyQuaternion(upper).normalize();
+  const lower = new THREE.Quaternion().setFromUnitVectors(fore, new THREE.Vector3(x * Math.sin(out * 0.4), -Math.cos(out * 0.4), 0));
+  return { upper, lower };
+}
+
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const rot = (axis: THREE.Vector3, deg: number) => new THREE.Quaternion().setFromAxisAngle(axis, deg * DEG);
+
+/** Rotation of every bone relative to its parent, at a share `t` of the clip. */
+function pose(clip: Clip, t: number, joints: THREE.Vector3[], wide: number) {
+  const q = BONES.map(() => new THREE.Quaternion()), walk = clip === 'walk' || clip === 'walkPhone', phone = clip === 'walkPhone' || clip === 'phone', w = t * TAU;
+  const set = (b: string, ...r: THREE.Quaternion[]) => { for (const k of r) q[at[b]].multiply(k); };
+  // t = 0 is the right heel landing
+  const yaw = walk ? 5 * Math.cos(w) : 2 * Math.sin(w), list = walk ? 3.2 * Math.sin(w) : 2.2 + 0.8 * Math.sin(w);
+  set('hips', rot(Y, yaw), rot(Z, list));
+  set('spine', rot(Z, -list * 0.7), rot(Y, -yaw * 0.9), rot(X, walk ? -3 : -1));
+  set('chest', rot(Y, -yaw * 0.9), rot(Z, -list * 0.3), rot(X, phone ? -3 : walk ? 0 : 0.8 * Math.sin(w * 2)));
+  set('neck', rot(Y, yaw * 0.5), rot(X, phone ? -12 : 1));
+  set('head', rot(Y, phone ? 0 : walk ? yaw * 0.3 : 14 * Math.sin(w) * Math.sin(w * 0.5 + 0.6)), rot(X, phone ? -17 : 1));
+  for (const s of ['L', 'R'] as const) {
+    const x = s === 'L' ? -1 : 1, u = t + (s === 'L' ? 0.5 : 0);
+    if (walk) {
+      set(`upperLeg.${s}`, rot(Z, -list), rot(X, HIP(u)));
+      set(`lowerLeg.${s}`, rot(X, -KNEE(u)));
+      set(`foot.${s}`, rot(X, ANKLE(u)), rot(Y, -x * 5));
+    } else {
+      const slack = s === 'R' ? 1 : 0;
+      set(`upperLeg.${s}`, rot(Z, -list + x * 3), rot(X, 1 + slack * 7)); set(`lowerLeg.${s}`, rot(X, -2 - slack * 12)); set(`foot.${s}`, rot(X, 1 + slack * 5), rot(Y, -x * 9));
+    }
+    const { upper, lower } = hang(joints, s, wide), swing = walk ? -Math.cos(u * TAU + 0.25) : 0;
+    if (phone && s === 'R') {
+      // Phone at chest height, elbow by the side
+      set('upperArm.R', rot(X, 27 + (walk ? 2 * swing : 0)), upper); set('lowerArm.R', rot(X, 88), rot(Z, 0), lower);
+      const turn = rot(Y, 32);
+      q[at['lowerArm.R']].copy(rot(X, 86)).multiply(new THREE.Quaternion()).premultiply(turn).multiply(lower);
+    } else {
+      set(`upperArm.${s}`, rot(X, 3 + 19 * swing), upper);
+      q[at[`lowerArm.${s}`]].copy(rot(X, walk ? 16 + 9 * swing : 9)).multiply(lower);
+    }
+  }
+  return q;
+}
+
+/** Bone matrices of a posed skeleton, before the body is set down on the ground. */
+function posed(q: THREE.Quaternion[], joints: THREE.Vector3[]) {
+  const out: THREE.Matrix4[] = [], turn: THREE.Quaternion[] = [], one = new THREE.Vector3(1, 1, 1);
+  BONES.forEach((_, i) => {
+    const p = PARENT[i], r = p < 0 ? q[i].clone() : turn[p].clone().multiply(q[i]), where = p < 0 ? joints[i].clone() : joints[i].clone().applyMatrix4(out[p]);
+    turn.push(r);
+    out.push(new THREE.Matrix4().compose(where, r, one).multiply(new THREE.Matrix4().makeTranslation(-joints[i].x, -joints[i].y, -joints[i].z)));
+  });
+  return out;
+}
+
+/** Points under the soles that can touch the ground: heel, ball and toes of a foot. */
+const sole = (joints: THREE.Vector3[], s: 'L' | 'R') => {
+  const a = joints[at[`foot.${s}`]], b = joints[at[`toe.${s}`]], long = a.z - b.z;
+  return [[`foot.${s}`, new THREE.Vector3(a.x, 0, a.z + long * 0.4)], [`foot.${s}`, new THREE.Vector3(b.x, 0, b.z)], [`toe.${s}`, new THREE.Vector3(b.x, 0, b.z - long * 0.42)]] as [string, THREE.Vector3][];
+};
+
+export interface Baked { /** ROWS x WIDTH texels: the top three rows of each bone's matrix. */ data: Float32Array; /** Metres walked in one stride of two steps. */ stride: number }
+
+/** Works out every pose of one person. `wide` is how far the arms hang from the body, in radians. */
+export function bake(joints: THREE.Vector3[], wide = 0.17): Baked {
+  const data = new Float32Array(ROWS * WIDTH * 4), feet = [...sole(joints, 'L'), ...sole(joints, 'R')], v = new THREE.Vector3();
+  const heel: number[] = [];
+  for (const [name, c] of Object.entries(CLIPS) as [Clip, (typeof CLIPS)[Clip]][]) for (let f = 0; f < c.frames; f++) {
+    const q = pose(name, f / c.frames, joints, wide);
+    let m = posed(q, joints);
+    if (name.startsWith('walk')) {
+      // Toes stay flat while the heel lifts
+      for (const s of ['L', 'R']) { v.set(0, 0, -1).transformDirection(m[at[`foot.${s}`]]); const down = Math.asin(THREE.MathUtils.clamp(-v.y, -1, 1)) / DEG; q[at[`toe.${s}`]].copy(rot(X, THREE.MathUtils.clamp(down, 0, 32))); }
+      m = posed(q, joints);
+    }
+    // The lowest foot carries the body
+    let low = Infinity;
+    for (const [b, p] of feet) low = Math.min(low, v.copy(p).applyMatrix4(m[at[b]]).y);
+    // Standing people stay over the same spot
+    if (name === 'walk') heel.push(v.copy(joints[at['foot.R']]).applyMatrix4(m[at['foot.R']]).z);
+    m.forEach((k, b) => { const e = k.elements, o = ((c.from + f) * WIDTH + b * 3) * 4; data.set([e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13] - low, e[2], e[6], e[10], e[14]], o); });
+  }
+  // The foot that carries the body moves back at walking speed. Measured while it is flat on the ground
+  const n = CLIPS.walk.frames, i0 = Math.round(n * 0.12), i1 = Math.round(n * 0.42);
+  return { data, stride: (heel[i1] - heel[i0]) / ((i1 - i0) / n) };
+}
