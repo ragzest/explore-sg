@@ -21,7 +21,8 @@ SOFT = 0                      # mangrove and mud: no edge at all
 KIND = {"Rock Bund": BUND, "Coral on Rock Bund": BUND, "Rocky Shore": ROCKS, "Sandy Beach": BEACH, "Mangrove": SOFT}
 # Lie in front of or behind an edge, so they only count where nothing above is near
 WEAK = {"Sandflat": BEACH, "Sand and Rubble": BEACH, "Mudflat": SOFT, "Coastal Vegetation": SOFT}
-MARINA = shapely.box(-600, -9200, 7200, -4000)
+# The Marina Reservoir and Sentosa Cove are walled all round
+MARINA = shapely.MultiPolygon([shapely.box(-600, -9200, 7200, -4000), shapely.box(-300, -13800, 2600, -12000)])
 CHECKS = [("Bedok Jetty", 1.30800, 103.94250), ("Siloso Beach", 1.25500, 103.81150), ("Changi Beach Park", 1.39100, 103.99100),
           ("MacRitchie Reservoir Park", 1.34260, 103.83430), ("Merlion Park", 1.28680, 103.85450), ("Raffles Marina", 1.34350, 103.63400)]
 
