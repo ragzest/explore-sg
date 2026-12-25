@@ -34,6 +34,7 @@ const ground = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'carp
       col = mix(col, vLot.z > .5 ? vec3(.55, .09, .07) : vec3(.80, .80, .77), line * (.6 + .35 * vnoise(p * 7.)));
     }
     diffuseColor.rgb = col;`,
+  fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
 });
 const kerbs = grounded(new THREE.MeshLambertMaterial({ color: '#b3aea4' }));
 /** Within so many metres of the viewer the traffic part draws the cars. uHand is the middle of that circle and its radius. */
