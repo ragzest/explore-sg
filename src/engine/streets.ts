@@ -157,21 +157,26 @@ function wear({ nav, lanes }: Used, lay: Lay, low: Marks, high: Marks, land: Ter
     const long = d[n - 1], m = Math.max(2, Math.ceil(long / STEP) + 1);
     if (long < 4) continue;
     for (const way of [1, -1]) for (let l = (way > 0 ? set.ahead : set.back).length - 1; l >= 0; l--) {
-      const xy: number[] = [], z: number[] = [];
+      const xy: number[] = [];
       for (let k = 0, j = 1; k < m; k++) {
         const s = (long * k) / (m - 1);
         while (j < n - 1 && d[j] < s) j++;
         const t = (s - d[j - 1]) / (d[j] - d[j - 1] || 1), dx = p[j * 2] - p[j * 2 - 2], dy = p[j * 2 + 1] - p[j * 2 - 1], q = Math.hypot(dx, dy) || 1, o = offset(set, way, l, way > 0 ? s : long - s, long);
         xy.push(p[j * 2 - 2] + dx * t - (dy / q) * o, p[j * 2 - 1] + dy * t + (dx / q) * o);
       }
-      const side = sides(xy);
-      let lost = false;
-      for (let k = 0; k < xy.length; k += 2) for (const e of [HALF, -HALF]) {
-        const x = xy[k] + side[k] * e, y = xy[k + 1] + side[k + 1] * e, a = Math.max(0, k - 2), b = Math.min(xy.length - 2, k + 2);
-        const h = up ? decks.top(xy[k] + ox, xy[k + 1] + oy, xy[b] - xy[a], xy[b + 1] - xy[a + 1], Math.max(1, level), at) : lay(x, y);
-        lost ||= h === null; z.push(h ?? 0);
+      // The road may run up an embankment on the way: a new strip where it leaves the ground
+      const side = sides(xy), seed = (i * 7 + l * 3 + way) % 97, deck = Array.from({ length: m }, (_, k) => {
+        const a = Math.max(0, k - 1) * 2, b = Math.min(m - 1, k + 1) * 2;
+        return decks.top(xy[k * 2] + ox, xy[k * 2 + 1] + oy, xy[b] - xy[a], xy[b + 1] - xy[a + 1], up ? Math.max(1, level) : 0, at);
+      });
+      for (let from = 0, k = 1; k <= m; k++) {
+        const raised = deck[from] !== null;
+        if (k < m && (deck[k] !== null) === raised) continue;
+        const z: number[] = [];
+        for (let j = from; j < k; j++) for (const e of [HALF, -HALF]) z.push(deck[j] ?? lay(xy[j * 2] + side[j * 2] * e, xy[j * 2 + 1] + side[j * 2 + 1] * e));
+        if (k - from > 1 && (raised || !up)) (raised ? high : low).strip(xy.slice(from * 2, k * 2), z, side.subarray(from * 2, k * 2), HALF, seed, 6);
+        from = k;
       }
-      if (!lost) (up ? high : low).strip(xy, z, side, HALF, (i * 7 + l * 3 + way) % 97, 6);
     }
   }
 }
@@ -218,7 +223,11 @@ class Marks {
 
 function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number, oy: number, high: Marks) {
   const low = new Marks(), at: Lay = (x, y) => land.at(x, y);
-  const top = (x: number, y: number, dx: number, dy: number) => decks.top(x + ox, y + oy, dx, dy, 1, at) ?? decks.top(x + ox, y + oy, 0, 0, undefined, at);
+  const top = (x: number, y: number, dx: number, dy: number) => {
+    // Along the road or across it, before any other deck there, which may be a bridge overhead
+    for (const [ex, ey, level] of [[dx, dy, 1], [dx, dy], [-dy, dx, 1], [-dy, dx], [0, 0]]) { const h = decks.top(x + ox, y + oy, ex, ey, level, at); if (h !== null) return h; }
+    return null;
+  };
   let c = 0;
   for (let i = 0; i < s.m_n.length; i++) {
     const raw: number[] = [], p = PAINT[s.m_style[i]], up = s.m_up[i] === 1;

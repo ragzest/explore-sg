@@ -69,6 +69,16 @@ describe('wear', () => {
   });
 });
 
+describe('arrows on a bridge ramp', () => {
+  it('lie on the ramp and not on the bridge that crosses above it', () => {
+    // Esplanade Drive, at the foot of the bridge
+    const x = 2296.2, y = -8134.5, m = buildStreets(bin('streets/1_-6.bin'), land, decks, 2250, -8250).deckMarks.position, ramp = decks.top(x, y, -0.24, -0.97, 0, (a, b) => land.at(a, b))!;
+    const near = Array.from({ length: m.length / 3 }, (_, i) => i * 3).filter((i) => Math.hypot(m[i] + 2250 - x, -m[i + 2] - 8250 - y) < 1);
+    expect(near.length).toBeGreaterThan(3);
+    for (const i of near) expect(Math.abs(m[i + 1] - ramp)).toBeLessThan(0.3);
+  });
+});
+
 describe('beside the road', () => {
   const r = buildRoadside(bin('roadside/1_-5.bin'), land, decks, ox, oy);
   it('stands lamps and lights on the ground', () => {
