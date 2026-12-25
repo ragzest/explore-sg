@@ -75,9 +75,9 @@ const open: Open = async (city) => {
         const n = s.u_n[i];
         for (let k = 0; k < n; k++) {
           const [x, y] = point(s.u_xy, uAt[i] + k), side = [Math.sin(along), Math.cos(along)];
-          b.at(spot.x, spot.y).paint('#e8e9e6', 0.25); b.box(x, y, face, 0.42, 0.42, -2, UNDER);
+          b.at(spot.x, spot.y).paint('#e8e9e6', 0.25); b.post(x, y, face, 0.42, 0.42, UNDER);
           if (lod) continue;
-          b.at(x, y).paint('#b9b7b0'); b.box(x, y, face, 5, 1.15, -0.3, 0.2);
+          b.at(x, y).paint('#b9b7b0'); b.box(x, y, face, 5, 1.15, 0, 0.2);
           for (const e of [-1.35, 1.35]) {
             const px = x + side[0] * e, py = y + side[1] * e;
             b.paint('#eceeee', 0.2); b.box(px, py, face, 1.05, 0.62, 0.2, 1.5);
@@ -92,7 +92,7 @@ const open: Open = async (city) => {
         // ---- price sign, across the traffic
         if (s.g_dir[i]) {
           const [x, y] = point(s.g_xy, i);
-          b.at(x, y).paint(stripe, 0.2); b.box(x, y, along, 1.5, 0.36, -0.5, 5.4);
+          b.at(x, y).paint(stripe, 0.2); b.box(x, y, along, 1.5, 0.36, 0, 5.4);
           b.paint(fascia, 0.4); b.box(x, y, along, 1.54, 0.4, 4.5, 5.45, true);
           b.paint('#ffffff', 0.9);
           for (const o of [0, Math.PI]) { b.panel(x, y, along + o, 0.22, 1.44, 4.8, 5.16, name); b.panel(x, y, along + o, 0.2, 1.24, 2, 4.3, FUELS); }
@@ -100,7 +100,7 @@ const open: Open = async (city) => {
         // ---- shop at the back
         if (s.h_dir[i]) {
           const [x, y] = point(s.h_xy, i), v = [Math.sin(face), Math.cos(face)];
-          b.at(x, y).paint('#e6e5df'); b.box(x, y, face, 13, 6, -1.5, 3.7);
+          b.at(x, y).paint('#e6e5df'); b.box(x, y, face, 13, 6, 0, 3.7);
           b.paint('#7fa3ad', 0.9); b.panel(x, y, face, 3.02, 11.6, 0.3, 2.7, [0.001, 0.001, 0.001, 0.001]);
           b.paint(fascia, 0.6); b.box(x + v[0] * 3, y + v[1] * 3, face, 13, 0.3, 2.9, 3.6, true);
         }
