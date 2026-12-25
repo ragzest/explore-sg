@@ -20,6 +20,10 @@ AISLE = 5.6                 # metres that must stay clear in front of a lot
 UNIT = .05                  # metres per step in the outlines
 HDB_NEAR = 45               # metres from an HDB building: further out, a mapped car park belongs to somebody else
 
+# HDB Carpark Information, a separate list with one point per car park
+PLACES = [("T72, Tampines Street 41", 1.35809, 103.94561), ("Y1, Yishun Avenue 5", 1.43094, 103.82747), ("W100, Woodlands Drive 16", 1.4287, 103.79224),
+          ("JSR2, Jurong West Central 1", 1.34328, 103.70493), ("TP10, Lorong 5 Toa Payoh", 1.33492, 103.85359)]
+
 
 def shapes(path):
     f = [json.dumps(x["geometry"]) for x in json.loads(path.read_text())["features"] if x["geometry"]]
@@ -117,6 +121,11 @@ def rows(area, drives, walls):
     return out
 
 
+def mouths(area, drives):
+    """Where a drive crosses the edge: no kerb there."""
+    return shapely.get_coordinates(shapely.intersection(area.boundary, drives))
+
+
 def main():
     kerb_path, kerb_date = data_gov(KERBS, "hdb_carpark_lines.geojson")
     block_path, block_date = data_gov(BLOCKS, "hdb_existing.geojson")
@@ -129,11 +138,12 @@ def main():
     print(f"{official} car park surfaces from HDB kerbs, {extra} more from OpenStreetMap, {shapely.area(areas).sum() / 1e4:.0f} ha")
 
     drive_tree, wall_tree, none = STRtree(drives), STRtree(hdb), shapely.Point(1e7, 1e7)
-    lots = []
+    lots, open_ = [], []
     for a in areas:
         near = shapely.union_all(drives[drive_tree.query(a)]) if len(drive_tree.query(a)) else none
         wall = shapely.union_all(hdb[wall_tree.query(a)]) if len(wall_tree.query(a)) else none
         lots.append(rows(a, near, wall))
+        open_.append(mouths(a, near))
     count = sum(r[3] for l in lots for r in l)
 
     # How well do these agree with HDB's own list of car parks, which has one point each?
@@ -152,12 +162,13 @@ def main():
         rings = [[a.exterior, *a.interiors] for a in areas[i]]
         w = [(k, *r) for k, j in enumerate(i) for r in lots[j]]
         w = np.array(w, float).reshape(-1, 5)
+        gaps = np.array([(k, *p) for k, j in enumerate(i) for p in open_[j]], float).reshape(-1, 3)
         files[f"a{t[0]}_{t[1]}.bin"] = {
             "s_rings": ("u1", [len(r) for r in rings]), "s_n": ("u2", [len(r.coords) - 1 for l in rings for r in l]),
             "s_xy": ("i2", np.rint((np.concatenate([shapely.get_coordinates(r)[:-1] for l in rings for r in l]) - mid) / UNIT).ravel()),
             "w_of": ("u2", w[:, 0]), "w_xy": ("i2", np.rint((w[:, 1:3] - mid) / UNIT).ravel()),
-            "w_dir": ("u2", np.rint(w[:, 3] / (2 * np.pi) * 65536) % 65536), "w_n": ("u1", np.minimum(w[:, 4], 255))}
-    places = {r["car_park_no"]: r for r in listed}
+            "w_dir": ("u2", np.rint(w[:, 3] / (2 * np.pi) * 65536) % 65536), "w_n": ("u1", np.minimum(w[:, 4], 255)),
+            "o_of": ("u2", gaps[:, 0]), "o_xy": ("i2", np.rint((gaps[:, 1:] - mid) / UNIT).ravel())}
     publish(
         "carparks", "HDB car parks", xy, items={"p_id": ("u2", index)}, extra=files,
         sources=[open_data("HDB Car Park Lines", "Housing & Development Board", KERBS, kerb_date),
@@ -167,11 +178,7 @@ def main():
                       url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=OVERTURE_RELEASE.split(".")[0])],
         measured="the kerbs around each open-air car park",
         estimated="where the lots are painted, and which of them have a car in them",
-        checks=json.loads(CHECKS) if CHECKS else [])
-    return places
-
-
-CHECKS = ""
+        checks=[dict(name=n, lat=lat, lon=lon, within=120, url=f"https://data.gov.sg/datasets/{REGISTER}/view") for n, lat, lon in PLACES])
 
 if __name__ == "__main__":
     main()

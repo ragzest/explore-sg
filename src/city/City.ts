@@ -90,7 +90,8 @@ export class Parts {
     try {
       const { s, blocks } = await this.tile(l, t);
       if (this.dead) return;
-      const spots = blocks.get(k), object = spots?.length ? l.part!.block!(spots, s, lod) : null;
+      const spots = blocks.get(k), object = spots?.length ? await l.part!.block!(spots, s, lod) : null;
+      if (this.dead) return;
       this.drop(l, k);
       l.blocks.set(k, { object, lod });
       if (object) { l.root.add(object); this.h.redraw(); }

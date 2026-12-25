@@ -46,8 +46,8 @@ export interface City {
 export interface Part {
   /** Distances in metres at which detail changes, nearest first. The last one is where the part stops being drawn. */
   rings?: number[];
-  /** Builds one 500 m block. `lod` is the ring it falls in, 0 nearest. Coordinates inside are scene metres, not relative to the block. */
-  block?(spots: Spot[], tile: Sections, lod: number): THREE.Object3D | null;
+  /** Builds one 500 m block. `lod` is the ring it falls in, 0 nearest. Coordinates inside are scene metres, not relative to the block. May wait for more files. */
+  block?(spots: Spot[], tile: Sections, lod: number): THREE.Object3D | null | Promise<THREE.Object3D | null>;
   /** Always in the scene, whatever the distance. For the few things that show from across the island. */
   root?: THREE.Object3D;
   /** Every frame. Leave out unless something moves. */
