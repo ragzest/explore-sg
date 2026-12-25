@@ -54,6 +54,25 @@ export const HDB = /* glsl */ `
     if (st != 2) return 2;
     return mod(bay, 7.) == 3. ? 1 : mod(floor(bay / 7.), 2.) > .5 ? 2 : 0;
   }
+  /**
+   * Paint between two coats: panels that dried differently, rain streaks below every slab, stains under air conditioners, bleaching towards the top.
+   * p is the place in the bay and id the bay and floor. Blocks are repainted every few years, so how dirty one is does not follow its age.
+   */
+  vec3 aged(vec3 wall, int st, int role, int type, vec2 at, vec2 p, vec2 id, float w, float h, float top, float seed, float px){
+    float dirt = mix(.35, 1., fract(seed * 13.7)), mid = 1. - smoothstep(.10, .5, px), fine = 1. - smoothstep(.04, .16, px);
+    wall = mix(wall, vec3(dot(wall, vec3(.33))) * .85 + .15, .16 * dirt * smoothstep(.2, 1., at.y / top));
+    wall *= 1. + mid * .07 * (h21(id + seed * 91.) - .5);
+    float below = h - p.y, run = vnoise(vec2(at.x * 4.3, id.y * 7.1 + below * .25) + seed * 57.), thin = vnoise(vec2(at.x * 17., id.y * 3.7 + below * .4) + seed * 23.);
+    float wet = smoothstep(.48, .92, run) * exp(-below * .85) * .50 + smoothstep(.55, .95, thin) * exp(-below * 1.7) * .32 * fine;
+    if (role == 2) { // the blank ends catch the weather: long streaks from the roof down
+      float far_ = vnoise(vec2(at.x * 1.7, at.y * .05) + seed * 71.);
+      wet += smoothstep(.45, .85, far_) * (.10 + .26 * smoothstep(12., 0., top - at.y)) * (.7 + .5 * vnoise(at * vec2(6., .5)));
+    }
+    float x = p.x - w * .5 - (mod(id.x, 2.) > .5 ? .25 : -.25), under = (st == 3 ? .75 : .95) - .78 - p.y;
+    if (type == 2 && st < 4) wet += step(0., under) * exp(-under * .9) * smoothstep(.34, .05, abs(x + .12 * (vnoise(vec2(at.y * 2., id.x)) - .5))) * step(.3, h21(id + seed * 7.)) * .42;
+    wall = mix(wall, wall * mix(vec3(.40, .40, .36), vec3(.46, .36, .26), step(.7, h21(id.yx + seed * 3.)) * .6), clamp(wet * dirt * 1.5, 0., .7) * mid);
+    return wall;
+  }
   /** Where a precinct puts its accent colour: whole columns of rooms, bands of floors, or frames. The scheme is shared by a street. */
   float hdbAccent(int st, int type, float scheme, float floor_, float home){
     if (scheme < 1.) return type == 1 ? .85 : 0.;

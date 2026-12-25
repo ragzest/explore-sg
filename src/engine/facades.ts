@@ -231,6 +231,7 @@ const FRAG = /* glsl */ `
     }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
+    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), ink); }
     if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
 
     // ---------------- what is seen through the opening

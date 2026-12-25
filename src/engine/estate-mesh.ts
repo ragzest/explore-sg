@@ -9,15 +9,18 @@ const NEAR = 85, REACH = 150, UNDER = 90;
 /** How far the camera may go before the lists are filled again. */
 const STEP = 8;
 
+/** The block the camera is in, if any: middle, half length and width, then direction. Its walls are not drawn from inside, so nothing may hang on them. */
+const INSIDE = { value: new THREE.Vector4() }, FACING = { value: new THREE.Vector2(1, 0) };
 const PLACE = /* glsl */ `
   attribute vec4 aAt, aSize, aCol; uniform float uShow[14];
   vec3 onWall(vec3 p){ float s = sin(aSize.w), c = cos(aSize.w); return vec3(p.z * s - p.x * c, p.y, -p.x * s - p.z * c); }`;
 const VERT = 'transformed = onWall(position * aSize.xyz) + vec3(aAt.x, aAt.y + aAt.w, aAt.z); transformed.y *= uLift;';
+const GONE = 'vec2 in_ = aAt.xz - uInside.xy; if (abs(dot(in_, uFacing)) < uInside.z && abs(dot(in_, vec2(-uFacing.y, uFacing.x))) < uInside.w) gl_Position = vec4(0., 0., 2., 1.);';
 const HIDE = 'if (uShow[1] < .5) gl_Position = vec4(0., 0., 2., 1.);';
 const boxes = (skins: ReturnType<typeof wallTextures>) => {
   const m = patch(new THREE.MeshLambertMaterial(), 'estate', {
-    vertPars: `${PLACE} varying vec3 vTone, vBox, vSize, vN; flat varying int vPart; varying float vSeed;`, vert: VERT,
-    vertEnd: `${HIDE} vTone = aCol.rgb / 255.; vPart = int(aCol.w + .5); vBox = position; vSize = aSize.xyz; vN = normal; vSeed = fract(aAt.x * .37 + aAt.y * .61 + aAt.z * .23);`,
+    vertPars: `${PLACE} uniform vec4 uInside; uniform vec2 uFacing; varying vec3 vTone, vBox, vSize, vN; flat varying int vPart; varying float vSeed;`, vert: VERT,
+    vertEnd: `${HIDE} ${GONE} vTone = aCol.rgb / 255.; vPart = int(aCol.w + .5); vBox = position; vSize = aSize.xyz; vN = normal; vSeed = fract(aAt.x * .37 + aAt.y * .61 + aAt.z * .23);`,
     fragPars: 'varying vec3 vTone, vBox, vSize, vN; flat varying int vPart; varying float vSeed; uniform float uNight, uData; uniform sampler2D uPlaster;',
     frag: /* glsl */ `
       vec3 col = vTone, at = vBox * vSize; bool face = abs(vN.z) > .5, side = abs(vN.x) > .5;
@@ -67,7 +70,7 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
       col = mix(col, vec3(dot(col, vec3(.33))), uData);
       diffuseColor.rgb = mix(col, col * vec3(.50, .56, .74), uNight);`,
   }), inner = m.onBeforeCompile;
-  m.onBeforeCompile = (s, r) => { inner.call(m, s, r); Object.assign(s.uniforms, skins); s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = onWall(normal);'); };
+  m.onBeforeCompile = (s, r) => { inner.call(m, s, r); Object.assign(s.uniforms, skins, { uInside: INSIDE, uFacing: FACING }); s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = onWall(normal);'); };
   return m;
 };
 const unit = () => {
@@ -170,6 +173,7 @@ export class Estates {
   /** Returns true when what is shown has changed. */
   update(camera: THREE.Camera) {
     const eye = camera.position, k = this.lite ? 0.6 : 1;
+    this.enter(eye);
     if (Math.hypot(eye.x - this.from.x, eye.y - this.from.y, eye.z - this.from.z) < STEP) return false;
     this.from.copy(eye);
     const near: { e: Estate; i: number; d: number }[] = [], low = this.high(eye);
@@ -200,6 +204,19 @@ export class Estates {
     }
     this.things.forEach((m, i) => { m.count = count[i]; m.visible = count[i] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; m.geometry.getAttribute('aFloor').needsUpdate = true; });
     return true;
+  }
+  /** Looks for a block around the camera. */
+  private enter(eye: THREE.Vector3) {
+    INSIDE.value.set(0, 0, 0, 0);
+    for (const { blocks: b } of this.tiles.values()) for (let i = 0; i < b.length; i += 7) {
+      const x = eye.x - b[i], z = eye.z - b[i + 1];
+      if (Math.abs(x) > 150 || Math.abs(z) > 150) continue;
+      // Angles run anticlockwise from east, and z points south
+      const c = Math.cos(b[i + 4]), s = -Math.sin(b[i + 4]), lift = U.uLift.value;
+      if (Math.abs(x * c + z * s) > b[i + 2] || Math.abs(z * c - x * s) > b[i + 3] || eye.y < (b[i + 5] + 3.2) * lift || eye.y > (b[i + 5] + b[i + 6]) * lift) continue;
+      INSIDE.value.set(b[i], b[i + 1], b[i + 2] + 2, b[i + 3] + 2); FACING.value.set(c, s);
+      return;
+    }
   }
   /** How far the camera is above street level: from high up none of this can be seen. */
   private high(eye: THREE.Vector3) {

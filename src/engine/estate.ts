@@ -22,13 +22,15 @@ export interface Estate {
   stand: Float32Array;
   /** Boxes are sorted into squares. For each: middle x and z, first box, end of the large boxes, end of all of them. */
   cells: Float32Array;
+  /** Middle x and z, half length and width, angle, ground level and height of each block. */
+  blocks: Float32Array;
 }
 const CELL = 50;
 /** Higher up, small things cannot be told apart from the street. */
 const TALL = 42;
 
 export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: number, oy: number, lay?: Lay): Estate {
-  const { level } = footing(s, scale, lay), cells = new Map<string, { x: number; z: number; big: number[]; small: number[] }>(), stand: number[] = [];
+  const { level } = footing(s, scale, lay), cells = new Map<string, { x: number; z: number; big: number[]; small: number[] }>(), stand: number[] = [], blocks: number[] = [];
   for (const { i, flat, ends } of polygons(s, 'b', scale)) {
     const style = styleOf(s, i), top = s.b_top[i] / 10, n = ends[0];
     if (style === STYLE.CARPARK) { park(i, flat, n, level[i]); continue; }
@@ -36,6 +38,7 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     const spot = spotOf(flat), seed = Math.floor(spot * 255.99), tint = streetTint(meta[s.b_id[i]], spot), type = s.b_flat?.[i] ?? 0, tone = hdbTone(s, i, style, tint);
     const b = boxOf(flat, n), side = liftSide(flat, n, b.angle, seed), slab = b.w > b.d * 2.2, ax = Math.cos(b.angle), ay = Math.sin(b.angle), r = runs(flat, 0, n);
     const pale = tone.map((v) => v + (235 - v) * 0.35), land = level[i], bw = bayWidth(style);
+    blocks.push(b.x + ox, -(b.y + oy), b.w, b.d, b.angle, land, top);
     let salt = seed * 7919 + 17;
     const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
     const set = (big: boolean, px: number, py: number, y: number, wide: number, high: number, deep: number, turn: number, col: number[], part: number) => {
@@ -47,7 +50,12 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     for (let j = 0; j < n; j++) {
       const k = (j + 1) % n, len = r.len[j], x0 = flat[j * 2], y0 = flat[j * 2 + 1], tx = (flat[k * 2] - x0) / len, ty = (flat[k * 2 + 1] - y0) / len;
       const along = tx * ax + ty * ay, L = r.span[j], from = r.u[j], turn = Math.atan2(ty, -tx);
-      if (L < 1.4 || (slab && Math.abs(along) < 0.35)) continue;
+      if (L < 1.4) continue;
+      if (slab && Math.abs(along) < 0.35) { // rainwater pipes on the blank ends
+        const high = Math.min(TALL, top - 0.8) - GROUND;
+        if (L > 6 && high > 6) for (const f of [0.16, 0.84]) if (f * L > from && f * L < from + len) set(true, x0 + tx * (f * L - from), y0 + ty * (f * L - from), GROUND, 0.14, high, 0.16, turn, pale, PART.PIPE);
+        continue;
+      }
       const lifts = slab && Math.abs(along) > 0.8 && -along * side > 0, bays = Math.max(1, Math.floor(L / bw + 0.5)), w = L / bays, skip = shift(Math.fround(L), seed);
       const put = (big: boolean, u: number, y: number, wide: number, high: number, deep: number, col: number[], part: number, out = 0) => set(big, x0 + tx * u + ty * out, y0 + ty * u - tx * out, y, wide, high, deep, turn, col, part);
       const fits = (y: number) => y + FLOOR < top - 0.75;
@@ -144,5 +152,5 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     }
     index.push(c.x, c.z, first, large, at.n / 4);
   }
-  return { at: at.done(), size: size.done(), tone: tone.done(), stand: Float32Array.from(stand), cells: Float32Array.from(index) };
+  return { at: at.done(), size: size.done(), tone: tone.done(), stand: Float32Array.from(stand), cells: Float32Array.from(index), blocks: Float32Array.from(blocks) };
 }

@@ -240,7 +240,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       c.forEach((w, j) => vert(w[0], w[2], -w[1], e[0] / l, e[2] / l, -e[1] / l, u[j]));
       X.push(k, k + 1, k + 2, k, k + 2, k + 3);
     };
-    /** A box standing at (x, y), turned by `angle`, from height z0 to z1. */
+    /** A box standing at (x, y), turned by `angle`, from height z0 to z1. A lid of -1 leaves the top out, for columns that end in a ceiling. */
     const box = (x: number, y: number, w: number, d: number, angle: number, z0: number, z1: number, side: number, lid = side, under = false) => {
       const c = Math.cos(angle), e = Math.sin(angle), at = (p: number, q: number) => [x + p * c - q * e, y + p * e + q * c];
       const r = [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
@@ -250,8 +250,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         span = l;
         quad([[...a, z0], [...b, z0], [...b, z1], [...a, z1]], [0, l, l, 0]);
       }
-      face = lid;
-      quad(r.map((a) => [...a, z1]));
+      if (lid >= 0) { face = lid; quad(r.map((a) => [...a, z1])); }
       if (under) quad([...r].reverse().map((a) => [...a, z0]));
       return r;
     };
@@ -284,6 +283,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     if (decks) { parking(decks.count, decks.pitch); continue; }
 
     // ---- walls
+    const posts: number[][] = [];
     let from = 0;
     for (const end of ends) {
       const r = runs(flat, from, end);
@@ -302,7 +302,10 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
           const c = Math.max(1, Math.round(len / gap));
           if (len > 1.6) for (let q = 0; q < c; q++) {
             const f = (q + 0.08) / c, px = x0 + (x1 - x0) * f + inx * 0.45, py = -z0 - (z1 - z0) * f + iny * 0.45;
-            box(px, py, style === H.CANOPY ? thin : 0.45, thin, r.dir[e], foot, base, FACE.CONCRETE);
+            // Walls step in and out every few metres, but one column carries a step
+            if (style !== H.CANOPY && posts.some(([p, o]) => Math.hypot(p - px, o - py) < 3.8)) continue;
+            posts.push([px, py]);
+            box(px, py, style === H.CANOPY ? thin : 0.45, thin, r.dir[e], foot, base, FACE.CONCRETE, -1);
           }
         }
       }
@@ -370,12 +373,12 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         if (len < 3) continue;
         for (let q = 0; q < c; q++) {
           const f = q / c, dx = (flat[j * 2] - flat[k * 2]) / len, dy = (flat[j * 2 + 1] - flat[k * 2 + 1]) / len, a = f * len + 0.5;
-          box(flat[k * 2] + dx * a - dy * 0.42, flat[k * 2 + 1] + dy * a + dx * 0.42, 0.22, 0.22, r.dir[k], land, roof - 0.2, FACE.CONCRETE);
+          box(flat[k * 2] + dx * a - dy * 0.42, flat[k * 2 + 1] + dy * a + dx * 0.42, 0.22, 0.22, r.dir[k], land, roof - 0.2, FACE.CONCRETE, -1);
         }
       }
       for (let q = 1; q * 16 < b.d * 2; q++) for (let p = 4; p < b.w * 2; p += 7.6) {
         const g = p - b.w, h = q * 16 - b.d, x = b.x + g * ax - h * ay, y = b.y + g * ay + h * ax;
-        if (inside(x, y, 1) && !(ramp && Math.abs(g) < long + 0.5 && Math.abs(h) < wide + 0.6)) box(x, y, 0.3, 0.3, b.angle, land, roof - 0.2, FACE.CONCRETE);
+        if (inside(x, y, 1) && !(ramp && Math.abs(g) < long + 0.5 && Math.abs(h) < wide + 0.6)) box(x, y, 0.3, 0.3, b.angle, land, roof - 0.2, FACE.CONCRETE, -1);
       }
       for (const [x, y] of towersOf(b)) if (inside(x, y, 3)) box(x, y, 3, 2.2, b.angle, land, roof + 2.9, FACE.CONCRETE, FACE.ROOF);
     }
@@ -474,7 +477,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
             if (len < 2.5) continue;
             box((x0 + x1) / 2, (y0 + y1) / 2, len / 2 + 0.25, 0.25, r.dir[k], z - 0.6, z, FACE.CONCRETE, FACE.CONCRETE, true);
             const c = Math.max(1, Math.round(len / 7));
-            for (let q = 0; q < c; q++) box(x0 + (x1 - x0) * (q / c), y0 + (y1 - y0) * (q / c), 0.25, 0.25, r.dir[k], roof, z - 0.6, FACE.CONCRETE);
+            for (let q = 0; q < c; q++) box(x0 + (x1 - x0) * (q / c), y0 + (y1 - y0) * (q / c), 0.25, 0.25, r.dir[k], roof, z - 0.6, FACE.CONCRETE, -1);
           }
         }
         return;
