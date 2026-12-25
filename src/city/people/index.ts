@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { live } from '../live';
 import { afoot } from '../traffic/standing';
+import { solids, type Mover } from '../../travel/solids';
 import type { Open } from '../types';
 import { Crowd, Paths, readPaths, type Walker } from './crowd';
 import { Bodies, type Pose } from './draw';
@@ -33,6 +33,20 @@ const open: Open = (city) => {
   const list = () => city.load('walks.bin').then((s) => { for (let i = 0; i < s.tile.length; i += 2) has.add(`${s.tile[i]}_${s.tile[i + 1]}`); });
   const paths = new Paths((k) => { const [x, y] = k.split('_').map(Number); return city.load(`walk_${k}.bin`).then((s) => readPaths(s, x, y)); }, (k) => has.has(k));
   const crowd = new Crowd(paths), walk: Pose = { a: 0, b: 0, f: 0 }, stand: Pose = { a: 0, b: 0, f: 0 }, order: { w: Seen; d: number; up?: number }[] = [], known = new WeakMap<Guest, Seen>();
+  // Whoever moves sees the people, and they see whoever drives
+  const records = new WeakMap<object, Mover>(), cars: Mover[] = [];
+  const vehicles = () => { cars.length = 0; for (const m of solids.movers) if (m.kind === 'car' || m.kind === 'bus' || m.kind === 'cycle') cars.push(m); return cars; };
+  solids.moving.add((x, y, reach, see) => {
+    if (!root.visible) return;
+    const show = (w: { x: number; y: number; heading: number; speed: number }, tall: number) => {
+      if (Math.abs(w.x - x) > reach || Math.abs(w.y - y) > reach) return;
+      let m = records.get(w);
+      if (!m) records.set(w, (m = { id: w, kind: 'person', x: 0, y: 0, heading: 0, speed: 0, w: 0.45, l: 0.45, z0: 0, z1: 1.7 * tall }));
+      m.x = w.x; m.y = w.y; m.heading = w.heading; m.speed = w.speed; see(m);
+    };
+    for (const w of crowd.all) show(w, w.tall);
+    if (city.riding) for (const list of guests.values()) for (const g of list) show(g, 1);
+  });
   let bodies: Bodies | null = null, asked = false, load = 0;
 
   const tick = (dt: number, time: number) => {
@@ -45,7 +59,7 @@ const open: Open = (city) => {
     if ((load -= dt) <= 0) { load = 1; paths.prepare(x, y, 260); }
     if (!bodies) return;
     // Fewer people are out late
-    if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, most, 1 - 0.45 * city.night, city.rider, live.vehicles?.() ?? []);
+    if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, most, 1 - 0.45 * city.night, vehicles());
     // Traffic brakes for whoever is on the road
     afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);

@@ -43,14 +43,24 @@ export function readPaths(s: Sections, tx: number, ty: number, size = 1500): Pat
 
 /** Half the width of somebody who walks, and the least distance between the middles of two people. */
 const BODY = 0.26, APART = 0.46;
+/** The largest thing that stands beside a path, metres from its middle. */
+const WIDEST = 1.3;
+/** Index of the first thing on a path at or after a point along it. */
+function first(stand: Float32Array, from: number) {
+  let a = 0, b = stand.length / 3;
+  while (a < b) { const m = (a + b) >> 1; if (stand[m * 3] < from) a = m + 1; else b = m; }
+  return a * 3;
+}
 /** The place across a path, nearest to `lane`, where nothing stands between two points along it. NaN where there is no way through. */
 export function free(e: Path, from: number, to: number, lane: number) {
-  const { stand } = e, near = (i: number) => stand[i] + stand[i + 2] > from && stand[i] - stand[i + 2] < to;
-  const clear = (v: number) => { for (let i = 0; i < stand.length; i += 3) if (near(i) && Math.abs(v - stand[i + 1]) < stand[i + 2] + BODY - 0.005) return false; return true; };
+  const { stand } = e, i0 = first(stand, from - WIDEST), near = (i: number) => stand[i] + stand[i + 2] > from && stand[i] - stand[i + 2] < to;
+  let i1 = i0;
+  while (i1 < stand.length && stand[i1] < to + WIDEST) i1 += 3;
+  const clear = (v: number) => { for (let i = i0; i < i1; i += 3) if (near(i) && Math.abs(v - stand[i + 1]) < stand[i + 2] + BODY - 0.005) return false; return true; };
   lane = Math.max(-e.right, Math.min(e.left, lane));
-  if (!stand.length || clear(lane)) return lane;
+  if (i0 === i1 || clear(lane)) return lane;
   let best = NaN;
-  for (let i = 0; i < stand.length; i += 3) {
+  for (let i = i0; i < i1; i += 3) {
     if (!near(i)) continue;
     for (const k of [-1, 1]) { const v = stand[i + 1] + k * (stand[i + 2] + BODY); if (v <= e.left && v >= -e.right && !(Math.abs(v - lane) >= Math.abs(best - lane)) && clear(v)) best = v; }
   }
@@ -104,10 +114,11 @@ export interface Walker {
   /** Numbers from 0 to 1 that pick colours. */ top: number; bottom: number; skin: number;
   e: Path; way: 1 | -1; s: number; /** Metres left of the middle of the path. */ off: number; lane: number; next: Path | null;
   /** Stands here and does not walk. */ still: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
-  /** Walks beside this person. */ lead: Walker | null; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Where the path would have them now. */ px: number; py: number;
+  /** Walks beside this person. */ lead: Walker | null; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
 }
 interface Mover { x: number; y: number; heading: number; speed: number }
-export interface Car extends Mover { length: number }
+/** A vehicle: `w` across and `l` along its heading. */
+export interface Car extends Mover { w: number; l: number }
 /** Is a car about to drive over this path? With `sure`, only one that is too close to stop counts. */
 export function danger(e: Path, cars: readonly Car[], sure: boolean) {
   const n = e.p.length, ax = e.p[0], ay = e.p[1], dx = e.p[n - 2] - ax, dy = e.p[n - 1] - ay;
@@ -117,7 +128,7 @@ export function danger(e: Path, cars: readonly Car[], sure: boolean) {
     if (Math.abs(det) < 0.2 * e.long) continue;
     // Where the line that the car drives meets the path, as metres ahead of it and as a share of the path
     const far = ((ax - c.x) * dy - (ay - c.y) * dx) / det, at = ((ax - c.x) * k - (ay - c.y) * s) / det;
-    if (at > -0.15 && at < 1.15 && far > -c.length / 2 && far < (sure ? 3 + (c.speed * c.speed) / 5 : 4 + c.speed * Math.min(5, e.long / 1.2))) return true;
+    if (at > -0.15 && at < 1.15 && far > -c.l / 2 && far < (sure ? 3 + (c.speed * c.speed) / 5 : 4 + c.speed * Math.min(5, e.long / 1.2))) return true;
   }
   return false;
 }
@@ -170,7 +181,7 @@ export class Crowd {
   }
 
   /** `most` people at a time within `reach` metres. `share` is how busy it is now, 1 on an ordinary afternoon. */
-  update(dt: number, time: number, x: number, y: number, reach: number, most: number, share: number, rider: Mover | null, cars: readonly Car[] = []) {
+  update(dt: number, time: number, x: number, y: number, reach: number, most: number, share: number, cars: readonly Car[] = []) {
     if (Math.hypot(x - this.cx, y - this.cy) > reach) { this.all.length = 0; this.fresh = true; this.look = 0; }
     this.cx = x; this.cy = y;
     if ((this.look -= dt) <= 0) { this.look = 1; this.survey(x, y, reach, most, share); }
@@ -185,12 +196,21 @@ export class Crowd {
     if (this.near.length) this.fresh = false;
     this.row.length = 0;
     this.row.push(...all); this.row.sort((a, b) => a.x - b.x);
-    for (let i = 0; i < this.row.length; i++) this.step(i, dt, time, rider, cars);
+    // Riders on the footpath concern everybody, other vehicles only those on the road
+    this.bikes.length = 0;
+    for (const c of cars) if (c.w < 1.2 && Math.abs(c.x - x) < reach && Math.abs(c.y - y) < reach) this.bikes.push(c);
+    // People far away move in every second or fourth frame, by as much
+    this.beat++;
+    for (let i = 0; i < this.row.length; i++) {
+      const w = this.row[i], d = Math.max(Math.abs(w.x - x), Math.abs(w.y - y));
+      w.due += dt; w.moved = d < 30 || (this.beat + w.slot) % (d < 80 ? 2 : 4) === 0 || w.due > 0.09;
+      if (w.moved) { this.step(i, w.due, time, cars); w.due = 0; }
+    }
     this.part(cars);
   }
 
   /** Everybody from west to east, so that whoever is close by is quickly found. */
-  private row: Walker[] = [];
+  private row: Walker[] = []; private bikes: Car[] = []; private beat = 0;
   /** Moves people out of each other, and out of whatever stands there. */
   private part(cars: readonly Car[]) {
     const { row } = this;
@@ -204,14 +224,15 @@ export class Crowd {
       a.x -= dx * push * share; a.y -= dy * push * share; b.x += dx * push * (1 - share); b.y += dy * push * (1 - share);
     }
     for (const w of row) {
+      if (!w.moved || w.still) continue;
       this.around(w, w.e); if (w.next) this.around(w, w.next);
       if (w.e.kind === K.PATH) continue;
       // Around the nearer end of a car that stands on the crossing
       for (const c of cars) {
         const dx = w.x - c.x, dy = w.y - c.y;
         if (Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
-        const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, end = c.length / 2 + 0.3;
-        if (Math.abs(f) >= end || Math.abs(side) >= 1.2) continue;
+        const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, end = c.l / 2 + 0.3;
+        if (Math.abs(f) >= end || Math.abs(side) >= c.w / 2 + 0.3) continue;
         const go = Math.min(end - Math.abs(f), 0.06) * (f < 0 ? -1 : 1);
         w.x += s * go; w.y += k * go;
       }
@@ -227,8 +248,7 @@ export class Crowd {
     }
     if (!stand.length) return;
     const near = e === w.e ? w.s : e.a === (w.way > 0 ? w.e.b : w.e.a) ? 0 : e.long;
-    for (let i = 0; i < stand.length; i += 3) {
-      if (Math.abs(stand[i] - near) > 2.5) continue;
+    for (let i = first(stand, near - 1.8); i < stand.length && stand[i] < near + 1.8; i += 3) {
       p = along(e, stand[i]);
       const dx = w.x - (p.x - p.dy * stand[i + 1]), dy = w.y - (p.y + p.dx * stand[i + 1]), d = Math.hypot(dx, dy), most = stand[i + 2] + BODY - 0.04;
       if (d < most && d > 1e-3) { w.x += (dx / d) * (most - d); w.y += (dy / d) * (most - d); }
@@ -264,7 +284,7 @@ export class Crowd {
     const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = this.lane(e, s, way, lane * e.room), p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
     const w: Walker = {
       look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(),
-      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, age: 0, held: 0, stuck: 0, pushed: false, px: 0, py: 0,
+      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
     };
     w.px = w.x; w.py = w.y; w.next = this.choose(w);
     return w;
@@ -287,7 +307,7 @@ export class Crowd {
     return got;
   }
 
-  private step(n: number, dt: number, time: number, rider: Mover | null, cars: readonly Car[]) {
+  private step(n: number, dt: number, time: number, cars: readonly Car[]) {
     const { row } = this, w = row[n];
     w.age += dt;
     if (w.still) { w.phase += dt / 8; return; }
@@ -323,13 +343,20 @@ export class Crowd {
         lane += (side > 0 ? 1 : -1) * 0.7 * (1.2 - Math.abs(side));
         if (f < 0.75) want = Math.min(want, Math.max(0.25, o.speed * 0.8));
       }
-      if (rider) { const vx = rider.x - w.x, vy = rider.y - w.y, f = vx * hx + vy * hy, side = vx * hy - vy * hx, near = Math.hypot(vx, vy); if (near < 5 && Math.abs(side) < 1.4) { lane += (side > 0 ? 1 : -1) * 1.2; if (f > 0 && near < 1.8) want = 0; } }
+      // Aside for whoever rides on the footpath, early if they are fast. Nobody walks into them
+      if (w.e.kind === K.PATH) for (const c of this.bikes) {
+        const vx = c.x - w.x, vy = c.y - w.y;
+        if (vx > 14 || vx < -14 || vy > 14 || vy < -14) continue;
+        const near = Math.hypot(vx, vy);
+        const f = vx * hx + vy * hy, side = vx * hy - vy * hx, ahead = -(vx * Math.sin(c.heading) + vy * Math.cos(c.heading)), wide = Math.abs(vx * Math.cos(c.heading) - vy * Math.sin(c.heading));
+        if ((ahead > 0 && ahead < 2 + c.speed * 2.5 && wide < 1.4) || (near < 3 && Math.abs(side) < 1.2)) { lane += (side > 0 ? 1 : -1) * 1.3; if (f > 0 && near < 1.8) want = 0; }
+      }
       // Not into a car that is passing. Whoever meets one that stands goes around it, see part()
       if (w.e.kind !== K.PATH || over) for (const c of cars) {
         const vx = w.x + hx * 0.5 - c.x, vy = w.y + hy * 0.5 - c.y;
         if (Math.abs(vx) > 9 || Math.abs(vy) > 9) continue;
         const s = Math.sin(c.heading), k = Math.cos(c.heading);
-        if (c.speed > 0.4 && Math.abs(vx * s + vy * k) < c.length / 2 + 0.3 + c.speed * 0.5 && Math.abs(vx * k - vy * s) < 1.3) want = 0;
+        if (c.speed > 0.4 && Math.abs(vx * s + vy * k) < c.l / 2 + 0.3 + c.speed * 0.5 && Math.abs(vx * k - vy * s) < c.w / 2 + 0.4) want = 0;
       }
       // Around posts, trees and bins, well before reaching them
       const to = w.s + w.way * 1.8, from = w.s - w.way * 0.3, v = free(w.e, Math.min(from, to), Math.max(from, to), lane * w.way), aside = Number.isNaN(v) ? free(w.e, w.s - 0.7, w.s + 0.7, w.off * w.way) : v;

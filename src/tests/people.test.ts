@@ -54,7 +54,7 @@ describe('people', () => {
     let waited = 0, crossed = 0, bad = 0;
     const was = new Map<object, Path>();
     for (let t = 0; t < 200; t += 0.1) {
-      crowd.update(0.1, t, 48, 0, 170, 8, 1, null);
+      crowd.update(0.1, t, 48, 0, 170, 8, 1);
       for (const w of crowd.all) {
         if (w.waiting && w.speed === 0) waited++;
         if (!w.lead && was.has(w) && was.get(w) !== over && w.e === over) { crossed++; if (!mayCross(over, t, w.pace) && signal(t, 3, 0) !== 0) bad++; }
@@ -68,7 +68,7 @@ describe('people', () => {
     const paths = new Paths(async () => [], (k) => k === '1_-6'), crowd = new Crowd(paths, dice());
     paths.add('1_-6', readPaths(bin('walk_1_-6.bin'), 1, -6));
     const all = paths.tiles.get('1_-6')!, seen: number[] = [];
-    for (let t = 0; t < 40; t += 0.05) crowd.update(0.05, t, 2290, -8135, 170, 100, 1, null);
+    for (let t = 0; t < 40; t += 0.05) crowd.update(0.05, t, 2290, -8135, 170, 100, 1);
     expect(crowd.all.length).toBeGreaterThan(60);
     for (const w of crowd.all) {
       let best = Infinity;
@@ -89,7 +89,7 @@ describe('people', () => {
     const hit = new Set<object>();
     let speed = 0, seen = 0, over = 0;
     for (let t = 0; t < 90; t += 0.05) {
-      crowd.update(0.05, t, x, y, 170, 160, 1, null);
+      crowd.update(0.05, t, x, y, 170, 160, 1, flow.all.map((v) => ({ x: v.x, y: v.y, heading: v.heading, speed: v.speed, w: 1.8, l: v.length })));
       const out = crowd.crossing();
       flow.update(0.05, t, x, y, 350, 90, out.map((p) => ({ x: p.x, y: p.y, heading: 0, speed: 0, length: 0.6, afoot: true })));
       if (t < 20) continue;
