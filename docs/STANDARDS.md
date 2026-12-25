@@ -61,30 +61,34 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 
 | | One part | Everything |
 | --- | --- | --- |
-| Triangles in any street view | see below; otherwise 150,000 | 6 million |
-| Draw calls in any street view | 30 | 700 |
+| Triangles in any street view | see below; otherwise 150,000 | 4.5 million |
+| Draw calls in any street view | 30 | 550 |
+| Shader programs in a ride, shadow variants included | 4 | 120 |
 | Meshes per block | 3 | |
 | Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
-How a street view is shared out:
+On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **There is no room for more today:** new detail has to replace something, or save as much as it costs. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
+
+How a street view is shared out, at the most:
 
 | | Triangles | Draw calls | One of them, up close |
 | --- | --- | --- | --- |
-| Buildings, far and near | 1,000,000 | 120 | |
-| Detail on walls: balconies, shopfronts, air conditioners | 500,000 | 60 | |
-| Road surface, kerbs, markings, street furniture | 700,000 | 160 | |
-| Trees and planting | 1,200,000 | 60 | 8,000 |
-| Moving and parked vehicles | 600,000 | 50 | 12,000 |
-| People | 400,000 | 30 | 6,000 |
-| Your own vehicle and rider | 80,000 | 40 | |
-| Railways | 400,000 | 50 | |
-| Everything else together | 700,000 | 130 | |
+| Buildings, far and near | 900,000 | 110 | |
+| Detail on walls: balconies, shopfronts, air conditioners | 400,000 | 40 | |
+| Road surface, kerbs, markings, street furniture | 600,000 | 130 | |
+| Trees and planting | 900,000 | 50 | 8,000 |
+| Moving and parked vehicles | 450,000 | 45 | 12,000 |
+| People | 300,000 | 15 | 6,000 |
+| Your own vehicle and rider | 80,000 | 35 | |
+| Railways | 300,000 | 35 | |
+| Everything else together | 570,000 | 90 | |
 
 - At most 20 people, 15 vehicles and 25 trees are at full detail at once. Phones: half.
 - Aim for: small street object 50 to 300 triangles near, 12 to 50 far. Station or petrol station 5,000. Hand-made landmark 20,000.
 - Nothing smaller than 0.5 m past 300 m. Nothing small past 900 m.
+- **Nothing before it is needed.** A part makes its materials, pictures and always-present objects when someone comes near, not when the app starts. Load pictures with `picture()` from `src/engine/picture.ts`.
 - **Share materials.** A new kind of material costs more than thousands of triangles: the browser has to compile it, and on the user's Mac that froze the picture for 1 to 4 seconds each time (PR 105). Use vertex colours, one atlas and the materials that are there, instead of a variant for every colour or model.
 - Create models and materials once, at the top of the module. Never in `block()`, except geometry marked `userData.own = true`, which the engine then frees.
 - Shadows only for things over about 1 m. No extra lights: use emissive colour with `city.night`.
