@@ -7,6 +7,7 @@ import { buildRoadside } from './roadside';
 import { buildStreets } from './streets';
 import { FOLLOW, Terrain } from './terrain';
 import { chunks, ground, packedLines, ribbons, type Mesh } from './geometry';
+import { estate } from './estate';
 import { fittings } from './fittings';
 import { blockNumbers, extrude } from './solids';
 
@@ -48,7 +49,7 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
 
 function splitByTile(s: Sections, n: number): Sections[] {
   const xy: number[][] = [], cnt: number[][] = [], rings: number[][] = [], attr: Record<string, number[]>[] = [];
-  const keys = ['b_base', 'b_top', 'b_cat', 'b_year', 'b_levels', 'b_src', 'b_style', 'b_ground', 'b_roof', 'b_wall', 'b_roofc'];
+  const keys = ['b_base', 'b_top', 'b_cat', 'b_year', 'b_levels', 'b_src', 'b_style', 'b_ground', 'b_flat', 'b_roof', 'b_wall', 'b_roofc'];
   for (let t = 0; t < n; t++) { xy.push([]); cnt.push([]); rings.push([]); attr.push(Object.fromEntries(keys.map((k) => [k, []]))); }
   let c = 0, r = 0;
   for (let i = 0; i < s.b_rings.length; i++) {
@@ -75,7 +76,7 @@ async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number
   for (let i = 0; i < trees.length; i += 2) { trees[i] = s.t_xy[i] / 10; trees[i + 1] = -s.t_xy[i + 1] / 10; }
   return {
     solids: extrude(s, 0.1, true, meta, undefined, 0, 0, lay), ids: Uint16Array.from(s.b_id), meta, trees,
-    ground: ground(s, 0.1, land, ox, oy), roads: ribbons(roadLines(s, 0.1), FOLLOW), numbers: blockNumbers(s, 0.1, meta, lay), fittings: fittings(s, 0.1, lay),
+    ground: ground(s, 0.1, land, ox, oy), roads: ribbons(roadLines(s, 0.1), FOLLOW), numbers: blockNumbers(s, 0.1, meta, lay), fittings: fittings(s, 0.1, lay), estate: estate(s, 0.1, meta, ox, oy, lay),
   };
 }
 

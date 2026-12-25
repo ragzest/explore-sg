@@ -25,9 +25,9 @@ const HEAVY = ['lorry', 'lorry', 'crew', 'tipper', 'mixer'] as const;
 const chance = (x: number, y: number, k: number) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 const colour = new THREE.Color();
 
-/** What stands in a lot, always the same for the same lot. */
-export function guest(x: number, y: number, heading: number, kind: number, wide: number, long: number): Standing | null {
-  if (chance(x, y, 1) > TAKEN[kind]) return null;
+/** What stands in a lot, always the same for the same lot. `taken` if the caller has already decided that something does. */
+export function guest(x: number, y: number, heading: number, kind: number, wide: number, long: number, taken = false): Standing | null {
+  if (!taken && chance(x, y, 1) > TAKEN[kind]) return null;
   const pick = chance(x, y, 2);
   const name = kind === 1 ? 'bike' : kind === 2 ? HEAVY[Math.floor(pick * (long < 8.8 ? 3 : 5))] : kind === 3 ? 'trailer' : kind === 4 ? 'single' : wide < 2 || long < 4.6 ? 'hatch' : pick < 0.4 ? 'saloon' : pick < 0.72 ? 'suv' : pick < 0.88 ? 'hatch' : 'van';
   const paints = kind === 4 ? ['#eeeeec', '#c9ccd0', '#2d5fa3', '#7d1a1c'] : PAINTS[name], c = colour.set(paints[Math.floor(chance(x, y, 3) * paints.length)]);

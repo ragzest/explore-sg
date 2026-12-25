@@ -101,6 +101,20 @@ export function boxOf(flat: number[], n: number) {
   return { x, y, w, d, angle: ang, area: Math.abs(area), fill: Math.abs(area) / (4 * w * d || 1) };
 }
 
+/**
+ * Which long side of a slab block has the lifts and corridors: 1 is the left of its length, -1 the right. Nobody publishes this,
+ * but corridors run straight while bedrooms and service yards step in and out, so the side with fewer corners is the better guess.
+ */
+export function liftSide(flat: number[], n: number, angle: number, seed: number) {
+  const ax = Math.cos(angle), ay = Math.sin(angle);
+  let more = 0;
+  for (let j = 0; j < n; j++) {
+    const k = (j + 1) % n, dx = flat[k * 2] - flat[j * 2], dy = flat[k * 2 + 1] - flat[j * 2 + 1], l = Math.hypot(dx, dy) || 1, along = (dx * ax + dy * ay) / l;
+    if (Math.abs(along) > 0.8) more += along > 0 ? -1 : 1;   // an edge that runs along the length has its outside on the right
+  }
+  return more > 0 ? -1 : more < 0 ? 1 : seed % 2 ? 1 : -1;
+}
+
 /** The outline moved inwards by `d`, with sharp corners kept from shooting off. */
 export function inset(flat: number[], n: number, d: number) {
   const out: number[] = [];
@@ -140,6 +154,16 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
   return out;
 }
 
+/** Neighbouring blocks on one street share a colour scheme, as real precincts do. */
+export const streetTint = (m: BuildingMeta | undefined, spot: number) => (m?.s ? (hash(m.s) % 997) / 997 : spot);
+export const hdbTone = (s: Sections, i: number, style: number, tint: number) => {
+  if (s.b_wall?.[i]) return from565(s.b_wall[i]);
+  const l = TONE_RGB[style];
+  return l[Math.floor(((tint * 7.3) % 1) * l.length * 0.9999)];
+};
+/** A number from 0 to 1 that is this building's own. */
+export const spotOf = (flat: number[]) => (Math.abs(flat[0] * 12.9898 + flat[1] * 78.233) * 43.7585) % 1;
+
 /** Colour of a private building's walls: mapped if there is one, or picked for its whole estate. */
 export const wallTone = (s: Sections, i: number, shared: number) => {
   if (s.b_wall?.[i]) return from565(s.b_wall[i]);
@@ -147,35 +171,42 @@ export const wallTone = (s: Sections, i: number, shared: number) => {
   return l[Math.floor(((shared * 0.618) % 1) * l.length * 0.9999)];
 };
 
-const H = STYLE, isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
+const H = STYLE;
+/** Car parks with open decks: how many above the ground, the roof included, and the metres between them. Heights come from the storeys on record. */
+export const decksOf = (s: Sections, i: number, area: number) => {
+  const height = s.b_top[i] / 10, count = Math.max(1, Math.round((height - 1.2) / 2.9));
+  return styleOf(s, i) === H.CARPARK && !s.b_base[i] && height > 3.6 && area > 250 ? { count, pitch: (height - 1.1) / count } : null;
+};
+/** Stair and lift towers of a car park, along its middle line. */
+export const towersOf = (b: { x: number; y: number; w: number; angle: number }) => [-0.7, 0.7].map((f) => [b.x + Math.cos(b.angle) * b.w * f, b.y + Math.sin(b.angle) * b.w * f]);
+export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
  * Turns footprints into buildings. Scene axes: x east, y up, z south, so a footprint (x, north) maps to (x, -north).
  * aInfo = category, year - 1900, storeys, height source. aWall = metres along the wall, height, tint, ground height.
- * aSpan = length of the wall, height where the solid starts. aStyle = style, face, shared design (see kin) or, for other styles, what the ground floor is, seed. aTone = colour, known.
+ * aSpan = length of the wall, height where the solid starts. aStyle = style, face, shared design (see kin) or what the ground floor is (HDB blocks add four times their flat type), seed. aTone = colour, known.
  */
 export function extrude(s: Sections, scale: number, detail: boolean, meta: BuildingMeta[] = [], pick?: (i: number) => boolean, dx = 0, dy = 0, lay?: Lay): Solids {
   const cap = detail ? 1 << 17 : 1 << 12;
   const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4)), W = new Buf(new Float32Array(cap * 4));
   const A = new Buf(new Float32Array(cap * 2)), Y = new Buf(new Uint8Array(cap * 4)), T = new Buf(new Uint8Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
   let v = 0;
-  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_wall, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
   for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     S.push(X.n);
     if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
     const land = level[i], height = b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
-    const m = b_id ? meta[b_id[i]] : undefined, spot = (Math.abs(flat[0] * 12.9898 + flat[1] * 78.233) * 43.7585) % 1;
-    // Neighbouring blocks on one street share a colour scheme, as real precincts do
-    const tint = m?.s ? (hash(m.s) % 997) / 997 : spot, seed = Math.floor(spot * 255.99);
+    const m = b_id ? meta[b_id[i]] : undefined, spot = spotOf(flat);
+    const tint = streetTint(m, spot), seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
-    const tone = !b_wall?.[i] && isHDB(style) ? pickTone(TONE_RGB[style], (tint * 7.3) % 1) : wallTone(s, i, like[i]);
+    const tone = isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? from565(b_roofc[i]) : pickTone(TILE_RGB, spot);
     let face: number = FACE.SIDE, ink = tone, span = 1;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
       P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);
-      A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : b_ground?.[i] ?? 0, seed); T.push(ink[0], ink[1], ink[2], 255);
+      A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : (b_ground?.[i] ?? 0) + (isHDB(style) ? 4 * (s.b_flat?.[i] ?? 0) : 0), seed); T.push(ink[0], ink[1], ink[2], 255);
       return v++;
     };
     /** A flat four-cornered face. Corners run anticlockwise seen from outside, as (east, north, up). */
@@ -217,7 +248,10 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > 15));
     const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
     // The corridor side of a slab faces one way, and which way is not on record
-    const flip = seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
+    const flip = isHDB(style) ? liftSide(flat, n, b.angle, seed) : seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
+
+    const decks = detail ? decksOf(s, i, b.area) : null;
+    if (decks) { parking(decks.count, decks.pitch); continue; }
 
     // ---- walls
     let from = 0;
@@ -262,6 +296,46 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
           if ([[cw, cd], [-cw, cd], [cw, -cd], [-cw, -cd], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * ax - h * ay, y + g * ay + h * ax))) box(x, y, cw, cd, b.angle, floor, base, FACE.CORE);
         }
       }
+    }
+
+    /** Open decks on columns, with a parapet round each. */
+    function parking(count: number, pitch: number) {
+      const LIP = 1.1, BEAM = 0.45, ring = (z: number, start: number, end: number, k: number, lower: number, back: boolean) => {
+        const j = k + 1 === end ? start : k + 1, a = [flat[k * 2], flat[k * 2 + 1]], c = [flat[j * 2], flat[j * 2 + 1]], len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
+        const ix = (-(c[1] - a[1]) / len) * 0.18, iy = ((c[0] - a[0]) / len) * 0.18, d = [c[0] + ix, c[1] + iy], e = [a[0] + ix, a[1] + iy], u = [0, len, len, 0];
+        quad([[...a, z - lower], [...c, z - lower], [...c, z + LIP], [...a, z + LIP]], u);
+        if (!back) return;
+        quad([[...a, z + LIP], [...c, z + LIP], [...d, z + LIP], [...e, z + LIP]], u);
+        quad([[...d, z], [...e, z], [...e, z + LIP], [...d, z + LIP]], u);
+      };
+      for (let l = 0; l <= count; l++) {
+        const z = land + l * pitch + (l ? 0 : 0.08);
+        ink = tone; face = l === count ? FACE.PARKING : FACE.FLOOR;
+        cap3(flat, holes, z);
+        if (!l) continue;
+        face = FACE.SOFFIT; cap3(flat, holes, z - 0.25, false);
+        face = FACE.CONCRETE;
+        let start = 0;
+        for (const end of ends) { for (let k = start; k < end; k++) ring(z, start, end, k, BEAM, true); start = end; }
+      }
+      // Plinth
+      ink = tone; face = FACE.CONCRETE;
+      for (let k = 0; k < n; k++) { const j = (k + 1) % n; quad([[flat[k * 2], flat[k * 2 + 1], foot], [flat[j * 2], flat[j * 2 + 1], foot], [flat[j * 2], flat[j * 2 + 1], land + 0.08], [flat[k * 2], flat[k * 2 + 1], land + 0.08]]); }
+      const roof = land + count * pitch, r = runs(flat, 0, n), inside = (x: number, y: number, m: number) => [[m, m], [-m, m], [m, -m], [-m, -m]].every(([p, q]) => pointInRing(flat, n, x + p, y + q));
+      // Columns stand behind the parapet, and in rows between the lanes
+      for (let k = 0; k < n; k++) {
+        const j = (k + 1) % n, len = r.len[k], c = Math.max(1, Math.round(len / 7.6));
+        if (len < 3) continue;
+        for (let q = 0; q < c; q++) {
+          const f = q / c, dx = (flat[j * 2] - flat[k * 2]) / len, dy = (flat[j * 2 + 1] - flat[k * 2 + 1]) / len, a = f * len + 0.5;
+          box(flat[k * 2] + dx * a - dy * 0.42, flat[k * 2 + 1] + dy * a + dx * 0.42, 0.22, 0.22, r.dir[k], land, roof - 0.2, FACE.CONCRETE);
+        }
+      }
+      for (let q = 1; q * 16 < b.d * 2; q++) for (let p = 4; p < b.w * 2; p += 7.6) {
+        const g = p - b.w, h = q * 16 - b.d, x = b.x + g * ax - h * ay, y = b.y + g * ay + h * ax;
+        if (inside(x, y, 1)) box(x, y, 0.3, 0.3, b.angle, land, roof - 0.2, FACE.CONCRETE);
+      }
+      for (const [x, y] of towersOf(b)) if (inside(x, y, 3)) box(x, y, 3, 2.2, b.angle, land, roof + 2.9, FACE.CONCRETE, FACE.ROOF);
     }
 
     /** A solid that is all roof: a dome, an onion dome or a spire, turned from its own footprint. */

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CITY } from './facades-city';
 import { patch } from './materials';
 import { signAtlas } from './signs';
+import { HDB } from './facades-hdb';
 import { WALLS, wallTextures } from './walls';
 
 /**
@@ -112,7 +113,7 @@ const FRAG_PARS = /* glsl */ `
     float x = (at.x - box.x) / (box.z - box.x);
     if (at.y < 1.05 && at.y > 0. && x > .12 + .3 * fract(h * 3.) && x < .62 + .3 * fract(h * 3.) && q.z > 1.7) col = mix(theme * vec3(.62, .48, .36), theme, step(.97, at.y)) * .8;
     return col * mix(1., .62, clamp(q.z / 4.5, 0., 1.));
-  }${CITY}${WALLS}`;
+  }${CITY}${WALLS}${HDB}`;
 
 const FRAG = /* glsl */ `
   vec3 col = vBase; gGlow = vec3(0.); gN = vWorldN; gSun = 1.; gAo = 1.;
@@ -121,6 +122,8 @@ const FRAG = /* glsl */ `
   float ink = 1. - uData, px = max(fwidth(u), fwidth(y)), fine = 1. - smoothstep(.015, .09, px), mid = 1. - smoothstep(.12, .6, px);
   vec3 accent = uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
   bool hdb = st >= 1 && st <= 4;
+  // HDB blocks pack what the ground floor is (0 void deck) with their commonest flat type
+  float homes = hdb ? floor(vStyle.z / 4.) : 0., below = hdb ? vStyle.z - homes * 4. : vStyle.z;
 
   if (role < 9) {
     rD = normalize(vec3(dot(V, T), V.y / max(uLift, .2), -dot(V, vWorldN)));
@@ -144,7 +147,7 @@ const FRAG = /* glsl */ `
     if (hut) fh = top;
     if (gh > top - 1.) gh = max(top - 1., 2.6);
     bool ground_ = y < gh;
-    bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || (hdb && vStyle.z > .5) || (st == 12 && cat != 13 && top < 32. && seed > .35) || (st == 6 && cat != 4));
+    bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || (hdb && below > .5) || (st == 12 && cat != 13 && top < 32. && seed > .35) || (st == 6 && cat != 4));
     if (shops) bw = st == 13 ? 8. : 5.;
     float bays = max(1., floor(L / bw + .5)), w = L / bays, h = ground_ ? gh : fh;
     vec2 id = vec2(min(floor(u / w), bays - 1.), ground_ ? -1. : floor((y - gh) / fh)), p = vec2(u - id.x * w, ground_ ? y : y - gh - id.y * fh);
@@ -158,28 +161,19 @@ const FRAG = /* glsl */ `
     if (role == 3) fits = false;                                         // party walls are blank
     else if (shops) { kind = SHOP; box = vec4(.18, .12, w - .18, gh - 1.15); depth = .25; if (st == 10) { depth = 2.2; box = vec4(.22, .0, w - .22, gh - .75); } }
     else if (hdb) {
-      float n = mod(id.x + floor(seed * 5.), 5.);
+      float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.), scheme = floor(fract(tint * 11.3) * 4.);
+      int side = role == 1 ? lobbySide(st, id.x) : 2, type = hdbRoom(homes, bay);
       if (ground_) { kind = role == 2 ? 0 : WINDOW; box = vec4(w * .2, 1.1, w * .8, 2.4); }
       else if (role == 2) { if (bays > 2. && id.x == floor(bays * .5)) { kind = WINDOW; box = vec4(w * .5 - .45, 1.1, w * .5 + .45, 2.2); } if (id.x == floor(bays * .5) || bays < 2.) wall = mix(wall, accent, .75 * ink); }
-      else if (st == 1 && role == 1) {
-        kind = CORRIDOR; box = vec4(n == 0. ? .55 : -.01, 1.08, w + .01, 2.52); depth = 1.35;
+      else if (side == 0) {
+        kind = CORRIDOR; box = vec4(-.01, 1.08, w + .01, 2.52); depth = 1.35;
         if (p.y < 1.08) wall = mix(wall, accent, (fract(tint * 3.) > .5 ? .7 : .12) * ink);
+      } else if (side == 1) { // stairs and lifts: a column of vents
+        kind = LOUVRE; box = vec4(w * .5 - .5, .7, w * .5 + .5, 2.2); depth = .2; wall = mix(wall, accent, .8 * ink);
       } else {
-        kind = WINDOW; box = vec4(w * .5 - .95, .95, w * .5 + .95, 2.35);
-        if (st == 2) {
-          if (n == 2.) { kind = BALCONY; box = vec4(.3, .95, w - .3, 2.55); depth = 1.; }
-          else if (n == 4.) box = vec4(w * .5 - .35, 1.5, w * .5 + .35, 2.2);
-          if (n == 1. || n == 3.) wall = mix(wall, accent, .6 * ink);
-        } else if (st == 3) {
-          box = vec4(.35, .55, w - .35, 2.4); depth = .22;
-          if (n == 0.) { box = vec4(w * .5 - .35, 1.5, w * .5 + .35, 2.2); wall = mix(wall, accent, .8 * ink); }
-          if (n == 3.) { kind = BALCONY; box = vec4(.25, 1., w - .25, 2.55); depth = .9; }
-        } else if (st == 4) {
-          box = vec4(.22, .35, w - .22, 2.5); depth = .4;
-          if (n == 0. || n == 1.) wall = mix(wall, accent, .85 * ink);
-          if (n == 1.) { kind = BALCONY; box = vec4(.18, .95, w - .18, 2.55); depth = 1.1; }
-          if (n == 4.) { box = vec4(w * .5 - .3, 1.45, w * .5 + .3, 2.25); wall = mix(wall, vec3(.36, .38, .40), .7 * ink); }
-        } else if (n == 4.) box = vec4(w * .5 - .35, 1.5, w * .5 + .35, 2.2);
+        kind = type == 3 && st < 4 ? BALCONY : WINDOW; box = hdbOpening(st, type, w); depth = type == 3 && st < 4 ? 1. : st == 4 ? .3 : .16;
+        wall = mix(wall, accent, hdbAccent(st, type, scheme, id.y, floor(bay / (homes < .5 ? 4. : homes + 1.))) * ink);
+        if (st == 4 && type == 4) wall = mix(wall, vec3(.36, .38, .40), .7 * ink);
       }
     }
     else if (st == 5) { kind = DECK; box = vec4(.25, 1.05, w - .25, 2.62); depth = 7.; }
@@ -228,7 +222,7 @@ const FRAG = /* glsl */ `
     }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
-    if (!hdb && st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
+    if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
 
     // ---------------- what is seen through the opening
     vec3 view = wall; float mask = 0.;
@@ -255,6 +249,7 @@ const FRAG = /* glsl */ `
         view = face == 3 ? mix(wall, vec3(.6), .4) : wall * .92;
         n = face == 1 ? T : face == 2 ? -T : face == 3 ? vec3(0., 1., 0.) : face == 4 ? vec3(0., -1., 0.) : vWorldN;
         float lampOn = uNight * (kind == CORRIDOR || kind == DECK ? 1. : 0.);
+        if (hdb && kind == CORRIDOR) { vec3 lamp = vec3(mod(id.x, 2.) * w + q.x - w, (q.y - 2.5) * 1.3, q.z - .7); lampOn *= .16 + .62 / (1. + .8 * dot(lamp, lamp)); } // one tube light for every two bays
         if (face == 0) {
           if (kind == WINDOW) {
             view = pane(q.xy, box, r, glassy, T); ao = 1.; n = vWorldN;
@@ -273,7 +268,7 @@ const FRAG = /* glsl */ `
             bool home = (st == 8 || st == 9) && id.y < .5;
             if (home && start < .1 && fract(rc * 5.) < .55) { view = frontDoor(q.xy - vec2(w * .5, 0.), .8, fract(rc * 31.), wall, px); gGlow = keepGlow; }
             else if (!hdb) { float m = abs(q.x - (box.x + box.z) * .5); view = mix(view, vec3(.3), 1. - smoothstep(.03, .03 + px, m)); }
-            else if (r > .45) { float cl = floor(q.x / .35); view = mix(view, .35 + .4 * cos(6.283 * (h21(vec2(cl, r * 90.)) + vec3(0., .33, .67))), step(1.45, q.y) * step(q.y, 2.25) * step(.15, fract(q.x / .35)) * fine); }
+            else if (r > .45) { float cl = floor(q.x / .35), dye = h21(vec2(cl, r * 90.)); view = mix(view, dye < .45 ? vec3(.58, .57, .54) : pow(.50 + .17 * cos(6.283 * (dye * 7.3 + vec3(0., .33, .67))), vec3(2.)), step(1.45, q.y) * step(q.y, 2.25) * step(.15, fract(q.x / .35)) * fine); }
           } else if (kind == DECK) {
             view = vec3(.10); float c = fract(q.x / 2.5), k = h21(vec2(floor(q.x / 2.5) + id.x * 3., id.y + seed * 60.));
             if (k > .3 && c > .12 && c < .88 && q.y < 1.45) view = mix(vec3(.55), .4 + .35 * cos(6.283 * (k * 3. + vec3(0., .33, .67))), .6) * step(.35, q.y) * (q.y > .95 ? .25 : 1.) * .5;
@@ -346,17 +341,11 @@ const FRAG = /* glsl */ `
       col *= 1. - .45 * near * band(p.y, lo - .18, lo, .02) * (1. - board);
     }
     // Close up: window grilles on homes, and lamps beside the ways in
-    if ((st == 8 || st == 9 || (st == 10 && id.y < 1.)) && kind == WINDOW && seed > .25) { float bars = grille(p, box, fract(seed * 9.), px) * mask; col = mix(col, fract(seed * 13.) < .6 ? vec3(.80, .79, .76) : vec3(.07), bars); gGlow *= 1. - bars; }
+    bool barred = hdb && st < 4 && !ground_ && (kind == WINDOW || kind == BALCONY) && fract(r * 7.7) < (st == 3 ? .45 : .7);
+    if (barred || ((st == 8 || st == 9 || (st == 10 && id.y < 1.)) && kind == WINDOW && seed > .25)) { float bars = grille(p, box, fract((barred ? r : seed) * 9.), px) * mask; col = mix(col, fract((barred ? r : seed) * 13.) < .6 ? vec3(.80, .79, .76) : vec3(.07), bars); gGlow *= 1. - bars; }
     if (fits && start < .1 && ((kind == LOBBY && mod(id.x, 4.) == 1.) || ((st == 8 || st == 9) && id.y < .5 && kind == BALCONY) || (st == 10 && ground_ && mod(id.x, 2.) < 1.))) {
       vec4 lamp = wallLamp(p, min(box.x * .5, .16), st == 10 ? 2.75 : 2.2, px);
       col = mix(col, lamp.rgb, lamp.a);
-    }
-    // Air-conditioning units under some HDB windows
-    if (hdb && kind == WINDOW && !ground_ && role == 0 && fine > 0. && r > .35 && box.y > .5) {
-      vec2 a = p - vec2(w * .5 + .35, .48); float b = band(a.x, -.42, .42, px) * band(a.y, -.28, .28, px);
-      float fan = 1. - smoothstep(.2, .2 + px, length(a + vec2(.12, 0.)));
-      col = mix(col, mix(vec3(.60, .61, .60), vec3(.10), fan * (.6 + .4 * step(.5, fract(length(a + vec2(.12, 0.)) * 18.)))), b * fine);
-      col *= 1. - .35 * fine * band(a.x, -.45, .4, .03) * band(a.y, -.42, -.28, .03);
     }
     // Soft darkening where walls meet the ground
     gAo *= mix(.72, 1., smoothstep(0., 5., y - start));
@@ -372,11 +361,33 @@ const FRAG = /* glsl */ `
       col *= (.88 + .24 * vnoise(vec2(u * 1.7, vWp.y * 3.))) * (1. - .28 * close * step(.82, row));
     } else if (role == 11) { vec2 g = abs(fract(vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8)))) - .5); col = mix(vec3(.030, .055, .11), vec3(.35, .40, .46), close * step(.47, max(g.x, g.y))); col = mix(col, skyIn(reflect(V, vWorldN)), .22); }
     else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
-    else if (role == 13) col *= .92 + .12 * grain;
-    else if (role == 14) { col = mix(col, vec3(.85), .4) * .85; gAo = .75; gGlow += vec3(1., .92, .75) * uNight * .22 * smoothstep(.6, .9, vnoise(xz * .35 + 3.)); if (hdb) gGlow += col * uNight * .25; }
-    else if (role == 15) { vec2 t = abs(fract(xz / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y))); gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4; }
+    else if (role == 13) {
+      col *= .92 + .12 * grain;
+      if (st == 5) { // car park decks: painted concrete with rain marks under the top edge
+        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y);
+        if (abs(vWorldN.y) < .5) { col *= skin(uPlaster, at, 1.8, .9, T, close); col *= 1. - .15 * close * smoothstep(.4, .95, vnoise(vec2(at.x * 3., y * .5))); }
+        else col *= .7;
+        gGlow += col * uNight * .04;
+      }
+      if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
+        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float tiled = step(.4, fract(seed * 3.1));
+        if (y > .14 && y < 1.36) { col = mix(mix(accent, vec3(dot(accent, vec3(.33))), .25) * .8, vec3(.42, .36, .30), tiled); col *= 1. - tiled * .3 * close * step(.46, max(t.x, t.y)); }
+        col *= skin(uPlaster, at, 1.4, 1.2, T, close) * (1. - .35 * smoothstep(.5, .0, y - .14 - .25 * vnoise(at * 6.)));
+      }
+    }
+    else if (role == 14) { col = mix(col, vec3(.85), .4) * .85; gAo = .75; gGlow += vec3(1., .92, .75) * uNight * .22 * smoothstep(.6, .9, vnoise(xz * .35 + 3.)); if (st == 5) col *= .72; if (hdb || st == 5) {
+        gGlow += col * uNight * .25;
+        // Under the first floor: bare painted slab, beams, pipes and strip lights
+        vec2 g = xz, b = abs(fract(g / 6.) - .5) * 6.; float beam = 1. - smoothstep(.16, .16 + w2, min(b.x, b.y));
+        col *= mix(1., .55 + .9 * texture2D(uPlaster, g / 3.4).b, close) * mix(1., .74, beam * mid);
+        vec2 l = abs(fract(g / 3. + .5) - .5) * 3.; float strip = band(l.x, -1., .62, w2) * band(l.y, -1., .05, w2) * step(.25, h21(floor(g / 3. + .5)));
+        col = mix(col, vec3(.92), strip); gGlow += vec3(1., .96, .86) * strip * mix(.25, 1.6, uNight);
+        col *= 1. - .3 * close * band(abs(fract(g.x / 6. + .17) - .5) * 6., -1., .035, w2);
+      } }
+    else if (role == 15) { vec2 t = abs(fract(xz / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y))); if (hdb) col *= mix(1., (.5 + texture2D(uPlaster, xz / 2.6).b) * (.93 + .14 * h21(floor(xz / .6))) * (1. - .22 * smoothstep(.55, .8, vnoise(xz * .7))), close); gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4; }
     else if (role == 16) { // lift lobby: tiles, doors, letterboxes
       vec2 t = abs(fract(vec2(u, y) / .3) - .5); col = mix(col, accent, y < 1.2 ? .55 : .1) * (1. - .12 * close * step(.46, max(t.x, t.y)));
+      if (hdb) col *= skin(uPlaster, vec2(u, y), 2., .8, T, close) * (1. - .3 * smoothstep(.5, .0, y - .14 - .25 * vnoise(vec2(u, y) * 6.)));
       float c = abs(u - vSpan * .5); if (c < 1.1 && y < 2.2 && vSpan > 5.) col = mix(vec3(.55, .57, .58), vec3(.2), line(c, 0., .015, px));
       else if (c > 1.5 && y > .7 && y < 1.7 && vSpan > 5.) { vec2 b = abs(fract(vec2(u / .3, y / .16)) - .5); col = mix(vec3(.62, .65, .66), vec3(.25), step(.42, max(b.x, b.y)) * close); }
       gGlow += col * vec3(1., .9, .7) * uNight * .5; gAo = .7;

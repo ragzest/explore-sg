@@ -1,0 +1,143 @@
+import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
+import { FLOOR, GROUND, ROOM, bayWidth, lobbySide, opening, room, shift } from './facades-hdb';
+import { Buf, pointInRing, polygons, type Lay } from './geometry';
+import { boxOf, decksOf, footing, hdbTone, isHDB, liftSide, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
+
+/**
+ * What hangs on HDB blocks and stands under them, for people on the street: sunshades, air conditioners, pipes, laundry poles,
+ * plants on the corridor, and void deck furniture. Everything on a wall is a box, told apart by PART. All of it is estimated:
+ * the walls and floors are real, but nobody records whose washing is out.
+ */
+export const PART = { CONCRETE: 0, COOLER: 1, CLOTHES: 2, PIPE: 3, SCREEN: 4, LEAVES: 5, POT: 6, METAL: 7 } as const;
+export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3, CAR: 4 } as const;
+
+export interface Estate {
+  /** Middle of the back edge (scene x, height, scene z), then ground level. */
+  at: Float32Array;
+  /** Width along the wall, height, depth, and direction it sticks out in, radians clockwise from north. */
+  size: Float32Array;
+  /** Colour in linear light, then PART. */
+  tone: Uint8Array;
+  /** x, z, ground level, direction and kind of each piece of furniture. */
+  stand: Float32Array;
+  /** Boxes are sorted into squares. For each: middle x and z, first box, end of the large boxes, end of all of them. */
+  cells: Float32Array;
+}
+const CELL = 50;
+/** Higher up, small things cannot be told apart from the street. */
+const TALL = 42;
+
+export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: number, oy: number, lay?: Lay): Estate {
+  const { level } = footing(s, scale, lay), cells = new Map<string, { x: number; z: number; big: number[]; small: number[] }>(), stand: number[] = [];
+  for (const { i, flat, ends } of polygons(s, 'b', scale)) {
+    const style = styleOf(s, i), top = s.b_top[i] / 10, n = ends[0];
+    if (style === STYLE.CARPARK) { park(i, flat, n, level[i]); continue; }
+    if (!isHDB(style) || s.b_base[i] || top < 9) continue;
+    const spot = spotOf(flat), seed = Math.floor(spot * 255.99), tint = streetTint(meta[s.b_id[i]], spot), type = s.b_flat?.[i] ?? 0, tone = hdbTone(s, i, style, tint);
+    const b = boxOf(flat, n), side = liftSide(flat, n, b.angle, seed), slab = b.w > b.d * 2.2, ax = Math.cos(b.angle), ay = Math.sin(b.angle), r = runs(flat, 0, n);
+    const pale = tone.map((v) => v + (235 - v) * 0.35), land = level[i], bw = bayWidth(style);
+    let salt = seed * 7919 + 17;
+    const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
+    for (let j = 0; j < n; j++) {
+      const k = (j + 1) % n, len = r.len[j], x0 = flat[j * 2], y0 = flat[j * 2 + 1], tx = (flat[k * 2] - x0) / len, ty = (flat[k * 2 + 1] - y0) / len;
+      const along = tx * ax + ty * ay, L = r.span[j], from = r.u[j], turn = Math.atan2(ty, -tx);
+      if (L < 1.4 || (slab && Math.abs(along) < 0.35)) continue;
+      const lifts = slab && Math.abs(along) > 0.8 && -along * side > 0, bays = Math.max(1, Math.floor(L / bw + 0.5)), w = L / bays, skip = shift(Math.fround(L), seed);
+      const put = (big: boolean, u: number, y: number, wide: number, high: number, deep: number, col: number[], part: number, out = 0) => {
+        const x = x0 + tx * u + ty * out + ox, z = -(y0 + ty * u - tx * out + oy), key = `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+        let c = cells.get(key);
+        if (!c) cells.set(key, (c = { x: (Math.floor(x / CELL) + 0.5) * CELL, z: (Math.floor(z / CELL) + 0.5) * CELL, big: [], small: [] }));
+        (big ? c.big : c.small).push(x, y, z, land, wide, high, deep, turn, col[0], col[1], col[2], part);
+      };
+      const fits = (y: number) => y + FLOOR < top - 0.75;
+      // A ledge at every floor of the oldest blocks
+      if (style === 1 && !lifts) for (let y = GROUND; fits(y) && y < TALL; y += FLOOR) put(true, len / 2, y - 0.06, len, 0.12, 0.14, pale, PART.CONCRETE);
+      for (let q = Math.ceil(from / w - 0.5); q < bays && (q + 0.5) * w < from + len; q++) {
+        const u = (q + 0.5) * w - from, lobby = lifts ? lobbySide(style, q) : 2;
+        if (lobby === 0) {
+          for (let y = GROUND; fits(y) && y < TALL; y += FLOOR) {
+            put(true, u, y + 1.04, w, 0.09, 0.1, pale, PART.CONCRETE);
+            const c = chance();
+            if (c < 0.22) { const at = u + (chance() - 0.5) * w * 0.5, g = 0.5 + chance() * 0.5; put(false, at, y + 1.12, 0.7, 0.16, 0.2, [150, 62, 32], PART.POT, -0.12); put(false, at, y + 1.26, 0.85, 0.3 + 0.3 * g, 0.4, [30 * g, 78 * g, 16], PART.LEAVES, -0.2); }
+          }
+          // Posts that carry the corridor
+          if (q % 2 === 0) put(true, (q * w) - from, GROUND, 0.22, Math.max(0, Math.floor((top - 0.75 - GROUND) / FLOOR)) * FLOOR, 0.12, tone, PART.CONCRETE);
+          continue;
+        }
+        if (lobby === 1) continue;
+        const kind = room(type, q + skip), [x1, sill, x2, head] = opening(style, kind, w), next = room(type, q + skip + 1), wide = x2 - x1, floors = Math.max(0, Math.floor((top - 0.75 - GROUND) / FLOOR));
+        if (kind === ROOM.YARD || kind === ROOM.BATH) { // soil pipes run down beside kitchens and bathrooms
+          put(true, u + (q % 2 ? 1 : -1) * (w / 2 - 0.12), GROUND - 0.3, 0.11, floors * FLOOR + 0.6, 0.13, pale, PART.PIPE);
+          if (style < 3) put(true, u + (q % 2 ? 1 : -1) * (w / 2 - 0.3), GROUND - 0.3, 0.07, floors * FLOOR + 0.6, 0.1, pale, PART.PIPE);
+        }
+        // Fins between homes: on old slabs, and as bold strips on the newest towers
+        if (kind === next && (style === 1 || style === 4) && (q + 1) * w < from + len) put(true, (q + 1) * w - from, GROUND, style === 4 ? 0.2 : 0.14, floors * FLOOR, style === 4 ? 0.5 : 0.42, pale, PART.CONCRETE);
+        for (let y = GROUND; fits(y) && y < TALL; y += FLOOR) {
+          if (kind === ROOM.YARD) {
+            if (style < 4 && chance() < 0.34) { // washing on poles held in sockets under the yard
+              const poles = 1 + Math.floor(chance() * 3);
+              for (let p = 0; p < poles; p++) {
+                const at = u + (p - (poles - 1) / 2) * 0.42, long = 1.9 + chance() * 0.5, h = 0.75 + chance() * 0.35, hue = Math.floor(chance() * 255);
+                put(false, at, y + sill - 0.1, 0.035, 0.035, long + 0.1, [170, 150, 100], PART.METAL);
+                put(false, at, y + sill - 0.09 - h, 0.02, h, long, [hue, Math.floor(chance() * 255), 0], PART.CLOTHES);
+              }
+            }
+            if (style === 4) put(true, u, y + 0.05, w - 0.5, 1.0, 0.6, pale.map((v) => v * 0.62), PART.SCREEN); // coolers stand behind louvres
+            continue;
+          }
+          if (kind === ROOM.BATH) continue;
+          if (style < 3) put(true, u, y + head + 0.08, wide + 0.36, 0.08, 0.48, pale, PART.CONCRETE);
+          if (style === 3 && kind === ROOM.LIVING) put(true, u, y + sill - 0.14, wide + 0.3, 0.14, 0.4, pale, PART.CONCRETE);
+          if (style < 4 && kind === ROOM.BED && chance() < 0.72) {
+            const at = u + (q % 2 ? 0.25 : -0.25);
+            put(true, at, y + sill - 0.76, 1.0, 0.07, 0.48, pale, PART.CONCRETE);
+            put(false, at, y + sill - 0.69, 0.82, 0.56, 0.36, [196, 197, 192], PART.COOLER, 0.06);
+          }
+        }
+      }
+    }
+    if (!s.b_ground[i] && top > 12) furnish();
+
+    /** Void decks have stone tables, benches, bicycles and a notice board, kept clear of the lift cores that extrude() puts on the middle line. */
+    function furnish() {
+      const cores = Math.max(1, Math.round(b.w / 16)), cd = Math.min(2.6, b.d * 0.42), cw = Math.min(3.4, b.w * 0.3);
+      const room_ = (x: number, y: number, m: number) => [[m, 0], [-m, 0], [0, m], [0, -m]].every(([p, q]) => pointInRing(flat, n, x + p, y + q));
+      for (let q = 0; q < cores * 2; q++) {
+        const p = ((q + 0.5) / (cores * 2) - 0.5) * 2 * b.w, mid = ((Math.floor(q / 2) + 0.5) / cores - 0.5) * 2 * b.w;
+        for (const e of [-1, 1]) {
+          const c = chance(), away = (chance() - 0.5) * 2 + e * Math.max(b.d * 0.45, 1.5), x = b.x + ax * p - ay * away, y = b.y + ay * p + ax * away;
+          if (c > 0.62 || !room_(x, y, 1.5) || (Math.abs(p - mid) < cw + 1.4 && Math.abs(away) < cd + 1.4)) continue;
+          const kind = c < 0.24 ? FURNITURE.TABLE : c < 0.42 ? FURNITURE.BENCH : c < 0.55 ? FURNITURE.BICYCLES : FURNITURE.BOARD;
+          stand.push(x + ox, -(y + oy), land + 0.14, Math.PI / 2 - b.angle + (e > 0 ? 0 : Math.PI) + (kind === FURNITURE.TABLE ? chance() : 0), kind);
+        }
+      }
+    }
+  }
+
+  /** Cars along the edge of every deck, nose in, where people outside can see them. How full it is, is a guess. */
+  function park(i: number, flat: number[], n: number, land: number) {
+    const b = boxOf(flat, n), decks = decksOf(s, i, b.area), r = runs(flat, 0, n), towers = towersOf(b);
+    if (!decks || b.d < 7) return;
+    let salt = Math.floor(spotOf(flat) * 1e6);
+    const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
+    for (let l = 0; l <= decks.count; l++) for (let j = 0; j < n; j++) {
+      const len = r.len[j], k = (j + 1) % n, tx = (flat[k * 2] - flat[j * 2]) / len, ty = (flat[k * 2 + 1] - flat[j * 2 + 1]) / len;
+      for (let u = 6.5; u < len - 6; u += 2.5) {
+        const x = flat[j * 2] + tx * u - ty * 3.2, y = flat[j * 2 + 1] + ty * u + tx * 3.2;
+        if (chance() > (l === decks.count ? 0.3 : 0.68) || !pointInRing(flat, n, x - ty * 3, y + tx * 3) || towers.some(([p, q]) => Math.hypot(p - x, q - y) < 5.5)) continue;
+        stand.push(x + ox, -(y + oy), land + l * decks.pitch + 0.02, Math.atan2(ty, -tx) + (chance() < 0.3 ? Math.PI : 0), FURNITURE.CAR);
+      }
+    }
+  }
+  const at = new Buf(new Float32Array(1 << 14)), size = new Buf(new Float32Array(1 << 14)), tone = new Buf(new Uint8Array(1 << 14)), index: number[] = [];
+  for (const c of cells.values()) {
+    const first = at.n / 4;
+    let large = first;
+    for (const list of [c.big, c.small]) {
+      for (let k = 0; k < list.length; k += 12) { at.push(list[k], list[k + 1], list[k + 2], list[k + 3]); size.push(list[k + 4], list[k + 5], list[k + 6], list[k + 7]); tone.push(list[k + 8], list[k + 9], list[k + 10], list[k + 11]); }
+      if (list === c.big) large = at.n / 4;
+    }
+    index.push(c.x, c.z, first, large, at.n / 4);
+  }
+  return { at: at.done(), size: size.done(), tone: tone.done(), stand: Float32Array.from(stand), cells: Float32Array.from(index) };
+}

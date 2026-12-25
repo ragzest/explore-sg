@@ -18,6 +18,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Navigable water and boat routes | `pipeline/waters.py`, then `src/data/waters.ts` |
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
+| HDB blocks | room layout shared by wall and fittings in `src/engine/facades-hdb.ts`; ledges, air conditioners, laundry, plants and void deck furniture placed in `estate.ts` (worker) and drawn near the camera only by `estate-mesh.ts` |
 | Building facades | `src/engine/facades.ts`, private buildings in `facades-city.ts`, shop signs in `signs.ts`, wall materials and doors in `walls.ts` (textures from `pipeline/walls.py`), balconies and canopies in `fittings.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `monuments.ts`, `landmark-kit.ts`, `labels.ts` |
 | City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |

@@ -4,6 +4,7 @@ import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
 import { manifests, Parts } from '../city/City';
 import { Decks } from './decks';
+import { Estates } from './estate-mesh';
 import { fittingMeshes, showFittings } from './fittings-mesh';
 import { buildingDepth, buildingMaterial } from './facades';
 import { dense, ribbons, type Chunk, type Mesh } from './geometry';
@@ -73,6 +74,7 @@ export class Engine {
   /** Parts of the island-wide layers, with how far off they are still worth drawing on a road trip */
   private pieces: { o: THREE.Mesh; x: number; z: number; reach: number }[] = [];
   private streets?: StreetLayer;
+  private estates?: Estates;
   private rail = new THREE.Group();
   private borders = new THREE.Group();
   private fleet?: Fleet;
@@ -222,6 +224,7 @@ export class Engine {
     this.streets = new StreetLayer({ load: (url, x, y) => this.run<StreetTile>({ type: 'streets', url, x, y }), url: (p) => this.url(p), shape: geometry, size: this.index.tileSize }, this.lite ? 4 : 8);
     this.streets.show(this.layers.roads);
     this.scene.add(this.streets.root);
+    this.scene.add((this.estates = new Estates(this.lite)).root);
     this.buildRail(o);
     this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
@@ -404,6 +407,7 @@ export class Engine {
     this.scene.add(group);
     const tile = { group, solids, trees, data: d, used: this.frame };
     this.tiles.set(i, tile);
+    this.estates?.add(i, d.estate);
     this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
     return tile;
@@ -415,6 +419,7 @@ export class Engine {
     this.scene.remove(t.group);
     t.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     this.tiles.delete(i);
+    this.estates?.drop(i);
     this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -433,6 +438,7 @@ export class Engine {
   }
 
   private stream() {
+    if (this.estates?.update(this.camera)) this.renderer.shadowMap.needsUpdate = true;
     this.showFar();
     const s = this.index.tileSize, dist = this.controls.getDistance(), wanted: number[] = [];
     if (dist < 8500) {
