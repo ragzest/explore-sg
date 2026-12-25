@@ -152,6 +152,8 @@ for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read 
 python -m pytest pipeline
 ```
 
+Near its end `build.py` runs `malls.py`. OpenStreetMap files many malls, ION Orchard among them, as plain commercial buildings. A building becomes a mall if the places layer of Overture Maps (CDLA Permissive 2.0) has a shopping mall of the same name in it: 74 buildings. Which shops face the street is made up.
+
 `build.py` ends with `overlaps.py`, which trims building parts that have a wall or a roof in the same plane, because those flicker. OpenStreetMap often draws a podium and its tower as two overlapping outlines, or one building twice. The part that reaches higher stays whole and the other gives way, so what the two cover together stays the same. Slivers under 0.2 m (1.6 m on the outlines of the whole island) are lost. A building that lies wholly inside another shrinks out of sight and can still be searched for.
 
 `node tools/flicker.mjs --out DIR view...` moves the camera by a few millimetres and paints every pixel that changes.
