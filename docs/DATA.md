@@ -71,7 +71,7 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 - The median route length differs from LTA's by 1.7%. LTA rounds to 100 m.
 - Two trips are cut short where the road is missing from the map: 186 and 254.
 
-Bus speeds are typical values for the width of the road, and the app says so. Tunnels are not modelled, so a bus in one is drawn on the ground above.
+Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
 The mirror also holds lines patched from OneMap and Citymapper. Those are not used.
 

@@ -1,5 +1,6 @@
 import { BusNetwork, type BusFile, type BusPath, type BusTrip } from '../data/bus';
 import { loadContainer } from '../data/container';
+import { tunnels, type Tunnels } from './tunnels';
 import type { Context, Pose, Route } from './types';
 
 /** Half a bus, from its middle to the front door, which stops level with the pole. */
@@ -57,17 +58,42 @@ export function laneLine({ xy, width, at }: BusPath, step = 4) {
   // Stops are measured along the new line
   const along = new Float64Array(n);
   for (let i = 1; i < n; i++) along[i] = along[i - 1] + Math.hypot(points[i * 2] - points[i * 2 - 2], points[i * 2 + 1] - points[i * 2 - 1]);
-  return { points, width: w, side: L, src, stops: at.map((a) => along[Math.min(n - 1, Math.round(a / gap))]), length: along[n - 1] };
+  return { points, middle: { x, y }, width: w, side: L, src, stops: at.map((a) => along[Math.min(n - 1, Math.round(a / gap))]), length: along[n - 1] };
 }
 
 export const tripRouteId = (t: BusTrip) => `bus-${t.id}`;
 
-export function tripRoute(net: BusNetwork, trip: BusTrip): Route {
+/** Ramps, tunnels and halls along a line that runs down the middle of the road. */
+function below(map: Tunnels, { x, y }: { x: Float64Array; y: Float64Array }) {
+  const down = new Float32Array(x.length), cover = new Uint8Array(x.length).fill(255);
+  for (let i = 0; i < x.length; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(x.length - 1, i + 1), t = map.find(x[i], y[i], x[b] - x[a], y[b] - y[a], 1.2);
+    if (t) { down[i] = t.down; cover[i] = t.cover; }
+  }
+  // A real way down starts at the street. Anything that starts deep is a tunnel passing under this road at a narrow angle
+  for (let a = 0, b = 0; a < x.length; a = b + 1) {
+    for (b = a; b < x.length && cover[b] !== 255;) b++;
+    const cut = (i: number, next: number) => next >= 0 && next < x.length && down[i] > 2;
+    if (b > a && (cut(a, a - 1) || cut(b - 1, b))) { down.fill(0, a, b); cover.fill(255, a, b); }
+  }
+  // Where mapped levels do not meet, no steeper than a ramp can be
+  const slope = (i: number, j: number) => { down[i] = Math.min(down[i], down[j] + 0.08 * Math.hypot(x[i] - x[j], y[i] - y[j])); };
+  for (let i = 1; i < x.length; i++) slope(i, i - 1);
+  for (let i = x.length - 2; i >= 0; i--) slope(i, i + 1);
+  let behind = 0;
+  const l = Math.hypot(x[1] - x[0], y[1] - y[0]) || 1, dx = (x[1] - x[0]) / l, dy = (y[1] - y[0]) / l;
+  while (behind < 30 && map.find(x[0] - dx * (behind + 1), y[0] - dy * (behind + 1), dx, dy, 4)) behind++;
+  return { down, cover, behind };
+}
+/** Tunnels for `tripRoute`. A trip still runs without them, on the surface. */
+export const busTunnels = (ctx: Pick<Context, 'index' | 'url'>) => tunnels(ctx).catch(() => undefined);
+
+export function tripRoute(net: BusNetwork, trip: BusTrip, map?: Tunnels): Route {
   const path = net.path(trip.id), line = laneLine(path), names: [number, string][] = [];
   for (let i = 0, k = 0; k < path.names.length && i < line.src.length; i++) while (k < path.names.length && path.names[k][0] <= line.src[i]) names.push([i, path.names[k++][1]]);
   return {
     id: tripRouteId(trip), name: `${trip.no} to ${trip.to}`, note: `From ${trip.from}`, points: line.points, speed: 50 / 3.6,
-    limits: Float32Array.from(line.width, typical), limitGuess: true, names, side: line.side, levels: Uint8Array.from(line.src, (k) => path.level[k + 1]),
+    limits: Float32Array.from(line.width, typical), limitGuess: true, names, side: line.side, levels: Uint8Array.from(line.src, (k) => path.level[k + 1]), ...(map && below(map, line.middle)),
     stops: trip.stops.map((s, i) => ({ at: Math.max(0.1, Math.min(line.length - 0.1, line.stops[i] - DOOR)), name: net.stops[s].name, code: net.stops[s].code, wait: i && i < trip.stops.length - 1 ? 8 : 10 })),
   };
 }

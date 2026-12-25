@@ -17,6 +17,7 @@ LIMIT = {
     "sites": (.001, .017), "taxistands": (.168, .065), "traffic": (0, None), "trees": (0, .005), "utilities": (0, .019), "walkways": (.001, None),
     # Labels, sounds, tracks and stations are not things in the way, or are the building themselves
     "cablecar": (None, None), "names": (None, None), "rail": (None, None), "sounds": (None, None), "stations": (None, None), "tanks": (None, .001),
+    "tunnels": (None, None),        # doorways
 }
 MOST = 30_000               # a larger part is judged by an even sample
 
