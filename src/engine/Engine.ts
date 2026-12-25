@@ -12,6 +12,9 @@ import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
 import { FOLLOW, Terrain } from './terrain';
+import { Waters } from '../data/waters';
+import { Fleet } from '../travel/fleet';
+import { aboard } from '../travel/modes/boat';
 import { BusStops } from '../travel/stops';
 import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
@@ -59,6 +62,7 @@ export class Engine {
   private roadMeshes: THREE.Object3D[] = [];
   private rail = new THREE.Group();
   private borders = new THREE.Group();
+  private fleet?: Fleet;
   private focusRing: THREE.Mesh | null = null;
   private marks?: ReturnType<typeof buildLandmarks>;
   private labels?: Labels;
@@ -197,6 +201,13 @@ export class Engine {
     this.buildRail(o);
     this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
+    // Ships and boats can come a little later, and the map works without them
+    void Waters.meta(this.url('')).then((m) => {
+      if (this.disposed) return;
+      this.fleet = new Fleet(m, (x, y) => this.landAt(x, -y));
+      this.fleet.root.visible = this.layers.traffic;
+      this.scene.add(this.fleet.root);
+    }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
     this.born = U.uTime.value;
@@ -571,6 +582,7 @@ export class Engine {
     this.rail.visible = L.mrt;
     this.borders.visible = L.areas;
     if (this.marks) this.marks.root.visible = L.landmarks;
+    if (this.fleet) this.fleet.root.visible = L.traffic;
     this.labels?.show('area', L.labels); this.labels?.show('mrt', L.labels && L.mrt); this.labels?.show('landmark', L.labels && L.landmarks);
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -687,8 +699,10 @@ export class Engine {
     U.uPx.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / h;
 
     // Lines read as an overlay from afar, and tuck behind buildings up close
-    if (this.railLine) (this.railLine.material as THREE.Material).depthTest = dist < 9000;
+    // On a trip the coloured lines would lie on streets and rivers above the tunnels. Viaducts have a model of their own
+    if (this.railLine) { (this.railLine.material as THREE.Material).depthTest = dist < 9000; this.railLine.visible = !trip; }
     this.look(dt); this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
+    this.fleet?.update(this.travel.halted ? 0 : dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);
     const now = performance.now();
     let pending = -1;

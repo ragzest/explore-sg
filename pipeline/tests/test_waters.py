@@ -3,7 +3,7 @@ import shapely
 
 from config import OUT
 from container import unpack
-from waters import Grid, published
+from waters import Grid, hull_of, published, resample
 
 
 def pond():
@@ -46,3 +46,15 @@ def test_the_river_is_level_and_boats_fit_under_its_bridges():
     over = on_bridge & (g.at(xy) > 0)
     assert over.sum() > 100
     assert (s["d_lift"][over] / 100).min() > 5
+
+
+def test_other_boats_and_ships_stay_in_their_waters():
+    import json
+    d, grids = json.loads((OUT / "waters.json").read_text()), published()
+    area = {r["id"]: r["area"] for r in d["routes"]}
+    for lane in d["lanes"]:
+        p = np.array(lane["line"]).reshape(-1, 2) / 10
+        assert np.hypot(*(p[0] - p[-1])) < .1
+        assert grids[area[lane["id"]]].at(resample(p, 2)).min() > (1.8 if lane["boat"] == "bumboat" else 2.7)
+    ships = [hull_of(s) for s in d["ships"]]
+    assert min(a.distance(b) for i, a in enumerate(ships) for b in ships[:i]) > 30

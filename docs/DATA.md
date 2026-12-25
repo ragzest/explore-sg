@@ -95,6 +95,8 @@ Four guided routes follow ferry lines mapped in OpenStreetMap. The two Marina Ba
 
 There is no open depth chart, fairway or anchorage data in these sources, so depth is inferred from habitats only. This is for exploring, **not for navigation**.
 
+**Ships and other boats are invented.** Ships lie in nine real anchorages of the port. Their positions were read from extracts of the Port Regulations and MPA's port information, and `BOAT_ANCHORAGES` replaces each outline with a circle, so the edges are estimates. Which ships are there, and how many, is made up. Their hulls are cut out of the water map, so no boat or route passes through one. Other boats keep to starboard of the guided routes and turn back where the water is too narrow to pass.
+
 The browser gets a grid of distances to the nearest obstacle, always rounded down. `src/data/waters.ts` reads it so that a boat can never be shown closer to land than it is.
 
 ## Roads and paths to travel on
@@ -116,7 +118,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r pipeline/requirements.txt
 python pipeline/download.py --force   # about 800 MB into data/raw
 python pipeline/build.py              # about 90 s, rewrites public/data
-python pipeline/waters.py             # about 50 s, must follow build.py
+python pipeline/waters.py             # about 60 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
 python pipeline/bus.py                # about 75 s, independent of the other two
