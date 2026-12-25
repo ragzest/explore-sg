@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import type { Landmark } from '../data/schema';
 import { M, mesh, Pile, v } from './landmark-kit';
+import shapes from './shapes.json';
 
 /**
  * The Merlion at Merlion Park, at its true size: 8.6 m, facing east over the bay. The body is a scaled fish standing in
@@ -13,6 +15,17 @@ const body = (y: number) => {
   return { r: a[1] + (b[1] - a[1]) * f, x: a[2] + (b[2] - a[2]) * f };
 };
 const ball = (rx: number, ry: number, rz: number, w = 8, h = 6) => new THREE.SphereGeometry(1, w, h).scale(rx, ry, rz);
+
+/** The two small shops beside it. Outlines are mapped; one storey, and what they look like, are by eye. */
+export function kiosks(l: Landmark, g: THREE.Group) {
+  const p = new Pile();
+  for (const flat of shapes.kiosks) {
+    const at = Array.from({ length: flat.length / 2 }, (_, i) => new THREE.Vector2(flat[i * 2] - l.x, flat[i * 2 + 1] - l.y)), c = at.reduce((s, q) => s.addScaledVector(q, 1 / at.length), new THREE.Vector2());
+    const slab = (k: number, from: number, to: number, color: string) => p.add(new THREE.ExtrudeGeometry(new THREE.Shape(at.map((q) => q.clone().sub(c).multiplyScalar(k).add(c))), { depth: to - from, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, from, 0), color);
+    slab(1, -1, 0.25, '#cbc7bc'); slab(0.94, 0.25, 0.9, '#e6e1d5'); slab(0.9, 0.9, 2.7, '#5f7f8a'); slab(0.94, 2.7, 3.1, '#e6e1d5'); slab(1.16, 3.1, 3.4, '#f4f1e9');
+  }
+  g.add(p.mesh());
+}
 
 export function merlion(g: THREE.Group) {
   const p = new Pile(), S = 16, pts: number[] = [], ix: number[] = [];
@@ -37,27 +50,35 @@ export function merlion(g: THREE.Group) {
   }
   p.add(ball(1.2, 1.2, 1.12, 14, 10).translate(0, 7.25, 0), WHITE);
   // Face
-  p.add(ball(0.72, 0.42, 0.62, 12, 8).translate(1.25, 7.12, 0), WHITE).add(ball(0.55, 0.24, 0.48, 10, 6).translate(1.15, 6.28, 0), WHITE).add(ball(0.5, 0.4, 0.44, 8, 6).translate(1.08, 6.68, 0), '#4b4a48');
+  p.add(ball(0.72, 0.42, 0.62, 12, 8).translate(1.25, 7.12, 0), WHITE).add(ball(0.55, 0.24, 0.48, 10, 6).translate(1.15, 6.28, 0), WHITE).add(ball(0.5, 0.4, 0.44, 8, 6).translate(1.08, 6.68, 0), '#77736c');
   p.add(ball(0.18, 0.16, 0.26).translate(1.9, 7.34, 0), DEEP).add(ball(0.55, 0.26, 0.2).rotateZ(-0.35).translate(1.3, 7.55, 0), WHITE);
   for (const s of [-1, 1]) {
-    p.add(ball(0.34, 0.13, 0.3).rotateX(s * 0.35).translate(1.08, 7.98, s * 0.42), WHITE).add(ball(0.13, 0.14, 0.17).translate(1.2, 7.72, s * 0.42), '#5c5a56');
+    p.add(ball(0.34, 0.13, 0.3).rotateX(s * 0.35).translate(1.08, 7.98, s * 0.42), WHITE).add(ball(0.13, 0.14, 0.17).translate(1.2, 7.72, s * 0.42), WHITE).add(ball(0.05, 0.07, 0.08).translate(1.31, 7.72, s * 0.44), '#a9a69d');
     p.add(ball(0.42, 0.3, 0.26).translate(1.5, 6.98, s * 0.34), WHITE).add(ball(0.2, 0.34, 0.26).rotateX(s * 0.4).translate(0.35, 8.32, s * 0.82), SHADE);
     p.add(new THREE.ConeGeometry(0.07, 0.26, 5).rotateX(Math.PI).translate(1.6, 6.7, s * 0.24), WHITE);
   }
   // Waves at its feet
   for (let ring = 0; ring < 3; ring++) for (let i = 0; i < 12; i++) p.add(ball(0.42, 0.62 - ring * 0.1, 0.62, 7, 5).rotateZ(-0.45).translate(1.75 + ring * 0.42, 0.75 - ring * 0.28, 0).rotateY(((i + ring / 2) / 12) * Math.PI * 2).translate(-0.35, 0, 0), ['#eef2f0', '#d3e2e4', '#b9d2d8'][ring]);
   p.lathe(-0.35, -PLINTH - 1.5, 0, [[3.4, 0], [3.4, PLINTH + 1.2], [3.15, PLINTH + 1.5], [0, PLINTH + 1.5]], '#d9d3c5', 28);
-  const statue = mesh(p.geometry(), M.flood), start = v(1.6, 6.72, 0), REACH = 9.2, FALL = 7.9;
-  const arc = (t: number, o: THREE.Vector3) => o.set(start.x + REACH * t, start.y + 0.9 * t - (FALL + 0.9) * t * t, 0);
-  const jet = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => arc(i / 8, v(0, 0, 0)))), 20, 0.17, 7), M.spray);
+  const statue = mesh(p.geometry(), M.flood), start = v(1.6, 6.72, 0), REACH = 15, FALL = 8.4, LIFT = 6.5;
+  const arc = (t: number, o: THREE.Vector3) => o.set(start.x + REACH * t, start.y + LIFT * t - (FALL + LIFT) * t * t, 0);
+  // A thick jet that spreads as it falls
+  const L = 24, Q = 9, tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, i) => arc(i / 12, v(0, 0, 0)))), L, 1, Q), at0 = tube.attributes.position, mid = v(0, 0, 0), q = v(0, 0, 0);
+  for (let i = 0; i <= L; i++) {
+    mid.set(0, 0, 0);
+    for (let k = 0; k < Q; k++) mid.addScaledVector(q.fromBufferAttribute(at0, i * (Q + 1) + k), 1 / Q);
+    for (let k = 0; k <= Q; k++) { const o = i * (Q + 1) + k; q.fromBufferAttribute(at0, o).sub(mid).multiplyScalar((0.2 + 0.32 * (i / L)) * (1 + 0.14 * Math.sin(k * 2.7 + i))).add(mid); at0.setXYZ(o, q.x, q.y, q.z); }
+  }
+  tube.computeVertexNormals();
+  const jet = mesh(tube, M.spray);
   // Drops that ride the jet and break into spray where it lands
-  const N = 90, drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), M.spray, N), m = new THREE.Matrix4(), at = v(0, 0, 0);
+  const N = 140, drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), M.spray, N), m = new THREE.Matrix4(), at = v(0, 0, 0);
   drops.frustumCulled = false;
   const tick = (time: number) => {
     for (let i = 0; i < N; i++) {
       const f = (i * 0.618) % 1, side = Math.sin(i * 12.9), high = Math.sin(i * 7.7), landed = i % 3 === 0, t = (time * 0.75 + f) % 1;
-      if (landed) { arc(1, at); at.x += side * t * 1.3; at.z = high * t * 1.3; at.y += 1.7 * t * (1 - t) * (1 + f); } else { arc(t, at); at.y += side * t * 0.3; at.z = high * t * 0.3; }
-      const s = landed ? 0.13 * (1 - t) + 0.02 : 0.07 + 0.1 * t;
+      if (landed) { arc(1, at); at.x += side * t * 2.2; at.z = high * t * 2.2; at.y += 2.4 * t * (1 - t) * (1 + f); } else { arc(t, at); at.y += side * (0.2 + t * 0.7); at.z = high * (0.2 + t * 0.7); }
+      const s = landed ? 0.2 * (1 - t) + 0.02 : 0.08 + 0.1 * t;
       drops.setMatrixAt(i, m.makeScale(s, s, s).setPosition(at));
     }
     drops.instanceMatrix.needsUpdate = true;
