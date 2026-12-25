@@ -225,7 +225,7 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, night: () => this.sky.night, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, night: () => this.sky.night, speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -423,8 +423,9 @@ export class Engine {
     // Keep a few spare tiles so small moves do not reload, but free the rest
     const spare = [...this.tiles].filter(([i]) => !wanted.includes(i) && i !== this.highlight?.userData.tile).sort((a, b) => b[1].used - a[1].used);
     for (const [i] of spare.slice(dist < 14000 ? 6 : 0)) this.dropTile(i);
-    const t = this.travel.active ? this.camera.position : this.controls.target;
-    const streets = this.streets?.stream(t.x, -t.z, dist < 3200 && this.mode !== 'data' ? THREE.MathUtils.clamp(dist * 0.8, 700, 1800) : 0) ?? 0;
+    const trip = this.travel.active, t = trip ? this.camera.position : this.controls.target;
+    const streets = this.streets?.stream(t.x, -t.z, (trip || dist < 1400) && this.mode !== 'data' ? 800 : 0, this.camera.position) ?? 0;
+    for (const [i, { group }] of this.tiles) for (const o of group.children) if (o.userData.road) o.visible = this.layers.roads && !this.streets?.has(this.index.tiles[i][0], this.index.tiles[i][1]);
     return streets + wanted.filter((i) => !this.tiles.has(i) && !this.failed.has(i)).length;
   }
 

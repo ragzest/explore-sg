@@ -3,7 +3,7 @@ import { step, type Craft } from './drive';
 import { Input, type Action } from './input';
 import { network } from './network';
 import { Path, wrap } from './path';
-import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, TravelMode, TravelState, View } from './types';
+import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, Speaker, TravelMode, TravelState, View } from './types';
 import { Where } from './where';
 
 /** What travel needs from the engine. */
@@ -40,7 +40,7 @@ export class Travel {
   private note = ''; private noteFor = 0;
   private loading = false; private token = 0;
   private nextState = 0; private nextPrepare = 0;
-  private audio?: AudioContext; private out?: GainNode; private sound?: Sound;
+  private audio?: AudioContext; private out?: GainNode; private sound?: Sound; private air?: Speaker;
   private muted = false; private menu = false;
   readonly where: Where; private nextWhere = 0;
 
@@ -305,10 +305,13 @@ export class Travel {
 
   // ------------------------------------------------------------ sound
   setSound(on: boolean) { this.muted = !on; if (on) this.play(); else this.silence(); this.push(); }
+  /** For the sounds of the surroundings. Null while the sound is off, in the pause menu, and on the map. */
+  get speaker() { return this.sound && !this.menu ? this.air ?? null : null; }
   private play() {
     if (this.muted || !this.mode?.sound || this.sound) return;
     try {
       this.audio ??= new AudioContext();
+      this.air ??= { audio: this.audio, out: this.audio.destination };
       void this.audio.resume();
       this.out = this.audio.createGain();
       this.out.gain.value = 0; this.out.gain.linearRampToValueAtTime(0.5, this.audio.currentTime + 0.8);
