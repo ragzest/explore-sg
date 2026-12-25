@@ -399,6 +399,9 @@ def prepare():
     _, s = unpack(OUT_LAND.read_bytes())
     g, kind = areas(s, "a", 1, 0)
     LAND = shapely.union_all(g[kind == 0])
+    # Aprons, taxiways and runways as the airport part draws them. They count as runways
+    field, _ = areas(unpack((DEST / "airport" / "field.bin").read_bytes())[1], "g", .1, 0)
+    g, kind = np.concatenate([g, field]), np.concatenate([kind, np.full(len(field), 10)])
     BIG = STRtree(g[kind > 1]), kind[kind > 1]                      # areas over 2,500 m2. Smaller ones are in the tiles
     canopy.fetch(LAND)
     SHORE = shapely.simplify(shapely.boundary(LAND), 5)
