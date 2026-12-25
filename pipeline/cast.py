@@ -147,26 +147,44 @@ def turn(axis, angle):
 
 
 def curl(v, amount):
-    """Closes the fingers, which get no bones of their own. `amount` is radians per finger joint."""
+    """Closes the fingers, which get no bones of their own. `amount` is radians per finger joint, or "grip" for a hand round a bar."""
     names, parent, _, w = rig()
     out = v.copy()
+    bend = np.radians([60, 85, 45]) if amount == "grip" else np.full(3, amount)
+    unit = lambda q: q / np.linalg.norm(q)
     for s in "LR":
-        across = joint(v, f"finger2-1.{s}____head") - joint(v, f"finger5-1.{s}____head")
-        along = joint(v, f"finger3-1.{s}____head") - joint(v, f"wrist.{s}____head")
-        palm = np.cross(across, along) * (1 if s == "L" else -1)
-        for f in range(1, 6):
+        head, tail = (lambda f, j, end=end: joint(v, f"finger{f}-{j}.{s}____{end}") for end in ("head", "tail"))
+        along = unit(head(3, 1) - joint(v, f"wrist.{s}____head"))
+        palm = unit(np.cross(head(2, 1) - head(5, 1), along))
+        if (tail(1, 3) - head(2, 1)) @ palm < 0:            # the thumb lies on the side of the palm
+            palm = -palm
+        middle = unit(tail(3, 1) - head(3, 1))
+        for f in (2, 3, 4, 5, 1):
             m = np.eye(4)
+            axis = np.cross(unit(tail(f, 1) - head(f, 1)), palm)
             for j in range(1, 4):
-                b = f"finger{f}-{j}.{s}"
-                way = joint(v, b + "____tail") - joint(v, b + "____head")
-                axis = np.cross(palm, way) if f > 1 else palm * (1 if s == "L" else -1)
+                p = head(f, j)
+                way = unit(tail(f, j) - p)
+                if f > 1:
+                    r = turn(axis, bend[j - 1])
+                    if amount == "grip" and j == 1:        # side by side
+                        flat = lambda q: unit(q - palm * (q @ palm))
+                        side = np.cross(flat(way), flat(middle)) @ palm
+                        r = r @ turn(palm, np.arcsin(np.clip(side, -1, 1)) * .85)
+                elif amount == "grip":
+                    # The thumb goes under the bar, towards the middle joint of the index finger
+                    goal = head(2, 1) + palm * [.5, .62, .5][j - 1] + along * [0, .12, .3][j - 1] + unit(head(5, 1) - head(2, 1)) * [0, .1, .45][j - 1]
+                    here, now = (m @ [*p, 1])[:3], m[:3, :3] @ way
+                    want = unit(goal - here)
+                    spin = np.cross(now, want)
+                    angle = min(np.arctan2(np.linalg.norm(spin), now @ want), np.radians([50, 55, 60][j - 1]))
+                    r = m[:3, :3].T @ turn(spin, angle) @ m[:3, :3]
+                else:
+                    r = turn(np.cross(way, palm), amount * .25)
                 a = np.eye(4)
-                a[:3, :3] = turn(axis, -amount * (1 if f > 1 else .25))
-                p = joint(v, b + "____head")
-                a[:3, 3] = p - a[:3, :3] @ p
+                a[:3, :3], a[:3, 3] = r, p - r @ p
                 m = m @ a
-                ww = w[:, names.index(b)][:, None]
-                out += ww * (v @ m[:3, :3].T + m[:3, 3] - v)
+                out += w[:, names.index(f"finger{f}-{j}.{s}")][:, None] * (v @ m[:3, :3].T + m[:3, 3] - v)
     return out
 
 
@@ -429,6 +447,17 @@ def dress(p):
                 pieces.append(make(rows[y <= line], o["bottom"]))
         else:
             pieces.append(make(rows, kind))
+            if high and p.get("lining"):
+                # The inside of the cuffs, and the wrist in them
+                for s in "LR":
+                    a0, a1 = J(f"lowerarm01.{s}"), J(f"wrist.{s}")
+                    long = np.linalg.norm(a1 - a0)
+                    way = (a1 - a0) / long
+                    deep = lambda q: ((q - a0) @ way > long - 1.1 * scale) & (np.linalg.norm(np.cross(q - a0, way), axis=1) < 1.0 * scale) & (q[:, 0] * a0[0] > 0)
+                    cuff = t[rows][deep(g)[t[rows]].all(1)][:, ::-1]
+                    on = a0 + ((g - a0) @ way)[:, None] * way
+                    pieces.append(Piece(on + (g - on) * .9, cuff, gw, lambda t_, b: np.full((len(t_), 3), .06, "f4"), FIXED, soft=True))
+                    hide[deep(v)] = False
     under_shoe = np.zeros(len(v), bool)
     # Shoes, or slippers: a sole and a strap on bare feet
     if p.get("shoes"):
@@ -698,7 +727,7 @@ PEOPLE = [
 ]
 
 # Whoever rides the bicycle and the scooter. Drawn large, so with twice the triangles, in the clothes' own colours, and with the hands closed
-RIDER = dict(id="rider", sex="male", ages={"young": 1}, race=_CHINESE, height=1.74, skin={"young_asian_male": 1}, hair=("short02", "#2e211a"), curl=.62,
+RIDER = dict(id="rider", sex="male", ages={"young": 1}, race=_CHINESE, height=1.74, skin={"young_asian_male": 1}, hair=("short02", "#2e211a"), curl="grip", lining=True,
              outfit=dict(name="male_casualsuit05", top=dict(part=TOP, style="own"), bottom=dict(part=BOTTOM, style="own")), shoes=("shoes04", None))
 RIDER_SHARE = [dict(head=2600, hair=1200, top=2400, bottom=1700, skin=1300, fixed=900, eyes=160, phone=0)]
 
@@ -874,7 +903,8 @@ def build(p, side, head_room=2.8, share=SHARE):
 
 
 def cast(p, side=512, **how):
-    """One person ready for a file: (sections, joints, picture). Positions are in 1/15000 m, one row per corner."""
+    """One person ready for a file: (sections, joints, picture). Positions are in 1/15000 m, one row per corner. Each number
+    of c_index is counted from the one before."""
     levels, tile, joints = build(p, side, **how)
     s = collections.defaultdict(list)
     for o in levels:
@@ -882,6 +912,8 @@ def cast(p, side=512, **how):
         flat = "uv" not in o
         uv = np.zeros((len(o["p"]), 2)) if flat else o["uv"] * (side - 2) + 1
         rows = np.column_stack([np.rint(o["p"] * 15000), np.rint(uv * 16), np.rint(np.clip(o["tint"], 0, 1) * 255), part, o["bone"][:, :3], np.rint(o["weight"][:, :3] * 255)]).astype(int)
+        if not flat and o is levels[0]:
+            rows[:, 5:8] = 0                    # the picture has the colours
         rows, back = np.unique(rows, axis=0, return_inverse=True)
         tri = back.reshape(-1)[o["tri"]]
         tri = tri[(tri[:, 0] != tri[:, 1]) & (tri[:, 1] != tri[:, 2]) & (tri[:, 0] != tri[:, 2])]
@@ -893,7 +925,7 @@ def cast(p, side=512, **how):
         rows, tri = rows[order], new[tri]
         s["c_n"].append(len(rows)), s["c_tri"].append(len(tri))
         s["c_xyz"].append(rows[:, :3]), s["c_uv"].append(rows[:, 3:5]), s["c_rgb"].append(rows[:, 5:8]), s["c_part"].append(rows[:, 8])
-        s["c_bone"].append(rows[:, 9:12]), s["c_weight"].append(rows[:, 12:15]), s["c_index"].append(tri)
+        s["c_bone"].append(rows[:, 9:12]), s["c_weight"].append(rows[:, 12:15]), s["c_index"].append(np.diff(tri.ravel(), prepend=0) % 65536)
     kinds = dict(c_n="u2", c_tri="u2", c_xyz="i2", c_uv="u2", c_rgb="u1", c_part="u1", c_bone="u1", c_weight="u1", c_index="u2")
     return {k: (t, np.concatenate([np.ravel(v) for v in s[k]])) for k, t in kinds.items()}, joints, tile
 
