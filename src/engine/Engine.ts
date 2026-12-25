@@ -12,6 +12,7 @@ import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, shoreMat
 import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
+import { buildSky } from './sky';
 import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
@@ -78,6 +79,7 @@ export class Engine {
   private snap = true;
   private railLine?: THREE.Mesh;
   private viaducts: THREE.Object3D[] = [];
+  private dome!: THREE.Mesh;
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
   private skyTo: Sky = SKIES.day;
   private dataTo = 0;
@@ -120,6 +122,7 @@ export class Engine {
     this.sun.shadow.radius = 2.5;
     this.scene.add(this.sun, this.sun.target, this.hemi, this.rail, this.borders);
     this.scene.fog = new THREE.Fog('#fff', 1, 2);
+    this.scene.add((this.dome = buildSky(this.sky.top, this.sky.horizon, this.sky.sun)));
     this.borders.visible = false;
 
     this.controls = new MapControls(this.camera, canvas);
@@ -647,8 +650,11 @@ export class Engine {
   }
 
   private shadows() {
-    const dist = this.controls.getDistance(), t = this.controls.target, R = THREE.MathUtils.clamp(dist * 0.62, this.travel.active ? 170 : 420, 26000), cam = this.sun.shadow.camera;
+    const trip = this.travel.active, dist = this.controls.getDistance(), R = trip ? 210 : THREE.MathUtils.clamp(dist * 0.62, 170, 26000), cam = this.sun.shadow.camera;
     const size = this.sun.shadow.mapSize.x, texel = (2 * R) / size, step = Math.max(texel * 24, R * 0.08);
+    const t = this.controls.target.clone();
+    // On the street, spend the map on what lies ahead
+    if (trip) { const a = this.travel.pose.heading; t.x += Math.sin(a) * R * 0.55; t.z -= Math.cos(a) * R * 0.55; }
     // Move in coarse steps so the map is only redrawn when the view has really changed
     const q = (v: number) => Math.round(v / step) * step, r = 2 ** (Math.ceil(Math.log2(R) * 4) / 4);
     const y = Math.round(t.y / (r * 0.1)) * r * 0.1, key = `${q(t.x)},${y},${q(t.z)},${r}`;
@@ -717,7 +723,12 @@ export class Engine {
     // Lines read as an overlay from afar, and tuck behind buildings up close
     // The coloured line is a map sign. At street level only the viaducts are there to see
     if (this.railLine) { (this.railLine.material as THREE.Material).depthTest = dist < 9000; this.railLine.visible = !this.travel.active; }
-    this.look(dt); this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
+    this.look(dt);
+    // Hard tropical light on the street, softer light on the map
+    const street = U.uStreet.value * (1 - this.sky.night);
+    this.sun.intensity = this.sky.sunPower * (1 + 0.35 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.15 * street);
+    this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
+    this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(this.travel.halted ? 0 : dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);
     const now = performance.now();
