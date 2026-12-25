@@ -1,0 +1,58 @@
+import { U } from '../../engine/materials';
+import { Builder } from '../build';
+import { skin } from '../hawkers/skin';
+import type { Open } from '../types';
+import { PAVED, front, pave, type Front } from './front';
+
+/** Awnings, goods, coffee shop tables and raised steps in front of the shops under HDB blocks. */
+const STEP = 5;                    // milliseconds of work before the next frame may come in between
+const SIZE = 1500;                 // metres of a tile
+const CEILING = 3.6;               // height of an HDB ground floor in facades.ts
+
+const open: Open = async (city) => {
+  const [s, material] = await Promise.all([city.load('blocks.bin'), skin()]);
+  const from = new Uint32Array(s.n.length + 1), level = new Map<number, number>();
+  s.n.forEach((n, i) => { from[i + 1] = from[i] + n; });
+  /** Height of the shop floor, as footing() in src/engine/solids.ts works it out. */
+  const floorOf = (i: number) => {
+    let v = level.get(i);
+    if (v === undefined) {
+      let sum = 0, max = -Infinity;
+      for (let k = from[i]; k < from[i + 1]; k++) { const g = city.ground(s.at[i * 2] + s.xy[k * 2] / 10, s.at[i * 2 + 1] + s.xy[k * 2 + 1] / 10) / (U.uLift.value || 1); sum += g; max = Math.max(max, g); }
+      v = Math.max(sum / s.n[i], max + 1.5 - s.top[i] / 10, s.deck[i] ? max - 0.3 : -Infinity);
+      level.set(i, v);
+    }
+    return v;
+  };
+  return {
+    rings: [60, 200],
+    async block(spots, tile, lod) {
+      const b = new Builder(spots[0].x, spots[0].y), solids = [];
+      const breathe = async () => { if (performance.now() - since > STEP) { await new Promise((ok) => setTimeout(ok)); since = performance.now(); } };
+      const paving = spots.some((p) => p.kind & PAVED) ? await city.load(`pave_${Math.floor(spots[0].x / SIZE)}_${Math.floor(spots[0].y / SIZE)}.bin`) : null;
+      let since = performance.now();
+      if (paving) {
+        const mine = new Map(spots.filter((p) => p.kind & PAVED).map((p) => [tile.p_ref[p.i], p]));
+        for (let i = 0, n = 0, c = 0; i < paving.ref.length; i++) {
+          const ref = paving.ref[i], flat: number[] = [], holes: number[] = [];
+          for (let k = 0; k < paving.rings[i]; k++) { if (k) holes.push(flat.length / 2); for (let j = paving.n[n++] * 2; j > 0; j--) flat.push(paving.xy[c++] / 20); }
+          if (!mine.has(ref)) continue;
+          pave(b, flat, holes, s.at[ref * 2], s.at[ref * 2 + 1]);
+          await breathe();
+        }
+      }
+      for (const p of spots) {
+        const i = p.i, ref = tile.p_ref[i], top = s.top[ref] / 10;
+        const f: Front = { x: p.x, y: p.y, heading: p.heading, kind: p.kind, slot: tile.p_slot[i], own: (tile.p_own[i] + 0.5) / 101, wide: tile.p_wide[i] / 20, wall: tile.p_wall[i],
+          floor: floorOf(ref) - city.ground(p.x, p.y) / (U.uLift.value || 1), opening: Math.min(CEILING, Math.max(top - 1, 2.6)) - 1.15 };
+        solids.push(...front(b, f, !lod));
+        await breathe();
+      }
+      if (!b.size) return null;
+      const mesh = b.mesh(material);
+      mesh.userData.solids.push(...solids);
+      return mesh;
+    },
+  };
+};
+export default open;

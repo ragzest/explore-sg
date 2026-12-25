@@ -10,11 +10,14 @@ const PLACE = /* glsl */ `
   vec3 onWall(vec3 p){ float s = sin(aSize.w), c = cos(aSize.w); return vec3(p.z * s - p.x * c, p.y, -p.x * s - p.z * c); }`;
 const VERT = 'transformed = onWall(position * aSize.xyz) + vec3(aAt.x, aAt.y + aAt.w, aAt.z); transformed.y *= uLift;';
 const HIDE = `int cat = int(mod(aCol.w, ${GLASS}.) + .5); if (uShow[cat] < .5) gl_Position = vec4(0., 0., 2., 1.);`;
+/** From the map the camera can be inside a building. Its walls do not show from there, so what hangs on them goes too. */
+const BEHIND = `vec2 off_ = cameraPosition.xz - (modelMatrix * vec4(aAt.x, 0., aAt.z, 1.)).xz;
+  if (cameraPosition.y > (aAt.w + 8.) * uLift && dot(off_, off_) < 14400. && dot(off_, onWall(vec3(0., 0., 1.)).xz) < -.3) gl_Position = vec4(0., 0., 2., 1.);`;
 
 const make = (glass: boolean) => {
   const m = patch(new THREE.MeshLambertMaterial(glass ? { transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide } : {}), `fittings${glass}`, {
     vertPars: `${PLACE} uniform vec3 uCat[14]; uniform float uGlass, uData; varying vec3 vTone;`, vert: VERT,
-    vertEnd: `${HIDE} vTone = mix(mix(uCat[cat], aCol.rgb / 255., mix(.62, 1., uGlass)), vec3(.8, .82, .83), uData);`,
+    vertEnd: `${HIDE} ${BEHIND} vTone = mix(mix(uCat[cat], aCol.rgb / 255., mix(.62, 1., uGlass)), vec3(.8, .82, .83), uData);`,
     fragPars: 'varying vec3 vTone; uniform float uNight;', frag: `diffuseColor.rgb = vTone * mix(vec3(1.), vec3(.50, .56, .74), uNight);`,
   }), inner = m.onBeforeCompile;
   m.onBeforeCompile = (s, r) => { inner.call(m, s, r); s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = onWall(normal);'); };

@@ -41,7 +41,25 @@ export const CITY = /* glsl */ `
     } else if (face == 3) { vec2 t = step(.02, fract(q.xz / 1.2)); col = vec3(.58, .55, .50) * (.85 + .15 * t.x * t.y); }
     else if (face == 4) { vec2 c = fract(q.xz / vec2(1.8, 1.6)) - .5; col = mix(vec3(.72, .70, .66), vec3(3., 2.7, 2.2), smoothstep(.09, .06, length(c))); }
     else col = panel * .8;
-    return col * mix(1., .55, clamp(q.z / 7., 0., 1.));
+    col *= mix(1., .55, clamp(q.z / 7., 0., 1.));
+    // What stands on the floor, from back to front, as flat shapes 12 m apart: a reception desk with someone behind it, gates, armchairs, a plant
+    vec2 a = mix(p, q.xy, min(1., 5. / max(q.z, .01))); float x = mod(a.x + h * 40., 12.) - 6., n = h21(vec2(floor((a.x + h * 40.) / 12.), floor(h * 60.)));
+    if (q.z > 5.) {
+      if (length(vec2(x + .4, (a.y - 1.58) * .85)) < .12) col = mix(vec3(.45, .28, .19), vec3(.66, .47, .36), n);
+      else if (abs(x + .4) < .23 - .12 * smoothstep(1.3, 1.46, a.y) && a.y < 1.46) col = n < .5 ? vec3(.07, .08, .12) : vec3(.72, .74, .78);
+      if (abs(x) < 1.7 && a.y < 1.12) col = a.y > 1.05 ? vec3(.80, .79, .76) : panel * (.55 + .2 * step(.03, fract(x / .85)));
+    }
+    a = mix(p, q.xy, min(1., 3.4 / max(q.z, .01))); x = mod(a.x + h * 40. + 3.4, 12.) - 6.;
+    if (q.z > 3.4 && abs(x) < 2.2 && a.y < 1.02) { float g = abs(fract(x / .88) - .5) * .88; if (g > .33) col = vec3(.60, .62, .63) * (.7 + .4 * step(.9, a.y)); else if (a.y > .3 && a.y < .95) col = mix(col, vec3(.62, .74, .76), .45); }
+    a = mix(p, q.xy, min(1., 1.6 / max(q.z, .01))); x = mod(a.x + h * 40. + 7., 12.) - 6.;
+    if (q.z > 1.6) {
+      float s = abs(abs(x) - .75); vec3 cloth = n < .3 ? vec3(.36, .18, .10) : n < .65 ? vec3(.16, .22, .28) : vec3(.55, .52, .46);
+      if (s < .45 && a.y > .1 && a.y < (s > .33 ? .62 : .42)) col = cloth * (s > .33 ? .8 : 1.);
+      vec2 leaf = vec2(x - 2.3, a.y - 1.35); float r = length(leaf * vec2(1.3, .85)), way = atan(leaf.y, leaf.x);
+      if (r < .34 + .22 * abs(sin(way * 4.5 + n * 6.))) col = mix(vec3(.05, .13, .05), vec3(.16, .32, .11), fract(way * 2.9));
+      if (abs(leaf.x) < .2 + .06 * a.y && a.y < .55) col = vec3(.74, .72, .68);
+    }
+    return col;
   }
 
   struct Bay { int kind; vec4 box; float depth, glassy; vec3 wall; };
