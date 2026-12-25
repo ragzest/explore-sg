@@ -20,6 +20,7 @@ MOST = {
     "traffic-road": 7745,
     "buses-walls": 110,        # pieces of 4 m on the line the bus drives, not stretches of the middle of the road
     "buses-road": 8293,        # the same
+    "stops": 0,
     "people-walls": 0,
     "people-water": 3,
     "people-road": 51,
