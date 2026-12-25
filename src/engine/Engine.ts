@@ -108,6 +108,11 @@ export class Engine {
   private frame = 0;
   private slow = 0.016;
   private calm = 0;
+  private behind = 0;
+  private pixels = true; // fewer pixels still help
+  private tried: { ratio: number; slow: number } | null = null;
+  /** Share of the usual drawing distance on a trip. */
+  private reach = 1;
   private ratio: number;
   private maxTiles: number;
   private disposed = false;
@@ -248,10 +253,12 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, reach: () => (this.travel.active ? this.reach : 1), ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     // The parts reflect the sky, and a reflection that turns up later would compile all of their shaders again
     mirrorSky(this.renderer, this.dome, this.sky.ground, true);
+    const unpack = this.pack();
     await this.ready(this.scene);
+    await unpack();
     if (this.disposed) return;
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
@@ -276,6 +283,21 @@ export class Engine {
       this.renderer.initTexture(v);
     }
     for (const [m, kind] of fresh) this.compiled.set(m, (this.compiled.get(m) ?? new Set()).add(kind));
+  }
+
+  /** Holds the island back, then hands it to the graphics card in small helpings, so the title screen keeps moving meanwhile. */
+  private pack() {
+    if (this.opts.still) return () => {};
+    const list: THREE.Object3D[] = [];
+    this.scene.traverseVisible((o) => { if (o instanceof THREE.Mesh && o !== this.dome) list.push(o); });
+    // By layer, because `visible` belongs to the switches in the panel
+    for (const o of list) o.layers.disable(0);
+    return async () => {
+      for (let i = 0; i < list.length && !this.disposed; i += 20) {
+        for (const o of list.slice(i, i + 20)) o.layers.enable(0);
+        await new Promise((ok) => setTimeout(ok, 16));
+      }
+    };
   }
 
   private solidMesh(g: THREE.BufferGeometry, tile: number) {
@@ -464,13 +486,13 @@ export class Engine {
 
   /** Simplified buildings stand in for tiles that are not loaded. On a trip, what is too far off to see is left out; over open water that is twice as far. */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, limit = trip ? 8000 * far : Infinity;
+    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, limit = trip ? 8000 * far * this.reach : Infinity;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
       if (m) m.visible = !this.tiles.has(i) && Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z) < limit;
     });
     // By layer, because `visible` belongs to the switches in the panel
-    for (const p of this.pieces) p.o.layers.set(trip && Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far ? 31 : 0);
+    for (const p of this.pieces) p.o.layers.set(trip && Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far * this.reach ? 31 : 0);
   }
 
   private stream() {
@@ -748,15 +770,24 @@ export class Engine {
     if (this.born < 0) this.place({ ...HOME, dist: Math.min(62000, this.fit(HOME.dist)) });
   };
 
-  /** Lowers the resolution on slow devices, and raises it again when there is room. */
+  /**
+   * Keeps the picture smooth on a slow device: first with fewer pixels, and if that does not help, by drawing less far.
+   * Resolution comes back when there is room. Distance does not, because changing it rebuilds what stands around.
+   */
   private adapt(dt: number) {
     if (this.born < 0 || document.hidden || dt > 0.3) return;
     this.slow = this.slow * 0.95 + dt * 0.05;
     if (this.frame % 60) return;
-    const max = Math.min(devicePixelRatio, this.lite || this.travel.active ? 1.5 : 2);
-    if (this.slow > 0.021) this.calm = 0; else this.calm++;
-    // Quick to lower and slow to raise, so the picture does not keep changing size
-    const next = this.slow > 0.021 ? Math.max(0.75, this.ratio * 0.85) : this.ratio > max ? max : this.slow < 0.0175 && this.calm > 8 ? Math.min(max, this.ratio * 1.1) : this.ratio;
+    const max = Math.min(devicePixelRatio, this.lite || this.travel.active ? 1.5 : 2), low = Math.min(max, this.lite ? 0.75 : 1), late = this.slow > 0.021;
+    let next = Math.min(max, this.ratio);
+    this.calm = late ? 0 : this.calm + 1;
+    if (this.tried) {
+      // Fewer pixels that bring nothing only blur the picture
+      if (this.slow > this.tried.slow * 0.93) { next = Math.min(max, this.tried.ratio); this.pixels = false; }
+      this.tried = null;
+    } else if (late && this.pixels && this.ratio > low + 0.02) { next = Math.max(low, this.ratio * 0.8); this.tried = { ratio: this.ratio, slow: this.slow }; }
+    else if (late && this.travel.active && this.reach > 0.5 && ++this.behind > 3) { this.reach = Math.max(0.5, this.reach - 0.25); this.behind = 0; this.pixels = true; }
+    else if (this.slow < 0.0175 && this.calm > 8) next = Math.min(max, this.ratio * 1.1);
     if (Math.abs(next - this.ratio) > 0.02) { this.calm = 0; this.ratio = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
 

@@ -8,13 +8,21 @@ import { preview } from 'vite';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2), at = args.indexOf('--seconds'), seconds = at < 0 ? 20 : +args.splice(at, 2)[1];
 const rides = args.length ? args : ['go=car,-150,-5900,2.2', 'go=bicycle,1700,2500,0.6'];
-const LIMITS = { waited: 0, script: 60, shadows: 5, calls: 700, triangles: 6 };
+// One shader may be waited for: the trees paint their pictures for far away once, with a small shader of their own
+const LIMITS = { waited: 1, script: 60, shadows: 5, calls: 700, triangles: 6 };
 
 const server = await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'error' }), port = server.httpServer.address().port;
 const browser = await chromium.launch();
 const ride = async (hash) => {
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } }), errors = [];
   await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { value: 8 }));
+  // This browser cannot compile in the background. Pretend that it can and that every shader takes a while, as on a real driver
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype, { getExtension, linkProgram, getProgramParameter } = gl, DONE = 0x91b1, since = new WeakMap();
+    gl.getExtension = function (name) { return name === 'KHR_parallel_shader_compile' ? { COMPLETION_STATUS_KHR: DONE } : getExtension.call(this, name); };
+    gl.linkProgram = function (p) { since.set(p, performance.now()); linkProgram.call(this, p); };
+    gl.getProgramParameter = function (p, k) { return k === DONE ? performance.now() - since.get(p) > 300 : getProgramParameter.call(this, p, k); };
+  });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(`http://127.0.0.1:${port}/?still#${hash}`);
