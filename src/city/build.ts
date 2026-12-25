@@ -33,7 +33,7 @@ export class Builder {
   post(x: number, y: number, heading: number, w: number, d: number, z1: number) { this.feet = true; this.box(x, y, heading, w, d, 0, z1); this.feet = false; }
   get size() { return this.p.length / 9; }
 
-  /** One triangle. It faces the side that `n` points to, whatever the order of its corners. */
+  /** One triangle. With `own`, every corner stands on its own ground. It faces the side that `n` points to, whatever the order of its corners. */
   tri(a: V3, b: V3, c: V3, n: V3, uv?: [V2, V2, V2], own = false) {
     const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], f = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const flip = (e[1] * f[2] - e[2] * f[1]) * n[0] + (e[2] * f[0] - e[0] * f[2]) * n[1] + (e[0] * f[1] - e[1] * f[0]) * n[2] < 0;
@@ -46,9 +46,9 @@ export class Builder {
     }
   }
   /** Four corners in order: bottom left, bottom right, top right, top left, as seen from the front. */
-  quad(a: V3, b: V3, c: V3, d: V3, n: V3, uv: Uv = PLAIN) {
+  quad(a: V3, b: V3, c: V3, d: V3, n: V3, uv: Uv = PLAIN, own = false) {
     const [l, o, r, t] = uv;
-    this.tri(a, b, c, n, [[l, o], [r, o], [r, t]]); this.tri(a, c, d, n, [[l, o], [r, t], [l, t]]);
+    this.tri(a, b, c, n, [[l, o], [r, o], [r, t]], own); this.tri(a, c, d, n, [[l, o], [r, t], [l, t]], own);
   }
   /** An upright box around a point: `w` along the heading's right hand, `d` along the heading, from z0 to z1. No underside. */
   box(x: number, y: number, heading: number, w: number, d: number, z0: number, z1: number, under = false) {
