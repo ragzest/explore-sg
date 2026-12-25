@@ -9,6 +9,7 @@
 - **Room:** goods, tables and steps are only placed where the strip in front of the shop is clear of roads, car parks, playgrounds, courts, parked cars, water, footpaths, trees, posts and other buildings. Awnings only have to miss buildings, trunks and roads.
 - **On a slope** a block stands level, so some shops are above the pavement. Up to 1 m they get a raised step with stairs at the door. Higher ones get nothing.
 - **Shophouses** get signs that stick out from a pillar, 4 m above the floor, and blinds between the pillars. Both are made up. A sign only hangs on a side that looks onto a street, and stays 35 cm clear of the road, posts and trees. A narrow house has them on its short sides only.
+- **People** sit at the nearest tables, up to 24, drawn by the part [people](people.md). Who sits where is made up.
 - **Paving** runs 3 m around the shops, and 5 m where two rows of tables stand.
 
 ## How it runs

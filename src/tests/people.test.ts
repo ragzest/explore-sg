@@ -97,6 +97,20 @@ describe('people', () => {
       expect(on).toBeGreaterThan(1000); expect(held / on).toBeLessThan(0.03); expect(inside / on).toBeLessThan(0.01);
     }
   });
+  it('go down into a station and come out of it', () => {
+    const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), down = { ...straight(2, 3, 60, 70, K.PATH, 60), up: new Float32Array([0, 0, -3]), well: 3, steps: 5 };
+    paths.add('0_0', [straight(1, 2, 0, 60, K.PATH, 10), down]);
+    const seen = new Set<object>(), low = new Map<object, number>();
+    let out = 0, gone = 0, on = 0, wrong = 0;
+    for (let t = 0; t < 120; t += 0.05) {
+      crowd.update(0.05, t, 30, 0, 170, 12, 1);
+      for (const w of crowd.all) { if (!seen.has(w) && w.up < -2 && w.way < 0) out++; seen.add(w); if (w.up < -2.5 && w.way > 0) low.set(w, t); if (w.up < -1) { on++; if (w.y * w.way < 0.3) wrong++; } }
+    }
+    for (const w of low.keys()) if (!crowd.all.includes(w as never)) gone++;
+    expect(out).toBeGreaterThan(2); expect(gone).toBeGreaterThan(2);
+    // Down on one escalator and up on the other
+    expect(wrong / on).toBeLessThan(0.02);
+  });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);
     paths.add('0_0', [straight(1, 2, 0, 40, K.PATH), over, straight(3, 4, 56, 96, K.PATH)]);
