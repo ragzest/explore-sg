@@ -14,6 +14,8 @@ export const M = {
   flood: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#fff0d2', emissiveIntensity: 0 }),
   path: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffd070', emissiveIntensity: 0 }), veil: mat('#a9d3dc', { transparent: true, opacity: 0.42, depthWrite: false, emissive: '#ffcf87', emissiveIntensity: 0 }),
   vault: mat('#9cc6d1', { transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, emissive: '#ffcf87', emissiveIntensity: 0 }),
+  /** Coated glass seen from outside: it mirrors the sky more than it shows what is behind it. */
+  silver: new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.86, shininess: 40, specular: '#8fa3ad', emissive: '#ffcf87', emissiveIntensity: 0 }),
   shade: mat('#c3b596', { side: THREE.DoubleSide }), dusk: mat('#6f8e97', { emissive: '#ffc06a', emissiveIntensity: 0 }), pillow: mat('#cfe3ea', { side: THREE.DoubleSide, emissive: '#e8f2ff', emissiveIntensity: 0 }),
   petal: mat('#fbf9f4', { side: THREE.DoubleSide, emissive: '#fff0d2', emissiveIntensity: 0 }), skylight: mat('#7fa6b4', { side: THREE.DoubleSide, emissive: '#ffd9a0', emissiveIntensity: 0 }),
   twig: new THREE.LineBasicMaterial({ color: '#8d5a80' }), cable: new THREE.LineBasicMaterial({ color: '#eef3f4', transparent: true, opacity: 0.6 }),
@@ -79,6 +81,24 @@ export function strut(a: THREE.Vector3, b: THREE.Vector3, r: number, sides = 6) 
 }
 export const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
+
+/** Triangles of coated glass, each a slightly different silver-blue. `facets` holds nine numbers a triangle. */
+export function panes(facets: number[]) {
+  const g = new THREE.BufferGeometry(), rgb: number[] = [], c = new THREE.Color();
+  for (let i = 0; i < facets.length / 9; i++) { c.set(['#a9bfca', '#9ab4c1', '#b7cad3', '#8eaab8', '#a2bac6'][(i * 7 + (i >> 3) * 3) % 5]); for (let k = 0; k < 3; k++) rgb.push(c.r, c.g, c.b); }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(facets, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3)); g.computeVertexNormals();
+  const o = mesh(g, M.silver); o.castShadow = false; o.renderOrder = 2;
+  return o;
+}
+/** A rounded, uneven clump of leaves, 80 triangles. */
+export function bush(size: number, seed: number) {
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, n = g.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = size * (1 + 0.2 * Math.sin(x * 5.1 + seed) + 0.16 * Math.sin(y * 6.3 + z * 4.7 + seed * 2.3));
+    p.setXYZ(i, x * k, y * k * 0.85, z * k); n.setXYZ(i, x, y, z);
+  }
+  return g;
+}
 
 /** Collects painted shapes into a single mesh, so a detailed model still costs one draw call. */
 export class Pile {

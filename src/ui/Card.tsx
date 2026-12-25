@@ -1,4 +1,4 @@
-import { CATEGORIES, HEIGHT_SOURCES, LINE_COLOURS, LINE_NAMES, lineOfCode, type Area, type Index, type Landmark, type Station } from '../data/schema';
+import { CATEGORIES, FLATS, HEIGHT_SOURCES, LINE_COLOURS, LINE_NAMES, lineOfCode, type Area, type Index, type Landmark, type Station } from '../data/schema';
 import { toLatLon } from '../data/svy21';
 import type { Picked } from '../engine/Engine';
 import { Icon } from './icons';
@@ -26,6 +26,7 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
     rows.push([est ? 'Storeys (estimate)' : 'Storeys', est ? `about ${b.levels}` : b.levels], [b.src === 1 ? 'Height' : 'Height (estimate)', `${b.src === 1 ? '' : 'about '}${Math.round(b.height)} m`]);
     rows.push(['Above sea level', `about ${Math.round(b.ground)} m`]);
     if (m.u) rows.push(['Homes', num(m.u)]);
+    if (m.t) rows.push(['Flat types', m.t.flatMap((n, i) => (n ? [`${num(n)} ${FLATS[i]}`] : [])).join(', ')]);
     body = <Facts rows={rows} />;
     foot = (
       <>

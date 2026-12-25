@@ -14,7 +14,7 @@ import { Terrain } from '../engine/terrain';
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
 const json = <T>(f: string) => JSON.parse(read(f).toString()) as T;
 const bin = (f: string) => { const b = gunzipSync(read(f)); return parseContainer(new Uint8Array(b).buffer as ArrayBuffer); };
-const index = json<Index>('index.json');
+const index = { ...json<Index>('index.json'), stations: json<Index['stations']>('stations.json') };
 const search = new SearchIndex(index, json<SearchEntry[]>('search.json'));
 
 describe('coordinates', () => {
@@ -143,6 +143,12 @@ describe('published assets', () => {
     expect(index.buildings).toBeGreaterThan(200_000);
     expect(index.areas.length).toBe(55);
     expect(index.stations.filter((s) => s.open).length).toBeGreaterThan(150);
+  });
+  it('knows which stations take passengers', () => {
+    const open = (n: string) => index.stations.find((s) => s.name === n)?.open;
+    for (const n of ['Hougang', 'Bright Hill', 'Bedok South', 'Sungei Bedok', 'Xilin', 'Imbiah', 'Beach']) expect(open(n), n).toBe(true);
+    for (const n of ['Toh Guan', 'Marina South', 'Mount Pleasant', 'Bukit Brown']) expect(open(n), n).toBe(false);
+    expect(index.stations.find((s) => s.name === 'Choa Chu Kang')?.codes).toEqual(['NS4', 'BP1']);
   });
   it('has sane heights and a record for every building', () => {
     for (let i = 0; i < tile.b_top.length; i++) {

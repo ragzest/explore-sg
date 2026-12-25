@@ -13,6 +13,12 @@ def test_hdb_generation_follows_flat_model_then_year():
     assert S.hdb_style(H.HDB_HOME, 2, 1972, "Terrace") == S.HOUSE_ROW
 
 
+def test_flat_types_come_from_the_property_record():
+    mix = S.flat_mix({"3room_sold": "138", "4room_sold": "1", "2room_sold": "1", "5room_sold": "2", "1room_rental": ""})
+    assert mix == [1, 138, 1, 2, 0] and S.main_flat(mix) == 2 and S.main_flat([0] * 5) == 0
+    assert S.homes_per_floor(142, 16) == 9 and S.homes_per_floor(0, 5) == 0
+
+
 def test_conserved_terraces_are_shophouses_and_mansions_are_not():
     args = dict(category=H.OFFICE, cls=None, levels=3, zone="COMMERCIAL", monument=False, material=None)
     assert S.other_style(**args, area=130, conserved=True, attached=True) == S.SHOPHOUSE

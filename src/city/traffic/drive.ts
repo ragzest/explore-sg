@@ -20,12 +20,16 @@ export interface Thing { x: number; y: number; heading: number; speed: number; l
 interface Leg { e: Edge; way: number; lane: number; from: number }
 export interface Vehicle extends Thing {
   kind: number; tone: number; pitch: number; z: number; braking: boolean; age: number;
+  /** Metres driven, for turning the wheels. */
+  run: number;
   /** The road ahead as x, y, height above the sea, distance and speed limit at each point. */
   path: number[]; s: number; at: number;
   stops: { at: number; group: number; phase: number }[];
   next: Leg | null; rx: number; ry: number; still: number; gap: number; lead: number; pace: number;
 }
 const W = 5;
+/** How far ahead vehicles look for lanes that join theirs: so many points, so many metres apart. */
+const AHEAD = 8, STEP = 2.5;
 
 export interface Land { ground(x: number, y: number): number; deck(x: number, y: number, dx: number, dy: number, level: number): number }
 
@@ -83,9 +87,10 @@ export class Traffic {
     const long = e.d[e.d.length - 1], from = this.random() * long * 0.75, kind = this.kind(e.cls), o = (way > 0 ? set.ahead : set.back)[lane];
     const at = point(e, way, from), px = at.x - at.dy * way * o, py = at.y + at.dx * way * o;
     if (Math.hypot(px - x, py - y) < away || this.all.some((v) => Math.hypot(v.x - px, v.y - py) < 9 + (v.length + this.kinds[kind].length) / 2)) return;
-    const v: Vehicle = { kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, path: [], s: 0, at: 0, stops: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, pace: 0.82 + this.random() * 0.24 };
+    const v: Vehicle = { kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, pace: 0.82 + this.random() * 0.24 };
     this.extend(v);
     if (v.path.length < W * 2) return;
+    if (v.stops.length && v.stops[0].at - v.s < 32) return; // too late to brake for a red light
     v.rx = v.path[0] - Math.sin(v.heading) * v.length * 0.6; v.ry = v.path[1] - Math.cos(v.heading) * v.length * 0.6;
     this.all.push(v);
   }
@@ -193,7 +198,7 @@ export class Traffic {
     v.speed = Math.max(0, v.speed + go * dt);
     v.still = v.speed < 0.2 ? v.still + dt : 0;
     v.gap -= Math.max(0, close) * dt;
-    v.s += v.speed * dt;
+    v.s += v.speed * dt; v.run += v.speed * dt;
     while ((v.at + 2) * W < P.length && P[(v.at + 1) * W + 3] < v.s) v.at++;
     const i = v.at * W, l = P[i + 8] - P[i + 3] || 1, t = (v.s - P[i + 3]) / l;
     if (t > 1.0001 && (v.at + 2) * W >= P.length) return false;
@@ -219,6 +224,39 @@ export class Traffic {
     };
     for (const o of this.all) if (o !== v) see(o);
     others.forEach(see);
+    this.merge(v);
+  }
+  /** Where two lanes join, whoever is nearer to the spot goes first and the other falls in behind. */
+  private merge(v: Vehicle) {
+    let mine: number[] | null = null;
+    for (const o of this.all) {
+      if (o === v || Math.hypot(o.x - v.x, o.y - v.y) > 26) continue;
+      mine ??= this.ahead(v);
+      const its = this.ahead(o);
+      for (let i = 0; i < AHEAD; i++) {
+        let j = 0;
+        while (j < AHEAD && Math.hypot(mine[i * 4] - its[j * 4], mine[i * 4 + 1] - its[j * 4 + 1]) > 1.6) j++;
+        if (j === AHEAD) continue;
+        const same = mine[i * 4 + 2] * its[j * 4 + 2] + mine[i * 4 + 3] * its[j * 4 + 3];
+        // One that waits farther back, at a red light, does not count
+        if (same > 0.7 && (j < i || (j === i && o.tone > v.tone)) && (j === 0 || o.speed > 0.5)) {
+          const gap = Math.max(0.1, (i - j) * STEP - (v.length + o.length) / 2);
+          if (gap < v.gap) { v.gap = gap; v.lead = o.speed * same; }
+        }
+        break;
+      }
+    }
+  }
+  /** Points and directions every few metres along the way of a vehicle. */
+  private ahead(v: Vehicle) {
+    const P = v.path, out: number[] = [];
+    for (let k = 0, i = v.at; k < AHEAD; k++) {
+      const s = v.s + k * STEP;
+      while ((i + 2) * W < P.length && P[(i + 1) * W + 3] < s) i++;
+      const a = i * W, l = P[a + 8] - P[a + 3] || 1, t = Math.min(1, (s - P[a + 3]) / l), dx = (P[a + 5] - P[a]) / l, dy = (P[a + 6] - P[a + 1]) / l;
+      out.push(P[a] + dx * l * t, P[a + 1] + dy * l * t, dx, dy);
+    }
+    return out;
   }
 }
 

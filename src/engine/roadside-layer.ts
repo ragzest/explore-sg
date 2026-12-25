@@ -78,11 +78,12 @@ const flat = (deck: boolean) => {
     fragPars: 'uniform sampler2D uWear; varying float vGone;', frag: `diffuseColor = vec4(vec3(.8, .8, .77), texture2D(map, vMapUv).a * (1. - smoothstep(250., 400., vGone)) * .9);`,
   });
 };
-const pool = (deck: boolean) => patch(new THREE.MeshBasicMaterial({ depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide, toneMapped: false }), `roadside-pool-${deck}`, {
+/** Lamplight brightens what is already there, so the texture of the road stays visible. */
+const pool = (deck: boolean) => patch(new THREE.MeshBasicMaterial({ depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide, toneMapped: false }), `roadside-pool-${deck}`, {
   vertPars: 'varying vec2 vP; varying float vGone; uniform float uNight;', vert: `${STAND} vP = uv * 2. - 1.; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`,
   vertEnd: `if (uNight < .02) gl_Position = vec4(0., 0., 2., 1.); else ${deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER} ${beyond(1500)}`,
   fragPars: 'varying vec2 vP; varying float vGone; uniform float uNight;',
-  frag: `float r = length(vP); if (r > 1.) discard; float f = 1. - r * r; diffuseColor.rgb = vec3(.22, .145, .07) * f * f * uNight * (1. - smoothstep(1000., 1500., vGone));`,
+  frag: `float r = length(vP); if (r > 1.) discard; float f = 1. - r * r; diffuseColor.rgb = vec3(.17, .125, .075) * f * f * uNight * (1. - smoothstep(1000., 1500., vGone));`,
 });
 
 const mats = () => ({ steel: steel(), lights: lights(), icons: signs(iconAtlas(), 'roadside-icons', false), plates: signs(new THREE.Texture(), 'roadside-plates', true), words: flat(false), deckWords: flat(true), pool: pool(false), deckPool: pool(true) });

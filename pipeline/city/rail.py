@@ -23,7 +23,7 @@ from roads import pieces, project, ranges
 URA = "d_e8bf3cff62f97300817d1fdcce382584"      # Master Plan rail lines, with URA's note of what is above ground
 STEP = 10
 RAIL_UP = {"subway": 9.5, "monorail": 8.5}     # rail above the ground on a plain viaduct, metres
-STATION_UP = {"subway": 11.5, "monorail": 9.0}
+STATION_UP = {"subway": 11.5, "monorail": 10.5}
 GRADE = {"subway": .032, "monorail": .055}
 CLEAR_ROAD = 7.2                               # from a road surface to the rail above it, slab included
 CLEAR_TRAIN = 6.4                              # from the rail to the surface of a road or track above it
@@ -296,14 +296,11 @@ def piers(runs, net):
 
 
 def codes():
-    """Station codes to scene positions, from OpenStreetMap by way of index.json."""
-    out = {}
-    for s in json.loads((OUT / "index.json").read_text())["stations"]:
-        for c in s["codes"]:
-            out[c] = (s["name"], np.array([s["x"], s["y"]], float))
-    # Sentosa Express stations beyond VivoCity, where OpenStreetMap has them
-    out |= {"S2": ("Resorts World", np.array([-1375., -11543.])), "S3": ("Imbiah", np.array([-1543., -11723.])), "S4": ("Beach", np.array([-1731., -12013.]))}
-    out.setdefault("NS4", out["BP1"])      # OpenStreetMap lists Choa Chu Kang under its LRT code only
+    """Station codes to scene positions, from the list that lines.py writes."""
+    out = {c: (s["name"], np.array([s["x"], s["y"]], float)) for s in json.loads((OUT / "stations.json").read_text()) for c in s["codes"]}
+    # The LRT halves of these stations stand apart from the MRT halves
+    for c, p in (("BP1", (-9881., 2744.)), ("BP6", (-7815., 1989.))):
+        out[c] = out[c][0], np.array(p)
     return out
 
 

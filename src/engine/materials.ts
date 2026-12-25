@@ -66,11 +66,27 @@ float band(float x, float a, float b, float w){ return smoothstep(a-w, a+w, x) *
 /** Road, paving and lawn at true scale. `p` is scene metres, `away` metres from the camera. Needs HASH. */
 export const SURFACE = /* glsl */ `
 uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
+// Even light from the lamps along a street, which the pools under each post stand out from
+#define LAMPLIGHT (vec3(1., .82, .58) * .42)
+// A round iron cover here and there, 65 cm across. Returns how far to blend, and its brightness
+vec2 cover(vec2 p, float away, float cell, float often){
+  if (away > 70.) return vec2(0.);
+  vec2 id = floor(p / cell), q = (fract(p / cell) - .5) * cell - (vec2(h21(id + 3.7), h21(id + 8.1)) - .5) * cell * .7;
+  float r = length(q);
+  if (r > .4 || h21(id + 1.3) > often) return vec2(0.);
+  float a = 1.3 * h21(id), w = fwidth(r) + .004; vec2 g = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+  float grip = smoothstep(.3, .7, abs(fract(g.x * 14.) - .5) * 2.) * smoothstep(.3, .7, abs(fract(g.y * 14.) - .5) * 2.);
+  float ring = smoothstep(.31 - w, .31, r) * (1. - smoothstep(.325, .325 + w, r));
+  float tone = mix(.075 + .06 * grip * (1. - smoothstep(12., 35., away)), .02, ring);
+  if (r > .325) tone = .17;
+  return vec2((1. - smoothstep(.375 - w, .375, r)) * (1. - smoothstep(45., 70., away)), tone);
+}
 vec3 asphalt(vec2 p, float away){
   float n = texture2D(uGrain, p / 3.).r, w = texture2D(uWear, p / 24.).r - .5, w2 = texture2D(uWear, vec2(p.y, -p.x) / 71.).r - .5;
   float big = vnoise(p * .021) - .5;
   n = mix(n, .5, smoothstep(30., 140., away) * .7);
-  return vec3(.196, .197, .199) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big);
+  vec2 lid = cover(p, away, 23., .4);
+  return mix(vec3(.196, .197, .199) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big), vec3(lid.y), lid.x);
 }
 vec3 paving(vec2 p, float away, bool plain){
   float n = plain ? .5 + (texture2D(uGrain, p / 4.).r - .5) * .6 : texture2D(uPaving, p / 4.8).r, w = texture2D(uWear, p / 31.).r - .5;
@@ -206,7 +222,7 @@ export function roadMaterial(kind: 'case' | 'fill' | 'deck') {
       }
       gGlow += vec3(1., .62, .28) * uNight * ${deck ? '(1. - .85 * uStreet) *' : ''} (vCls < 1.5 ? .34 : vCls < 3.5 ? .20 : vCls < 5.5 ? .09 : .02);
       diffuseColor.rgb = col;`,
-    fragEnd: `outgoingLight += gGlow;`,
+    fragEnd: `outgoingLight += gGlow; ${deck ? 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;' : ''}`,
   });
   return deck ? m : withRibbon(m, kind === 'case' ? 1.1 : 0, kind === 'case' ? 1.35 : 1.0);
 }
