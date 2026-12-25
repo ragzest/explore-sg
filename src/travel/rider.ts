@@ -76,10 +76,10 @@ async function loadBody(): Promise<Body> {
   const { geometry, map, joints } = await loadRider(`${import.meta.env.BASE_URL}${__CITY__}/people/rider.bin`);
   // A brighter olive for the jacket, so that it stands out from the road
   const part = geometry.attributes.part, tint = new Float32Array(part.count * 3).fill(1);
-  for (let i = 0; i < part.count; i++) if (part.getX(i) === PART.TOP) tint.set([1.5, 1.42, 1.02], i * 3);
+  for (let i = 0; i < part.count; i++) if (part.getX(i) === PART.TOP) tint.set([2.1, 1.95, 1.35], i * 3);
   geometry.setAttribute('color', new THREE.BufferAttribute(tint, 3));
   const index = geometry.index!.array, bone = geometry.attributes.skinIndex, weight = geometry.attributes.skinWeight, limb = BONES.map((b) => /Arm|hand|Leg|foot|toe/.test(b)), keep: number[] = [];
-  const held = (i: number) => { let w = 0; for (let k = 0; k < 4; k++) if (limb[bone.getComponent(i, k)]) w += weight.getComponent(i, k); return w > 0.3; };
+  const held = (i: number) => { let w = 0; for (let k = 0; k < 4; k++) if (limb[bone.getComponent(i, k)]) w += weight.getComponent(i, k); return w > 0.8; };
   for (let i = 0; i < index.length; i += 3) if (held(index[i]) && held(index[i + 1]) && held(index[i + 2])) keep.push(index[i], index[i + 1], index[i + 2]);
   const limbs = new THREE.BufferGeometry();
   Object.assign(limbs.attributes, geometry.attributes); limbs.setIndex(keep);
