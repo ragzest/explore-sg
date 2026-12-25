@@ -97,6 +97,8 @@ const visit = async (update) => {
   page.on('pageerror', (e) => errors.push(String(e)));
   // Only whether the ride starts counts here, and drawing without a graphics card takes minutes on a slow machine
   await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => {}; });
+  // The worst moment to click is when the page is already on its way out
+  if (update === 'during') await page.addInitScript(() => { if (!sessionStorage.getItem('left')) addEventListener('beforeunload', () => { sessionStorage.setItem('left', '1'); document.querySelector('.landing .start').click(); }); });
   let gone = update === 'during', loads = 0;
   await page.route(url, async (r) => {
     const live = await r.fetch(), first = update && r.request().isNavigationRequest() && !loads++;
@@ -107,8 +109,7 @@ const visit = async (update) => {
   await page.route(update === 'during' ? /\/assets\/(?!index-)/ : /\/(data|city)-|\/assets\/(?!index-)/, (r) => (gone ? r.fulfill({ status: 404, body: 'gone' }) : r.continue()));
   await page.goto(url);
   if (update === 'before') { await page.waitForSelector('main.ready', { timeout: 120000, state: 'attached' }); gone = true; }
-  // During an update the page may load again before the click, or just after it
-  await page.waitForSelector('.landing .start'); await page.click('.landing .start');
+  if (update !== 'during') await page.click('.landing .start');
   const from = Date.now();
   // Riding, with the title screen out of the way
   const riding = await page.waitForFunction(() => location.hash.startsWith('#go=bicycle') && document.querySelector('main.trip') && !document.querySelector('.landing'), null, { timeout: 120000 }).then(() => true, () => false);
