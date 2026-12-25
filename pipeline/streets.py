@@ -17,7 +17,7 @@ from shapely.strtree import STRtree
 
 from config import OUT, TILE_M
 from container import pack
-from decks import kerbs, on_ground, raised, stations, widths
+from decks import kerbs, on_ground, raised, stations, steady, widths
 from roads import geojson, pieces
 
 SCALE = 40        # units per metre, so a tile fits 16 bits
@@ -27,6 +27,7 @@ MARGIN = 45
 STYLES = {"F": 1, "J": 2, "M": 3, "B": 4, "C": 5, "B1": 6, "A": 7, "A2": 8, "A5": 9, "E": 10, "A4": 11, "D": 12, "D1": 12, "H": 13,
           "K": 14, "I": 15, "G": 16, "N": 17, "L": 18, "A1": 19, "A3": 20, "S": 21, "O": 22, "P": 23, "T": 1, "R": 2, "B2": 24,
           "C1": 25, "Q": 26, "Q1": 26, "Q2": 26, "A8": 27, "U": 1, "X": 1, "Z": 1, "V": 28, "Y": 17, "A6": 19, "A7": 20}
+LANES = ("B", "C", "M", "B2", "C1", "F", "I", "A")     # drawn along a carriageway
 ARROWS = {c: i for i, c in enumerate("ABCDEFGHIJKL")}
 # class -> (grass verge, pavement) in metres beside a road, where no footpath was mapped
 BESIDE = {2: (1.5, 1.8), 3: (1.5, 1.8), 4: (1.2, 1.6), 5: (0, 1.5)}
@@ -68,7 +69,7 @@ class Layers:
         self.deck_way = []
         for p, xy, lift in raised():
             l, r = widths(xy, every, p["width"], p["width"] * 0.75 + 3) if p["cls"] <= 5 else [np.full(len(xy), p["width"] / 2)] * 2
-            quads = strips(xy, np.clip(l, 1.5, 25), np.clip(r, 1.5, 25))
+            quads = strips(xy, steady(xy, np.clip(l, 1.5, 25)), steady(xy, np.clip(r, 1.5, 25)))
             deck.append(quads)
             way = np.diff(xy, axis=0)
             self.deck_way.append(way / np.maximum(np.hypot(*way.T), 1e-6)[:, None])
@@ -82,6 +83,7 @@ class Layers:
         g, row = shapely.get_parts(g, return_index=True)
         code = np.array([r["TYP_CD"] for r in rows])[row]
         self.lane, self.lane_style = STRtree(g), np.array([STYLES.get(c, 0) for c in code])
+        self.lane_road = np.isin(code, list(LANES))
         self.zigzag = STRtree(g[code == "K"])
         rows, g = geojson("lta_arrow")
         self.arrow = STRtree(g)
@@ -91,6 +93,31 @@ class Layers:
         self.signal = STRtree(g)
         rows, g = geojson("lta_cycling")
         self.cycle = STRtree(g)
+        # HDB's own car parks, whose driveways have no kerbs or verges
+        _, g = geojson("hdb_carparks")
+        area = shapely.get_parts(shapely.polygonize([shapely.unary_union(shapely.set_precision(shapely.get_parts(g), 0.01))]))
+        self.park = STRtree(area[shapely.area(area) > 60])
+
+
+def unmapped(L, box, road):
+    """Road under lane markings that no centreline reaches: a carriageway that OpenStreetMap does not have yet."""
+    i = L.lane.query(box, predicate="intersects")
+    g = L.lane.geometries[i[L.lane_road[i]]]
+    g = g[shapely.length(g) > 6]
+    if not len(g):
+        return road
+    known = shapely.union_all([shapely.buffer(road, 1.5, quad_segs=2), *shapely.buffer(near(L.deck, box), 3, quad_segs=1), *shapely.buffer(near(L.tunnel, box), 16, quad_segs=2)])
+    lost = shapely.difference(g, known)
+    lost = lost[shapely.length(lost) > 0.6 * shapely.length(g)]
+    if not len(lost):
+        return road
+    # Neighbouring lanes grow together, and the outer ones reach half a lane further
+    bed = shapely.buffer(shapely.buffer(shapely.union_all(lost), 4, quad_segs=3), -1.8, quad_segs=3)
+    bed = np.array([shapely.Polygon(q.exterior, [r for r in q.interiors if shapely.Polygon(r).area > 60]) for q in solid(bed) if q.area > 250], object)
+    if not len(bed):
+        return road
+    bed = shapely.intersection(shapely.union_all(bed), box)
+    return shapely.buffer(shapely.buffer(shapely.union(road, bed), 1, quad_segs=2), -1, quad_segs=2)
 
 
 def near(tree, box):
@@ -179,7 +206,7 @@ def pavement(L, box, road):
         # A mapped path nearby is the pavement, except in town where the whole roadside is paved
         guess = shapely.union_all([shapely.difference(guess, shapely.union(shapely.buffer(mapped, 6, quad_segs=1), TOWN)),
                                    shapely.intersection(shapely.difference(guess, mapped), TOWN)])
-    tidy = lambda g: shapely.simplify(shapely.buffer(shapely.buffer(shapely.difference(g, road), -0.25, quad_segs=1), 0.25, quad_segs=1), 0.08)
+    tidy = lambda g: shapely.make_valid(shapely.simplify(shapely.buffer(shapely.buffer(shapely.difference(g, road), -0.25, quad_segs=1), 0.25, quad_segs=1), 0.08))
     mapped, guess = tidy(mapped), tidy(guess)
     # Traffic islands: small ones are concrete, the rest is planted. So is the strip between kerb and footpath
     holes = [shapely.Polygon(r) for q in solid(road) for r in q.interiors]
@@ -247,15 +274,19 @@ def cut(tile):
             part = shapely.box(x0 + i, y0 + j, x0 + i + 500, y0 + j + 500)
             wide = shapely.buffer(part, MARGIN, join_style="mitre")
             a, w = asphalt(L, wide)
+            a = unmapped(L, wide, a)
             road.append(shapely.intersection(a, part))
-            for some, g in zip(beside, pavement(L, wide, a)):
-                some.append(shapely.intersection(g, part))
+            lots = near(L.park, wide)
+            lots = shapely.buffer(shapely.union_all(lots), -0.4, quad_segs=1) if len(lots) else None
+            for k, (some, g) in enumerate(zip(beside, pavement(L, wide, a))):
+                some.append(shapely.intersection(shapely.difference(g, lots) if lots is not None and k else g, part))
             # Kerbs follow the edge of the road, but not where the road runs on under a bridge ramp or out of the square
             if not a.is_empty:
                 rim = shapely.intersection(shapely.boundary(shapely.orient_polygons(a)), part)
                 block = [shapely.buffer(near(L.deck, wide), 0.7, quad_segs=1), shapely.buffer(near(L.tunnel, wide), 9, quad_segs=2)]
                 block = shapely.union_all(np.concatenate(block)) if sum(map(len, block)) else None
-                walls.append(shapely.difference(rim, block) if block is not None else rim)
+                rim = shapely.difference(rim, block) if block is not None else rim
+                walls.append(shapely.difference(rim, lots) if lots is not None else rim)
     if not walls:
         return tile, 0
     for name, sets in (("a", [road]), ("p", beside)):

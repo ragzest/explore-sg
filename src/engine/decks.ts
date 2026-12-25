@@ -102,9 +102,11 @@ export class Decks {
         const hl = fit & 1 ? up : 0, hr = fit & 2 ? up : 0;
         // Round the section from the inside of the left parapet, under the deck, to the inside of the right one
         const slab = Math.min(1.9, Math.max(0.3, this.lift[k] * 0.4)), lip = Math.min(0.9, slab);
+        // Without a parapet the side is flush, so nothing sticks out into the road beside it
+        const wl = hl ? 0.35 : 0.02, wr = hr ? 0.35 : 0.02;
         const rim = open
-          ? [at(l, zl), at(l, zl + hl), at(l + 0.35, zl + hl), at(l + 0.35, zl - lip), at(l * 0.55, z - slab), at(-r * 0.55, z - slab), at(-r - 0.35, zr - lip), at(-r - 0.35, zr + hr), at(-r, zr + hr), at(-r, zr)]
-          : [at(l, zl), at(l, zl + hl), at(l + 0.35, zl + hl), at(l + 0.35, gl - 1), at(l + 0.35, gl - 1), at(-r - 0.35, gr - 1), at(-r - 0.35, gr - 1), at(-r - 0.35, zr + hr), at(-r, zr + hr), at(-r, zr)];
+          ? [at(l, zl), at(l, zl + hl), at(l + wl, zl + hl), at(l + wl, zl - lip), at(l * 0.55, z - slab), at(-r * 0.55, z - slab), at(-r - wr, zr - lip), at(-r - wr, zr + hr), at(-r, zr + hr), at(-r, zr)]
+          : [at(l, zl), at(l, zl + hl), at(l + wl, zl + hl), at(l + wl, gl - 1), at(l + wl, gl - 1), at(-r - wr, gr - 1), at(-r - wr, gr - 1), at(-r - wr, zr + hr), at(-r, zr + hr), at(-r, zr)];
         if (last) u += Math.hypot(x - last.x, y - last.y);
         TP.push(x + nx * l, zl + 0.02, -(y + ny * l), x - nx * r, zr + 0.02, -(y - ny * r));
         TR.push(cls, r, u, l, cls, r, u, -r); tv += 2;

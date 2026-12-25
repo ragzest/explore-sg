@@ -57,9 +57,9 @@ export default function App() {
   useEffect(() => {
     let dead = false;
     (async () => {
-      const res = await fetch(`${DATA}index.json`);
-      if (!res.ok) throw new Error(`index.json: HTTP ${res.status}`);
-      const ix: Index = await res.json();
+      const json = async (f: string) => { const res = await fetch(DATA + f); if (!res.ok) throw new Error(`${f}: HTTP ${res.status}`); return res.json(); };
+      // The list of stations is newer than the one inside index.json, which changes only with the tiles
+      const [index, stations] = await Promise.all([json('index.json'), json('stations.json')]), ix: Index = { ...index, stations };
       if (dead || !canvas.current || !labels.current) return;
       const still = new URLSearchParams(location.search).has('still');
       const e = new Engine(canvas.current, labels.current, ix, {

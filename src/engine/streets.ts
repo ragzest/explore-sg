@@ -37,7 +37,7 @@ const ARROWS = [
 /** Street surfaces of one tile. Everything is relative to the tile centre (ox, oy); heights are metres above the sea. */
 export function buildStreets(s: Sections, land: Terrain, decks: Decks, ox: number, oy: number) {
   const lay: Lay = (x, y) => land.at(x + ox, y + oy);
-  return { ground: surfaces(s, land, ox, oy), kerbs: kerbs(s, lay), ...markings(s, lay, land, decks, ox, oy) };
+  return { ground: surfaces(s, land, ox, oy), kerbs: kerbs(s, lay), detail: channels(s, lay), ...markings(s, lay, land, decks, ox, oy) };
 }
 
 function surfaces(s: Sections, land: Terrain, ox: number, oy: number): Mesh {
@@ -62,7 +62,7 @@ function surfaces(s: Sections, land: Terrain, ox: number, oy: number): Mesh {
         parts.push([flat[p] + ox, flat[p + 1] + oy, flat[a] + ox, flat[a + 1] + oy, flat[b] + ox, flat[b + 1] + oy]);
       }
       land.drape(parts, (g) => {
-        for (let j = 0; j < g.length; j += 3) { P.push(g[j] - ox, g[j + 2], oy - g[j + 1]); K.push(kind); if (j > 3) out.push(v, v + j / 3 - 1, v + j / 3); }
+        for (let j = 0; j < g.length; j += 3) { P.push(g[j] - ox, g[j + 2], oy - g[j + 1]); K.push(kind); if (j > 3 && (g[j - 3] - g[0]) * (g[j + 1] - g[1]) - (g[j] - g[0]) * (g[j - 2] - g[1]) > 3e-3) out.push(v, v + j / 3 - 1, v + j / 3); } // slivers thinner than rounding are left out
         v += g.length / 3;
       });
     }
@@ -109,6 +109,36 @@ function kerbs(s: Sections, lay: Lay): Mesh {
     }
   }
   return { position: P.done(), normal: N.done(), index: X.done() };
+}
+
+/** The concrete channel along each kerb, with a grating every so often. Where the gratings really are is not recorded. */
+function channels(s: Sections, lay: Lay): Mesh {
+  const out = new Marks(), WIDE = 0.32, BARS = 9;
+  let c = 0;
+  for (let i = 0; i < s.k_n.length; i++) {
+    const raw: number[] = [];
+    for (let k = s.k_n[i] * 2; k > 0; k--) raw.push(s.k_xy[c++] * SCALE);
+    const m = raw.length, xy = dense(raw, 30), n = sides(xy, raw[0] === raw[m - 2] && raw[1] === raw[m - 1]);
+    let long = 0;
+    for (let k = 2; k < xy.length; k += 2) long += Math.hypot(xy[k] - xy[k - 2], xy[k + 1] - xy[k - 1]);
+    if (long < 12) continue;
+    const mid = Float32Array.from(xy, (q, k) => q + (n[k] * WIDE) / 2), z = Array.from({ length: mid.length / 2 }, (_, k) => lay(mid[k * 2], mid[k * 2 + 1]));
+    out.line(mid, z, WIDE / 2, undefined, 4);
+    let at = 0, next = 6 + (Math.abs(raw[0] * 7 + raw[1] * 3) % 8);
+    for (let k = 2; k < mid.length; k += 2) {
+      const dx = mid[k] - mid[k - 2], dy = mid[k + 1] - mid[k - 1], l = Math.hypot(dx, dy);
+      for (; l > 2.4 && next < at + l - 1.2; next += 18) {
+        const t = (next - at) / l;
+        if (t * l < 1.2) continue;
+        const x = mid[k - 2] + dx * t, y = mid[k - 1] + dy * t, ex = dx / l, ey = dy / l, h = lay(x, y);
+        const bar = (a: number, b: number, w: number, tint: number) => { const p = [a, -w, b, -w, b, w, a, w]; out.shape(p.map((_, j) => (j % 2 ? y + p[j - 1] * ey + p[j] * ex : x + p[j] * ex - p[j + 1] * ey)), [h, h, h, h], tint); };
+        bar(-0.48, 0.48, 0.17, 5);
+        for (let j = 0; j < BARS; j++) { const u = -0.42 + (j * 0.84) / (BARS - 1); bar(u - 0.028, u + 0.028, 0.13, 3); }
+      }
+      at += l;
+    }
+  }
+  return out.done();
 }
 
 class Marks {
