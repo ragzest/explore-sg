@@ -1,0 +1,276 @@
+"""Does everything that moves keep to where it can go, and does every building stand properly? Checked for the whole island.
+
+python pipeline/placement.py              counts for every check
+python pipeline/placement.py buses 40     the forty worst places of one check: metres east, metres north, how bad, link for the app
+
+It reads only the files that the app loads. city/space.py does the same for things that stand still.
+pipeline/tests/test_placement.py runs all of this on every change, and docs/CHECKS.md says what each check means.
+"""
+import json
+import sys
+from functools import cache
+from pathlib import Path
+
+import numpy as np
+import shapely
+from shapely.strtree import STRtree
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE / "city")]
+from config import OUT, TILE_M  # noqa: E402
+from container import unpack  # noqa: E402
+from space import polygons  # noqa: E402
+
+PUBLIC = OUT.parent
+CITY = PUBLIC / "city"
+SLACK = .3                     # metres that an outline may be out
+LOW = 3.5                      # a building part that starts above this leaves room below
+CANOPY, SHELTER = 20, 12       # b_style and b_cat of roofs on posts
+CAR, BRIDGE = 1, 16            # e_flags
+WATER = 5
+CAR_HALF, BUS_HALF = .9, 1.25
+
+
+# ---------------------------------------------------------------- what is there
+
+def files(folder, name="*_*.bin"):
+    """(tile centre, sections) of each tile file in a folder."""
+    for p in sorted(folder.glob(name)):
+        tile = np.array([int(v) for v in p.stem.split("_")[-2:]])
+        yield (tile + .5) * TILE_M, unpack(p.read_bytes())[1]
+
+
+@cache
+def base():
+    """The base map as drawn: buildings that no part replaces, and inland water."""
+    parts, water = [], []
+    for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
+        at, s = (np.array(t[:2]) + .5) * TILE_M, unpack((OUT / "tiles" / f"{i}.bin").read_bytes())[1]
+        poly = lambda k: polygons(s[f"{k}_xy"].reshape(-1, 2) / 10, s[f"{k}_n"], s[f"{k}_rings"], at)
+        parts.append(dict(geom=poly("b"), base=s["b_base"] / 10, top=s["b_top"] / 10, cat=s["b_cat"], style=s["b_style"], id=s["b_id"].astype(np.int64) + i * 10**7))
+        water.append(poly("a")[s["a_kind"] == WATER])
+    b = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+    gone = [json.loads(p.read_text()).get("replaces", []) for p in CITY.glob("*/manifest.json")]
+    gone += [json.loads((HERE.parent / "src/engine/shapes.json").read_text())["gone"]]
+    gone = shapely.points(np.concatenate([np.reshape(g, (-1, 2)) for g in gone]))
+    hit = STRtree(b["geom"]).query(gone, predicate="intersects")[1]
+    keep = ~np.isin(b["id"], b["id"][hit]) & (shapely.area(b["geom"]) > .5)      # a building in several pieces goes as a whole
+    return {k: v[keep] for k, v in b.items()}, np.concatenate(water)
+
+
+@cache
+def walls():
+    """Buildings that block the way at street level."""
+    b, _ = base()
+    return b["geom"][(b["base"] < LOW) & (b["style"] != CANOPY) & (b["cat"] != SHELTER) & (b["top"] - b["base"] > 1)]
+
+
+@cache
+def asphalt():
+    return np.concatenate([polygons(s["a_xy"].reshape(-1, 2) / 40, s["a_n"], s["a_rings"], at) for at, s in files(OUT / "streets")])
+
+
+def lines(xy, counts):
+    return shapely.linestrings(xy, indices=np.repeat(np.arange(len(counts)), counts))
+
+
+@cache
+def network():
+    """Every road and path that vehicles or riders use, with its flags, class and level."""
+    got = []
+    for at, s in files(OUT / "nav"):
+        n = s["e_n"].astype(int)
+        got.append((lines(s["e_xy"].reshape(-1, 2) / 10 + at, n), s["e_flags"].astype(int), s["e_cls"].astype(int), s["e_level"].astype(int) - 5))
+    return [np.concatenate(v) for v in zip(*got)]
+
+
+@cache
+def lanes():
+    """The middle of each lane that traffic drives in at street level."""
+    out = []
+    for f in sorted((CITY / "traffic").glob("lanes_*.bin")):
+        key = f.stem[6:]
+        s, lane = unpack((OUT / "nav" / f"{key}.bin").read_bytes())[1], unpack(f.read_bytes())[1]
+        n = s["e_n"].astype(int)
+        road = lines(s["e_xy"].reshape(-1, 2) / 10 + (np.array([int(v) for v in key.split("_")]) + .5) * TILE_M, n)
+        many = lane["n"].astype(int).reshape(-1, 2).sum(1)
+        if len(many) != len(n):                 # traffic.py has to run again after nav.py. stale() counts these
+            continue
+        edge, off = np.repeat(np.arange(len(n)), many), lane["off"] / 10 - 12.8
+        use = ((s["e_flags"][edge] & BRIDGE) == 0) & (s["e_level"][edge] == 5) & (s["e_cls"][edge] <= 6) & (shapely.length(road)[edge] > 1)
+        out.append(shapely.offset_curve(road[edge[use]], off[use]))
+    out = np.concatenate(out)
+    return out[~shapely.is_empty(out)]
+
+
+@cache
+def buses():
+    """Each piece of road that a bus route follows at street level, once."""
+    s = unpack((PUBLIC / "bus" / "bus.bin").read_bytes())[1]
+    n = s["leg_n"].astype(int)
+    first = np.cumsum(n) - n
+    step = np.zeros((n.sum(), 2), int)
+    step[np.setdiff1d(np.arange(len(step)), first)] = s["leg_step"].reshape(-1, 2)
+    xy = np.cumsum(step, 0)
+    xy = (xy - np.repeat(xy[first], n, 0) + np.repeat(s["leg_start"].reshape(-1, 2).astype(int), n, 0)) / 4
+    joined = np.ones(len(xy), bool)
+    joined[first] = False
+    k = np.flatnonzero(joined & (s["leg_level"] == 0) & (np.r_[0, s["leg_level"][:-1]] == 0))
+    return shapely.linestrings(np.unique(np.concatenate([xy[k - 1], xy[k]], 1), axis=0).reshape(-1, 2, 2))
+
+
+@cache
+def footpaths():
+    """The paths people walk on, and their kinds: 0 is a pavement or path, 1 to 5 cross or share a road."""
+    got = []
+    for at, s in files(CITY / "people", "walk_*_*.bin"):
+        n = s["e_n"].astype(int)
+        first = np.cumsum(n) - n
+        step = np.zeros((n.sum(), 2), int)
+        step[np.setdiff1d(np.arange(len(step)), first)] = s["e_step"].reshape(2, -1).T
+        step[first] = s["e_at"].reshape(2, -1).T              # from the end of the path before
+        got.append((lines(np.cumsum(step, 0) / 10 + at, n), s["e_kind"]))
+    return [np.concatenate(v) for v in zip(*got)]
+
+
+@cache
+def lots():
+    """Outlines of the vehicles' room in each kerbside lot that is used."""
+    got = [np.column_stack([s["p_xy"].reshape(-1, 2) / 40 + at, s["p_way"] / 65536 * 2 * np.pi, s["p_wide"] / 20, s["p_long"] / 10])[s["p_shut"] == 0] for at, s in files(CITY / "parked")]
+    x, y, way, wide, long = np.concatenate(got).T
+    u, v = np.column_stack([np.sin(way), np.cos(way)]), np.column_stack([np.cos(way), -np.sin(way)])
+    corner = [np.column_stack([x, y]) + u * (a * long / 2)[:, None] + v * (b * wide / 2)[:, None] for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))]
+    return shapely.polygons(np.stack(corner, 1))
+
+
+# ---------------------------------------------------------------- checks. Each gives geometries and how bad each one is
+
+def metres_in(line, polys, half=0.):
+    """Metres of each line that run through the polygons, or nearer to them than `half`."""
+    i, j = STRtree(polys).query(line, predicate="dwithin", distance=max(half, 0))
+    which, back = np.unique(j, return_inverse=True)
+    grown = shapely.buffer(polys[which], half, quad_segs=2)
+    return np.bincount(i, shapely.length(shapely.intersection(line[i], grown[back])), len(line))
+
+
+def metres_off(line, polys):
+    """Metres of each line that no polygon covers."""
+    i, j = STRtree(polys).query(line, predicate="intersects")
+    return np.maximum(shapely.length(line) - np.bincount(i, shapely.length(shapely.intersection(line[i], polys[j])), len(line)), 0)
+
+
+def overlap(poly, other=None):
+    """Square metres that each polygon shares with the worst of the others."""
+    i, j = STRtree(poly if other is None else other).query(poly, predicate="intersects")
+    if other is None:
+        i, j = i[i < j], j[i < j]
+    out = np.zeros(len(poly))
+    np.maximum.at(out, i, shapely.area(shapely.intersection(poly[i], (poly if other is None else other)[j])))
+    return out
+
+
+def stale():
+    """Tiles whose lanes were made for another version of the road network, so that they belong to the wrong roads."""
+    rows = lambda f, k: len(unpack(f.read_bytes())[1][k])
+    got = [(f.stem[6:], rows(f, "n") // 2 - rows(OUT / "nav" / f"{f.stem[6:]}.bin", "e_n")) for f in sorted((CITY / "traffic").glob("lanes_*.bin"))]
+    return shapely.points((np.array([[int(v) for v in k.split("_")] for k, _ in got]) + .5) * TILE_M), np.abs([d for _, d in got])
+
+
+def afloat():
+    """Metres of land, building or shallow water in the way of each boat route, ship and moving boat."""
+    w, s = json.loads((OUT / "waters.json").read_text()), unpack((OUT / "waters.bin").read_bytes())[1]
+    grid = {a["id"]: (a, np.cumsum(s[f"m{i}"].reshape(a["h"], a["w"]), 0, dtype="u1")) for i, a in enumerate(w["areas"])}
+    area = {r["id"]: r["area"] for r in w["routes"]}
+    todo = [(area[r["id"]], np.reshape(r["line"], (-1, 2)) / 2) for r in w["routes"]] + [(area[r["id"]], np.reshape(r["line"], (-1, 2)) / 10) for r in w["lanes"]]
+    line = [shapely.segmentize(shapely.LineString(xy), 2) for _, xy in todo]
+    bad = []
+    for (name, _), g in zip(todo, line):
+        a, m = grid[name]
+        xy = shapely.get_coordinates(g)
+        col, row = np.rint((xy[:, 0] - a["x0"]) / a["cell"]).astype(int), np.rint((a["y1"] - xy[:, 1]) / a["cell"]).astype(int)
+        bad.append(2 * (m[row, col] == 0).sum())
+    return np.array(line, object), np.array(bad, float) + metres_in(np.array(line, object), walls())
+
+
+def floating():
+    """Building parts that start in the air with nothing under them. Square metres."""
+    b, _ = base()
+    up = np.flatnonzero((b["base"] > .5) & (b["style"] != CANOPY) & (b["cat"] != SHELTER))
+    i, j = STRtree(b["geom"]).query(b["geom"][up], predicate="intersects")
+    ok = (b["base"][j] < b["base"][up[i]] - .2) & (b["top"][j] > b["base"][up[i]] - .6)
+    held = np.zeros(len(up))
+    np.maximum.at(held, i[ok], shapely.area(shapely.intersection(b["geom"][up[i[ok]]], b["geom"][j[ok]])))
+    size = shapely.area(b["geom"][up])
+    return b["geom"][up], np.where(held < .02 * size, size, 0)
+
+
+def doubled():
+    """Two different buildings that share ground without one lying inside the other: often an old outline and its successor. Square metres."""
+    b, _ = base()
+    size = shapely.area(b["geom"])
+    i, j = STRtree(b["geom"]).query(b["geom"], predicate="intersects")
+    pick = (i < j) & (b["id"][i] != b["id"][j]) & (np.minimum(b["top"][i], b["top"][j]) - np.maximum(b["base"][i], b["base"][j]) > 2)
+    i, j = i[pick], j[pick]
+    both, small = shapely.intersection(b["geom"][i], b["geom"][j]), np.minimum(size[i], size[j])
+    area = shapely.area(both)
+    return both, np.where((area > .1 * small) & (area < .95 * small), area, 0)
+
+
+def roads(car):
+    line, flags, cls, level = network()
+    return line[((flags & CAR) > 0) == car]
+
+
+def ground_paths():
+    line, flags, *_ = network()
+    return line[(flags & BRIDGE) == 0]
+
+
+# name: (what it finds, how bad an item has to be to count, function)
+CHECKS = {
+    "roads-walls": ("roads for cars that run through a building, over .5 m", .5, lambda: (roads(True), metres_in(roads(True), walls(), -SLACK))),
+    "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
+    "paths-water": ("roads and paths that cross water without a bridge, over 10 m", 10, lambda: (ground_paths(), metres_in(ground_paths(), base()[1]))),
+    "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
+    "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
+    "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),
+    "buses-walls": ("bus routes where a bus would scrape a building, over .5 m", .5, lambda: (buses(), metres_in(buses(), walls(), BUS_HALF - SLACK))),
+    "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), asphalt()))),
+    "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
+    "people-water": ("footpaths that cross water, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], base()[1]))),
+    "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),
+    "boats": ("boat routes over land or shallows, over 2 m", 2, afloat),
+    "lots-walls": ("parking lots in use that reach into a building, over 1 m²", 1, lambda: (lots(), overlap(lots(), walls()))),
+    "lots-lots": ("parking lots in use that overlap another one, over 1 m²", 1, lambda: (lots(), overlap(lots()))),
+    "lots-lanes": ("parking lots in use that a driven lane runs through, over .5 m", .5, lambda: (lots(), in_lane(lots()))),
+    "floating": ("building parts in the air with nothing under them", .5, floating),
+    "doubled": ("pairs of buildings that share ground, over 30 m²", 30, doubled),
+}
+
+
+def in_lane(poly):
+    i, j = STRtree(lanes()).query(poly, predicate="intersects")
+    out = np.zeros(len(poly))
+    np.maximum.at(out, i, shapely.length(shapely.intersection(shapely.buffer(poly[i], -SLACK), lanes()[j])))
+    return out
+
+
+def run(name):
+    """Places of everything a check finds, worst first: metres east, metres north, how bad."""
+    _, least, find = CHECKS[name]
+    geom, bad = find()
+    pick = np.flatnonzero(bad > least)
+    pick = pick[np.argsort(-bad[pick], kind="stable")]
+    g = geom[pick]
+    line = shapely.get_dimensions(g) == 1
+    at = np.where(line, shapely.line_interpolate_point(np.where(line, g, None), .5, normalized=True), shapely.point_on_surface(g))
+    return np.column_stack([shapely.get_coordinates(at), bad[pick]]) if len(pick) else np.empty((0, 3))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        for x, y, bad in run(sys.argv[1])[:int((sys.argv + ["20"])[2])]:
+            print(f"{x:9.1f} {y:9.1f} {bad:8.1f}   #{x:.0f},{y:.0f},150")
+    else:
+        for name, (text, *_) in CHECKS.items():
+            print(f"{name:14} {len(run(name)):6}  {text}", flush=True)

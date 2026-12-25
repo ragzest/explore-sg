@@ -5,6 +5,7 @@
 | What you see | Where it comes from | Measured? |
 | --- | --- | --- |
 | Edge of the road, traffic islands | LTA Road Kerb Line | Measured. Where no kerb was surveyed, a usual width for that class of road |
+| Which ground between kerbs is road | A closed kerb without lane paint inside is an island or a median. Ground behind a kerb is road only if a centreline or lane paint runs there. OpenStreetMap's lines are often a few metres off, so a line on the wrong side of a kerb is left out where the painted road next to it has no line of its own | Worked out |
 | Lane lines, yellow boxes, stop lines, bus lanes, crossing lines | LTA Lane Marking | Measured, drawn in the widths and dashes LTA lists for each type |
 | Lane arrows | LTA Arrow Marking | Position, direction and type are measured. The outline is ours |
 | Zebra crossings | OpenStreetMap crossings that have LTA zigzag lines and no traffic light | Position is mapped. The bars are ours |
