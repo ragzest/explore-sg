@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-/** What walls are made of, seen from the pavement: textures from pipeline/walls.py, relief, weathering, sills and lamps. */
+/** What walls are made of, seen from the pavement: textures from pipeline/walls.py (scans from Poly Haven), relief, weathering, sills and lamps. */
 const names = { uPlaster: 'plaster', uBrick: 'brick', uGranite: 'granite' } as const;
 
 export function wallTextures() {
@@ -19,15 +19,12 @@ export function wallTextures() {
 
 export const WALLS = /* glsl */ `
   uniform sampler2D uPlaster, uBrick, uGranite; uniform float uStreet;
-  /** Grey value of a material and, in gN, its relief. at is in metres along and up the wall. */
+  /** How light a material is here and, in gN, its relief. at is in metres along and up the wall. */
   float skin(sampler2D m, vec2 at, float size, float deep, vec3 T, float close){
-    vec2 q = at / size; const float e = 1.5 / 512.;
-    float g = texture2D(m, q).r;
-    if (close > .01) {
-      vec2 s = vec2(texture2D(m, q + vec2(e, 0.)).r - g, texture2D(m, q + vec2(0., e)).r - g) * deep * close;
-      gN = normalize(gN - T * s.x - vec3(0., 1., 0.) * s.y);
-    }
-    return 1. + (g - .5) * 1.5 * mix(.45, 1., uStreet);
+    vec3 t = texture2D(m, at / size).rgb;
+    vec2 s = (t.rg * 2. - 1.) * deep * close;
+    gN = normalize(gN + T * s.x + vec3(0., s.y, 0.));
+    return 1. + (t.b - .5) * 2. * mix(.45, 1., uStreet);
   }
   /**
    * The bare wall. box is the opening in this bay and p the place in the bay, both in metres.
@@ -40,9 +37,9 @@ export const WALLS = /* glsl */ `
     if (bricks) wall = mix(wall, vec3(.40, .17, .11), .85 * ink);
     if (near < .01 || st == 14) return wall;
     vec3 before = wall;
-    if (bricks) wall *= skin(uBrick, at, 2.4, 2.2, T, close);
-    else if (stone) wall *= skin(uGranite, at, 1.2, .7, T, close);
-    else wall *= skin(uPlaster, at, 3., 1.6, T, close);
+    if (bricks) wall *= skin(uBrick, at, 1.5, 1.1, T, close);
+    else if (stone) wall *= skin(uGranite, at, 1.2, .8, T, close);
+    else wall *= skin(uPlaster, at, 2.6, .9, T, close);
     float drip = vnoise(vec2(at.x * 7., at.y * .35) + seed * 31.), patchy = vnoise(at * .45 + seed * 17.);
     // Under the roof edge, and at the foot
     float wet = smoothstep(2.6, .0, top - at.y - drip * 1.6) * .20 * smoothstep(.25, .75, patchy) + smoothstep(.55 + .3 * drip, .0, at.y - start) * .20;
@@ -83,6 +80,26 @@ export const WALLS = /* glsl */ `
     vec3 wood = mix(uAccent[int(h * 7.99)] * .6, vec3(.30, .16, .09), .5);
     float rim = max(step(abs(f - .5), .36) * step(abs(g - .5), .42), 0.), slat = q.y > 1.05 ? .6 + .5 * fract(q.y / .06) : .92;
     return wood * mix(1., slat, rim * fade) * (1. - .6 * (1. - smoothstep(.02, .02 + px, min(f, 1. - f) * .55)));
+  }
+  /** The inner side of a shophouse pillar: glazed tiles to waist height, painted render above. */
+  vec3 pillar(vec3 q, vec3 wall, float seed, float px){
+    vec2 at = vec2(q.z, q.y); wall *= .84 * skin(uPlaster, at, 2.6, 0., vec3(1., 0., 0.), 0.);
+    if (q.y > 1.12 || fract(seed * 11.) < .35) return wall;
+    vec2 c = fract(at / .15) - .5; float d = length(c), near = 1. - smoothstep(.02, .08, px);
+    vec3 a = uAccent[int(seed * 7.99)], tile = mix(vec3(.86, .83, .74), a, .25);
+    tile = mix(tile, a * .8, near * (step(abs(d - .3), .05) + step(d, .11))); tile = mix(tile, vec3(.75, .32, .30), near * step(.62, d));
+    tile *= 1. - .35 * near * step(.47, max(abs(c.x), abs(c.y)));
+    return mix(tile * .9, a * .55, step(1.05, q.y));
+  }
+  /** Walls of small buildings without a type on record. One storey, whatever the height says. */
+  void hutBay(float seed, vec2 id, vec2 p, float w, float top, float ink, float px, inout int kind, inout vec4 box, inout float depth, inout vec3 wall){
+    float k = min(top - .9, 3.), way = fract(seed * 3.7); depth = .14;
+    if (way < .3) { // rendered, with a steel door here and there and vents under the roof
+      if (mod(id.x, 5.) == 1.) { kind = ROLLER; box = vec4(w * .5 - .5, 0., w * .5 + .5, min(k, 2.15)); }
+      else if (mod(id.x, 2.) < 1.) { float v = band(p.x, .5, w - .5, px) * band(p.y, k - .5, k, px); wall = mix(wall, slats(wall * .55, p.y, .09, .5, px), v); }
+    } else if (way < .6) wall = mix(wall, slats(mix(vec3(.40, .26, .15), vec3(.30, .24, .19), fract(seed * 9.)), p.x, .12, .35, px), ink * step(.12, p.y) * step(p.y, top - .45)); // timber screen
+    else if (way < .8) { kind = WINDOW; box = vec4(.05, .12, w - .05, k); } // glass pavilion
+    else { kind = WINDOW; box = vec4(w * .28, 1.1, w * .72, min(k, 2.2)); }
   }
   /** A lamp on the wall beside a way in. Returns how much of this pixel is lamp and adds its light. */
   vec4 wallLamp(vec2 p, float x, float y, float px){
