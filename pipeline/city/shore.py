@@ -10,6 +10,7 @@ import shapely
 import shapely.geometry
 
 from common import OUT_LAND, data_gov, open_data, publish, scene
+from space import Space
 from build import load, name_of
 from container import unpack
 
@@ -181,6 +182,11 @@ def main():
     kind = np.concatenate([kind, bank_kind[dry], np.full(len(sides), CANAL), built_kind])
     keep = kind != SOFT
     rows, kind = rows[keep], kind[keep]
+    # Where a building or a road reaches the water there is no wall, bank or railing in front of it
+    space = Space()
+    free = (kind == GATE) | ~(space.built(rows[:, :2]) | space.road(rows[:, :2]))
+    print(f"  left out in buildings and on roads: {(~free).sum()}")
+    rows, kind = rows[free], kind[free]
     for k, n in zip("bund rocks beach wall bank promenade canal gate".split(), np.bincount(kind, minlength=9)[1:]):
         print(f"  {k}: {n * STEP / 1000:.1f} km")
     lat, lon = zip(*[(c[1], c[2]) for c in CHECKS])

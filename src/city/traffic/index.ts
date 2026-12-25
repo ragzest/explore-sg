@@ -5,6 +5,7 @@ import { network } from '../../travel/network';
 import type { Open } from '../types';
 import { Traffic, type Kind } from './drive';
 import { MODELS, block, model } from './models';
+import { solids, type Mover } from '../../travel/solids';
 import { afoot, changes, standing, type Standing } from './standing';
 
 type Name = keyof typeof MODELS;
@@ -104,6 +105,7 @@ SIZE.parked = { length: 1.95, width: 0.8 };
 const open: Open = (city) => {
   const root = new THREE.Group(), net = network(city.roads);
   const flow = new Traffic(net, city.roads, KINDS, (key) => city.load(`lanes_${key}.bin`));
+  net.stops = (e) => flow.lanesOf(e)?.stops;
   const batch = (g: THREE.BufferGeometry, material: THREE.Material, most: number, casts = true) => {
     const looks = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage), run = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage), m = new THREE.InstancedMesh(g, material, most);
     g.setAttribute('aLook', looks); g.setAttribute('aRun', run);
@@ -124,6 +126,19 @@ const open: Open = (city) => {
   let lift = U.uLift.value, load = 0, scan = 0, seen = -1, n = 0, t = 0, lit = 0, fine = 0;
   /** The parked vehicles around a point, nearest first, with the height and slope of the ground they stand on. */
   let still: { s: Standing; d: number; z: number; pitch: number }[] = [];
+  // Riders cannot pass through vehicles, and whoever else moves can see them. The records are kept and filled in again
+  let parked: Mover[] = [];
+  const records: Mover[] = [], wheels = (name: Name) => (SIZE[name].width < 1 ? 'cycle' : name === 'bus' || name === 'single' ? 'bus' : 'car');
+  solids.moving.add((x, y, reach, see) => {
+    for (const v of parked) if (Math.abs(v.x - x) < reach && Math.abs(v.y - y) < reach) see(v);
+    let n = 0;
+    for (const v of flow.all) {
+      if (Math.abs(v.x - x) > reach || Math.abs(v.y - y) > reach) continue;
+      const k = KINDS[v.kind], up = Math.max(0, v.z - city.ground(v.x, v.y)), r = (records[n++] ??= {} as Mover);
+      r.id = v; r.kind = wheels(k.name); r.x = v.x; r.y = v.y; r.heading = v.heading; r.speed = v.speed; r.w = k.width; r.l = v.length; r.z0 = up; r.z1 = up + 1.4;
+      see(r);
+    }
+  });
   const gather = (x: number, y: number) => {
     const reach = city.lite ? 160 : 330, found: typeof still = [];
     for (const list of standing.values()) for (const s of list) { const d = Math.hypot(s.x - x, s.y - y); if (d < reach) found.push({ s, d, z: 0, pitch: 0 }); }
@@ -132,6 +147,7 @@ const open: Open = (city) => {
       const { s } = v, half = SIZE[s.name].length * 0.35, dx = Math.sin(s.heading) * half, dy = Math.cos(s.heading) * half, a = city.ground(s.x + dx, s.y + dy), b = city.ground(s.x - dx, s.y - dy);
       v.z = (a + b) / 2; v.pitch = Math.atan2(a - b, half * 2);
     }
+    parked = still.map(({ s }) => ({ id: s, kind: wheels(s.name), speed: 0, parked: true, x: s.x, y: s.y, heading: s.heading, w: SIZE[s.name].width, l: SIZE[s.name].length, z0: 0, z1: 1.4 }));
   };
   /** Puts a vehicle standing at `p`, turned by `q`, in the right batch, with its shade and number plates. */
   const draw = (name: Name, p: THREE.Vector3, r: number, g: number, b: number, state: number, run: number, tone: number) => {
@@ -152,6 +168,7 @@ const open: Open = (city) => {
   };
 
   const tick = (dt: number, time: number) => {
+    net.clock = time;
     const { x, y, distance } = city.focus, night = city.night > 0.05, near = city.riding || distance < 900;
     // Heights are the drawn ones, so start again when the hills are stretched
     if (U.uLift.value !== lift || !near) { lift = U.uLift.value; flow.clear(); }

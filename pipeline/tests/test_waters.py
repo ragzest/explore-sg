@@ -58,3 +58,28 @@ def test_other_boats_and_ships_stay_in_their_waters():
         assert grids[area[lane["id"]]].at(resample(p, 2)).min() > (1.8 if lane["boat"] == "bumboat" else 2.7)
     ships = [hull_of(s) for s in d["ships"]]
     assert min(a.distance(b) for i, a in enumerate(ships) for b in ships[:i]) > 30
+
+
+def test_pillars_of_bridges_and_viaducts_stand_clear_of_boats():
+    import json
+    from waters import pillars
+    d, grids = json.loads((OUT / "waters.json").read_text()), published()
+    feet = pillars()
+    spots = np.array([p.centroid.coords[0] for p in shapely.get_parts(feet)])
+    assert len(spots) > 1000
+    for g in grids.values():
+        assert g.at(spots).max() <= 0
+    near = shapely.STRtree(shapely.get_parts(feet))
+    for r in d["routes"]:
+        line = shapely.LineString(np.array(r["line"], float).reshape(-1, 2) / 2)
+        assert not len(near.query(line.buffer(1.9 if r["boat"] == "bumboat" else 2.8), predicate="intersects")), r["id"]
+    for lane in d["lanes"]:
+        line = shapely.LineString(np.array(lane["line"]).reshape(-1, 2) / 10)
+        assert not len(near.query(line.buffer(1.8 if lane["boat"] == "bumboat" else 2.7), predicate="intersects")), lane["id"]
+
+
+def test_decks_can_be_made_again_without_drifting():
+    from waters import unbridged
+    open_, now = unbridged()["marina"], published()["marina"]
+    assert ((now.m > 0) & (open_.m <= 0)).sum() == 0      # piers only ever take water away
+    assert ((open_.m > 0) & (now.m <= 0)).sum() > 50

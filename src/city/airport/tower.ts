@@ -1,4 +1,3 @@
-import type * as THREE from 'three';
 import { Builder } from '../build';
 
 /** Seletar's control tower. The spot is read from the aerodrome chart (AIP Singapore, AD-2-WSSL-ADC-1) and laid on the mapped
@@ -9,7 +8,7 @@ const TOP = 21;
 /** East, north, and metres above the ground. */
 export const BEACON = [X, Y, TOP + 0.9] as const;
 
-export function tower(material: THREE.Material) {
+export function tower() {
   const b = new Builder(X, Y).at(X, Y), SIDES = 8;
   /** A ring of eight walls between two heights, each with its own half width. */
   const ring = (r0: number, r1: number, z0: number, z1: number) => {
@@ -35,5 +34,5 @@ export function tower(material: THREE.Material) {
   b.paint('#8d9498'); ring(6.35, 6.35, TOP - 3.5, TOP - 3.4);
   b.paint('#c9c9c4').box(X, Y, HEADING, 1.6, 1.6, TOP - 0.3, TOP + 0.6);
   b.box(X, Y, HEADING, 0.14, 0.14, TOP + 0.6, TOP + 2);
-  return b.mesh(material);
+  return b;
 }

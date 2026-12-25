@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BusTrip } from '../../data/bus';
-import { boardNear, busNetwork, tripRoute } from '../busroute';
+import { boardNear, busNetwork, busTunnels, tripRoute } from '../busroute';
 import { F, NetworkCourse, network } from '../network';
 import { bar, beam, box, glow, mesh, paint, plate } from '../parts';
 import { engineSound, hiss } from '../sounds';
@@ -164,15 +164,15 @@ function sound(a: AudioContext, out: AudioNode): Sound {
 
 export const bus: TravelMode = {
   id: 'bus', name: 'Bus', icon: 'bus', nowhere: 'No bus road near there, so you start at Marina Bay',
-  body: { length: L, width: W, wheelbase: REAR - FRONT, maxSpeed: 60 / 3.6, maxReverse: 2.5, accel: 1.5, brake: 4.5, coast: 0.7, grip: 3.2, steer: 0.62, steerTime: 0.8, lean: -0.012 },
+  body: { length: L, width: W, tall: 3.2, wheelbase: REAR - FRONT, maxSpeed: 60 / 3.6, maxReverse: 2.5, accel: 1.5, brake: 4.5, coast: 0.7, grip: 3.2, steer: 0.62, steerTime: 0.8, lean: -0.012 },
   eyes: { back: 15, up: 5.6, ahead: 9, eye: [-0.62, 3.52, -4.55], tilt: 0.1 },
   home: { x: 2560, y: -8170, heading: 1 },
   // Without a service the bus is free to drive on any main road
   course: (ctx) => new NetworkCourse(network(ctx), F.CAR, { oneWay: true, prefer: (e) => (e.cls > 5 ? 90 : e.cls > 4 ? 25 : 0) }),
   model, sound,
   async begin(ctx, at) {
-    const net = await busNetwork(ctx), first = boardNear(net, at);
+    const [net, map] = await Promise.all([busNetwork(ctx), busTunnels(ctx)]), first = boardNear(net, at);
     showTrip(first?.trip ?? null);
-    return first && { route: tripRoute(net, first.trip), stop: first.stop };
+    return first && { route: tripRoute(net, first.trip, map), stop: first.stop };
   },
 };

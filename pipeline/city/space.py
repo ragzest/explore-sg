@@ -51,8 +51,9 @@ class Space:
             return np.empty(0, object)
         _, s = unpack((OUT / "tiles" / f"{self.tiles[tile]}.bin").read_bytes())
         g = polygons(s["b_xy"].reshape(-1, 2) / 10, s["b_n"], s["b_rings"], (np.array(tile) + .5) * TILE_M)
-        g = g[s["b_base"] < CLEAR]
-        return np.delete(g, np.unique(shapely.STRtree(g).query(self.gone, predicate="intersects")[1])) if len(g) and len(self.gone) else g
+        # A point takes away the whole building, all its parts, as in src/city/cut.ts
+        hit = shapely.STRtree(g).query(self.gone, predicate="intersects")[1] if len(g) and len(self.gone) else []
+        return g[(s["b_base"] < CLEAR) & ~np.isin(s["b_id"], s["b_id"][hit])]
 
     def _read_streets(self, tile):
         f = OUT / "streets" / f"{tile[0]}_{tile[1]}.bin"
@@ -88,12 +89,12 @@ class Space:
 
 
 def items(part):
-    """Positions of everything in a part, in scene metres, with the kind of each. "roadside" is lamps (0), traffic lights (1) and signs (2, 3)."""
+    """Positions of everything in a part, in scene metres, with the kind of each. "roadside" is lamps (0), traffic lights (1) and signs (2)."""
     if part == "roadside":
         xy, kind = [], []
         for f in sorted((OUT / "roadside").glob("*_*.bin")):
             _, s = unpack(f.read_bytes())
-            for k, name in enumerate("lsiw"):
+            for k, name in enumerate("lsi"):
                 on = s[f"{name}_up"] == 0      # not the ones that stand on a flyover
                 xy.append((s[f"{name}_xy"].reshape(-1, 2) / STREET + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[on])
                 kind.append(np.full(on.sum(), k))

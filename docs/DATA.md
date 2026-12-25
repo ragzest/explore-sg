@@ -71,7 +71,7 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 - The median route length differs from LTA's by 1.7%. LTA rounds to 100 m.
 - Two trips are cut short where the road is missing from the map: 186 and 254.
 
-Bus speeds are typical values for the width of the road, and the app says so. Tunnels are not modelled, so a bus in one is drawn on the ground above.
+Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
 The mirror also holds lines patched from OneMap and Citymapper. Those are not used.
 
@@ -102,7 +102,7 @@ OSM marks basements with a level below zero, but also gives one to stations, sho
 `pipeline/waters.py` decides where a boat may go. It does not use every water polygon. A spot counts only if all of these hold:
 
 - **Mapped as water**, and inside Singapore's limits (OpenStreetMap limits, SLA boundary with Malaysia).
-- **Clear of anything solid:** land from both OpenStreetMap and SLA, piers, breakwaters, dams and weirs. The Marina Barrage and the Causeway are real barriers here.
+- **Clear of anything solid:** land from both OpenStreetMap and SLA, piers, breakwaters, dams, weirs, and the feet of road bridges and MRT viaducts. The Marina Barrage and the Causeway are real barriers here.
 - **Deep enough:** not a reef or rock in OpenStreetMap, and not a reef, seagrass, mudflat or shore in the NParks survey. The one exception is a 30 m strip along each mapped ferry line, because ferries prove those channels.
 - **Allowed:** outside the waters MINDEF tells the public to avoid. The islands and bases are named in its notices, but the circles around them (`BOAT_PROHIBITED`) are estimates.
 - **Connected** to a known boating spot. Inland that means Marina Bay with its rivers, and MacRitchie, Bedok, Lower Seletar, Pandan and Jurong Lake. Other reservoirs and all drains and ponds are left out.
@@ -113,7 +113,7 @@ There is no open depth chart, fairway or anchorage data in these sources, so dep
 
 **The colour of the water** comes from `public/data/shore.webp`, made by `pipeline/shoremap.py` on a 40 m grid. It holds the distance to land, the reefs, flats and beaches of the NParks coastal habitat map, and how muddy the water is. Mud is an estimate: more behind the Causeway and beside mangroves and mudflats. Wide inland water is drawn as a clear reservoir, narrow water as a silty river or canal. Wave size, and the lamps that shine on the water at night, are made up, though the lamps only appear where there are buildings.
 
-**Ships and other boats are invented.** Ships lie in nine real anchorages of the port. Their positions were read from extracts of the Port Regulations and MPA's port information, and `BOAT_ANCHORAGES` replaces each outline with a circle, so the edges are estimates. Which ships are there, and how many, is made up. Their hulls are cut out of the water map, so no boat or route passes through one. Other boats keep to starboard of the guided routes and turn back where the water is too narrow to pass.
+**Ships and other boats are invented.** Ships lie in nine real anchorages of the port. Their positions were read from extracts of the Port Regulations and MPA's port information, and `BOAT_ANCHORAGES` replaces each outline with a circle, so the edges are estimates. Which ships are there, and how many, is made up. Their hulls are cut out of the water map, so no boat or route passes through one. Other boats keep to starboard of the guided routes, and wait outside stretches too narrow for two boats while another comes through. No bridge stands in the middle of the river: `decks.py` leaves the piers of road bridges out of the fairway, so those spans are estimates.
 
 The browser gets a grid of distances to the nearest obstacle, always rounded down. `src/data/waters.ts` reads it so that a boat can never be shown closer to land than it is.
 
@@ -142,6 +142,7 @@ python pipeline/shoremap.py           # about 10 s, must follow build.py
 python pipeline/waters.py             # about 60 s, must follow build.py
 python pipeline/terrain.py            # about 25 s, must follow waters.py
 python pipeline/decks.py              # about 25 s, must follow terrain.py
+python pipeline/waters.py             # again, so that boats keep clear of the bridge piers decks.py has just placed
 python pipeline/lines.py              # about 5 s, the coloured MRT lines and the list of stations, must follow build.py
 python pipeline/streets.py            # about 25 min on 4 cores, must follow decks.py
 python pipeline/roadside.py           # about 40 s, must follow streets.py
@@ -151,6 +152,8 @@ python pipeline/tours.py              # about 10 s, must follow nav.py: guided r
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
 python -m pytest pipeline
 ```
+
+Near its end `build.py` runs `malls.py`. OpenStreetMap files many malls, ION Orchard among them, as plain commercial buildings. A building becomes a mall if the places layer of Overture Maps (CDLA Permissive 2.0) has a shopping mall of the same name in it: 74 buildings. Which shops face the street is made up.
 
 `build.py` ends with `overlaps.py`, which trims building parts that have a wall or a roof in the same plane, because those flicker. OpenStreetMap often draws a podium and its tower as two overlapping outlines, or one building twice. The part that reaches higher stays whole and the other gives way, so what the two cover together stays the same. Slivers under 0.2 m (1.6 m on the outlines of the whole island) are lost. A building that lies wholly inside another shrinks out of sight and can still be searched for.
 
