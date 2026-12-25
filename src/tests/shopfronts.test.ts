@@ -2,7 +2,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Builder } from '../city/build';
-import { AWNING, BLADE, BLIND, DEEP, GOODS, HIGH, LOW, STEP, TABLES, doorOf, front, standing, type Front } from '../city/shopfronts/front';
+import { AWNING, BLADE, BLIND, DEEP, GOODS, HIGH, LOW, MORE, STEP, TABLES, doorOf, front, standing, tablesOf, type Front } from '../city/shopfronts/front';
+import { diners } from '../city/hawkers/hall';
 import { parseContainer } from '../data/container';
 
 const DIR = 'public/city/shopfronts/';
@@ -46,5 +47,14 @@ describe('shopfronts', () => {
     const { box } = drawn(bay({ kind: BLADE | BLIND, opening: 3.05, slot: 4 }));
     expect(box.min.y).toBeGreaterThan(1.7); expect(-box.min.z).toBeLessThan(0.95);
     expect(drawn(bay({ kind: BLADE })).box.min.y).toBeGreaterThan(3.8);
+  });
+  it('seats people at the tables, facing them', () => {
+    const f = bay({ kind: TABLES | MORE, slot: 0, heading: 1, x: 5, y: 7 }), tables = tablesOf(f), eat = tables.flatMap((t) => diners(t, 3).map((g) => ({ t, g })));
+    expect(tables).toHaveLength(4); expect(eat.length).toBeGreaterThan(0);
+    expect(drawn(f).extra.map((s) => s.x)).toEqual(tables.map((t) => t.x));
+    for (const { t, g } of eat) {
+      const d = Math.hypot(t.x - g.x, t.y - g.y);
+      expect(d).toBeCloseTo(0.82, 2); expect((Math.sin(g.heading) * (t.x - g.x) + Math.cos(g.heading) * (t.y - g.y)) / d).toBeCloseTo(1, 3);
+    }
   });
 });
