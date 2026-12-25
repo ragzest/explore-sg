@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Small helpers for building craft out of a few shapes. */
 export const paint = (color: string, extra: Partial<THREE.MeshPhongMaterialParameters> = {}) => new THREE.MeshPhongMaterial({ color, shininess: 20, specular: '#222222', ...extra });
@@ -131,4 +132,31 @@ export function grain(color: string, spread = 22, repeat = 6) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
   return new THREE.MeshPhongMaterial({ map: t, shininess: 6, specular: '#111111' });
+}
+
+/**
+ * Joins everything inside a rigid group into one mesh per kind of surface, so that a detailed craft costs few draw calls.
+ * Plain colours move into the vertices. Things that turn or change colour on their own belong in a group of their own.
+ */
+export function fuse<T extends THREE.Object3D>(root: T): T {
+  root.updateMatrixWorld(true);
+  const back = root.matrixWorld.clone().invert(), kinds = new Map<string, { m: THREE.Material; parts: THREE.BufferGeometry[] }>(), done: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const it = o as THREE.Mesh, m = it.material as THREE.MeshPhongMaterial;
+    if (!it.isMesh || Array.isArray(it.material) || m.transparent) return;
+    const g = it.geometry.clone().applyMatrix4(it.matrixWorld.clone().premultiply(back)), n = g.attributes.position.count, plain = !m.map;
+    if (!g.index) g.setIndex([...Array(n).keys()]);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    const tint = new Float32Array(n * 3), own = m.vertexColors ? g.attributes.color : undefined;
+    for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) tint[i * 3 + k] = (plain ? m.color.toArray()[k] : 1) * (own ? own.array[i * 3 + k] : 1);
+    g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
+    for (const a of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(a)) g.deleteAttribute(a);
+    const key = plain ? [m.type, m.shininess, m.specular?.getHex(), m.envMap?.uuid, m.reflectivity, m.side].join() : m.uuid;
+    let kind = kinds.get(key);
+    if (!kind) { const c = m.clone(); c.vertexColors = true; if (plain) c.color.set('#ffffff'); kinds.set(key, (kind = { m: c, parts: [] })); }
+    kind.parts.push(g); done.push(it);
+  });
+  for (const o of done) o.removeFromParent();
+  for (const { m, parts } of kinds.values()) root.add(new THREE.Mesh(mergeGeometries(parts), m));
+  return root;
 }
