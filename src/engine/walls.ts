@@ -34,11 +34,12 @@ export const WALLS = /* glsl */ `
   vec3 weathered(int st, float va, float seed, vec3 wall, vec2 at, vec2 p, float w, float h, vec4 box, int kind, bool ground_, float top, float start, float px, vec3 T, float ink){
     float near = 1. - smoothstep(.03, .16, px), close = 1. - smoothstep(.006, .03, px);
     float alt = fract(seed * 5.7);
+    bool home = st == 8 || st == 9; // owners repaint their houses every few years
     bool stone = (st == 12 && va < 4.) || (st == 11 && va == 3.) || (st == 13 && va == 3.) || st == 17, bricks = (st == 8 || st == 9 || st == 16 || st == 7) && ground_ && alt < .22;
     if (bricks) wall = mix(wall, vec3(.40, .17, .11), .85 * ink);
     // From across the street and beyond: slabs of slightly different tone with joints between them, and rain marks from the roof edge
     float far = 1. - smoothstep(.25, 1.1, px);
-    if (far > .01 && st != 14 && st != 8 && st != 9) {
+    if (far > .01 && st != 14 && !home) {
       vec2 slab = stone ? vec2(1.2, .8) : vec2(w, h), n = at / slab, e = abs(fract(n) - .5) * slab;
       if (stone) n.x += .5 * mod(floor(n.y), 2.), e.x = abs(fract(n.x) - .5) * slab.x;
       float tone = (h21(floor(n) + floor(seed * 97.)) - .5) * (stone ? .17 : .09) * (1. - smoothstep(slab.y * .3, slab.y, px));
@@ -51,7 +52,7 @@ export const WALLS = /* glsl */ `
     vec3 before = wall;
     if (bricks) wall *= skin(uBrick, at, 1.5, 1.1, T, close);
     else if (stone) wall *= skin(uGranite, at, 1.2, .8, T, close);
-    else wall *= skin(uPlaster, at, 2.6, .9, T, close);
+    else { float k = skin(uPlaster, at, 2.6, .9, T, close); wall *= home ? mix(1., k, .45) : k; }
     float drip = vnoise(vec2(at.x * 7., at.y * .35) + seed * 31.), patchy = vnoise(at * .45 + seed * 17.);
     // Under the roof edge, and at the foot
     float wet = smoothstep(2.6, .0, top - at.y - drip * 1.6) * .20 * smoothstep(.25, .75, patchy) + smoothstep(.55 + .3 * drip, .0, at.y - start) * .20;
@@ -64,7 +65,7 @@ export const WALLS = /* glsl */ `
       wall = mix(wall, mix(before, vec3(.74, .73, .70), .6) * 1.12, sill);
       wall *= 1. - .42 * band(p.x, box.x - .06, box.z + .06, .02) * band(p.y, box.y - .2, box.y - .1, .015);
     }
-    wall = mix(wall, wall * vec3(.42, .43, .38), clamp(wet, 0., .7) * mix(.5, 1., uStreet) * (st == 11 ? .4 : 1.) * ink);
+    wall = mix(wall, wall * vec3(.42, .43, .38), clamp(wet, 0., .7) * mix(.5, 1., uStreet) * (st == 11 || home ? .4 : 1.) * ink);
     return mix(before, wall, near);
   }
   /** Window grilles: nearly every older home in Singapore has them. */
