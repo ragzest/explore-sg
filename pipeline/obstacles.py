@@ -13,6 +13,7 @@ UNIT = 1 / 40
 FURNITURE = [.75, .3, .35, .3, .2, .15, .7, .7, .12, .9, .4, .55]
 RACK, TRUNK, CLUMP = 9, .065, 64
 HOARDING = 1
+DECK = 2                                           # decimetres above the ground: a deck this low lies on the water, to walk on
 
 
 def tiles(folder):
@@ -53,8 +54,8 @@ def discs():
         for mid, s in tiles(CITY / name):
             at, v = s["p_xy"].reshape(-1, 2) * UNIT + mid, np.column_stack([s["p_dx"], s["p_dy"]]) * UNIT
             for i in range(len(at)):
-                if name == "linkways" and s["p_kind"][i] or name == "walkways" and max(s["p_za"][i], s["p_zb"][i]) > 25:
-                    continue                                   # over a lane, or high enough to walk under
+                if name == "linkways" and s["p_kind"][i] or name == "walkways" and not DECK < max(s["p_za"][i], s["p_zb"][i]) <= 25:
+                    continue                                   # over a lane, high enough to walk under, or a deck to walk on
                 half = max(np.hypot(*v[i]), .01)
                 n = max(1, round(half * 2 / apart))
                 k = ((np.arange(n) + .5) / n * 2 - 1)[:, None] * v[i]
