@@ -1,7 +1,7 @@
 # Building sites
 
 Towers under construction, with cranes, safety nets and hoardings, on the plots that are mapped as construction sites.
-Before this part, 2,784 planned buildings, or parts of them, were drawn as if they were finished.
+Before this part, 2,783 planned buildings, or parts of them, were drawn as if they were finished.
 
 **Sources.**
 
