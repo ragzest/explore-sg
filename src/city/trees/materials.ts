@@ -18,13 +18,16 @@ float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583
 
 const RAISE = /* glsl */ `vec4 foot = instanceMatrix[3]; foot.y += terra(foot.xz).x * uLift;`;
 
+/** Smooth edges from several samples per pixel. The picture itself must stay solid, or the web page behind it would show through. */
+const SMOOTH = { alphaToCoverage: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor } as const;
+
 /** Whoever is out on the road, in scene units, and 1 while there is somebody. */
 export const RIDER = { value: new THREE.Vector4() };
 
 /** Leaves and wood of a tree drawn in full. `far` is 0 for the nearest ring and 1 for the one after it. */
 export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], pruned = true) {
   const ring = { value: new THREE.Vector2() };
-  const m = patch(new THREE.MeshLambertMaterial({ map: sheet, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, alphaToCoverage: true }), `tree-near-${far}-${clear}-${pruned}`, {
+  const m = patch(new THREE.MeshLambertMaterial({ map: sheet, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, ...SMOOTH }), `tree-near-${far}-${clear}-${pruned}`, {
     vertPars: 'attribute float aLeaf; uniform float uTime; uniform vec3 uEye; varying float vLeaf, vAway, vUp; varying vec3 vAt;',
     vert: /* glsl */ `
       ${RAISE}
@@ -35,7 +38,7 @@ export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], prune
       transformed += aLeaf * .035 * sin(uTime * vec3(2.1, 2.7, 1.9) + position.yzx * 2.3 + foot.x);
       transformed.y += terra(foot.xz).x * uLift / tall;
       vAt = (instanceMatrix * vec4(transformed, 1.)).xyz; vUp = vAt.y - terra(vAt.xz).x * uLift;`,
-    fragPars: `varying float vLeaf, vAway, vUp; varying vec3 vAt; uniform vec4 uRider; uniform vec2 uRing; uniform vec3 uAreaCol[18]; uniform float uGlass, uData; ${MOOD}`,
+    fragPars: `varying float vLeaf, vAway, vUp; varying vec3 vAt; uniform vec4 uRider; float gKeep; uniform vec2 uRing; uniform vec3 uAreaCol[18]; uniform float uGlass, uData; ${MOOD}`,
     frag: /* glsl */ `
       float grain = ign(gl_FragCoord.xy);
       ${far ? 'if (vAway < uRing.x - 12. || grain > smoothstep(uRing.x - 12., uRing.x - 2., vAway) || grain < smoothstep(uRing.y - 12., uRing.y - 2., vAway)) discard;' : 'if (grain < smoothstep(uRing.x - 12., uRing.x - 2., vAway)) discard;'}
@@ -45,18 +48,22 @@ export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], prune
       float seen = distance(cameraPosition, vAt), keep = vLeaf > .5 ? smoothstep(${clear[0].toFixed(1)}, ${clear[1].toFixed(1)}, seen) : smoothstep(1.5, 4., seen);
       if (uRider.w > .5) {
         vec3 way = uRider.xyz - cameraPosition; float t = clamp(dot(vAt - cameraPosition, way) / max(dot(way, way), .01), 0., 1.);
-        keep = min(keep, smoothstep(1.6, 3.6, distance(vAt, cameraPosition + way * t) + 4. * smoothstep(.75, 1., t)));
+        keep = min(keep, smoothstep(2.2, 3.4, distance(vAt, cameraPosition + way * t) + 4. * smoothstep(.75, 1., t)));
         // Street trees are pruned to let people pass. Farther off, the tips stay
         ${pruned ? 'if (vLeaf > .5) keep = min(keep, max(smoothstep(2.2, 3.2, vUp), smoothstep(14., 26., seen)));' : ''}
       }
-      if (fract(grain + .37) >= keep) discard;
+      gKeep = floor(keep * STEPS + fract(grain + .37)) / STEPS;
+      if (gKeep <= 0.) discard;
       if (vLeaf > .5) {
         vec2 px = vMapUv * vec2(textureSize(map, 0)); float lod = .5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))));
         diffuseColor.a *= 1. + max(0., lod) * .22;
       } else diffuseColor.a = 1.;
       diffuseColor.rgb = mood(diffuseColor.rgb, vLeaf);`,
   });
-  finish(m, { uRing: ring, uRider: RIDER }, (s) => {
+  finish(m, { uRing: ring, uRider: RIDER }, (s, r) => {
+    // Where the screen has several samples per pixel, half-faded means half the samples, which is far smoother than leaving out whole pixels
+    const gl = r.getContext(), steps = Math.max(1, gl.getParameter(gl.SAMPLES) as number);
+    s.fragmentShader = `#define STEPS ${steps.toFixed(1)}\n${s.fragmentShader}`.replace('#include <alphatest_fragment>', '#include <alphatest_fragment>\ndiffuseColor.a *= gKeep;');
     // Leaves are lit by the shape of the crown, whichever side of the card is seen
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
   });
@@ -64,9 +71,9 @@ export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], prune
   return m;
 }
 /** Adds to what patch() did. */
-function finish(m: THREE.Material, uniforms: Record<string, THREE.IUniform>, change: (s: THREE.WebGLProgramParametersWithUniforms) => void) {
+function finish(m: THREE.Material, uniforms: Record<string, THREE.IUniform>, change: (s: THREE.WebGLProgramParametersWithUniforms, r: THREE.WebGLRenderer) => void) {
   const inner = m.onBeforeCompile;
-  m.onBeforeCompile = (s, r) => { inner.call(m, s, r); Object.assign(s.uniforms, uniforms); change(s); };
+  m.onBeforeCompile = (s, r) => { inner.call(m, s, r); Object.assign(s.uniforms, uniforms); change(s, r); };
 }
 
 /** Heights of the camera above the horizon, in radians, that each tree is pictured from. */
@@ -125,7 +132,7 @@ const shapes = (b: Bake) => ({ uPic: { value: b.texture }, uKind: { value: SIZES
 /** Trees farther away: one flat card each, turned to the camera. */
 export function card(b: Bake) {
   const ring = { value: new THREE.Vector2() };
-  const m = patch(new THREE.MeshLambertMaterial({ alphaTest: 0.4, alphaToCoverage: true, shadowSide: THREE.DoubleSide }), 'tree-card', {
+  const m = patch(new THREE.MeshLambertMaterial({ alphaTest: 0.4, ...SMOOTH, shadowSide: THREE.DoubleSide }), 'tree-card', {
     vertPars: `${CARD_PARS} varying float vAway, vSeed;`,
     vert: 'transformed = stand; transformed.y += foot.y; vAway = distance(foot.xyz, uEye); vSeed = seed;',
     fragPars: `uniform sampler2D uPic; uniform vec2 uRing; varying vec2 vPic; varying float vAway, vSeed; uniform vec3 uAreaCol[18]; uniform float uGlass, uData; ${MOOD}`,
