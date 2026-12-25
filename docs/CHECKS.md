@@ -24,7 +24,8 @@ All registers come from data.gov.sg under the Singapore Open Data Licence. Their
 - **Drawn as not open, opening on 26 December 2026:** Bedok South, Sungei Bedok, Xilin ([LTA](https://www.lta.gov.sg/content/ltagov/en/newsroom/2026/11/news-releases/tel5-dtl3e-passenger-service-26-dec-2026.html)).
 - **Drawn as open, but not:** Toh Guan. It is on the Jurong Region Line, whose first stage opens in 2028.
 - **Missing from the list and from search:** Resorts World, Imbiah and Beach on the Sentosa Express.
-- **Drawn finished, but still being built:** Skywaters Residences (305 m, 2028), Newport Residences (end of 2027), Zyon Grand (2030).
+
+Fixed since: Skywaters Residences, Newport Residences, Zyon Grand and Promenade Peak are still being built and were drawn finished. The part [sites](city/sites.md) now draws them, and every other mapped construction site, as unfinished.
 
 ## Not checked, because no open register exists
 
