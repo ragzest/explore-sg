@@ -39,6 +39,9 @@ const NEARER = /* glsl */ `{
   float L = length(mvPosition.xyz); vec4 q = projectionMatrix * vec4(mvPosition.xyz * (1. - min(.5, (3. + .004 * L) / L)), 1.);
   gl_Position.z = q.z / q.w * gl_Position.w; }`;
 
+/** The same for flyovers, whose surface sits exactly on its own deck: just enough to win against that. */
+const CLOSER = NEARER.replace('(3. + .004 * L)', '(.15 + .0012 * L)');
+
 const HASH = /* glsl */ `
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
@@ -115,13 +118,15 @@ const RIBBON_VERT = /* glsl */ `
   transformed.y += terra((modelMatrix * vec4(transformed, 1.)).xz).x * uLift;
   vR = vec3(aRoad.z, aRoad.w * hw, hw); vCls = aRoad.x;`;
 
-export function roadMaterial(kind: 'case' | 'fill') {
+/** `deck` is a finished surface with its own heights, for flyovers. The others are ribbons that lie on the ground. */
+export function roadMaterial(kind: 'case' | 'fill' | 'deck') {
   const m = new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide });
+  const deck = kind === 'deck';
   patch(m, `road-${kind}`, {
     flat: true,
-    vertPars: RIBBON_PARS + (kind === 'case' ? '' : 'varying float vD;'),
-    vert: RIBBON_VERT + (kind === 'case' ? '' : 'vD = dcam;'),
-    vertEnd: NEARER,
+    vertPars: deck ? 'attribute vec4 aRoad; varying vec3 vR; flat varying float vCls; varying float vD;' : RIBBON_PARS + (kind === 'case' ? '' : 'varying float vD;'),
+    vert: deck ? 'transformed.y *= uLift; vR = vec3(aRoad.z, aRoad.w, aRoad.y); vCls = aRoad.x; vD = 0.;' : RIBBON_VERT + (kind === 'case' ? '' : 'vD = dcam;'),
+    vertEnd: deck ? CLOSER : NEARER,
     fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uRoadCol[8]; uniform float uTime, uNight, uTraffic, uData; ${kind === 'case' ? '' : 'varying float vD;'} vec3 gGlow;`,
     frag: kind === 'case'
       ? `gGlow = vec3(0.); diffuseColor.rgb = uRoadCol[int(vCls + .5)] * .80; if (vCls > 6.5) discard;`
@@ -151,7 +156,7 @@ export function roadMaterial(kind: 'case' | 'fill') {
       diffuseColor.rgb = col;`,
     fragEnd: `outgoingLight += gGlow;`,
   });
-  return withRibbon(m, kind === 'case' ? 1.1 : 0, kind === 'case' ? 1.35 : 1.0);
+  return deck ? m : withRibbon(m, kind === 'case' ? 1.1 : 0, kind === 'case' ? 1.35 : 1.0);
 }
 
 /** Per-material ribbon settings that sit beside the shared uniforms. */
@@ -211,5 +216,7 @@ const RAISE = /* glsl */ `
     transformed.y += terra(position.xz).x * uLift;
   #endif`;
 export const raised = <T extends THREE.Material>(m: T) => patch(m, `raised-${m.type}`, { vert: RAISE });
-/** Writes depth only. */
-export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y *= uLift;' });
+/** Writes depth only. Half a metre low, so wheels never sink into it. */
+export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y = transformed.y * uLift - .5;' });
+/** Solid shapes whose heights are measured from the sea, stretched with the land. */
+export const lifted = <T extends THREE.Material>(m: T) => patch(m, `lifted-${m.type}`, { vert: 'transformed.y *= uLift;' });

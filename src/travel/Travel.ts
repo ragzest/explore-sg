@@ -1,0 +1,309 @@
+import * as THREE from 'three';
+import { step, type Craft } from './drive';
+import { Input } from './input';
+import { Path, wrap } from './path';
+import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, TravelMode, TravelState, View } from './types';
+
+/** What travel needs from the engine. */
+export interface Host extends Context {
+  scene: THREE.Scene; camera: THREE.PerspectiveCamera; target: THREE.Vector3; canvas: HTMLCanvasElement;
+  night(): number;
+  /** Distance to the first building along a ray, up to `far`. */
+  blocked(ray: THREE.Ray, far: number): number;
+}
+
+const ease = (t: number) => t * t * (3 - 2 * t);
+const FOV: Record<View, number> = { third: 55, first: 66 };
+
+/** Runs one travel mode at a time: movement, camera, sound and guided routes. */
+export class Travel {
+  mode: TravelMode | null = null;
+  view: View = 'third';
+  private course?: Course;
+  private courses = new Map<string, Course>();
+  private models = new Map<string, Model>();
+  private routeLists = new Map<string, Promise<Route[]>>();
+  private model?: Model;
+  private craft: Craft = { x: 0, y: 0, heading: 0, speed: 0, steer: 0, side: 0 };
+  private input?: Input;
+  private rig = new THREE.Group();
+  private shade: THREE.Mesh;
+  private last: Move = { x: 0, y: 0, hit: 0 };
+  private distance = 0; private time = 0;
+  private camYaw = 0; private pitch = 0; private roll = 0; private height = 0; private room = Infinity; private nextRoom = 0;
+  private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number } | null = null;
+  private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number } | null = null;
+  private note = ''; private noteFor = 0;
+  private loading = false; private token = 0;
+  private nextState = 0; private nextPrepare = 0;
+  private audio?: AudioContext; private out?: GainNode; private sound?: Sound;
+  private muted = false;
+
+  constructor(private host: Host, private emit: (s: TravelState | null) => void) {
+    this.shade = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob(), color: '#10202a', transparent: true, depthWrite: false, opacity: 0.55 }));
+    this.shade.renderOrder = 3;
+    this.rig.add(this.shade);
+    this.rig.visible = false;
+    host.scene.add(this.rig);
+  }
+  get active() { return !!this.mode; }
+  /** Where the craft is now. */
+  get pose(): Pose { return this.craft; }
+
+  /** Starts a mode near a point, or swaps the craft when already travelling. */
+  async enter(mode: TravelMode, near: Pose | null): Promise<boolean> {
+    const token = ++this.token, h = this.host;
+    let course = this.courses.get(mode.id);
+    if (!course) this.courses.set(mode.id, (course = mode.course(h)));
+    this.loading = true; this.push();
+    const want = this.mode ? this.craft : near ?? mode.home;
+    let lost = false, away = false;
+    const fail = () => { lost = true; return null; };
+    let at = await course.place(want.x, want.y, near || this.mode ? want.heading : mode.home.heading).catch(fail);
+    if (!at) { at = await course.place(mode.home.x, mode.home.y, mode.home.heading).catch(fail); away = true; }
+    if (token !== this.token) return false;
+    this.loading = false;
+    if (!at) { this.say(lost ? 'The map for this did not load. Check your connection and try again' : mode.nowhere); this.push(true); return false; }
+    this.blendFrom(this.mode && Math.hypot(at.x - this.craft.x, at.y - this.craft.y) < 60 ? 0.9 : 2.4);
+    this.silence();
+    if (this.model) { this.rig.remove(this.model.root); if (this.model.cockpit) this.rig.remove(this.model.cockpit); }
+    let model = this.models.get(mode.id);
+    if (!model) this.models.set(mode.id, (model = mode.model(h)));
+    this.model = model;
+    this.rig.add(model.root);
+    if (model.cockpit) this.rig.add(model.cockpit);
+    this.shade.scale.set(mode.body.width * 1.7, 1, mode.body.length * 1.25);
+    this.mode = mode; this.course = course; this.guided = null;
+    this.jump(at);
+    if (away) this.say(mode.nowhere);
+    this.input ??= new Input(h.canvas, (a) => this.action(a));
+    this.rig.visible = true;
+    this.play();
+    this.push();
+    return true;
+  }
+
+  /** Moves to another part of the city in the same craft. */
+  jumpTo(mode: TravelMode, near: Pose) { Object.assign(this.craft, near); return this.enter(mode, near); }
+
+  private jump(at: Pose) {
+    Object.assign(this.craft, at, { speed: 0, steer: 0, side: 0 });
+    this.last = { x: at.x, y: at.y, hit: 0 };
+    this.camYaw = at.heading; this.pitch = this.roll = 0; this.height = this.surface(at.x, at.y);
+    if (this.input) { this.input.yaw = this.input.pitch = 0; }
+    this.course?.prepare(at.x, at.y);
+  }
+
+  /** Leaves travel. The engine takes the camera back. */
+  exit() {
+    this.token++;
+    this.silence();
+    this.input?.dispose(); this.input = undefined;
+    this.mode = null; this.guided = null; this.rig.visible = false; this.blend = null; this.loading = false;
+    this.emit(null);
+  }
+  dispose() { this.exit(); void this.audio?.close(); }
+
+  private action(a: 'view' | 'horn' | 'pause' | 'exit' | 'turn') {
+    if (a === 'view') this.setView(this.view === 'third' ? 'first' : 'third');
+    else if (a === 'horn') this.sound?.horn?.();
+    else if (a === 'pause') this.pause();
+    else if (a === 'turn') this.turn();
+    else this.onExit?.();
+  }
+  onExit?: () => void;
+  setView(v: View) { if (v === this.view) return; this.blendFrom(0.7); this.view = v; if (this.input) this.input.yaw = this.input.pitch = 0; this.push(); }
+  pad(k: string, on: boolean) { this.input?.pad(k, on); }
+  horn() { this.sound?.horn?.(); }
+  turn() {
+    if (this.guided || !this.course) return;
+    const at = this.course.turn?.(this.craft) ?? { ...this.craft, heading: wrap(this.craft.heading + Math.PI) };
+    this.blendFrom(1.1); this.jump(at);
+  }
+
+  // ------------------------------------------------------------ guided routes
+  routes(mode = this.mode) {
+    if (!mode?.routes) return Promise.resolve([]);
+    let p = this.routeLists.get(mode.id);
+    if (!p) { p = mode.routes(this.host); p.catch(() => this.routeLists.delete(mode.id)); this.routeLists.set(mode.id, p); }
+    return p;
+  }
+  /** Follows a route from its start, or from the nearest point when the craft is already on it. */
+  follow(route: Route | null, from = 0) {
+    if (!this.mode) return;
+    if (!route) {
+      this.guided = null;
+      // Hand over with the same position and speed, on the course the craft is allowed on
+      const { x, y, heading } = this.craft;
+      void this.course?.place(x, y, heading).then((p) => { if (p && !this.guided && Math.hypot(p.x - this.craft.x, p.y - this.craft.y) > 12 && this.craft.speed < 0.5) this.jump(p); });
+      this.push();
+      return;
+    }
+    const path = new Path(route, this.mode.body), near = path.nearest(this.craft.x, this.craft.y), here = near.distance < 25;
+    const s = from || (here ? near.s : 0), p = path.pose(s, this.mode.body.wheelbase);
+    if (!here || from) { this.blendFrom(2.4); this.jump(p); }
+    this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0 };
+    if (this.guided.stop < 0) this.guided.stop = path.stops.length;
+    this.push();
+  }
+  pause(on = !this.guided?.paused) { if (this.guided) { this.guided.paused = on; this.push(); } }
+  /** Jumps to a stop or a share of the route. */
+  seek(s: number) {
+    const g = this.guided;
+    if (!g || !this.mode) return;
+    this.blendFrom(1.6);
+    g.s = Math.max(0, Math.min(g.path.length, s)); g.wait = 0;
+    g.stop = g.path.stops.findIndex((q) => q.s > g.s - 1);
+    if (g.stop < 0) g.stop = g.path.stops.length;
+    this.jump(g.path.pose(g.s, this.mode.body.wheelbase));
+  }
+  stops() { return this.guided?.path.stops ?? []; }
+
+  private ride(dt: number) {
+    const g = this.guided!, c = this.craft, body = this.mode!.body, i = this.input!;
+    if (i.steer && this.course && !g.path.stops.length) { this.follow(null); this.say('You have the wheel'); return; }
+    const p = g.path.pose(g.s, body.wheelbase), stop = g.path.stops[g.stop];
+    let want = g.paused ? 0 : p.max * (i.brake ? 0 : i.throttle ? 1.35 : 1);
+    if (stop) want = Math.min(want, Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (stop.s - g.s - 0.3))));
+    const end = g.path.route.loop ? Infinity : Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (g.path.length - g.s)));
+    want = Math.min(want, end, body.maxSpeed);
+    if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
+    else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }
+    c.speed += Math.max(-body.brake * dt, Math.min(body.accel * 0.7 * dt, want - c.speed));
+    if (c.speed < 0.02 && want === 0) c.speed = 0;
+    g.s += c.speed * dt;
+    if (g.s >= g.path.length && g.path.route.loop) { g.s -= g.path.length; g.stop = 0; }
+    g.s = Math.min(g.s, g.path.length);
+    const q = g.path.pose(g.s, body.wheelbase), turn = dt ? wrap(q.heading - c.heading) / dt : 0;
+    const k = 1 - Math.exp(-dt * 8);
+    c.side += (c.speed * turn - c.side) * k;
+    c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
+    c.x = q.x; c.y = q.y; c.heading = q.heading;
+    this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined };
+  }
+
+  // ------------------------------------------------------------ each frame
+  private surface(x: number, y: number) { return this.course?.height?.(x, y) ?? this.host.ground(x, y); }
+
+  update(dt: number) {
+    const mode = this.mode, input = this.input, c = this.craft;
+    if (!mode || !input || !this.course || !this.model) return;
+    this.time += dt;
+    input.update(dt, Math.abs(c.speed));
+    if (this.guided) this.ride(dt);
+    else {
+      // Short steps, so a slow frame can never carry the craft through a wall
+      const n = Math.max(1, Math.ceil(dt / 0.02));
+      for (let k = 0; k < n; k++) this.last = step(c, input, mode.body, this.course, dt / n);
+    }
+    this.distance += Math.abs(c.speed) * dt;
+    if (this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
+
+    // Sit on the surface: height, slope and lean
+    const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
+    const front = this.surface(c.x + s * half, c.y + o * half), back = this.surface(c.x - s * half, c.y - o * half);
+    const right = this.surface(c.x + o * b.width, c.y - s * b.width), left = this.surface(c.x - o * b.width, c.y + s * b.width);
+    const k = 1 - Math.exp(-dt * 9), y = (front + back) / 2;
+    this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (1 - Math.exp(-dt * 16));
+    this.pitch += (Math.atan2(front - back, b.wheelbase) - this.pitch) * k;
+    this.roll += (Math.atan2(left - right, b.width * 2) * (b.lean > 0 ? 0 : 1) + THREE.MathUtils.clamp(c.side * b.lean, -0.5, 0.5) - this.roll) * k;
+    this.rig.position.set(c.x, this.height + 0.03, -c.y);
+    this.rig.rotation.set(this.pitch, -c.heading, 0, 'YXZ');
+    const first = this.view === 'first' && (!this.blend || this.blend.t > 0.55), night = this.host.night();
+    for (const part of [this.model.root, this.model.cockpit]) if (part) part.rotation.z = -this.roll;
+    this.model.root.visible = !first || !this.model.cockpit;
+    if (this.model.cockpit) this.model.cockpit.visible = first;
+    (this.shade.material as THREE.MeshBasicMaterial).opacity = 0.5 - 0.25 * night;
+    const m: Motion = { speed: c.speed, steer: c.steer, throttle: this.guided ? (c.speed < 0.3 ? 0 : 0.5) : input.throttle, braking: !!input.brake || (!!this.guided && this.guided.wait > 0), distance: this.distance, night, time: this.time, view: this.view, waiting: !!this.guided && this.guided.wait > 0 };
+    this.model.update(m, dt);
+    this.sound?.update(m);
+    this.look(dt, m);
+    if (this.noteFor > 0 && (this.noteFor -= dt) <= 0) this.note = '';
+    if (this.time > this.nextState) { this.nextState = this.time + 0.15; this.push(); }
+  }
+
+  private look(dt: number, m: Motion) {
+    const { camera, target } = this.host, mode = this.mode!, e = mode.eyes, c = this.craft, i = this.input!, pos = new THREE.Vector3();
+    this.camYaw += wrap(c.heading - this.camYaw) * (1 - Math.exp(-dt * (2.2 + Math.abs(c.speed) * 0.09)));
+    if (this.view === 'first') {
+      this.rig.updateMatrixWorld();
+      pos.set(...e.eye).applyMatrix4(this.model!.root.matrixWorld);
+      // A little of the road comes through the frame, and the head turns into bends
+      pos.y += Math.sin(this.distance * 1.9) * 0.006 * Math.min(1, Math.abs(m.speed) / 6);
+      const yaw = c.heading + i.yaw + c.steer * 0.35, p = this.pitch - (e.tilt ?? 0.05) - i.pitch * 0.8;
+      target.set(pos.x + Math.sin(yaw) * Math.cos(p) * 12, pos.y + Math.sin(p) * 12, pos.z - Math.cos(yaw) * Math.cos(p) * 12);
+      camera.position.copy(pos);
+    } else {
+      const yaw = this.camYaw + i.yaw, zoom = i.zoom, dist = Math.hypot(e.back, e.up) * zoom * (1 + Math.min(0.25, Math.abs(m.speed) * 0.007));
+      const el = THREE.MathUtils.clamp(Math.atan2(e.up, e.back) + i.pitch + Math.max(0, zoom - 1.4) * 0.12, 0.03, 1.35);
+      const ahead = e.ahead * Math.max(0, Math.cos(i.yaw)) / Math.max(1, zoom * 0.7);
+      target.set(c.x + Math.sin(this.camYaw) * ahead, this.height + e.up * 0.42, -c.y - Math.cos(this.camYaw) * ahead);
+      const from = new THREE.Vector3(c.x, this.height + e.up * 0.55, -c.y), dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
+      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; }
+      pos.copy(from).addScaledVector(dir, Math.min(dist, this.room));
+      pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
+      if (this.blend) camera.position.copy(pos); else { const k = 1 - Math.exp(-dt * 14); camera.position.lerp(pos, camera.position.distanceTo(pos) > 60 ? 1 : k); }
+    }
+    camera.lookAt(target);
+    if (this.view === 'first') camera.rotateZ(-this.roll * 0.6);
+    let fov = FOV[this.view] + Math.min(7, Math.abs(m.speed) * 0.28);
+    if (camera.aspect < 1) fov = Math.min(82, fov * 1.22);
+    if (this.blend) {
+      const f = this.blend;
+      f.t = Math.min(1, f.t + dt / f.dur);
+      const k = ease(f.t);
+      camera.position.lerpVectors(f.pos, camera.position, k);
+      camera.quaternion.slerpQuaternions(f.quat, camera.quaternion.clone(), k);
+      fov = f.fov + (fov - f.fov) * k;
+      if (f.t >= 1) this.blend = null;
+    }
+    camera.fov = fov;
+  }
+  private blendFrom(dur: number) {
+    const { camera } = this.host, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.blend = still ? null : { t: 0, dur, pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov };
+  }
+
+  say(text: string) { this.note = text; this.noteFor = 5; }
+
+  // ------------------------------------------------------------ sound
+  setSound(on: boolean) { this.muted = !on; if (on) this.play(); else this.silence(); this.push(); }
+  private play() {
+    if (this.muted || !this.mode?.sound || this.sound) return;
+    try {
+      this.audio ??= new AudioContext();
+      void this.audio.resume();
+      this.out = this.audio.createGain();
+      this.out.gain.value = 0; this.out.gain.linearRampToValueAtTime(0.5, this.audio.currentTime + 0.8);
+      this.out.connect(this.audio.destination);
+      this.sound = this.mode.sound(this.audio, this.out);
+    } catch { this.sound = undefined; }
+  }
+  private silence() {
+    const s = this.sound, o = this.out, a = this.audio;
+    this.sound = undefined;
+    if (!s || !o || !a) return;
+    o.gain.cancelScheduledValues(a.currentTime); o.gain.setTargetAtTime(0, a.currentTime, 0.08);
+    setTimeout(() => { s.stop(); o.disconnect(); }, 400);
+  }
+
+  private push(always = false) {
+    if (!this.mode && !this.loading && !always) return;
+    const g = this.guided, stop = g?.path.stops[g.stop], l = this.last;
+    this.emit({
+      mode: this.mode?.id ?? '', view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note,
+      route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0 } : undefined,
+      loading: this.loading, sound: !this.muted,
+    });
+  }
+}
+
+/** Soft contact shadow under the craft. */
+function blob() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 6, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.55, 'rgba(255,255,255,.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}

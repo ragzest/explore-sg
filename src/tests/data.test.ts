@@ -5,6 +5,7 @@ import { parseContainer } from '../data/container';
 import type { BuildingMeta, Index, SearchEntry } from '../data/schema';
 import { SearchIndex, normalise } from '../data/search';
 import { toLatLon } from '../data/svy21';
+import { Decks } from '../engine/decks';
 import { dense, ground, packedLines, ribbons } from '../engine/geometry';
 import { blockNumbers, extrude, runs } from '../engine/solids';
 import { Terrain } from '../engine/terrain';
@@ -99,6 +100,38 @@ describe('terrain', () => {
   });
   it('adds points to long straights only', () => {
     expect(Array.from(dense([0, 0, 100, 0, 110, 0], 45))).toEqual([0, 0, 100 / 3, 0, 200 / 3, 0, 100, 0, 110, 0]);
+  });
+});
+
+describe('flyovers', () => {
+  // 40 m of deck, 6 m up, heading east along y = 0
+  const s = { d_xy: Int32Array.from([0, 0, 100, 0, 200, 0, 300, 0, 400, 0]), d_n: [5], d_lift: [600, 600, 600, 600, 600], d_left: [50, 50, 50, 50, 50], d_right: [50, 50, 50, 50, 50], d_fit: [3, 7, 3, 3, 3], d_cls: [2], d_open: [1] } as never;
+  const decks = new Decks(s);
+  it('gives the height of the deck to traffic on it, and none to traffic below', () => {
+    expect(decks.at(15, 2, 1, 0)).toBeCloseTo(6);
+    expect(decks.at(15, 2, -1, 0)).toBeCloseTo(6);
+    expect(decks.at(15, 2, 0, 1)).toBe(0);
+    expect(decks.at(15, 9, 1, 0)).toBe(0);
+    expect(decks.at(15, 2, 1, 0, 0)).toBe(0);
+    expect(decks.at(15, 2, 1, 0, 1)).toBeCloseTo(6);
+  });
+  it('builds closed decks whose faces and normals agree', () => {
+    const { body, top } = decks.build(() => 10), P = body.position, N = body.normal;
+    let up = 0, down = 0;
+    for (let t = 0; t < body.index.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => body.index[t + k] * 3), u = [0, 1, 2].map((k) => P[b + k] - P[a + k]), w = [0, 1, 2].map((k) => P[c + k] - P[a + k]);
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], v = body.index[t] * 4;
+      expect(n[0] * N[v] + n[1] * N[v + 1] + n[2] * N[v + 2]).toBeGreaterThanOrEqual(0);
+      if (N[v + 1] > 120) { up++; expect(P[a + 1]).toBeGreaterThan(16.5); }
+      if (N[v + 1] < -120) { down++; expect(P[a + 1]).toBeLessThan(15.9); }
+    }
+    expect(up).toBeGreaterThan(0); expect(down).toBeGreaterThan(0);
+    expect(top.position[1]).toBeCloseTo(16.02);
+  });
+  it('ships decks that all clear the ground', () => {
+    const real = new Decks(bin('decks.bin'));
+    expect(real.stretches.length).toBeGreaterThan(3000);
+    expect(Math.max(...real.lift)).toBeLessThan(30);
   });
 });
 

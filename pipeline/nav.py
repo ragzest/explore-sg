@@ -1,0 +1,222 @@
+"""Build the road and path network that bicycles and cars travel on, in public/data/nav.
+
+Usage: python pipeline/nav.py, after build.py (which clears public/data).
+
+The network is cut wherever it would pass through a building, and each piece carries the width that is
+clear of walls. The app only ever moves a craft within that width, so it cannot enter a building.
+"""
+import collections
+import json
+import math
+import shutil
+
+import numpy as np
+import pyarrow.parquet as pq
+import pyproj
+import shapely
+import shapely.ops
+from shapely.strtree import STRtree
+
+from config import CRS_SG, CRS_WGS84, ORIGIN_E, ORIGIN_N, OUT, RAW, TILE_M
+from container import pack, unpack
+
+TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
+NAV = OUT / "nav"
+
+# class: (id as in build.py, width in metres, typical speed limit in km/h, cars, bicycles)
+# Bicycles are barred from expressways, which OSM tags as motorway. The footways here are shared paths,
+# park connectors and ordinary footpaths, where bicycles may be ridden slowly.
+CLASSES = {
+    "motorway": (0, 17, 90, 1, 0), "trunk": (1, 14, 70, 1, 1), "primary": (2, 12, 60, 1, 1),
+    "secondary": (3, 10.5, 50, 1, 1), "tertiary": (4, 9, 50, 1, 1), "residential": (5, 6.5, 40, 1, 1),
+    "unclassified": (5, 6.5, 40, 1, 1), "living_street": (5, 5, 20, 1, 1), "service": (6, 4, 20, 1, 1),
+    "track": (6, 3, 20, 0, 1), "cycleway": (7, 2.4, 25, 0, 1), "footway": (7, 1.8, 10, 0, 1),
+    "pedestrian": (7, 4, 10, 0, 1), "path": (7, 1.6, 10, 0, 1)}
+CAR, BIKE, FWD, BACK, BRIDGE, LINK, GUESS, CYCLE = (1 << i for i in range(8))
+CAR_MODES = {"motor_vehicle", "car", "vehicle"}
+OPEN_BELOW = 35          # decimetres: a solid that starts higher than this can be passed under
+TIGHT = .65              # metres: a path closer to a wall than this is closed there
+CAR_FITS = 1.2           # metres from the centre line to a wall that a car needs
+MIN_ISLAND = 2500        # metres of connected network worth being placed on
+
+
+def covers(rule, a, b):
+    """True when a rule holds for the middle of the stretch a..b (shares of the segment)."""
+    r = rule["between"]
+    return not r or r[0] <= (a + b) / 2 <= r[1]
+
+
+def access(rules, a, b):
+    """(cars allowed, forward, backward, bicycles allowed) on a stretch."""
+    car, fwd, back, bike = True, True, True, True
+    for r in rules or []:
+        w = r["when"] or {}
+        if r["access_type"] != "denied" or w.get("during") or w.get("vehicle") or w.get("using") or not covers(r, a, b):
+            continue
+        modes = set(w.get("mode") or [])
+        hits_car, hits_bike = not modes or modes & CAR_MODES, not modes or modes & {"bicycle", "vehicle"}
+        if w.get("heading") == "backward":
+            back = back and not hits_car
+        elif w.get("heading") == "forward":
+            fwd = fwd and not hits_car
+        else:
+            car, bike = car and not hits_car, bike and not (hits_bike and modes)
+    return car, fwd, back, bike
+
+
+def solids():
+    """Footprints that reach the ground, as drawn in the app."""
+    out, tiles = [], json.loads((OUT / "index.json").read_text())
+    for i, (tx, ty, *_) in enumerate(tiles["tiles"]):
+        _, s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())
+        o = np.array([(tx + .5) * TILE_M, (ty + .5) * TILE_M])
+        xy = s["b_xy"].reshape(-1, 2) / 10 + o
+        c = r = 0
+        for k, n in enumerate(s["b_rings"].tolist()):
+            outer = xy[c:c + int(s["b_n"][r])]
+            c += int(s["b_n"][r:r + n].sum())
+            r += n
+            if s["b_base"][k] < OPEN_BELOW:
+                out.append(shapely.Polygon(outer))
+    for m in tiles["landmarks"]:
+        if m["id"] not in ("helix", "flyer"):
+            out += [shapely.Polygon(np.reshape(p["ring"], (-1, 2))) for p in m["shapes"]]
+    g = np.array(out, object)
+    return np.where(shapely.is_valid(g), g, shapely.buffer(g, 0)), tiles
+
+
+def pieces(line, start, end, tree, walls):
+    """Parts of a line that stay outside buildings, each with its end nodes (None where it was cut)."""
+    hit = [walls[i] for i in tree.query(line, predicate="dwithin", distance=TIGHT)]
+    if not hit:
+        return [(line, start, end)], False
+    rest = shapely.difference(line, shapely.buffer(shapely.union_all(hit), TIGHT))
+    c = np.asarray(line.coords)
+    out = []
+    for p in shapely.get_parts(rest):
+        if p.geom_type != "LineString" or p.length < 1.5:
+            continue
+        q = np.asarray(p.coords)
+        out.append((p, start if np.allclose(q[0], c[0]) else None, end if np.allclose(q[-1], c[-1]) else None))
+    return out, True
+
+
+def main():
+    walls, index = solids()
+    tree = STRtree(walls)
+    t = pq.read_table(RAW / "segment.parquet", columns=["subtype", "class", "subclass", "names", "connectors", "road_flags",
+                                                        "level_rules", "access_restrictions", "speed_limits", "geometry"])
+    zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(120) for a in index["areas"]])
+    shapely.prepare(zone)
+    geoms = shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False))
+    geoms = shapely.transform(geoms, lambda c: np.column_stack(TO_SG.transform(c[:, 0], c[:, 1])) - [ORIGIN_E, ORIGIN_N])
+    ids, edges, same, stats = {}, [], [], collections.Counter()
+    fresh = iter(range(10 ** 7, 10 ** 9))
+    for r, g in zip(t.drop(["geometry"]).to_pylist(), geoms):
+        if r["subtype"] != "road" or r["class"] not in CLASSES or not zone.contains(g):
+            continue
+        cls, width, typical, car_ok, bike_ok = CLASSES[r["class"]]
+        cuts = sorted({0., 1.} | {c["at"] for c in r["connectors"]}
+                      | {e for k in ("road_flags", "level_rules", "access_restrictions", "speed_limits") for x in r[k] or [] for e in x["between"] or []})
+        at = {c["at"]: c["connector_id"] for c in r["connectors"]}
+        node = [ids.setdefault(at[c], len(ids)) if c in at else next(fresh) for c in cuts]
+        for a, b, n0, n1 in zip(cuts, cuts[1:], node, node[1:]):
+            if (b - a) * g.length < .05:
+                same.append((n0, n1))
+                continue
+            flags = {v for f in r["road_flags"] or [] if covers(f, a, b) for v in f["values"]}
+            if flags & {"is_tunnel", "is_under_construction", "is_abandoned", "is_indoor"}:
+                stats["tunnel_or_closed_m"] += (b - a) * g.length
+                continue
+            car, fwd, back, bike = access(r["access_restrictions"], a, b)
+            car, bike = car and car_ok, bike and bike_ok
+            if not car and not bike:
+                continue
+            limit, guess = typical, True
+            for s in r["speed_limits"] or []:
+                if s["max_speed"] and not s["when"] and covers(s, a, b):
+                    limit, guess = s["max_speed"]["value"], False
+            level = next((x["value"] for x in r["level_rules"] or [] if covers(x, a, b)), 0)
+            line = shapely.ops.substring(g, a, b, normalized=True) if (a, b) != (0., 1.) else g
+            parts, cut = pieces(line, n0, n1, tree, walls)
+            stats["cut_by_building_" + ("main" if cls < 5 else "minor")] += cut
+            if cut and cls < 5:
+                stats["cut_main_m"] += line.length - sum(p[0].length for p in parts)
+            f = car * CAR | bike * BIKE | fwd * FWD | back * BACK | ("is_bridge" in flags) * BRIDGE | (r["subclass"] == "link") * LINK | guess * GUESS | (r["class"] == "cycleway") * CYCLE
+            for p, s, e in parts:
+                edges.append([p, next(fresh) if s is None else s, next(fresh) if e is None else e, cls, width, limit, f, level, (r["names"] or {}).get("primary") or ""])
+
+    # Connectors a few centimetres apart are one place
+    alias = {}
+    for a, b in same:
+        alias[b] = alias.get(a, a)
+    for e in edges:
+        e[1], e[2] = alias.get(e[1], e[1]), alias.get(e[2], e[2])
+
+    # Width clear of walls
+    lines = np.array([e[0] for e in edges], object)
+    q, w = tree.query(lines, predicate="dwithin", distance=9)
+    gap = np.full(len(edges), 99.)
+    np.minimum.at(gap, q, shapely.distance(lines[q], walls[w]))
+    for e, d in zip(edges, gap):
+        e[4] = min(e[4] / 2, d - .3)
+        if d < CAR_FITS:
+            e[6] &= ~CAR
+
+    # Drop scraps that connect to nothing, separately for cars and bicycles
+    for bit, label in ((CAR, "car"), (BIKE, "bicycle")):
+        parent = {}
+        def find(n):
+            parent.setdefault(n, n)
+            while parent[n] != n:
+                parent[n] = parent[parent[n]]
+                n = parent[n]
+            return n
+        size = collections.Counter()
+        for e in edges:
+            if e[6] & bit:
+                parent[find(e[1])] = find(e[2])
+        for e in edges:
+            if e[6] & bit:
+                size[find(e[1])] += e[0].length
+        for e in edges:
+            if e[6] & bit and size[find(e[1])] < MIN_ISLAND:
+                e[6] &= ~bit
+        stats[f"{label}_km"] = round(sum(e[0].length for e in edges if e[6] & bit) / 1000)
+        stats[f"{label}_largest_share"] = round(max(size.values()) / sum(size.values()), 3)
+    edges = [e for e in edges if e[6] & (CAR | BIKE)]
+
+    # Long stretches are split, so an edge is never far from the tile that holds it
+    short = []
+    for e in edges:
+        n = math.ceil(e[0].length / 700)
+        nodes = [e[1], *(next(fresh) for _ in range(n - 1)), e[2]]
+        for k in range(n):
+            short.append([shapely.ops.substring(e[0], k / n, (k + 1) / n, normalized=True) if n > 1 else e[0], nodes[k], nodes[k + 1], *e[3:]])
+    number = {}
+    tiles = collections.defaultdict(list)
+    for e in short:
+        e[1], e[2] = (number.setdefault(n, len(number)) for n in e[1:3])
+        c = e[0].interpolate(.5, normalized=True)
+        tiles[math.floor(c.x / TILE_M), math.floor(c.y / TILE_M)].append(e)
+
+    shutil.rmtree(NAV, ignore_errors=True)
+    NAV.mkdir(parents=True)
+    names = {"": 0}
+    for (tx, ty), es in sorted(tiles.items()):
+        o = np.array([(tx + .5) * TILE_M, (ty + .5) * TILE_M])
+        xy = [np.rint((np.asarray(e[0].simplify(.25).coords)[:, :2] - o) * 10).astype(int) for e in es]
+        assert max(np.abs(c).max() for c in xy) < 32767
+        (NAV / f"{tx}_{ty}.bin").write_bytes(pack({
+            "e_xy": ("i2", np.concatenate(xy).ravel()), "e_n": ("u2", [len(c) for c in xy]),
+            "e_a": ("u4", [e[1] for e in es]), "e_b": ("u4", [e[2] for e in es]), "e_cls": ("u1", [e[3] for e in es]),
+            "e_half": ("u1", [round(e[4] * 10) for e in es]), "e_limit": ("u1", [e[5] for e in es]), "e_flags": ("u1", [e[6] for e in es]),
+            "e_level": ("u1", [e[7] + 5 for e in es]), "e_name": ("u2", [names.setdefault(e[8], len(names)) for e in es])}))
+    (NAV / "index.json").write_text(json.dumps(dict(tiles=[f"{a}_{b}" for a, b in sorted(tiles)], names=list(names)), separators=(",", ":"), ensure_ascii=False))
+    stats.update(edges=len(short), nodes=len(number), tiles=len(tiles), limits_mapped=sum(not e[6] & GUESS for e in short),
+                 mb=round(sum(f.stat().st_size for f in NAV.iterdir()) / 1e6, 2))
+    print(json.dumps({k: round(v, 3) if isinstance(v, float) else v for k, v in stats.items()}, indent=1))
+
+
+if __name__ == "__main__":
+    main()

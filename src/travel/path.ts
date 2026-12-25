@@ -1,0 +1,81 @@
+import type { Body, Route } from './types';
+
+const STEP = 2;
+
+/** A route made ready to ride: evenly spaced, with rounded corners and a speed for every point. */
+export class Path {
+  readonly length: number;
+  readonly n: number;
+  private x: Float32Array; private y: Float32Array; private s: Float32Array; private v: Float32Array;
+  private limit: Float32Array; private name: Uint16Array;
+  readonly stops: { s: number; name: string; wait: number; code?: string }[];
+
+  constructor(readonly route: Route, body: Body) {
+    const p = route.points, at: number[] = [0];
+    for (let i = 2; i < p.length; i += 2) at.push(at[at.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+    const total = at[at.length - 1], n = (this.n = Math.max(2, Math.ceil(total / STEP) + 1)), step = total / (n - 1);
+    let X = new Float32Array(n), Y = new Float32Array(n);
+    this.limit = new Float32Array(n); this.name = new Uint16Array(n);
+    const names = route.names ?? [];
+    for (let i = 0, k = 0, m = 0; i < n; i++) {
+      const d = Math.min(total, i * step);
+      while (k < at.length - 2 && at[k + 1] < d) k++;
+      const f = (d - at[k]) / (at[k + 1] - at[k] || 1);
+      X[i] = p[k * 2] + (p[k * 2 + 2] - p[k * 2]) * f; Y[i] = p[k * 2 + 1] + (p[k * 2 + 3] - p[k * 2 + 1]) * f;
+      this.limit[i] = route.limits?.[k] || 0;
+      while (m < names.length - 1 && names[m + 1][0] <= k) m++;
+      this.name[i] = m;
+    }
+    // Round the corners. Long vehicles need more room.
+    const r = Math.max(1, Math.round(body.wheelbase / STEP));
+    for (let pass = 0; pass < 3; pass++) {
+      const A = new Float32Array(n), B = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const w = Math.min(r, i, n - 1 - i);
+        let a = 0, b = 0;
+        for (let j = i - w; j <= i + w; j++) { a += X[j]; b += Y[j]; }
+        A[i] = a / (2 * w + 1); B[i] = b / (2 * w + 1);
+      }
+      X = A; Y = B;
+    }
+    this.x = X; this.y = Y;
+    this.s = new Float32Array(n);
+    for (let i = 1; i < n; i++) this.s[i] = this.s[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]);
+    this.length = this.s[n - 1];
+    this.stops = (route.stops ?? []).map(({ at: d, ...o }) => ({ ...o, s: this.s[Math.max(0, Math.min(n - 1, Math.round(d / step)))] })).sort((a, b) => a.s - b.s);
+    // Comfortable speed in bends, then brake early enough to reach it
+    const v = (this.v = new Float32Array(n)), k = 3;
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - k), b = Math.min(n - 1, i + k);
+      const t1 = Math.atan2(X[i] - X[a], Y[i] - Y[a]), t2 = Math.atan2(X[b] - X[i], Y[b] - Y[i]);
+      const turn = a === i || b === i ? 0 : Math.abs(wrap(t2 - t1)) / Math.max(1, (this.s[b] - this.s[a]) / 2);
+      v[i] = Math.min(this.limit[i] ? Math.min(this.limit[i], body.maxSpeed) : route.speed, Math.sqrt((body.grip * 0.45) / Math.max(turn, 1e-4)));
+      if (route.speed < 9) v[i] = Math.min(v[i], route.speed);
+    }
+    for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * body.brake * 0.35 * (this.s[i + 1] - this.s[i])));
+  }
+
+  private find(s: number) {
+    let lo = 1, hi = this.n - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (this.s[m] < s) lo = m + 1; else hi = m; }
+    return lo;
+  }
+  at(s: number) {
+    s = Math.max(0, Math.min(this.length, s));
+    const i = this.find(s), f = (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1);
+    return { x: this.x[i - 1] + (this.x[i] - this.x[i - 1]) * f, y: this.y[i - 1] + (this.y[i] - this.y[i - 1]) * f, max: this.v[i - 1] + (this.v[i] - this.v[i - 1]) * f, limit: this.limit[i], name: this.route.names?.[this.name[i]]?.[1] };
+  }
+  /** Position and direction of a craft whose axles both sit on the line. */
+  pose(s: number, wheelbase: number) {
+    const a = this.at(s - wheelbase / 2), b = this.at(s + wheelbase / 2), c = this.at(s);
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, heading: Math.atan2(b.x - a.x, b.y - a.y), max: c.max, limit: c.limit, name: c.name };
+  }
+  nearest(x: number, y: number) {
+    let best = Infinity, s = 0;
+    for (let i = 0; i < this.n; i++) { const d = (this.x[i] - x) ** 2 + (this.y[i] - y) ** 2; if (d < best) { best = d; s = this.s[i]; } }
+    return { s, distance: Math.sqrt(best) };
+  }
+}
+
+/** Brings an angle into -π..π. */
+export const wrap = (a: number) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
