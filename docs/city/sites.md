@@ -23,6 +23,6 @@ Before this part, 2,783 planned buildings, or parts of them, were drawn as if th
 
 **Check.** Five plots must have items within 120 m of the same plot in URA's own record: Zyon Grand, Promenade Peak, One Marina Gardens, Penrith and Skye at Holland. URA's record gives the sale date, but no position is taken from it.
 
-**Distances.** Full detail to 280 m, simpler frames to 1 km, only cranes to 3 km. The dark cores of all frames are one mesh that is always drawn, so unfinished towers stay on the skyline.
+**Distances.** Full detail to 280 m, simpler frames to 1 km, only cranes to 3 km. The dark cores of the frames are always there, in pieces of 6 km, so unfinished towers stay on the skyline. While travelling, pieces further than 8 km away are left out, also by boat.
 
 **Run it again** after `build.py`, because it looks up which mapped buildings to replace. Then run `names.py`, which takes name signs off buildings that are not there yet.
