@@ -26,7 +26,7 @@ export interface Vehicle extends Thing {
   /** Points along the way ahead, from the nose on: x, y, direction, rank. `step` metres apart. */
   way: Float32Array; step: number;
   /** Metres to the right of its lane now, and where it wants to be, while it passes something. */
-  aside: number; want: number; /** What stands in its way and is no part of this traffic. */ by: Thing | null; /** In a tunnel or hall. */ below: boolean; /** No faster than this while it falls back beside something, to return behind it. */ cap: number;
+  aside: number; want: number; /** What stands in its way and is no part of this traffic. */ by: Thing | null; /** In a tunnel or hall. */ below: boolean; /** Whom it waits for, and whether only out of courtesy: the road itself is free. */ after: Thing | null; polite: boolean; /** Until this time it goes before everybody. */ bold: number; /** No faster than this while it falls back beside something, to return behind it. */ cap: number;
 }
 const W = 9;
 export const STRIDE = W;
@@ -103,7 +103,7 @@ export class Traffic {
       const dx = px - v.x, dy = py - v.y, sx = Math.sin(v.heading), sy = Math.cos(v.heading), beside = Math.abs(dx * sy - dy * sx) > 2.7 && Math.abs(sx * at.dx + sy * at.dy) > 0.9, room = (v.length + this.kinds[kind].length) / 2;
       return Math.hypot(dx, dy) < (beside ? 1 : 9 + (dx * sx + dy * sy > 0 ? v.speed * 1.6 : 6)) + room;
     }) || this.others.some((o) => Math.hypot(o.x - px, o.y - py) < 10 + o.speed * 1.6 + (o.length + this.kinds[kind].length) / 2)) return;
-    const v: Vehicle = { kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, give: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, red: false, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false, cap: Infinity };
+    const v: Vehicle = { after: null, polite: false, bold: -1, kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, give: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, red: false, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false, cap: Infinity };
     this.extend(v);
     if (v.path.length < W * 2) return;
     if (v.stops.length && v.stops[0].at - v.s < 32) return; // too late to brake for a red light
@@ -294,7 +294,7 @@ export class Traffic {
   /** Works out for every vehicle how far it is to whatever it has to stop for or follow. */
   private watch(others: Thing[]) {
     const all = this.all;
-    for (const v of all) { v.gap = v.full = v.give = v.cap = Infinity; v.lead = 0; this.pass(v); v.by = null; this.ahead(v); }
+    for (const v of all) { v.gap = v.full = v.give = v.cap = Infinity; v.lead = 0; this.pass(v); v.by = v.after = null; v.polite = false; this.ahead(v); }
     for (const o of others) if (o.plan) this.settle(o, o.plan);
     for (let i = 0; i < all.length; i++) {
       const a = all[i], reach = AHEAD * a.step;
@@ -309,6 +309,13 @@ export class Traffic {
         }
         if (!ab && !ba && d < (a.speed + b.speed) * 4 + 30) this.cross(a, b);
       }
+    }
+    // Vehicles that wait for one another in a ring would stand there for ever, so one of them that could go is waved through
+    for (const v of all) {
+      if (v.still < 5 || !v.polite || v.bold > this.clock) continue;
+      let o = v.after as Vehicle | null;
+      for (let k = 0; k < 12 && o && o !== v && o.still > 2 && !o.red; k++) o = (o.after ?? null) as Vehicle | null;
+      if (o === v) { v.bold = this.clock + 6; break; }
     }
   }
   /** Who goes first where the way of a guided trip meets the traffic, by the same rules as among the traffic. */
@@ -343,7 +350,7 @@ export class Traffic {
     const gap = Math.max(0.1, best - (Math.abs(same) < 0.7 ? (o.width ?? 0.6) / 2 : 0.2) - stand);
     if (stand && gap < 9) v.by = o;
     const lead = o.afoot ? 0 : Math.max(0, o.speed * same);
-    if (gap < v.gap) { v.gap = gap; v.lead = lead; }
+    if (gap < v.gap) { v.gap = gap; v.lead = lead; v.after = o; v.polite = false; }
     if (lead < 2.5 && gap < v.full) v.full = gap;
     return true;
   }
@@ -357,14 +364,24 @@ export class Traffic {
         if (ex * ex + ey * ey > near) continue;
         const da = i * a.step, db = j * b.step + t;
         if (da > a.held || db > b.held) return;
-        const same = A[p + 2] * B[q + 2] + A[p + 3] * B[q + 3], first = this.first(a, da, A[p + 4], b, db, B[q + 4]), [v, d, o, e] = first ? [b, db, a, da] : [a, da, b, db];
+        const same = A[p + 2] * B[q + 2] + A[p + 3] * B[q + 3], first = (a.bold > this.clock) !== (b.bold > this.clock) ? a.bold > this.clock : this.first(a, da, A[p + 4], b, db, B[q + 4]), [v, far, o, e] = first ? [b, db, a, da] : [a, da, b, db];
+        // `b` is found where `a` comes to its way. Where they meet nose to nose, `b` gets there sooner, and has to wait before that
+        const d = first && same < 0 ? this.sooner(a, i, b, j, near) ?? far : far;
         // Joining the same lane means falling in behind, crossing means waiting before the spot, and so does joining behind somebody who stands
         const gap = Math.max(0.1, Math.max(same > 0.7 ? d - e - o.length : 0, same > 0.7 && o.speed > 0.5 ? 0 : d - o.width! / 2 - 0.8));
-        if (gap < v.gap) { v.gap = gap; v.lead = same > 0.7 ? o.speed * same : 0; }
+        if (gap < v.gap) { v.gap = gap; v.lead = same > 0.7 ? o.speed * same : 0; v.after = o; v.polite = true; }
         if (same <= 0.7) v.give = Math.min(v.give, gap);
         return;
       }
     }
+  }
+  /** Metres that `b` has to the first point of its way, up to step `j`, that lies on the way of `a` from step `i` on. */
+  private sooner(a: Vehicle, i: number, b: Vehicle, j: number, near: number) {
+    for (let k = 0; k < j; k++) {
+      const x = b.way[k * Q], y = b.way[k * Q + 1];
+      for (let n = i; n < AHEAD; n++) if ((a.way[n * Q] - x) ** 2 + (a.way[n * Q + 1] - y) ** 2 < near) return k * b.step;
+    }
+    return null;
   }
   /** Whether `a` goes before `b`, given the metres each has to go to the spot and the rank of its way there. */
   private first(a: Vehicle, da: number, ra: number, b: Vehicle, db: number, rb: number) {

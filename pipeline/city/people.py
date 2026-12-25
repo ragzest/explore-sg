@@ -28,7 +28,7 @@ from footing import banked
 from nav import solids
 from obstacles import CITY, DECK, UNIT, discs, fences, tiles
 from overhead import overhead
-from placement import SLACK, asphalt, buses, metres_in, walls
+from placement import SLACK, asphalt, buses, metres_in, metres_wet, walls
 from roads import geojson, pieces, project
 from roadside import signals
 from space import polygons as shapes
@@ -502,11 +502,11 @@ def walk():
     road = STRtree(np.array(road, object))
     mapped = np.array([p["geom"] for p in ps], object)
     is_cross = np.array([p["sub"] in ("crosswalk", "cycle_crossing") for p in ps])
+    mapped = onto_paint(mapped, is_cross)
+    mapped = off_road(mapped, is_cross, road, np.array([8. if p["sub"] == "sidewalk" else 3. for p in ps]))
     # A path mapped on top of a canal lies on its bank, where streets.py draws it
     open_air = ~is_cross & ~np.array([bool(p["covered"]) for p in ps])
     mapped[open_air] = banked(mapped[open_air])
-    mapped = onto_paint(mapped, is_cross)
-    mapped = off_road(mapped, is_cross, road, np.array([8. if p["sub"] == "sidewalk" else 3. for p in ps]))
     cross = mapped[is_cross]
     print(f"{shapely.length(mapped).sum() / 1000:.0f} km mapped, {sum(g.length for g in est) / 1000:.0f} km guessed, {len(cross)} crossings", flush=True)
 
@@ -814,7 +814,9 @@ def main(only):
     # Singapore only: the map runs on into Johor and Batam
     zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(60) for a in json.loads((OUT / "index.json").read_text())["areas"]])
     shapely.prepare(zone)
-    home = shapely.intersects(zone, d["line"])
+    # Nor over the odd corner of a canal, or along the odd stretch of road, that is left after paths were moved
+    astray = (metres_wet(d["line"]) > 3) | (d["kind"] == PATH) & (metres_in(d["line"], asphalt(), -SLACK) > 3)
+    home = shapely.intersects(zone, d["line"]) & ~astray
     d = {k: d[k][home] if k in ("line", "kind", "group", "phase", "room", "left", "right", "busy") else d[k] for k in d}
     c = (kept("cast") if only and "cast" not in only else None) or cast_files()
     is_cross = np.isin(d["kind"], (SIGNAL, ZEBRA, PLAIN)) & (shapely.length(d["line"]) > 2)

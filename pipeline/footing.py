@@ -408,6 +408,17 @@ def main():
     i = np.unique(trees()[3].query(shapely.points(xy), predicate="dwithin", distance=.5)[0])
     room[i[moved[of[i]]]] = WALL
     room[barred(xy, up)] = WALL
+    # The width is looked at in steps, which can miss a slit between a path and its verge. So it is tried where adrift() looks
+    side = np.column_stack([-way[:, 1], way[:, 0]])
+    todo = np.flatnonzero(room > 0)
+    for _ in range(int(half.max() / STEP)):
+        ok = np.ones(len(todo), bool)
+        for part in (-1, -.5, .5, 1):
+            ok &= under_wheel(xy[todo] + side[todo] * (np.maximum(room[todo] - .3, 0) * part)[:, None], up[todo])
+        todo = todo[~ok & (room[todo] > .3)]
+        if not len(todo):
+            break
+        room[todo] = np.maximum(room[todo] - STEP, .3)
     stats["left_km"] = round(2 * ((room < 0) & path[e]).sum() / 1000, 1)
 
     # Between two points the width is never more than at either of them
