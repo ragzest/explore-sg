@@ -72,12 +72,13 @@ export class Travel {
   get calling() { const g = this.guided; return g && g.wait > 0 ? g.path.stops[g.stop]?.code : undefined; }
 
   /** Starts a mode near a point, or swaps the craft when already travelling. */
-  async enter(mode: TravelMode, near: Pose | null): Promise<boolean> {
+  async enter(mode: TravelMode, near: Pose | null, far = false): Promise<boolean> {
     const token = ++this.token, h = this.host;
     let course = this.courses.get(mode.id);
     if (!course) this.courses.set(mode.id, (course = mode.course(h)));
     this.loading = true; this.push();
-    const want = this.mode ? this.craft : near ?? mode.home;
+    // The craft stays where it is until the roads over there are loaded
+    const want = this.mode && !(far && near) ? this.craft : near ?? mode.home;
     let lost = false, away = false;
     const fail = () => { lost = true; return null; };
     let at = await course.place(want.x, want.y, near || this.mode ? want.heading : mode.home.heading).catch(fail);
@@ -108,7 +109,7 @@ export class Travel {
   }
 
   /** Moves to another part of the city in the same craft. */
-  jumpTo(mode: TravelMode, near: Pose) { Object.assign(this.craft, near); return this.enter(mode, near); }
+  jumpTo(mode: TravelMode, near: Pose) { return this.enter(mode, near, true); }
 
   private jump(at: Pose) {
     Object.assign(this.craft, at, { speed: 0, steer: 0, side: 0 });
@@ -246,8 +247,9 @@ export class Travel {
       for (let k = 0; k < n; k++) this.last = step(c, input, mode.body, this.course, dt / n);
     }
     this.distance += Math.abs(c.speed) * dt;
-    if (this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
-    if (this.time > this.nextWhere) { this.nextWhere = this.time + 0.6; this.where.update(c, this.last.name); }
+    // Both fetch the roads around the craft and forget those far off, which on a jump are the ones being waited for
+    if (!this.loading && this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
+    if (!this.loading && this.time > this.nextWhere) { this.nextWhere = this.time + 0.6; this.where.update(c, this.last.name); }
 
     // Sit on the surface: height, slope and lean
     const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
