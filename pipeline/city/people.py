@@ -256,6 +256,9 @@ def waters():
         s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())[1]
         g = shapes(s["a_xy"].reshape(-1, 2) / 10, s["a_n"], s["a_rings"], (np.array([tx, ty]) + .5) * TILE_M)
         wet.append(shapely.make_valid(g[s["a_kind"] == WATER]))
+    # The tiles leave large bodies of water, such as Marina Bay and the reservoirs, to the overview
+    s = unpack((OUT / "overview.bin").read_bytes())[1]
+    wet.append(shapely.make_valid(shapes(s["a_xy"].reshape(-1, 2), s["a_n"], s["a_rings"], np.zeros(2))[s["a_kind"] == WATER]))
     tree, out = STRtree(land), []
     for w in cells(np.concatenate([*wet, ponds()])):
         near = tree.query(w, predicate="intersects")

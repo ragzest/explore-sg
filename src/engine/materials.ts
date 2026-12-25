@@ -126,7 +126,7 @@ vec3 asphalt(vec2 p, float away){
   float big = vnoise(p * .021) - .5;
   n = mix(n, .5, smoothstep(30., 140., away) * .7);
   vec2 lid = cover(p, away, 23., .4);
-  return mix(vec3(.155, .158, .163) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big), vec3(lid.y), lid.x);
+  return mix(vec3(.158, .158, .159) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big), vec3(lid.y), lid.x);
 }
 vec3 paving(vec2 p, float away, bool plain){
   vec4 t = plain ? texture2D(uGrain, p / 2.7) : texture2D(uPaving, p / 1.8);

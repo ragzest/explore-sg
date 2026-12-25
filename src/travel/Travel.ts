@@ -40,7 +40,7 @@ export class Travel {
   /** How hard the last bump still shakes the camera, 0 to 1. */
   private shake = 0; private nextKnock = 0; private stuck = 0;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
-  private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number; ahead: Ahead } | null = null;
+  private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number; ahead: Ahead; /** The stop whose place lies on a stop line, and where to halt for it instead. */ early?: { stop: number; s: number } } | null = null;
   /** The course knows which road the guided trip is on. */
   private tracked = false;
   private note = ''; private noteFor = 0;
@@ -65,6 +65,7 @@ export class Travel {
       me.kind = m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
       me.x = c.x; me.y = c.y; me.heading = c.heading; me.speed = c.speed; me.w = m.body.width; me.l = m.body.length;
       me.z0 = Math.max(0, this.height - host.ground(c.x, c.y)); me.z1 = me.z0 + (m.body.tall ?? HEAD);
+      me.plan = this.guided && m.id !== 'boat' ? this.guided.ahead.plan : undefined;
       see(me);
     });
   }
@@ -208,7 +209,7 @@ export class Travel {
     const g = this.guided;
     if (!g || !this.mode) return;
     this.blendFrom(1.6);
-    g.ahead = new Ahead();
+    g.ahead = new Ahead(); g.early = undefined;
     g.s = Math.max(0, Math.min(g.path.length, s)); g.wait = 0;
     g.stop = g.path.stops.findIndex((q) => q.s > g.s - 1);
     if (g.stop < 0) g.stop = g.path.stops.length;
@@ -219,15 +220,18 @@ export class Travel {
   private ride(dt: number) {
     const g = this.guided!, c = this.craft, body = this.mode!.body, i = this.input!;
     if (i.steer && this.course && !g.path.stops.length) { this.follow(null); this.say('You have the wheel'); return; }
-    const p = g.path.pose(g.s, body.wheelbase), stop = g.path.stops[g.stop];
+    const p = g.path.pose(g.s, body.wheelbase), next = g.path.stops[g.stop], points = (d: number) => g.path.middle(Math.min(g.path.length, g.s + d));
+    // A stop on the line of a traffic light: halt before the line, where the light holds the bus afterwards
+    if (next && this.tracked && next.s - g.s < 40 && g.wait <= 0) { const d = this.course?.light?.(c, c.speed, body, true, points); if (typeof d === 'number' && d > 0 && g.s + d < next.s + 0.4 && g.s + d > next.s - 9) g.early = { stop: g.stop, s: g.s + d - 0.2 }; }
+    const stop = next && (g.early?.stop === g.stop ? { ...next, s: g.early.s } : next);
     let want = g.paused || this.menu ? 0 : p.max * (i.brake ? 0 : i.throttle ? 1.35 : 1);
     if (stop) want = Math.min(want, Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (stop.s - g.s - 0.3))));
     const end = g.path.route.loop ? Infinity : Math.sqrt(Math.max(0, 2 * body.brake * 0.3 * (g.path.length - g.s)));
     want = Math.min(want, end, body.maxSpeed);
     // Boats keep clear of each other through their own course, and a cable car hangs from its cable
-    const line = this.tracked ? this.course?.light?.(c, c.speed, body) : null;
+    const line = this.tracked ? this.course?.light?.(c, c.speed, body, false, points) : null;
     if (typeof line === 'number') want = Math.min(want, Math.sqrt(2 * body.brake * 0.3 * line));
-    if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, this.height - this.host.ground(c.x, c.y), dt));
+    if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, g.path.route.levels ? (s) => { const p = g.path.at(s); return g.path.surface(s, this.host) - this.host.ground(p.x, p.y); } : this.height - this.host.ground(c.x, c.y), dt, Math.min(typeof line === 'number' ? line : Infinity, g.wait > 0 || g.paused || this.menu ? 0 : stop ? Math.max(0, stop.s - g.s) : Infinity), this.course?.rank?.()));
     if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
     else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }
     c.speed += Math.max(-body.brake * dt, Math.min(body.accel * 0.7 * dt, want - c.speed));
@@ -241,8 +245,7 @@ export class Travel {
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
     c.x = q.x; c.y = q.y; c.heading = q.heading;
     // The course knows roads by their middle line, and an outer lane can be far from it
-    const { side } = g.path.below(g.s);
-    this.tracked = this.course?.track?.({ x: q.x + Math.cos(q.heading) * side, y: q.y - Math.sin(q.heading) * side, heading: q.heading }, q.level) ?? false;
+    this.tracked = this.course?.track?.(g.path.middle(g.s), q.level) ?? false;
     this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined, limitGuess: g.path.route.limitGuess };
   }
 

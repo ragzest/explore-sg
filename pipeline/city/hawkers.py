@@ -1,0 +1,330 @@
+"""Hawker centres and wet markets that stand on their own. Usage: python pipeline/city/hawkers.py
+
+NEA's register gives the place, the name and the number of stalls. The outline is the building on the base map, which this
+part replaces with an open hall. Which stall stands where inside is not on record: stalls, tables and columns are laid out
+here by rule, as many stalls as are registered if they fit.
+"""
+import csv
+import json
+import re
+
+import numpy as np
+import shapely
+from shapely import affinity
+from shapely.geometry import Point, Polygon, box
+
+from common import data_gov, open_data, publish, scene
+from config import OUT, TILE_M
+from container import unpack
+from mapped import OSM, layer, title
+from space import Space, polygons
+
+REGISTER, COUNTS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_68a42f09f350881996d83f9cd73ab02f"
+STANDALONE = ("Existing", "Interim")
+AREA, TOP = (380, 6500), 9.2           # square metres and metres of a building that can be one open hall
+LOW = {"Maxwell Food Centre (Kim Hua Market)": 7.5}      # one floor under a tall roof, whatever the height on the map says
+# Halls on an upper floor, or with other floors above that the map gives no height for
+STACKED = re.compile(r"Amoy Street|Holland Village|Tiong Bahru|Geylang Serai|Berseh|Golden Mile|East Coast Lagoon|Bukit Canberra|Tampines Hub|Taman Jurong")
+STALL, DEEP, BACK = 2.7, 2.6, 5.2      # a cooked food stall is 2.7 m wide and 2.6 m deep, and two stand back to back
+SLAB, SPAN = 2.3, 6.4                  # a market stall, and the distance from one double row to the next
+SEAT, QUEUE = 2.55, 1.05               # from table to table, and the room kept free in front of a stall
+UNIT = .025
+COOKED, FRESH, TABLE, POST, TRAYS = range(5)
+
+
+def buildings():
+    """Outlines the app draws: (polygons, building number, top, base, tile)."""
+    index = json.loads((OUT / "index.json").read_text())["tiles"]
+    G, A = [], []
+    for i, t in enumerate(index):
+        _, s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())
+        G.append(polygons(s["b_xy"].reshape(-1, 2) / 10, s["b_n"], s["b_rings"], (np.array(t[:2]) + .5) * TILE_M))
+        A.append(np.column_stack([np.full(len(G[-1]), i), s["b_id"].astype(int), s["b_top"], s["b_base"], s["b_style"], s["b_ground"]]))
+    return np.concatenate(G), np.concatenate(A)
+
+
+def label(p, kind):
+    """The name on the fascia."""
+    name = p["NAME"]
+    inner = re.search(r"\(([^()]*)\)", name)
+    if inner and re.match(r".*\bBlk", name) :
+        name = inner[1].split("/")[0]
+    elif "Blk" in name:
+        street, blk = re.match(r"(.*?) Blk ([\w/ ]+)$", name.replace(" and ", "/")).groups() if re.match(r"(.*?) Blk ([\w/ ]+)$", name.replace(" and ", "/")) else (name, "")
+        name = f"Blk {blk.strip()} {street}"
+    name = re.sub(r"\s*\(.*", "", name)
+    if not re.search(r"market|food|hawker|centre|makan|court|square|village", name, re.I):
+        name += {"HC": " Food Centre", "MK": " Market"}.get(kind, " Market & Food Centre")
+    return re.sub(r"\s+", " ", re.sub(r"\band\b", "&", name)).upper().strip()
+
+
+def register():
+    """Centres that are open, with cooked and market stalls."""
+    path, date = data_gov(REGISTER, "hawker_centres.geojson")
+    table, older = data_gov(COUNTS, "hawker_list.csv")
+    rows = list(csv.DictReader(table.open()))
+    code = {m: r for r in rows for m in re.findall(r"\d{6}", r["location_of_centre"])}
+    out = []
+    for f in json.loads(path.read_text())["features"]:
+        p = f["properties"]
+        if not p["STATUS"].startswith(STANDALONE) or STACKED.search(p["NAME"]):
+            continue
+        r = code.get(p["ADDRESSPOSTALCODE"], {})
+        cooked = int(p["NUMBER_OF_COOKED_FOOD_STALLS"] or r.get("no_of_cooked_food_stalls") or 0)
+        fresh = int(r.get("no_of_mkt_produce_stalls") or 0)
+        kind = r.get("type_of_centre") or ("MHC" if "Market" in p["NAME"] else "HC")
+        out.append(dict(name=p["NAME"], sign=label(p, kind), at=scene(*f["geometry"]["coordinates"][:2])[0], cooked=cooked, fresh=fresh))
+    return out, date, older
+
+
+def halls():
+    """Each hall with its outline, and the share of the centre's stalls that goes into it."""
+    centres, date, older = register()
+    G, A = buildings()
+    tree = shapely.STRtree(G)
+    single = lambda i: (A[:, :2] == A[i, :2]).all(1).sum() == 1
+    fits = lambda i, c: A[i, 3] == 0 and AREA[0] < G[i].area < AREA[1] and G[i].geom_type == "Polygon" and (A[i, 2] / 10 <= TOP or c["name"] in LOW) and single(i)
+    used, out, lost = {}, [], []
+    for c in centres:
+        at = Point(c["at"])
+        near = [i for i in tree.query(at.buffer(6), predicate="intersects") if fits(i, c)]
+        i = min(near, key=lambda i: (G[i].distance(at), -G[i].area), default=None)
+        if i is None or i in used:
+            lost.append(c["name"])
+            continue
+        used[i] = c
+        c["parts"] = [i]
+    # Centres with two block numbers have two halls
+    for c in centres:
+        if "parts" in c and re.search(r"\d[A-Z]?/\d*[A-Z]?|2 and 3", c["name"]):
+            first = G[c["parts"][0]]
+            for i in tree.query(first.buffer(45), predicate="intersects"):
+                if i not in used and A[i, 5] == 2 and fits(i, c):
+                    used[i] = c
+                    c["parts"].append(i)
+    for c in centres:
+        area = sum(G[i].area for i in c.get("parts", []))
+        for i in c.get("parts", []):
+            g, share = G[i], G[i].area / area
+            out.append(dict(name=c["name"], sign=c["sign"], shape=g, top=LOW.get(c["name"], A[i, 2] / 10), cooked=round(c["cooked"] * share), fresh=round(c["fresh"] * share)))
+    print(f"{len(centres)} open centres, {len(out)} halls; inside larger buildings or without an outline: {', '.join(lost)}")
+    return out, date, older
+
+
+def turn(g, angle, at):
+    return affinity.rotate(affinity.translate(g, -at[0], -at[1]), -angle, origin=(0, 0), use_radians=True)
+
+
+def lay(h, road):
+    """Fills one hall. Everything is worked out along its own axes, u along the length and v across."""
+    shape = shapely.geometry.polygon.orient(shapely.simplify(h["shape"], .2))
+    r = np.array(shape.minimum_rotated_rectangle.exterior.coords)[:4]
+    e = max((r[1] - r[0], r[2] - r[1]), key=lambda v: np.hypot(*v))
+    angle, mid = np.arctan2(e[1], e[0]), np.array(shape.centroid.coords[0])
+    if turn(road, angle, mid).centroid.x < 0:             # the cooked food end is the one nearer the road
+        angle += np.pi
+    local = turn(shape, angle, mid)
+    inner = local.buffer(-1.5, join_style="mitre")
+    u0, v0, u1, v1 = local.bounds
+    items = []                                            # kind, u, v, direction of its front along v or u in quarter turns
+    ok = lambda b, room=inner: room.contains(b)
+
+    # ---- columns: along the edge, and in rows down the hall
+    posts = []
+    edge = local.buffer(-.45, join_style="mitre")
+    edge = max(edge.geoms, key=lambda g: g.area) if edge.geom_type == "MultiPolygon" else edge
+    ring = np.array(edge.exterior.coords)
+    for a, b in zip(ring[:-1], ring[1:]):
+        n = max(1, round(np.hypot(*(b - a)) / 6.4))
+        posts += [a + (b - a) * k / n for k in range(n)]
+    posts = [p for i, p in enumerate(posts) if all(np.hypot(*(p - q)) > 1.6 for q in posts[:i])]
+
+    # ---- where the market ends and the cooked food begins, by what each needs
+    need = np.array([h["cooked"] * 29., h["fresh"] * 15.])
+    share = need[0] / max(need.sum(), 1)
+    cut = u0
+    if h["fresh"]:
+        cut = u1
+        if h["cooked"]:
+            steps = np.linspace(u0, u1, 160)
+            cut = min(steps, key=lambda u: abs(local.intersection(box(u, v0, u1, v1)).area - share * local.area))
+    food, wet = inner.intersection(box(cut + (.6 if h["fresh"] else 0), v0, u1, v1)), inner.intersection(box(u0, v0, cut - .6, v1))
+
+    # ---- cooked food: islands of stalls back to back, tables between them
+    def islands(k):
+        """k islands: their middle lines, and the stalls on both sides, nearest to the middle of the hall first."""
+        a0, b0, a1, b1 = food.bounds
+        gap = (b1 - b0 - k * BACK) / (k + 1)
+        rows, stalls = [b0 + gap * (i + 1) + BACK * (i + .5) for i in range(k)], []
+        n = int((a1 - a0 - 5) // STALL)
+        aisles = [i for i in range(n) if i % 9 == 8]
+        first = (a0 + a1 - n * STALL) / 2 + STALL / 2
+        for v in rows:
+            for i in range(n):
+                u = first + i * STALL
+                if i in aisles:
+                    continue
+                pair = [(u, v + s * DEEP / 2, s) for s in (1, -1) if ok(box(u - STALL / 2, min(v, v + s * DEEP), u + STALL / 2, max(v, v + s * DEEP)), food)]
+                stalls += pair
+        return rows, gap, sorted(stalls, key=lambda s: abs(s[0] - (a0 + a1) / 2))
+
+    seats, taken, rows = food, [], []
+    if h["cooked"] and not food.is_empty and food.area > 60:
+        a0, b0, a1, b1 = food.bounds
+        most = max(1, int((b1 - b0 - 3.4) // (BACK + 3.4)))
+        tries = [islands(k) for k in range(1, most + 1)]
+        rows, gap, stalls = next((t for t in tries if len(t[2]) >= h["cooked"]), max(tries, key=lambda t: len(t[2])))
+        for u, v, s in stalls[:h["cooked"]]:
+            items.append((COOKED, u, v, 1 if s > 0 else 3))
+            taken.append(box(u - STALL / 2, v - DEEP / 2 - (QUEUE if s < 0 else 0), u + STALL / 2, v + DEEP / 2 + (QUEUE if s > 0 else 0)))
+        mine = [i for i in items if i[0] == COOKED]
+        for v in rows:                                     # a place to return trays, at the end of each island
+            us = [i[1] for i in mine if abs(i[2] - v) < DEEP]
+            for s, end in ((1, max(us, default=None)), (-1, min(us, default=None))):
+                if end is not None:
+                    t = box(end + s * (STALL / 2 + .1) - .35, v - 1, end + s * (STALL / 2 + .1) + .35, v + 1)
+                    if ok(t, food) :
+                        items.append((TRAYS, end + s * (STALL / 2 + .4), v, 0 if s > 0 else 2))
+                        taken.append(t.buffer(.9))
+        blocked = shapely.union_all(taken) if taken else Polygon()
+        # Columns between the islands, where the hall is wide
+        mids = [b0 + gap / 2 + i * (gap + BACK) for i in range(len(rows) + 1)]
+        inside = [np.array([u, v]) for v in mids if gap > 6 for u in np.arange(a0 + 5, a1 - 2, 8.)]
+        inside = [p for p in inside if ok(Point(p).buffer(.4), food) and not blocked.intersects(Point(p).buffer(.4))]
+        posts += inside
+        stand = shapely.STRtree([Point(p) for p in posts])
+        for v in mids:
+            n = max(1, int((gap - 3.2) // SEAT) + 1) if gap > 3 else 0
+            for j in range(n):
+                w = v + (j - (n - 1) / 2) * SEAT
+                for u in np.arange(a0 + 1.2, a1 - 1.1, SEAT):
+                    t = Point(u, w)
+                    if ok(t.buffer(1.05), food) and not blocked.intersects(t.buffer(1.05)) and stand.query(t, predicate="dwithin", distance=1.25).size == 0:
+                        items.append((TABLE, u, w, 0))
+
+    # ---- market: double rows of tiled slabs
+    if h["fresh"] and not wet.is_empty and wet.area > 60:
+        found = []
+        a0, b0, a1, b1 = wet.bounds
+        for turned in (False, True):                       # rows along the hall or across it, whichever holds more
+            p0, q0, p1, q1 = (b0, a0, b1, a1) if turned else (a0, b0, a1, b1)
+            got = []
+            for k in range(1, max(1, int((q1 - q0 + 1.2) // SPAN)) + 1):      # as few rows as hold them all, spread evenly
+                got, gap = [], (q1 - q0) / k
+                n = int((p1 - p0) // (SLAB + .25))
+                for i in range(k):
+                    q = q0 + gap * (i + .5)
+                    for j in range(n):
+                        if j % 10 == 9:
+                            continue
+                        p = (p0 + p1) / 2 + (j - (n - 1) / 2) * (SLAB + .25)
+                        for s in (1, -1):
+                            g = box(p - SLAB / 2, min(q, q + s * 2.3), p + SLAB / 2, max(q, q + s * 2.3))
+                            if turned:
+                                g = shapely.transform(g, lambda c: c[:, ::-1])
+                            if ok(g, wet):
+                                got.append((FRESH, *((q + s * 1.65, p) if turned else (p, q + s * 1.65)), (0 if s > 0 else 2) if turned else (1 if s > 0 else 3)))
+                if len(got) >= h["fresh"]:
+                    break
+            found.append(got)
+        best = max(found, key=lambda g: min(len(g), h["fresh"]))
+        items += sorted(best, key=lambda s: abs(s[1] - (a0 + a1) / 2) + abs(s[2] - (b0 + b1) / 2))[:h["fresh"]]
+    items += [(POST, *p, 0) for p in posts]
+    count = {k: sum(i[0] == k for i in items) for k in range(5)}
+
+    # ---- a raised strip of roof that lets the heat out, over the widest part
+    ridge = [0, 0, 0, 0]
+    room = local.buffer(-2.2, join_style="mitre")
+    for half in (.42, .34, .26, .18):
+        L = (u1 - u0) * half
+        spots = [(u, v) for v in np.linspace(v0, v1, 9)[1:-1] for u in np.linspace(u0 + L, u1 - L, 5) if room.contains(box(u - L, v - 2.6, u + L, v + 2.6))]
+        if spots and L > 5:
+            u, v = min(spots, key=lambda s: abs(s[1] - (v0 + v1) / 2) * 3 + abs(s[0]))
+            ridge = [u, v, L, 2.6]
+            break
+
+    # ---- floor, ceiling and roof in squares of 6 m, so that one picture of tiles can cover them
+    tri, cell = [], []
+    for x in np.arange(np.floor(u0 / 6) * 6, u1, 6):
+        for y in np.arange(np.floor(v0 / 6) * 6, v1, 6):
+            c = local.intersection(box(x, y, x + 6, y + 6))
+            for g in getattr(c, "geoms", [c]):
+                if g.geom_type == "Polygon" and g.area > .05:
+                    for t in shapely.constrained_delaunay_triangles(g).geoms:
+                        if t.area > .01:
+                            tri.append(np.array(t.exterior.coords)[:3])
+
+    # ---- the name, on the long sides: first the one nearest a road
+    ring = np.array(local.exterior.coords)
+    sides = []
+    away = turn(road, angle, mid)
+    for a, b in zip(ring[:-1], ring[1:]):
+        d = b - a
+        l = np.hypot(*d)
+        if l > 9:
+            sides.append((away.distance(Point((a + b) / 2)) - .5 * l, (a + b) / 2, np.arctan2(d[1], d[0]) - np.pi / 2, l))
+    sides.sort(key=lambda s: s[0])
+    if len(sides) > 1:
+        other = max(sides[1:], key=lambda s: s[3] * (1 - np.cos(s[2] - sides[0][2])))
+        sides = [sides[0], other]
+    to = lambda g: np.asarray(g, float).reshape(-1, 2)
+    pack = lambda p: np.rint(to(p) / UNIT).astype(int).ravel()
+    items.sort(key=lambda i: i[0])
+    file = {"ring": ("i2", pack(ring[:-1])), "tri": ("i2", pack(np.concatenate(tri))),
+            "at": ("i2", pack([i[1:3] for i in items])), "kind": ("u1", np.array([i[0] for i in items])), "dir": ("u1", np.array([i[3] for i in items])),
+            "ridge": ("i2", np.rint(np.array(ridge) / UNIT).astype(int)), "wet": ("i2", np.array([np.clip(round(cut / UNIT), -32000, 32000) if h["fresh"] else -32000])),
+            "s_xy": ("i2", pack([s[1] for s in sides])), "s_dir": ("i2", np.rint(np.array([np.remainder(s[2] + np.pi, 2 * np.pi) - np.pi for s in sides]) * 1e4).astype(int)),
+            "s_len": ("u2", np.array([min(s[3], 1500) * 40 for s in sides]).astype(int)), "sign": ("u1", np.frombuffer(h["sign"].encode("ascii", "ignore"), "u1"))}
+    return file, mid, angle, count
+
+
+def main():
+    found, date, older = halls()
+    space = Space(without=False)
+    xy, heading, replaces, extra, short, total = [], [], [], {}, [], np.zeros(5, int)
+    shell = {k: [] for k in ("n", "xy", "top", "ridge", "mid", "ang", "wet", "cooked")}
+    for i, h in enumerate(found):
+        c = h["shape"].centroid
+        t = (int(np.floor(c.x / TILE_M)), int(np.floor(c.y / TILE_M)))
+        streets = np.concatenate([space._streets((t[0] + a, t[1] + b)) for a in (-1, 0, 1) for b in (-1, 0, 1)])
+        near = streets[shapely.STRtree(streets).query(h["shape"].buffer(60), predicate="intersects")]
+        road = shapely.union_all(near).intersection(h["shape"].buffer(60)) if len(near) else Point(c.x + 100, c.y)
+        file, mid, angle, count = lay(h, road)
+        extra[f"hall{i}.bin"] = file
+        xy.append(mid)
+        heading.append((np.pi / 2 - angle) % (2 * np.pi))
+        replaces.append(h["shape"].representative_point().coords[0])
+        total += [count[k] for k in range(5)]
+        if count[COOKED] < h["cooked"] or count[FRESH] < h["fresh"]:
+            short.append(f"{h['sign']} {count[COOKED]}/{h['cooked']} cooked, {count[FRESH]}/{h['fresh']} market")
+        ring = file["ring"][1]
+        shell["n"].append(len(ring) // 2); shell["xy"].append(ring); shell["ridge"].append(file["ridge"][1])
+        shell["top"].append(round(h["top"] * 10)); shell["mid"].append(mid); shell["ang"].append(angle)
+        shell["wet"].append(count[FRESH]); shell["cooked"].append(count[COOKED])
+    print("stalls that did not fit:", *short, sep="\n  ")
+    print(dict(zip(("cooked", "market", "tables", "columns", "tray returns"), total.tolist())))
+    extra["halls.bin"] = {"n": ("u2", shell["n"]), "xy": ("i2", np.concatenate(shell["xy"])), "ridge": ("i2", np.concatenate(shell["ridge"])), "top": ("u1", shell["top"]),
+                          "mid": ("f4", np.array(shell["mid"], "f4").ravel()), "ang": ("f4", np.array(shell["ang"], "f4")), "wet": ("u1", shell["wet"]), "cooked": ("u1", shell["cooked"])}
+    # Checked against names in OpenStreetMap, which nobody took from the register
+    checks, at = [], np.array(xy)
+    from common import _project
+    from config import ORIGIN_E, ORIGIN_N
+    for b in sorted(layer("building", ["names"]), key=lambda b: title(b)):
+        if re.search(r"food cent|hawker cent|market", title(b), re.I) and b["shape"].area > 500:
+            p = b["shape"].centroid
+            d = np.hypot(*(at - [p.x, p.y]).T)
+            k = d.argmin()
+            words = lambda s: set(re.findall(r"[a-z]{4,}|\d+", s.lower())) - {"food", "centre", "market", "hawker", "block"}
+            if d[k] < 55 and words(title(b)) & words(found[k]["name"]) and all(np.hypot(*(at[k] - q)) > 2500 for _, q in checks):
+                lon, lat = _project.transform(p.x + ORIGIN_E, p.y + ORIGIN_N, direction="INVERSE")
+                checks.append((dict(name=title(b), lat=round(lat, 5), lon=round(lon, 5), within=60, url=f"https://www.openstreetmap.org/#map=19/{lat:.5f}/{lon:.5f}"), at[k]))
+    publish("hawkers", "Hawker centres", xy, heading=heading, items={"p_ref": ("u2", np.arange(len(xy)))}, extra=extra,
+            sources=[open_data("Hawker Centres", "National Environment Agency", REGISTER, date),
+                     open_data("List of Government Markets Hawker Centres", "National Environment Agency", COUNTS, older), OSM],
+            measured="where each centre is, its name, its outline, and how many cooked food and market stalls it has",
+            estimated="where the stalls, tables and columns stand, what each stall sells and its sign, roof shapes and colours. Centres inside larger buildings are not opened up yet",
+            checks=[c for c, _ in checks][:14], replaces=replaces)
+
+
+if __name__ == "__main__":
+    main()

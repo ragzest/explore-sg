@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import type { Sections } from '../../data/schema';
 import type { Open } from '../types';
+import { hall } from './hall';
 import { ROOF, ROOF_COLOUR, roofAt } from './roofs';
 import { Faces, depth, flatGround, glass, lettering, solid } from './shapes';
 import { Boards } from './sign';
 
 type P = [number, number];
-interface Station { axis: P[]; across: P[]; lift: number; lo: number[]; hi: number[]; hall: number; light: boolean; plats: { lo: number[]; hi: number[]; side: number }[]; wings: P[][]; bridges: [P, P][] }
+export interface Station { axis: P[]; across: P[]; lift: number; lo: number[]; hi: number[]; hall: number; light: boolean; plats: { lo: number[]; hi: number[]; side: number }[]; wings: P[][]; bridges: [P, P][] }
 
 /** Unpacks what pipeline/city/stations.py wrote. Offsets run across the station, left of its direction positive. */
 export function stations(s: Sections): Station[] {
@@ -26,7 +27,7 @@ export function stations(s: Sections): Station[] {
   return out;
 }
 
-const CONCRETE = '#c9c6be', WALL = '#dcd9d0', DARK = '#4b5357', FLOOR = '#a9a59b', WINDOW = '#8fa9ad', WARM = '#ffe2b0';
+const CONCRETE = '#c9c6be', WALL = '#dcd9d0', DARK = '#4b5357', FLOOR = '#a9a59b', WINDOW = '#8fa9ad';
 
 /** One station. `near` adds what only shows from close by: screen doors, columns, benches and signs. */
 function raise(t: Station, kind: number, ground: (x: number, y: number) => number, near: boolean, f: Faces, g: Faces, text: Faces, board: [number, number, number, number] | null) {
@@ -67,7 +68,13 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
         const [x, , y] = at(i, row(i) + o, 0);
         f.paint('#d5d7d3', 0.3).box(x, y, d[0], d[1], 0.24, 0.24, top, top + 4.4, false);
       }
-      if (i % 4 === 2) { const [x, , y] = at(i, row(i), 0); f.paint('#6b5a49', 0.2).box(x, y, d[0], d[1], 1.1, 0.25, top + 0.38, top + 0.46); }
+      if (i % 4 === 2 && Math.abs(Math.abs(i - m) - 2) > 1) { const [x, , y] = at(i, row(i), 0); f.paint('#6b5a49', 0.2).box(x, y, d[0], d[1], 1.1, 0.25, top + 0.38, top + 0.46); }
+    }
+    // Where the stairs and escalators come up
+    if (near && t.hall && !t.light && wide > 6) for (const e of [-1, 1]) {
+      const i = m + e * 2, [x, , y] = at(i, row(i), 0), d: P = [t.across[i][1], -t.across[i][0]], w = Math.min(2.2, wide / 2 - 2);
+      f.paint('#262b2d', 0.15).box(x, y, d[0], d[1], 4.2, w, top, top + 0.02);
+      for (const s of [-1, 1]) { const o = [-d[1] * w * s, d[0] * w * s]; g.quad([x + o[0] - d[0] * 4.2, top, y + o[1] - d[1] * 4.2], [x + o[0] + d[0] * 4.2, top, y + o[1] + d[1] * 4.2], [x + o[0] + d[0] * 4.2, top + 1.1, y + o[1] + d[1] * 4.2], [x + o[0] - d[0] * 4.2, top + 1.1, y + o[1] - d[1] * 4.2]); f.paint('#aeb5b7', 0.2).box(x + o[0], y + o[1], d[0], d[1], 4.2, 0.05, top + 1.1, top + 1.18); }
     }
     // Lamps hang in a line along the platform
     f.paint('#f4f1e6', 1.3); strip(f, (i) => [row(i) - 0.12, top + 3.45], (i) => [row(i) + 0.12, top + 3.45]);
@@ -105,17 +112,14 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
 
   // Ticket hall
   const mid = t.light ? 1 : 3, floor = ground(...t.axis[m]);
-  if (t.hall) {
+  if (t.hall && near) hall(t, ground, under, f, g, (at, d, half, h) => board && name(text, at, d, half, h, h + half / 4, board));
+  else if (t.hall) {
     const inset = t.light ? 0.5 : 1.6, a = m - mid, b = m + mid, base = t.hall === 2 ? floor + 5 : floor - 2, step = t.hall === 2 ? base + 0.9 : floor + 0.5, head = Math.min(under - 0.5, step + 3.2);
     if (t.hall === 2) { f.paint(CONCRETE); strip(f, (i) => [t.lo[i] + inset, base], (i) => [t.hi[i] - inset, base], a, b); }
     const sides: [(i: number) => number][] = [[(i) => t.lo[i] + inset], [(i) => t.hi[i] - inset]];
     const face = (p: (h: number) => [number, number, number], q: (h: number) => [number, number, number]) => {
       f.paint(WALL); f.quad(p(base), q(base), q(step), p(step)); f.quad(p(head), q(head), q(under), p(under));
-      f.paint(WINDOW, 0); f.quad(p(step), q(step), q(head), p(head));
-      f.paint(WARM, 0.75);
-      // Lit panes between dark frames
-      for (let k = 0; k < 4; k++) { const u0 = (k + 0.06) / 4, u1 = (k + 0.94) / 4, P = p(0), Q = q(0), l = Math.hypot(Q[0] - P[0], Q[2] - P[2]) || 1, nx = ((Q[2] - P[2]) / l) * 0.04, ny = (-(Q[0] - P[0]) / l) * 0.04;
-        for (const s of [1, -1]) { const z = (u: number, h: number): [number, number, number] => [P[0] + (Q[0] - P[0]) * u + nx * s, h, P[2] + (Q[2] - P[2]) * u + ny * s]; f.paint('#5d7478', 1.1); f.quad(z(u0, step + 0.1), z(u1, step + 0.1), z(u1, head - 0.1), z(u0, head - 0.1)); } }
+      f.paint(WINDOW, 0.6); f.quad(p(step), q(step), q(head), p(head));
     };
     for (const [o] of sides) for (let i = a; i < b; i++) face((h) => at(i, o(i), h), (h) => at(i + 1, o(i + 1), h));
     for (const e of [a, b]) for (let k = 0; k < 2; k++) { const lo = sides[0][0](e), w = sides[1][0](e) - lo; face((h) => at(e, lo + (w * k) / 2, h), (h) => at(e, lo + (w * (k + 1)) / 2, h)); }
@@ -129,7 +133,19 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
   for (const w of t.wings) {
     const g0 = Math.min(...w.map((p) => ground(...p))), h = g0 + 5.6;
     f.paint('#c3c7c4', 0.05); f.lid(w, h);
-    w.forEach((p, i) => { const q = w[(i + 1) % w.length]; f.paint('#6d8388', 0.55); f.quad([p[0], g0 - 2, p[1]], [q[0], g0 - 2, q[1]], [q[0], h - 1.5, q[1]], [p[0], h - 1.5, p[1]]); f.paint(WALL); f.quad([p[0], h - 1.5, p[1]], [q[0], h - 1.5, q[1]], [q[0], h + 0.5, q[1]], [p[0], h + 0.5, p[1]]); });
+    w.forEach((p, i) => {
+      const q = w[(i + 1) % w.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]), n = near ? Math.max(1, Math.round(l / 4)) : 1, d: P = [(q[0] - p[0]) / (l || 1), (q[1] - p[1]) / (l || 1)];
+      const pane = (a: number, b: number, h0: number, h1: number, out = 0) => { const u = (s: number, k: number): [number, number, number] => [p[0] + d[0] * s + d[1] * out, k, p[1] + d[1] * s - d[0] * out]; f.quad(u(a, h0), u(b, h0), u(b, h1), u(a, h1)); };
+      f.paint('#6d8388', 0.55); pane(0, l, g0 - 2, h - 1.5); f.paint(WALL); pane(0, l, h - 1.5, h + 0.5);
+      if (near && l > 1.5) for (let k = 0; k < n; k++) {
+        // Bays of glass between columns, over a dark base. A few are solid
+        const a = (l * k) / n, b = (l * (k + 1)) / n;
+        f.paint('#6f7371', 0.03); pane(a, b, g0 - 2, g0 + 0.35, 0.05); f.paint('#59656a', 0.05); pane(a, b, g0 + 2.75, g0 + 2.87, 0.05);
+        for (const s of [1, 2]) { const c = a + ((b - a) * s) / 3; pane(c - 0.05, c + 0.05, g0, h - 1.5, 0.05); }
+        if ((k + i) % 5 === 3) { f.paint(WALL, 0.05); pane(a, b, g0 + 0.35, h - 1.5, 0.06); }
+        f.paint('#e3e0d7', 0.08).box(p[0] + d[0] * a, p[1] + d[1] * a, d[0], d[1], 0.24, 0.24, g0 - 2, h - 1.2, false);
+      }
+    });
   }
 
   // Bridges over the road, each down to an exit

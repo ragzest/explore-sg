@@ -251,8 +251,8 @@ export class Crowd {
     for (const w of row) {
       if (!w.moved || w.still) continue;
       this.around(w, w.e); if (w.next) this.around(w, w.next);
-      // Out of a vehicle that stands there, by the shortest way. The way round it comes from past()
-      if (w.up < LEVEL) for (const c of w.e.kind === K.PATH ? this.bikes : cars) {
+      // Out of a bicycle or a car that stands there, or a bus where the path runs on the road, by the shortest way. The way round it comes from past()
+      if (w.up < LEVEL) for (const c of cars) {
         const dx = w.x - c.x, dy = w.y - c.y;
         if (Math.abs(c.speed) > 0.4 || Math.abs(dx) > 8 || Math.abs(dy) > 8) continue;
         const s = Math.sin(c.heading), k = Math.cos(c.heading), f = dx * s + dy * k, side = dx * k - dy * s, a = c.l / 2 + BODY - Math.abs(f), b = c.w / 2 + BODY - Math.abs(side);

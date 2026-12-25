@@ -402,7 +402,9 @@ const FRAG = /* glsl */ `
   col = mix(col, vBase * (.55 + .45 * clamp(dot(col, vec3(.4)) / max(dot(vBase, vec3(.4)), .05), 0., 1.15)), uData);
   gGlow *= 1. - .7 * uData;
   // Painted walls lose their warmth after dark, so lit windows stand out
-  diffuseColor.rgb = mix(col, col * vec3(.50, .56, .74), uNight);`;
+  diffuseColor.rgb = mix(col, col * mix(vec3(.50, .56, .74), vec3(.60, .58, .56), uStreet), uNight);
+  // Street lamps light the lowest floors, as they do the road
+  gGlow += diffuseColor.rgb * vec3(1., .82, .58) * .5 * uNight * uStreet * (1. - .7 * uData) * exp(-max(y, 0.) / 7.);`;
 
 export function buildingMaterial() {
   const m = patch(new THREE.MeshLambertMaterial(), 'building', { vertPars: VERT_PARS, vert: VERT, vertEnd: CULL, fragPars: FRAG_PARS, frag: FRAG, fragEnd: 'outgoingLight += gGlow;' });
