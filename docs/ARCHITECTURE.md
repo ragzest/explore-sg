@@ -16,6 +16,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Geometry | `src/engine/geometry.ts` for the ground, `solids.ts` for buildings, run in `worker.ts` |
 | Building facades | `src/engine/facades.ts`, shop signs in `signs.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
+| City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
 | Interface | `src/App.tsx`, `src/ui/` |
 | Title screen and logo | `src/landing/`, see [BRAND.md](BRAND.md) |
@@ -51,6 +52,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 **To add a mode:** write `src/travel/modes/<id>.ts`, add it to the array in `modes/index.ts`, and add an icon. The switcher, cameras, readout, sound button and route list need no changes.
 
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
+
+**Boats are held by distance, not by outlines.** `Waters` stores metres of clear water on a grid, and never overstates it. `WaterCourse` checks five points along the hull and pushes any that touch back into open water, so a boat slides along a bank. The middle of the boat always keeps half a beam of water around it. The waters a boat starts in decide which of the three boats it is.
 
 **Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
 
