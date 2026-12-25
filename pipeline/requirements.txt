@@ -3,3 +3,5 @@ shapely>=2
 pyproj
 numpy
 pytest
+rasterio
+scipy

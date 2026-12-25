@@ -52,12 +52,13 @@ export function About({ index, close }: { index: Index; close(): void }) {
         <h2>About the data</h2>
         <p>{index.buildings.toLocaleString('en-SG')} buildings stand on their real footprints. HDB outlines, block numbers, storeys and years come from HDB’s own open data.</p>
         <p>Many private and industrial buildings have no published height. Theirs is estimated from similar buildings nearby or from the building type. Click any building to see which applies, or colour the city by height source in Data view.</p>
-        <p>Facades, trees, traffic, trains and landmark models are stylised. Miniature view also stretches heights, more so from far away. Realistic view uses true proportions. The ground is flat: hills are not modelled yet.</p>
+        <p>Facades, trees, traffic, trains and landmark models are stylised. Miniature view also stretches heights, more so from far away. Hills stretch with them. Realistic view uses true proportions.</p>
         <h3>Sources</h3>
         <ul>
           <li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>, ODbL, through <a href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps</a> {index.overture}</li>
           <li>Extra outlines in Overture: Microsoft ML Buildings, Google Open Buildings, Esri Community Maps</li>
           <li>Contains information from <a href="https://data.gov.sg/datasets/d_16b157c52ed637edd6ba1232e026258d/view" target="_blank" rel="noreferrer">HDB Existing Building</a> and <a href="https://data.gov.sg/datasets/d_17f5382f26140b1fdae0ba2ef6239d2f/view" target="_blank" rel="noreferrer">HDB Property Information</a> ({index.hdb}), accessed {index.built} from data.gov.sg under the <a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noreferrer">Open Data Licence v1.0</a></li>
+          <li>Hills: contour lines from <a href="https://data.gov.sg/datasets/d_10480c0b59e65663dfae1028ff4aa8bb/view" target="_blank" rel="noreferrer">SLA National Map Line</a> under the same licence. Low ground between them: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30</li>
           <li><a href="https://github.com/ualsg/hdb3d-data" target="_blank" rel="noreferrer">HDB 3D model</a>, NUS Urban Analytics Lab (Biljecki, 2020), used to link street codes to street names</li>
         </ul>
         <p className="fine">Built {index.built}. Not an official map, and not for navigation.</p>

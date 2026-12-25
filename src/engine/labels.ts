@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { LINE_COLOURS, lineOfCode, type Index } from '../data/schema';
 
 export type LabelKind = 'area' | 'mrt' | 'landmark';
-interface Label { kind: LabelKind; el: HTMLElement; pos: THREE.Vector3; min: number; max: number; rank: number; w: number; h: number; on: boolean }
+interface Label { kind: LabelKind; el: HTMLElement; pos: THREE.Vector3; up: number; land: number; min: number; max: number; rank: number; w: number; h: number; on: boolean }
 
 /** DOM labels: crisp text, cheap, and kept apart by a simple greedy pass. */
 export class Labels {
@@ -11,7 +11,7 @@ export class Labels {
   private next = 0;
   private v = new THREE.Vector3();
 
-  constructor(private root: HTMLElement, index: Index, onClick: (kind: LabelKind, i: number) => void) {
+  constructor(private root: HTMLElement, index: Index, land: (x: number, y: number) => number, onClick: (kind: LabelKind, i: number) => void) {
     const add = (kind: LabelKind, i: number, text: string, x: number, y: number, up: number, min: number, max: number, rank: number, chips?: string[]) => {
       const el = document.createElement('button');
       el.className = `label label-${kind}`;
@@ -24,7 +24,7 @@ export class Labels {
       el.append(text);
       el.onclick = () => onClick(kind, i);
       root.append(el);
-      this.list.push({ kind, el, pos: new THREE.Vector3(x, up, -y), min, max, rank, w: text.length * (kind === 'area' ? 8.4 : 6.8) + (chips?.length ?? 0) * 34 + 18, h: 24, on: false });
+      this.list.push({ kind, el, pos: new THREE.Vector3(x, up, -y), up, land: land(x, y), min, max, rank, w: text.length * (kind === 'area' ? 8.4 : 6.8) + (chips?.length ?? 0) * 34 + 18, h: 24, on: false });
     };
     index.landmarks.forEach((l, i) => add('landmark', i, l.name, l.x, l.y, l.height + 18, 0, ['mbs', 'jewel', 'stadium'].includes(l.id) ? 20000 : 5200, 1));
     index.areas.forEach((a, i) => add('area', i, a.name, a.x, a.y, 90, 2600, a.blocks > 90 ? 70000 : a.blocks ? 30000 : 17000, 2 + 1 / (1 + a.blocks)));
@@ -32,12 +32,13 @@ export class Labels {
   }
   show(kind: LabelKind, on: boolean) { this.shown[kind] = on; this.next = 0; }
 
-  update(cam: THREE.PerspectiveCamera, w: number, h: number, now: number) {
+  update(cam: THREE.PerspectiveCamera, w: number, h: number, now: number, lift: number) {
     const relayout = now > this.next;
     if (relayout) this.next = now + 180;
     const boxes: number[][] = [], order = relayout ? [...this.list].sort((a, b) => a.rank - b.rank) : this.list;
     for (const l of order) {
       if (!relayout && !l.on) continue;
+      l.pos.y = l.up + l.land * lift;
       const d = cam.position.distanceTo(l.pos);
       let on = this.shown[l.kind] && d > l.min && d < l.max;
       if (on) {

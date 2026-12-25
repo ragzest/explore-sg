@@ -218,7 +218,7 @@ function shell(l: Landmark, g: THREE.Group, h: number, m: THREE.Material, squash
   g.add(mesh(loft(r, steps), m), ribs(r, steps, 2));
 }
 
-export function buildLandmarks(list: Landmark[]) {
+export function buildLandmarks(list: Landmark[], land: (x: number, y: number) => number) {
   const root = new THREE.Group(), ticks: ((t: number) => void)[] = [];
   for (const l of list) {
     const g = new THREE.Group();
@@ -226,6 +226,7 @@ export function buildLandmarks(list: Landmark[]) {
     if (tick) ticks.push(tick);
     g.position.set(l.x, 0, -l.y);
     g.userData.landmark = l.id;
+    g.userData.land = land(l.x, l.y);
     root.add(g);
   }
   return { root, tick: () => ticks.forEach((f) => f(U.uTime.value)) };

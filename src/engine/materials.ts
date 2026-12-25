@@ -23,7 +23,21 @@ export const U = {
   uSourceCol: { value: vecs(SOURCE_COLOURS) },
   uAccent: { value: vecs(ACCENTS) },
   uTraffic: { value: 1 },
+  /** Ground height, slope east, slope south. The box is west edge, north edge, metres per texel, unused. */
+  uTerrain: { value: null as THREE.Texture | null },
+  uTerrainBox: { value: new THREE.Vector4(0, 0, 1, 0) },
+  uLift: { value: 1 },
 };
+
+const TERRA = /* glsl */ `
+uniform highp sampler2D uTerrain; uniform vec4 uTerrainBox; uniform float uLift;
+#define RELIEF 1.9 // slopes are lit as if steeper, as on a printed relief map
+vec3 terra(vec2 xz){ return texture2D(uTerrain, (vec2(xz.x - uTerrainBox.x, xz.y + uTerrainBox.y) / uTerrainBox.z + .5) / vec2(textureSize(uTerrain, 0))).xyz; }
+`;
+/** Ground layers share one surface and are painted in order, so each is tested a few metres nearer than it is. */
+const NEARER = /* glsl */ `{
+  float L = length(mvPosition.xyz); vec4 q = projectionMatrix * vec4(mvPosition.xyz * (1. - min(.5, (3. + .004 * L) / L)), 1.);
+  gl_Position.z = q.z / q.w * gl_Position.w; }`;
 
 const HASH = /* glsl */ `
 float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -38,14 +52,14 @@ function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${p.vertPars ?? ''}`)
-      // Ground layers carry no normals: they all face up
+      .replace('#include <common>', `#include <common>\n${TERRA}${p.flat ? 'varying vec2 vGround;' : ''}\n${p.vertPars ?? ''}`)
+      // Ground layers carry no normals: the fragment shader reads the slope instead
       .replace('#include <beginnormal_vertex>', p.flat ? 'vec3 objectNormal = vec3(0., 1., 0.);' : '#include <beginnormal_vertex>')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${p.vert ?? ''}`)
-      .replace('#include <project_vertex>', `#include <project_vertex>\n${p.vertEnd ?? ''}`);
-    if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); vec3 nonPerturbedNormal = normal;');
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (modelMatrix * vec4(transformed, 1.)).xz;' : ''}\n${p.vertEnd ?? ''}`);
+    if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec2 slope = terra(vGround).yz * uLift * RELIEF; vec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HASH}\n${p.fragPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.frag ?? ''}`)
       .replace('#include <opaque_fragment>', `${p.fragEnd ?? ''}\n#include <opaque_fragment>`);
   };
@@ -58,7 +72,7 @@ const CULL = `if (uShow[int(aInfo.x + .5)] < .5) gl_Position = vec4(0., 0., 2., 
 export function buildingMaterial() {
   return patch(new THREE.MeshLambertMaterial(), 'building', {
     vertPars: /* glsl */ `
-      attribute vec4 aInfo; attribute vec3 aWall;
+      attribute vec4 aInfo, aWall;
       uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[5];
       varying vec3 vBase; varying vec4 vW; varying vec3 vWorldN; varying vec3 vWp; flat varying float vCat;
       vec3 ramp(float t){ t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(uRamp[i], uRamp[i+1], t - float(i)); }`,
@@ -73,7 +87,7 @@ export function buildingMaterial() {
         else d = uSourceCol[int(aInfo.w + .5)];
         c = mix(c, d, uData);
       }
-      vBase = c; vCat = aInfo.x; vW = vec4(aWall.x, position.y, aWall.y, aWall.z);
+      vBase = c; vCat = aInfo.x; vW = vec4(aWall.x, position.y - aWall.w, aWall.y, aWall.z);
       vWorldN = normal; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
     vertEnd: CULL,
     fragPars: /* glsl */ `
@@ -106,7 +120,7 @@ export function buildingMaterial() {
           win *= 1. - bay;
           pane = mix(pane, wall, .42);
           float deck = band(fract(u / 4.2), .22, 1.1, fwidth(u) / 4.2);
-          if (y < 3.6) { wall = mix(wall, vec3(.33, .33, .35), deck * .72 * ink); win = 0.; }
+          if (y < 3.6) { wall = mix(wall, vec3(.33, .33, .35), deck * .72 * ink * step(0., y)); win = 0.; }
           wall = mix(wall, accent, step(top - 1.3, y) * .55 * ink);
         } else if (cat == 6 || cat == 13) {
           win = band(f.y, .1, .92, fv) * band(f.x, .05, .95, fu);
@@ -158,7 +172,8 @@ export function groundMaterial() {
   return patch(m, 'ground', {
     flat: true,
     vertPars: `attribute float aKind; flat varying float vKind; varying vec3 vWp;`,
-    vert: `vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
+    vertEnd: NEARER,
+    vert: `transformed.y *= uLift; vKind = aKind; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`,
     fragPars: `flat varying float vKind; varying vec3 vWp; uniform vec3 uAreaCol[18], uSky, uSunDir; uniform float uAreaShow[18], uTime, uNight, uData, uGlass;`,
     frag: /* glsl */ `
       int k = int(vKind + .5);
@@ -183,6 +198,8 @@ export function groundMaterial() {
         float far = 1. - smoothstep(2500., 14000., dist);
         col *= 1. + g * (1. - uData) * ((vnoise(vWp.xz * .03) - .5) * far + (vnoise(vWp.xz * .0035) - .5) * 1.1);
         if (k == 3) col *= .94 + .12 * vnoise(vWp.xz * .012);
+        // Greenery brightens towards the hilltops, so high ground reads even with the sun behind it
+        if (g > .1) col *= mix(vec3(1.), vec3(1.16, 1.10, .88), smoothstep(25., 150., terra(vGround).x) * (1. - uData));
       }
       diffuseColor.rgb = col;`,
   });
@@ -190,10 +207,12 @@ export function groundMaterial() {
 
 const RIBBON_PARS = `attribute vec2 aOff; attribute vec4 aRoad; uniform float uPx, uGrow, uMinPx; varying vec3 vR; flat varying float vCls;`;
 const RIBBON_VERT = /* glsl */ `
-  float dcam = distance((modelMatrix * vec4(position, 1.)).xyz, cameraPosition);
+  vec3 centre = (modelMatrix * vec4(position, 1.)).xyz; centre.y += terra(centre.xz).x * uLift;
+  float dcam = distance(centre, cameraPosition);
   float wantPx = uMinPx * (aRoad.x < .5 ? 1. : aRoad.x < 1.5 ? .85 : aRoad.x < 2.5 ? .62 : aRoad.x < 4.5 ? .42 : .2);
   float hw = max(aRoad.y + uGrow, wantPx * uPx * dcam);
   transformed.xz += aOff * hw;
+  transformed.y += terra((modelMatrix * vec4(transformed, 1.)).xz).x * uLift;
   vR = vec3(aRoad.z, aRoad.w * hw, hw); vCls = aRoad.x;`;
 
 export function roadMaterial(kind: 'case' | 'fill') {
@@ -202,6 +221,7 @@ export function roadMaterial(kind: 'case' | 'fill') {
     flat: true,
     vertPars: RIBBON_PARS + (kind === 'case' ? '' : 'varying float vD;'),
     vert: RIBBON_VERT + (kind === 'case' ? '' : 'vD = dcam;'),
+    vertEnd: NEARER,
     fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uRoadCol[8]; uniform float uTime, uNight, uTraffic, uData; ${kind === 'case' ? '' : 'varying float vD;'} vec3 gGlow;`,
     frag: kind === 'case'
       ? `gGlow = vec3(0.); diffuseColor.rgb = uRoadCol[int(vCls + .5)] * .80; if (vCls > 6.5) discard;`
@@ -243,7 +263,7 @@ function withRibbon<T extends THREE.Material>(m: T, grow: number, minPx: number)
 
 export function shoreMaterial(kind: number, width: number) {
   const m = new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide });
-  patch(m, `shore-${kind}`, { flat: true, vertPars: RIBBON_PARS + 'varying float vEdge;', vert: RIBBON_VERT + 'vEdge = max(abs(position.x) / 32700., abs(position.z) / 24000.);', fragPars: 'varying float vEdge; uniform vec3 uAreaCol[18], uSky;', frag: `diffuseColor.rgb = mix(mix(uAreaCol[${kind}], uAreaCol[14], smoothstep(.72, .97, vEdge)), uSky, .12);` });
+  patch(m, `shore-${kind}`, { flat: true, vertPars: RIBBON_PARS + 'varying float vEdge;', vert: RIBBON_VERT + 'transformed.y = 0.; vEdge = max(abs(position.x) / 32700., abs(position.z) / 24000.);', fragPars: 'varying float vEdge; uniform vec3 uAreaCol[18], uSky;', frag: `diffuseColor.rgb = mix(mix(uAreaCol[${kind}], uAreaCol[14], smoothstep(.72, .97, vEdge)), uSky, .12);` });
   return withRibbon(m, width, 0);
 }
 
@@ -251,7 +271,7 @@ export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; op
   const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, depthTest: opts.depthTest ?? true, opacity: opts.opacity ?? 1, toneMapped: false });
   const vert = RIBBON_VERT.replace(/float wantPx[^;]*;/, 'float wantPx = uMinPx;');
   patch(m, `line-${opts.key}`, {
-    vertPars: RIBBON_PARS, vert,
+    vertPars: RIBBON_PARS, vert, vertEnd: NEARER,
     fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uLine[10];`,
     frag: `if (vCls > 8.5 && fract(vR.x / 260.) > .55) discard; diffuseColor.rgb = uLine[int(vCls + .5)];`,
   });
@@ -261,7 +281,7 @@ export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; op
   return withRibbon(m, opts.grow ?? 0, opts.minPx);
 }
 
-const TREE_PARS = `attribute vec2 aPos; uniform float uTime; varying float vT; float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
+const TREE_PARS = `attribute vec2 aPos; uniform float uTime; uniform vec3 uSunDir; varying float vT, vShade; float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
 const TREE_VERT = /* glsl */ `
   float r1 = th(aPos), r2 = th(aPos.yx + 1.7);
   vT = r2;
@@ -271,10 +291,25 @@ const TREE_VERT = /* glsl */ `
   transformed *= vec3(sz, sz * (.85 + .4 * r2), sz);
   transformed.y += sz * .95;
   transformed.x += sin(uTime * 1.1 + aPos.x * .05) * .05 * transformed.y;
-  transformed.xz += aPos;`;
+  transformed.xz += aPos;
+  vec3 land = terra((modelMatrix * vec4(aPos.x, 0., aPos.y, 1.)).xz);
+  transformed.y += land.x * uLift;
+  land.yz *= uLift * RELIEF;
+  vShade = clamp(dot(normalize(vec3(-land.y, 1., -land.z)), uSunDir) / max(uSunDir.y, .2), .35, 1.35);`;
 export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ flatShading: true }), 'tree', {
   vertPars: TREE_PARS, vert: TREE_VERT,
-  fragPars: 'varying float vT; uniform vec3 uAreaCol[18]; uniform float uData;',
-  frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData));`,
+  fragPars: 'varying float vT, vShade; uniform vec3 uAreaCol[18]; uniform float uData;',
+  frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData)) * mix(1., vShade, .75);`,
 });
 export const treeDepth = () => patch(new THREE.MeshDepthMaterial(), 'treeDepth', { vertPars: TREE_PARS, vert: TREE_VERT });
+
+/** Raises plain meshes by the ground below each vertex, or below each instance. */
+const RAISE = /* glsl */ `
+  #ifdef USE_INSTANCING
+    transformed.y += terra(instanceMatrix[3].xz).x * uLift;
+  #else
+    transformed.y += terra(position.xz).x * uLift;
+  #endif`;
+export const raised = <T extends THREE.Material>(m: T) => patch(m, `raised-${m.type}`, { vert: RAISE });
+/** Writes depth only. */
+export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y *= uLift;' });

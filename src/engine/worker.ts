@@ -1,9 +1,12 @@
 /// <reference lib="webworker" />
 import { loadContainer } from '../data/container';
 import type { BuildingMeta, Sections } from '../data/schema';
-import { blockNumbers, extrude, ground, packedLines, polygons, ribbons, type Line } from './geometry';
+import { FOLLOW, Terrain } from './terrain';
+import { blockNumbers, chunks, extrude, ground, packedLines, polygons, ribbons, type Line } from './geometry';
 
-export type Job = { id: number } & ({ type: 'overview'; url: string; tileSize: number; tiles: [number, number][] } | { type: 'tile'; url: string });
+export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; tileSize: number; tiles: [number, number][] } | { type: 'tile'; url: string; x: number; y: number });
+
+let terrain: Promise<Terrain>;
 
 function buffers(v: unknown, out: Transferable[] = []): Transferable[] {
   if (ArrayBuffer.isView(v)) { if (!out.includes(v.buffer as ArrayBuffer)) out.push(v.buffer as ArrayBuffer); }
@@ -15,7 +18,8 @@ const roadLines = (s: Sections, scale: number) =>
   packedLines(s, 'l', scale, (i) => ({ cls: s.l_cls[i], half: s.l_w[i] / 20 })).sort((a, b) => b.cls - a.cls);
 
 async function overview(job: Extract<Job, { type: 'overview' }>) {
-  const s = await loadContainer(job.url);
+  terrain = loadContainer(job.terrain).then((t) => new Terrain(t));
+  const [s, land] = await Promise.all([loadContainer(job.url), terrain]);
   const shore: Line[] = [];
   for (const { i, flat, ends } of polygons(s, 'a', 1)) {
     if (s.a_kind[i] > 1) continue;
@@ -23,14 +27,18 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
     ring.push(ring[0], ring[1]);
     shore.push({ xy: ring, cls: 0, half: 1, closed: true });
   }
-  const groundMesh = ground(s, 1), roads = ribbons(roadLines(s, 1));
+  const groundMesh = ground(s, 1, land), roads = ribbons(roadLines(s, 1), FOLLOW);
   const rail = packedLines(s, 'r', 1, (i) => ({ cls: s.r_line[i], half: 1.6, y: s.r_up[i] ? 9.4 : 0 }));
   const lists: number[][] = job.tiles.map(() => []);
   for (let i = 0; i < s.b_tile.length; i++) lists[s.b_tile[i]].push(i);
   // One walk per tile would be quadratic, so split the packed rings once
   const split = splitByTile(s, job.tiles.length);
-  const solids = job.tiles.map(([tx, ty], t) => (lists[t].length ? extrude(split[t], 1, false, [], undefined, (tx + 0.5) * job.tileSize, (ty + 0.5) * job.tileSize) : null));
-  return { ground: groundMesh, shore: ribbons(shore), roads, rail: ribbons(rail), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
+  const solids = job.tiles.map(([tx, ty], t) => {
+    const ox = (tx + 0.5) * job.tileSize, oy = (ty + 0.5) * job.tileSize;
+    return lists[t].length ? extrude(split[t], 1, false, [], undefined, ox, oy, (x, y) => land.at(x + ox, y + oy)) : null;
+  });
+  const surface = land.surface();
+  return { ground: groundMesh, groundChunks: chunks(groundMesh, 6000), surfaceChunks: chunks(surface, 6000), shore: ribbons(shore), roads, surface, rail: ribbons(rail, FOLLOW), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
 }
 
 function splitByTile(s: Sections, n: number): Sections[] {
@@ -54,13 +62,14 @@ function splitByTile(s: Sections, n: number): Sections[] {
   }));
 }
 
-async function tile(url: string) {
-  const [s, meta] = await Promise.all([loadContainer(`${url}.bin`), fetch(`${url}.json`).then((r) => r.json() as Promise<BuildingMeta[]>)]);
+async function tile({ url, x: ox, y: oy }: Extract<Job, { type: 'tile' }>) {
+  const [s, meta, land] = await Promise.all([loadContainer(`${url}.bin`), fetch(`${url}.json`).then((r) => r.json() as Promise<BuildingMeta[]>), terrain]);
+  const lay = (x: number, y: number) => land.at(x + ox, y + oy);
   const trees = new Float32Array(s.t_xy.length);
   for (let i = 0; i < trees.length; i += 2) { trees[i] = s.t_xy[i] / 10; trees[i + 1] = -s.t_xy[i + 1] / 10; }
   return {
-    solids: extrude(s, 0.1, true, meta), ids: Uint16Array.from(s.b_id), meta, trees,
-    ground: ground(s, 0.1), roads: ribbons(roadLines(s, 0.1)), numbers: blockNumbers(s, 0.1, meta),
+    solids: extrude(s, 0.1, true, meta, undefined, 0, 0, lay), ids: Uint16Array.from(s.b_id), meta, trees,
+    ground: ground(s, 0.1, land, ox, oy), roads: ribbons(roadLines(s, 0.1), FOLLOW), numbers: blockNumbers(s, 0.1, meta, lay),
   };
 }
 
@@ -70,7 +79,7 @@ export type TileData = Awaited<ReturnType<typeof tile>>;
 self.onmessage = async (e: MessageEvent<Job>) => {
   const job = e.data;
   try {
-    const data = job.type === 'overview' ? await overview(job) : await tile(job.url);
+    const data = job.type === 'overview' ? await overview(job) : await tile(job);
     (self as unknown as DedicatedWorkerGlobalScope).postMessage({ id: job.id, data }, buffers(data));
   } catch (err) {
     self.postMessage({ id: job.id, error: String(err) });

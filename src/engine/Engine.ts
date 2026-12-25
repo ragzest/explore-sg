@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
+import { loadContainer } from '../data/container';
 import { HDB_CATS, LINE_COLOURS, type Area, type BuildingMeta, type Index } from '../data/schema';
-import { GLYPHS, ribbons, type Mesh } from './geometry';
+import { GLYPHS, dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
-import { U, buildingDepth, buildingMaterial, groundMaterial, lineMaterial, roadMaterial, shoreMaterial, treeDepth, treeMaterial } from './materials';
+import { U, buildingDepth, buildingMaterial, groundMaterial, lineMaterial, raised, roadMaterial, shoreMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
+import { FOLLOW, Terrain } from './terrain';
 import type { Job, OverviewData, TileData } from './worker';
 
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
-export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; x: number; y: number }
+export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
 interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
@@ -19,7 +21,7 @@ const LIFT: Record<Mode, number> = { mini: 1.25, real: 1, data: 1 };
 export const HOME: View = { x: 700, y: 600, dist: 48000, polar: 0.93, azimuth: 0 };
 const geometry = (m: Mesh) => {
   const g = new THREE.BufferGeometry();
-  const size: Record<string, number> = { position: 3, normal: 4, aInfo: 4, aWall: 3, aKind: 1, aOff: 2, aRoad: 4, uv: 2 };
+  const size: Record<string, number> = { position: 3, normal: 4, aInfo: 4, aWall: 4, aKind: 1, aOff: 2, aRoad: 4, uv: 2 };
   for (const [k, a] of Object.entries(m)) if (size[k]) g.setAttribute(k, new THREE.BufferAttribute(a, size[k], k === 'normal'));
   g.setIndex(new THREE.BufferAttribute(m.index, 1));
   return g;
@@ -57,6 +59,8 @@ export class Engine {
   private mode: Mode = 'mini';
   private lift = LIFT.mini;
   private drawnLift = 0;
+  private terrain?: Terrain;
+  private snap = true;
   private railLine?: THREE.Mesh;
   private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
   private skyTo: Sky = SKIES.day;
@@ -121,8 +125,15 @@ export class Engine {
   private url(p: string) { return new URL(`${this.opts.base ?? '/data/'}${p}`, location.href).href; }
 
   async start() {
-    const o = await this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) });
+    const [o, land] = await Promise.all([
+      this.run<OverviewData>({ type: 'overview', url: this.url('overview.bin'), terrain: this.url('terrain.bin'), tileSize: this.index.tileSize, tiles: this.index.tiles.map((t) => [t[0], t[1]]) }),
+      loadContainer(this.url('terrain.bin')).then((s) => new Terrain(s)),
+    ]);
     if (this.disposed) return;
+    this.terrain = land;
+    const heights = new THREE.DataTexture(land.texels(THREE.DataUtils.toHalfFloat), land.w, land.h, THREE.RGBAFormat, THREE.HalfFloatType);
+    heights.minFilter = heights.magFilter = THREE.LinearFilter; heights.needsUpdate = true;
+    U.uTerrain.value = heights; U.uTerrainBox.value.set(land.x0, land.y1, land.step, 0);
     const flat = (g: THREE.BufferGeometry, m: THREE.Material, order: number) => {
       const o = new THREE.Mesh(g, m);
       o.renderOrder = order; o.receiveShadow = true; o.frustumCulled = false;
@@ -135,7 +146,19 @@ export class Engine {
     const shore = geometry(o.shore);
     flat(shore, shoreMaterial(15, 620), -19);
     flat(shore, shoreMaterial(16, 190), -18);
-    flat(geometry(o.ground), this.mat.ground, -17);
+    const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number) => {
+      const whole = geometry(m);
+      for (const c of parts) {
+        const g = new THREE.BufferGeometry();
+        for (const [k, a] of Object.entries(whole.attributes)) g.setAttribute(k, a);
+        g.setIndex(new THREE.BufferAttribute(c.index, 1));
+        // Heights are stretched when drawn, by up to about five times
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + land.max * 5);
+        flat(g, material, order).frustumCulled = true;
+      }
+    };
+    split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
+    split(o.ground, o.groundChunks, this.mat.ground, -17);
     const roads = geometry(o.roads);
     this.roadMeshes.push(flat(roads, this.mat.roadCase, -11), flat(roads, this.mat.roadFill, -10));
     o.solids.forEach((s, i) => {
@@ -147,10 +170,10 @@ export class Engine {
       this.far.push(m);
     });
     this.buildRail(o);
-    this.marks = buildLandmarks(this.index.landmarks);
+    this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
-    this.labels = new Labels(this.labelRoot, this.index, (k, i) => this.on.label(k, i));
+    this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
     this.born = U.uTime.value;
     this.renderer.shadowMap.needsUpdate = true;
   }
@@ -165,7 +188,7 @@ export class Engine {
   }
 
   private outline(areas: Area[], colour: string, minPx: number, key: string, opacity: number) {
-    const g = geometry(ribbons(areas.map((a) => ({ xy: a.outline, cls: 0, half: 3, closed: true }))));
+    const g = geometry(ribbons(areas.map((a) => ({ xy: a.outline, cls: 0, half: 3, closed: true })), FOLLOW));
     const m = new THREE.Mesh(g, lineMaterial(vecs([colour]), { minPx, key, opacity, depthTest: false }));
     m.renderOrder = 8; m.frustumCulled = false;
     return m;
@@ -178,8 +201,9 @@ export class Engine {
     this.railLine = line;
     const pos: number[] = [], posts: THREE.Vector3[] = [];
     const paths: NonNullable<Engine['trains']>['paths'] = [];
-    for (const { xy, cls, up } of o.railLines) {
+    for (const { xy: raw, cls, up } of o.railLines) {
       if (!up || cls === 9) continue;
+      const xy = dense(raw, FOLLOW);
       const p: THREE.Vector3[] = [], d = [0];
       for (let i = 0; i < xy.length; i += 2) p.push(new THREE.Vector3(xy[i], 9.2, -xy[i + 1]));
       let next = 15;
@@ -199,13 +223,16 @@ export class Engine {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.computeVertexNormals();
-    const concrete = new THREE.MeshLambertMaterial({ color: '#d9d6cf', side: THREE.DoubleSide });
+    const concrete = raised(new THREE.MeshLambertMaterial({ color: '#d9d6cf', side: THREE.DoubleSide })), depth = raised(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     const deck = new THREE.Mesh(g, concrete);
     deck.castShadow = deck.receiveShadow = true;
+    deck.frustumCulled = false;
+    deck.customDepthMaterial = depth;
     const pillars = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 0.8, 7.4, 6).translate(0, 3.7, 0), concrete, posts.length);
     const m4 = new THREE.Matrix4();
     posts.forEach((p, i) => pillars.setMatrixAt(i, m4.makeTranslation(p.x, 0, p.z)));
     pillars.castShadow = true;
+    pillars.customDepthMaterial = depth;
     const cars = new THREE.InstancedMesh(new THREE.BoxGeometry(2.8, 3.4, 21).translate(0, 2, 0), new THREE.MeshLambertMaterial({ color: '#f6f6f3', emissive: '#ffe9b8', emissiveIntensity: 0.05 }), paths.length * 4);
     cars.frustumCulled = pillars.frustumCulled = false;
     this.trains = { mesh: cars, paths };
@@ -218,14 +245,16 @@ export class Engine {
     const sample = ({ d, p }: { d: number[]; p: THREE.Vector3[] }, s: number, out: THREE.Vector3) => {
       let lo = 1, hi = d.length - 1;
       while (lo < hi) { const mid = (lo + hi) >> 1; if (d[mid] < s) lo = mid + 1; else hi = mid; }
-      return out.lerpVectors(p[lo - 1], p[lo], THREE.MathUtils.clamp((s - d[lo - 1]) / (d[lo] - d[lo - 1] || 1), 0, 1));
+      out.lerpVectors(p[lo - 1], p[lo], THREE.MathUtils.clamp((s - d[lo - 1]) / (d[lo] - d[lo - 1] || 1), 0, 1));
+      out.y += this.landAt(out.x, out.z);
+      return out;
     };
     paths.forEach((path, i) => {
       const run = path.len - 100, raw = (t * 19 + path.off) % (run * 2), head = 50 + (raw < run ? raw : run * 2 - raw);
       for (let c = 0; c < 4; c++) {
         const s = head + (c - 1.5) * 22.5;
         sample(path, s - 8, at); sample(path, s + 8, to);
-        m.lookAt(to, at, up).setPosition((at.x + to.x) / 2, at.y, (at.z + to.z) / 2);
+        m.lookAt(to, at, up).setPosition((at.x + to.x) / 2, (at.y + to.y) / 2, (at.z + to.z) / 2);
         mesh.setMatrixAt(i * 4 + c, m);
       }
     });
@@ -238,7 +267,7 @@ export class Engine {
     if (have) { have.used = this.frame; return Promise.resolve(have); }
     let p = this.loading.get(i);
     if (!p) {
-      p = this.run<TileData>({ type: 'tile', url: this.url(`tiles/${i}`) }).then((d) => this.addTile(i, d)).finally(() => this.loading.delete(i));
+      p = this.run<TileData>({ type: 'tile', url: this.url(`tiles/${i}`), x: (this.index.tiles[i][0] + 0.5) * this.index.tileSize, y: (this.index.tiles[i][1] + 0.5) * this.index.tileSize }).then((d) => this.addTile(i, d)).finally(() => this.loading.delete(i));
       p.catch(() => this.failed.add(i));
       this.loading.set(i, p);
     }
@@ -272,7 +301,7 @@ export class Engine {
       g.setAttribute('normal', this.treeGeo.getAttribute('normal'));
       g.setAttribute('aPos', new THREE.InstancedBufferAttribute(d.trees, 2));
       g.instanceCount = n;
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), this.index.tileSize * 0.75);
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), this.index.tileSize * 0.9);
       trees = new THREE.Mesh(g, this.mat.tree);
       trees.customDepthMaterial = this.depth.tree;
       trees.position.copy(solids.position);
@@ -334,7 +363,24 @@ export class Engine {
     ray.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, 1 - ((cy - r.top) / r.height) * 2), this.camera);
     return ray;
   }
-  private groundAt(cx: number, cy: number) { return this.ray(cx, cy).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3()); }
+  /** Drawn height of the ground at a scene position. */
+  private landAt(x: number, z: number) { return this.terrain ? this.terrain.at(x, -z) * U.uLift.value : 0; }
+  private groundAt(cx: number, cy: number) { return this.groundHit(this.ray(cx, cy).ray); }
+  /** First point where a ray meets the ground, found by stepping between the highest hilltop and the sea. */
+  private groundHit(ray: THREE.Ray) {
+    const { origin: o, direction: d } = ray, p = new THREE.Vector3();
+    if (d.y >= -1e-4) return null;
+    const top = (this.terrain?.max ?? 0) * U.uLift.value, end = -o.y / d.y, under = (t: number) => { ray.at(t, p); return p.y <= this.landAt(p.x, p.z); };
+    let a = Math.max(0, (top - o.y) / d.y);
+    const n = Math.min(600, Math.ceil((end - a) / 25)), step = (end - a) / (n || 1);
+    for (let i = 0; i < n; i++) {
+      let b = a + step;
+      if (!under(b)) { a = b; continue; }
+      for (let k = 0; k < 12; k++) { const m = (a + b) / 2; if (under(m)) b = m; else a = m; }
+      return ray.at(b, new THREE.Vector3());
+    }
+    return ray.at(end, new THREE.Vector3());
+  }
 
   async pickAt(cx: number, cy: number) {
     const token = ++this.pickToken, ray = this.ray(cx, cy);
@@ -365,7 +411,9 @@ export class Engine {
   }
   private firstSolid(ray: THREE.Raycaster) {
     const list = [...this.tiles.values()].map((t) => t.solids as THREE.Object3D).concat(this.far.filter((m): m is THREE.Mesh => !!m?.visible));
+    const land = this.groundHit(ray.ray), limit = land ? land.distanceTo(ray.ray.origin) + 5 : Infinity;
     for (const h of ray.intersectObjects(list, false)) {
+      if (h.distance > limit) return undefined; // behind a hill
       const info = (h.object as THREE.Mesh).geometry.getAttribute('aInfo');
       if (U.uShow.value[info.getX(h.face!.a)] > 0.5) return h;
     }
@@ -400,8 +448,8 @@ export class Engine {
     t.solids.add(m);
     this.highlight = m;
     const c = box.getCenter(new THREE.Vector3()).add(t.solids.position), i4 = first * 4, a = solids.aInfo;
-    const picked: Picked = { tile, id, meta: meta[id], cat: a[i4], year: a[i4 + 1] ? a[i4 + 1] + 1900 : 0, levels: a[i4 + 2], src: a[i4 + 3], height: solids.aWall[first * 3 + 1], x: c.x, y: -c.z };
-    for (let i = 0; i < ids.length; i++) if (ids[i] === id) picked.height = Math.max(picked.height, solids.aWall[solids.index[solids.start[i]] * 3 + 1]);
+    const picked: Picked = { tile, id, meta: meta[id], cat: a[i4], year: a[i4 + 1] ? a[i4 + 1] + 1900 : 0, levels: a[i4 + 2], src: a[i4 + 3], height: solids.aWall[first * 4 + 1], ground: solids.aWall[first * 4 + 3], x: c.x, y: -c.z };
+    for (let i = 0; i < ids.length; i++) if (ids[i] === id) picked.height = Math.max(picked.height, solids.aWall[solids.index[solids.start[i]] * 4 + 1]);
     if (fly) this.flyTo({ x: picked.x, y: picked.y, dist: THREE.MathUtils.clamp(picked.height * 7, 420, 1500), polar: 1.0 });
     this.on.building(picked);
     return picked;
@@ -415,7 +463,7 @@ export class Engine {
   // ------------------------------------------------------------ camera
   private place(v: View) {
     const polar = v.polar ?? this.controls.getPolarAngle(), az = v.azimuth ?? this.controls.getAzimuthalAngle();
-    this.controls.target.set(v.x, 0, -v.y);
+    this.controls.target.set(v.x, this.controls.target.y, -v.y);
     this.camera.position.setFromSphericalCoords(v.dist, polar, az).add(this.controls.target);
     this.controls.update();
   }
@@ -430,7 +478,7 @@ export class Engine {
     let az = v.azimuth ?? c.azimuth;
     while (az - c.azimuth > Math.PI) az -= Math.PI * 2;
     while (az - c.azimuth < -Math.PI) az += Math.PI * 2;
-    if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) { this.flight = null; this.place({ ...v, dist, polar, azimuth: az }); return; }
+    if (instant || matchMedia('(prefers-reduced-motion: reduce)').matches) { this.flight = null; this.snap = true; this.place({ ...v, dist, polar, azimuth: az }); return; }
     const gap = Math.hypot(v.x - c.x, v.y - c.y), hop = Math.max(0, gap * 0.9 - Math.max(c.dist, dist));
     this.flight = { t: 0, dur: THREE.MathUtils.clamp(1.1 + gap / 14000 + Math.abs(Math.log(dist / c.dist)) * 0.28, 1.1, 3.4), from: [c.x, c.y, Math.log(c.dist), c.polar, c.azimuth], to: [v.x, v.y, Math.log(dist), polar, az], hop };
   }
@@ -492,15 +540,18 @@ export class Engine {
     const lift = this.lift * far, shift = Math.abs(lift - this.drawnLift) > 0.01 * lift;
     if (this.born >= 0 && (age < 4.5 || this.settle > 0 || shift)) {
       this.drawnLift = lift;
+      const rise = (t: number) => Math.max(0.001, lift * ease(THREE.MathUtils.clamp(t / 1.6, 0, 1)));
+      U.uLift.value = rise(age); // the land comes up first, then the buildings on it
       for (const m of this.far) {
         if (!m) continue;
         const wait = Math.hypot(m.position.x - 2000, m.position.z - 7000) / 20000;
-        m.scale.y = Math.max(0.001, lift * ease(THREE.MathUtils.clamp((age - wait) / 1.6, 0, 1)));
+        m.scale.y = rise(age - wait);
       }
       for (const t of this.tiles.values()) for (const o of t.group.children) if (o === t.solids || o.userData.number) o.scale.y = lift;
       for (const g of this.marks?.root.children ?? []) {
         const k = ease(THREE.MathUtils.clamp(age - 0.4, 0, 1)) || 0.001;
         if (['flyer', 'merlion', 'helix'].includes(g.userData.landmark)) g.scale.setScalar(k * (1 + lift) / 2); else g.scale.set(1, k * lift, 1);
+        g.position.y = g.userData.land * U.uLift.value;
       }
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -511,12 +562,12 @@ export class Engine {
     const size = this.sun.shadow.mapSize.x, texel = (2 * R) / size, step = Math.max(texel * 24, R * 0.08);
     // Move in coarse steps so the map is only redrawn when the view has really changed
     const q = (v: number) => Math.round(v / step) * step, r = 2 ** (Math.ceil(Math.log2(R) * 4) / 4);
-    const key = `${q(t.x)},${q(t.z)},${r}`;
+    const y = Math.round(t.y / (r * 0.1)) * r * 0.1, key = `${q(t.x)},${y},${q(t.z)},${r}`;
     if (key !== this.shadowKey) {
       this.shadowKey = key;
       cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 1; cam.far = r * 4 + 2000; cam.updateProjectionMatrix();
       this.sun.shadow.normalBias = ((2 * r) / size) * 1.1; this.sun.shadow.bias = -0.0004;
-      this.sun.target.position.set(q(t.x), 0, q(t.z));
+      this.sun.target.position.set(q(t.x), y, q(t.z));
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.sky.dir, r * 2 + 600);
@@ -554,9 +605,13 @@ export class Engine {
       if (f.t >= 1) this.flight = null;
     } else this.controls.update();
     const t = this.controls.target, cx = THREE.MathUtils.clamp(t.x, -27000, 29000), cz = THREE.MathUtils.clamp(t.z, -17000, 17000);
-    if (cx !== t.x || cz !== t.z || t.y) { this.camera.position.x += cx - t.x; this.camera.position.z += cz - t.z; this.camera.position.y -= t.y; t.set(cx, 0, cz); }
+    const dist = this.controls.getDistance(), cam = this.camera.position;
+    // Ride over the hills: orbit a point on the ground, and never let the camera sink into a slope
+    const clear = this.landAt(cam.x, cam.z) + Math.max(12, dist * 0.04) - (cam.y - t.y), want = Math.max(this.landAt(cx, cz), clear);
+    const cy = this.snap ? want : t.y + (want - t.y) * (1 - Math.exp(-dt * 7));
+    if (this.born >= 0) this.snap = false;
+    cam.x += cx - t.x; cam.y += cy - t.y; cam.z += cz - t.z; t.set(cx, cy, cz);
 
-    const dist = this.controls.getDistance();
     this.camera.near = Math.max(4, dist * 0.04); this.camera.far = dist * 6 + 45000; this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
     fog.near = dist * 1.5 + 2500; fog.far = dist * 4 + 34000;
@@ -571,7 +626,7 @@ export class Engine {
     let pending = -1;
     if (this.born >= 0 && now > this.nextStream) { this.nextStream = now + 220; pending = this.stream(); }
     this.renderer.render(this.scene, this.camera);
-    this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now);
+    this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
       this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
@@ -584,6 +639,7 @@ export class Engine {
     removeEventListener('resize', this.resize);
     this.worker.terminate(); this.controls.dispose(); this.labels?.dispose();
     this.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    U.uTerrain.value?.dispose();
     this.renderer.dispose();
   }
 }

@@ -23,6 +23,7 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
     if (m.p) rows.push(['Postal code', m.p]);
     if (b.year) rows.push(['Completed', b.year]);
     rows.push([est ? 'Storeys (estimate)' : 'Storeys', est ? `about ${b.levels}` : b.levels], [b.src === 1 ? 'Height' : 'Height (estimate)', `${b.src === 1 ? '' : 'about '}${Math.round(b.height)} m`]);
+    rows.push(['Above sea level', `about ${Math.round(b.ground)} m`]);
     if (m.u) rows.push(['Homes', num(m.u)]);
     body = <Facts rows={rows} />;
     foot = (
