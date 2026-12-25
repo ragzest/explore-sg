@@ -24,6 +24,8 @@ CLEAR = 1.6         # metres from the middle of a bus to the nearest wall
 WHEEL = 1.2         # and to its wheels, which stay on the asphalt
 SIDE = np.arange(-24, 25) / 4   # metres to the left that a bus may move over to get past a wall or back on the asphalt
 NEAR = 7            # metres that a road in nav.py may lie beside the one in bus.bin
+BUS_SIDE = 1.6      # metres from the middle of the bus to the kerb at a stop
+FARTHEST = 9        # metres it crosses to a stop at most: beyond that the map is more likely to be wrong
 AFTER_STOP = 24     # it leaves the kerb only so far after a stop
 
 
@@ -121,6 +123,81 @@ def free(count, pts, way, high, lane, least):
     return moved
 
 
+def kerbs(i, pts, left, lane, road, wall):
+    """How far left a bus can go beside each point before its side is a hand's width from the edge of the asphalt, or it comes near a wall. Infinite where no edge is near, NaN where the bus is off the asphalt already."""
+    reach = np.arange(0, 12.6, .25)
+    at = pts[i][:, None] + left[i][:, None] * (lane[i][:, None] + reach)[..., None]
+    on = inside(at.reshape(-1, 2), road).reshape(len(i), -1)
+    # The nearest walls are few, so only ask where one is in reach
+    close = np.unique(wall.query(shapely.points(pts[i]), predicate="dwithin", distance=20)[0])
+    free = np.ones_like(on)
+    tight = np.zeros(at[close].size // 2, bool)
+    tight[wall.query(shapely.points(at[close].reshape(-1, 2) - np.repeat(left[i][close], len(reach), 0) * BUS_SIDE), predicate="dwithin", distance=CLEAR + .5)[0]] = True
+    free[close] = ~tight.reshape(len(close), -1)
+    on[:, 1:] &= free[:, 1:]
+    edge = np.where(on.all(1), np.inf, reach[np.argmin(on, 1)] - .25)
+    return np.where(on[:, 0], lane[i] + edge - BUS_SIDE, np.nan)
+
+
+def pull_in(count, pts, way, high, lane):
+    """At a stop the bus stands beside the kerb, or in the bay. It moves over in the 40 m before it, or more if there are lanes to cross, and back after it."""
+    left = np.column_stack([-way[:, 1], way[:, 0]])
+    last = np.cumsum(count) - 1
+    n = np.repeat(count, count)
+    after = (np.arange(len(pts)) - np.repeat(last - count + 1, count)) * STEP
+    before = (n - 1) * STEP - after
+    i = np.flatnonzero((high == 0) & ((before <= 100) | (after <= 80)))
+    edge = np.full(len(pts), np.nan)
+    road, wall = STRtree(placement.asphalt()), STRtree(placement.walls())
+    edge[i] = kerbs(i, pts, left, lane, road, wall)
+    # Every leg to and from a stop agrees on the place: as far left as the whole length of the bus allows
+    place, spot = {}, np.round(pts / 2).astype(int)
+    for k, c in zip(last, count):
+        if c > 3 and np.isfinite(edge[k - 2:k + 1].min()):
+            key = tuple(spot[k])
+            place[key] = min(place.get(key, 99), edge[k - 2:k + 1].min())
+
+    def bad(off, k):
+        """Beside each point, or between it and the next, the bus touches a wall or its middle leaves the asphalt."""
+        at = pts + left * off[:, None]
+        half = np.where((before > 0)[:, None], (at + np.roll(at, -1, 0)) / 2, at)
+        out = np.zeros(len(k), bool)
+        for q in (at[k], half[k]):
+            out |= ~inside(q, road)
+            out[wall.query(shapely.points(q), predicate="dwithin", distance=1.25)[0]] = True
+        return out
+
+    for _ in range(3):
+        out, stands = lane.copy(), 0
+        for k, c in zip(last, count):
+            a = k - c + 1
+            for end, far, full in ((k, before, 18), (a, after, 6)):
+                goal = place.get(tuple(spot[end]))
+                if goal is None or goal - lane[end] > FARTHEST:
+                    continue
+                stands += end == k
+                part = slice(a, k + 1)
+                gone = full + max(36, 7 * (goal - lane[end]))
+                # Between two points as well
+                room = np.pad(edge[part], 2, constant_values=np.inf)
+                room = np.lib.stride_tricks.sliding_window_view(room, 5).min(1)
+                w = np.clip((gone - far[part]) / (gone - full), 0, 1)
+                w = w * w * (3 - 2 * w)
+                want = lane[part] + w * np.maximum(goal - lane[part], 0)
+                out[part] = np.maximum(out[part], np.where(np.isnan(room), lane[part], np.minimum(want, np.maximum(room, lane[part]))))
+        # Give up the stops where that goes wrong
+        moved = np.flatnonzero((high == 0) & (np.abs(out - lane) + np.abs(np.roll(out - lane, -1)) > .01))
+        wrong = moved[bad(out, moved)]
+        if not len(wrong):
+            break
+        leg = np.searchsorted(last, wrong)
+        for k, end in zip(wrong, np.where(after[wrong] < before[wrong], last[leg] - count[leg] + 1, last[leg])):
+            place.pop(tuple(spot[end]), None)
+    d = (out - lane)[last]
+    print(f"beside the kerb at {stands / len(count):.1%} of stops, {np.mean(d > 1):.1%} moved over by more than 1 m, most {d.max():.1f} m")
+    return out
+
+
 def main():
     lines, flags, lanes, levels = network()
     tree = STRtree(lines)
@@ -173,6 +250,7 @@ def main():
     count = np.array(count)
     lane = eased(count, lane)
     lane = free(count, pts, way, high, lane, least)
+    lane = pull_in(count, pts, way, high, lane)
     out = np.clip(np.rint(lane * 10), -126, 126).astype(int) + 128
     (BUS / "lanes.bin").write_bytes(pack({"o_n": ("u2", count), "o_off": ("u1", out)}))
     print(f"{len(count)} legs, lane known on {np.mean(out > 0):.1%}, rightmost on {np.mean(right):.1%},", round((BUS / "lanes.bin").stat().st_size / 1000), "KB")

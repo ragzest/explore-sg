@@ -78,9 +78,10 @@ export const CITY = /* glsl */ `
         return;
       }
       float n = mod(id.x, va < 1. ? 4. : va < 3. ? 5. : 4.);
-      if (va < 1.) { // 1990s: bay windows on planter ledges, solid balcony walls
+      if (va < 1.) { // 1990s: bay windows on planter ledges, solid balcony walls, and one strip in a strong colour
+        float r_ = fract(seed * 3.9);
         if (n == 0.) { b.kind = BALCONY; b.box = vec4(.2, 1.02, w - .2, 2.8); b.depth = 1.5; }
-        else if (n == 2.) { b.kind = WINDOW; b.box = vec4(w * .5 - .4, 1.35, w * .5 + .4, 2.4); b.wall = mix(b.wall, dim * 1.35, .5 * ink); }
+        else if (n == 2.) { b.kind = WINDOW; b.box = vec4(w * .5 - .4, 1.35, w * .5 + .4, 2.4); b.wall = mix(b.wall, r_ < .3 ? dim * 1.35 : r_ < .5 ? vec3(.45, .19, .11) : r_ < .65 ? vec3(.13, .24, .31) : r_ < .8 ? vec3(.52, .34, .15) : vec3(.20, .30, .24), (r_ < .3 ? .5 : .62) * ink); }
         else {
           b.kind = WINDOW; b.box = vec4(.35, .8, w - .35, 2.55); b.depth = .1; b.glassy = .2;
           float in_ = band(p.x, .15, w - .15, px);
@@ -105,7 +106,7 @@ export const CITY = /* glsl */ `
         if (n == 0.) { b.kind = BALCONY; b.depth = 1.6; b.box.y = .14; }
       } else { // white frames around pairs of floors, dark wall between
         float two = floor(id.y * .5), low = mod(id.y, 2.); bool out_ = mod(two + floor(id.x * .5), 2.) < 1.;
-        b.wall = mix(b.wall, out_ ? vec3(.86, .86, .84) : vec3(.56, .54, .51), .85 * ink);
+        b.wall = mix(b.wall, out_ ? vec3(.86, .86, .84) : vec3(.66, .64, .61), .85 * ink);
         float lx = mod(id.x, 2.) < 1. ? .28 : .06, rx = mod(id.x, 2.) < 1. ? w - .06 : w - .28;
         b.kind = out_ ? BALCONY : WINDOW; b.box = vec4(lx, low < 1. ? .28 : .1, rx, low < 1. ? 3.1 : 2.9); b.depth = out_ ? 1.8 : .25; b.glassy = .24;
       }

@@ -71,7 +71,7 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 - The median route length differs from LTA's by 1.7%. LTA rounds to 100 m.
 - Two trips are cut short where the road is missing from the map: 186 and 254.
 
-`pipeline/buslanes.py` then writes `public/bus/lanes.bin`: how far left of the middle a bus drives, every 8 m, taken from the lanes of [the moving traffic](city/traffic.md). It is the leftmost lane, or the rightmost one in the last 72 m before a right turn. That is known for 95% of the distance; elsewhere it is a guess from the road's width. Where that line comes within 1.6 m of a building or leaves the asphalt, the lane moves over by up to 6 m, but not into the oncoming lanes. A point's level and width in `bus.bin` are those of the road that leads to it, and both ends of every bridge are kept. **Run it again after `city/traffic.py`.**
+`pipeline/buslanes.py` then writes `public/bus/lanes.bin`: how far left of the middle a bus drives, every 8 m, taken from the lanes of [the moving traffic](city/traffic.md). It is the leftmost lane, or the rightmost one in the last 72 m before a right turn. That is known for 95% of the distance; elsewhere it is a guess from the road's width. Where that line comes within 1.6 m of a building or leaves the asphalt, the lane moves over by up to 6 m, but not into the oncoming lanes. At a stop the bus stands 35 cm from the kerb, in the bay if there is one: it crosses up to 9 m for that, in the 40 m before the stop or more. This works at 96% of stops; at the others the asphalt shows no edge, or a wall is too near. A point's level and width in `bus.bin` are those of the road that leads to it, and both ends of every bridge are kept. **Run it again after `city/traffic.py`.**
 
 Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
@@ -157,7 +157,7 @@ python pipeline/lines.py              # about 5 s, the coloured MRT lines and th
 python pipeline/streets.py            # about 25 min on 4 cores, must follow decks.py
 python pipeline/roadside.py           # about 40 s, must follow streets.py
 python pipeline/bus.py                # about 75 s, independent of the other two
-python pipeline/buslanes.py           # 90 s, after bus.py, nav.py, city/traffic.py and city/tunnels.py
+python pipeline/buslanes.py           # 2 to 3 minutes, after bus.py, nav.py, city/traffic.py and city/tunnels.py
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/footing.py            # about 8 min, must follow nav.py, decks.py, streets.py and city/walkways.py: keeps riders off the water and out of footbridge stairs
 python pipeline/tours.py              # about 10 s, must follow footing.py: guided routes
