@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../data/schema';
+import { flyer } from '../engine/flyer';
+import { supertrees } from '../engine/gardens';
+import { artscience, jewel } from '../engine/icons';
 import { merlion } from '../engine/merlion';
 import { sands } from '../engine/sands';
 
@@ -25,5 +28,16 @@ describe('close-up landmarks', () => {
     const { triangles, box } = measure(merlion);
     expect(triangles).toBeLessThan(20000);
     expect(box.max.y).toBeGreaterThan(8.4); expect(box.max.y).toBeLessThan(8.8);
+  });
+  it.each([['flyer', flyer], ['supertrees', supertrees], ['artscience', artscience], ['jewel', jewel]] as const)('%s fits the budget', (id, build) => {
+    const l = list.find((q) => q.id === id)!, { triangles } = measure((g) => build(l, g));
+    expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
+  });
+  it('the Flyer turns where it is mapped, 165 m to the top', () => {
+    const l = list.find((q) => q.id === 'flyer')!, g = new THREE.Group();
+    flyer(l, g); g.updateMatrixWorld(true);
+    const all = new THREE.Box3().setFromObject(g), ring = l.shapes[0].ring, x = ring.filter((_, i) => i % 2 === 0);
+    expect(all.max.y).toBeGreaterThan(163); expect(all.max.y).toBeLessThan(167);
+    expect(Math.abs(all.max.x + l.x - Math.max(...x))).toBeLessThan(12);
   });
 });
