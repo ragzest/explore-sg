@@ -14,6 +14,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Asset format | `pipeline/container.py` and `src/data/container.ts` |
 | Geometry | `src/engine/geometry.ts`, run in `worker.ts` |
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `labels.ts` |
+| Travel modes | `src/travel/`, network from `pipeline/nav.py` |
 | Interface | `src/App.tsx`, `src/ui/` |
 
 ## Decisions
@@ -31,6 +32,18 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 **One height grid for everything.** `terrain.bin` is a 60 m grid (about 180 KB). The worker cuts ground polygons along the grid, so they bend with it, and stands each building on its own ground level with a foundation down to the lowest corner. Roads, rail, trees and labels read the same grid from a texture or in code. A new layer only has to call `terra()` in a shader or `Terrain.at()`.
 
 **Hills and buildings stretch together.** Miniature view scales heights. Ground height is part of building geometry, so one factor (`uLift`) moves both and nothing floats. Slopes are also lit as if 1.9 times steeper, as on a relief map.
+
+## Travel modes
+
+`Travel.ts` runs one mode at a time and owns the camera while it does. A mode is one `TravelMode` object in `src/travel/modes/`: size and handling, camera positions, a model, and a `Course`.
+
+**The course is the collision system.** Every step of movement goes through `Course.move`, which may only return an allowed position. For bicycles and cars that is `NetworkCourse`: the craft stays inside the corridor of the road or path it is on, or of one connected to it, so it cannot reach a road that merely crosses overhead. `pipeline/nav.py` cuts the network where it would pass through a building and narrows each corridor to what is clear of walls. A test drives thousands of random metres and checks the result against the building outlines.
+
+**Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops.
+
+**To add a mode:** write `src/travel/modes/<id>.ts`, add it to the array in `modes/index.ts`, and add an icon. The switcher, cameras, readout, sound button and route list need no changes.
+
+Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 
 ## Level of detail
 

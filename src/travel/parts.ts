@@ -1,0 +1,65 @@
+import * as THREE from 'three';
+
+/** Small helpers for building craft out of a few shapes. */
+export const paint = (color: string, extra: Partial<THREE.MeshPhongMaterialParameters> = {}) => new THREE.MeshPhongMaterial({ color, shininess: 20, specular: '#222222', ...extra });
+export const glow = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, toneMapped: false });
+
+export function mesh(g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+  const o = new THREE.Mesh(g, m);
+  o.position.set(x, y, z); o.rotation.set(rx, ry, rz);
+  return o;
+}
+export const box = (w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) => mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z);
+
+/** A round bar between two points. */
+export function bar(a: THREE.Vector3Like, b: THREE.Vector3Like, r: number, m: THREE.Material, r2 = r) {
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, 1, 8), m);
+  span(o, a, b);
+  return o;
+}
+const A = new THREE.Vector3(), B = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+/** Stretches a unit-length bar so it runs from a to b. */
+export function span(o: THREE.Object3D, a: THREE.Vector3Like, b: THREE.Vector3Like) {
+  A.copy(a as THREE.Vector3); B.copy(b as THREE.Vector3);
+  o.position.copy(A).add(B).multiplyScalar(0.5);
+  B.sub(A); o.scale.y = B.length() || 1e-3;
+  o.quaternion.setFromUnitVectors(UP, B.normalize());
+}
+
+/** Side profile (z forward, y up) pulled out to a width, with softened edges. */
+export function hull(points: [number, number][], width: number, bevel: number, m: THREE.Material) {
+  const s = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
+  const g = new THREE.ExtrudeGeometry(s, { depth: width - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -(width - bevel * 2) / 2);
+  g.rotateY(Math.PI / 2); // z of the profile now points to -z
+  return new THREE.Mesh(g, m);
+}
+
+/** Number plate or sign. */
+export function plate(text: string, w: number, h: number, fg = '#ffffff', bg = '#111111') {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = Math.round((256 * h) / w);
+  const x = c.getContext('2d')!;
+  x.fillStyle = bg; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = fg; x.font = `700 ${c.height * 0.74}px "Helvetica Neue", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(text, 128, c.height * 0.54, 236);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t }));
+}
+
+/** Pool of light on the road ahead, shown after dark. Cheaper than a real spotlight and never recompiles the city. */
+export function beam(width: number, length: number, colour = '#ffe6b0') {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 128;
+  const x = c.getContext('2d')!, img = x.createImageData(64, 128);
+  for (let j = 0; j < 128; j++) for (let i = 0; i < 64; i++) {
+    const d = 1 - j / 127, u = (i - 31.5) / 31.5, spread = 0.25 + 0.75 * d;
+    const v = Math.max(0, 1 - (u / spread) ** 2) ** 1.5 * Math.min(1, d * 7) * (1 - d) ** 1.1;
+    img.data.set([255, 255, 255, v * 255], (j * 64 + i) * 4);
+  }
+  x.putImageData(img, 0, 0);
+  const o = new THREE.Mesh(new THREE.PlaneGeometry(width, length).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: colour, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+  o.renderOrder = 1; o.position.set(0, 0.04, -length / 2);
+  return o;
+}

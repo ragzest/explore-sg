@@ -8,6 +8,8 @@ interface Label { kind: LabelKind; el: HTMLElement; pos: THREE.Vector3; up: numb
 export class Labels {
   private list: Label[] = [];
   private shown: Record<LabelKind, boolean> = { area: true, mrt: true, landmark: true };
+  /** Below 1 only nearby labels show, for street level. */
+  reach = 1;
   private next = 0;
   private v = new THREE.Vector3();
 
@@ -40,7 +42,7 @@ export class Labels {
       if (!relayout && !l.on) continue;
       l.pos.y = l.up + l.land * lift;
       const d = cam.position.distanceTo(l.pos);
-      let on = this.shown[l.kind] && d > l.min && d < l.max;
+      let on = this.shown[l.kind] && d > l.min && d < (this.reach < 1 ? Math.min(l.max, 7000) * this.reach : l.max);
       if (on) {
         this.v.copy(l.pos).project(cam);
         on = this.v.z < 1 && Math.abs(this.v.x) < 1.05 && Math.abs(this.v.y) < 1;
