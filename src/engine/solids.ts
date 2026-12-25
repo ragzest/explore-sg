@@ -187,6 +187,13 @@ export const decksOf = (s: Sections, i: number, area: number) => {
 };
 /** Stair and lift towers of a car park, along its middle line. */
 export const towersOf = (b: { x: number; y: number; w: number; angle: number }) => [-0.7, 0.7].map((f) => [b.x + Math.cos(b.angle) * b.w * f, b.y + Math.sin(b.angle) * b.w * f]);
+/** A straight ramp up the middle of a car park: half its length and width, or nothing where cars could not turn at both ends. */
+export const rampOf = (b: { x: number; y: number; w: number; d: number; angle: number }, flat: number[], n: number, pitch: number) => {
+  const long = Math.min(pitch * 4, b.w * 0.7 - 8), wide = 3, c = Math.cos(b.angle), e = Math.sin(b.angle);
+  if (long < pitch * 3) return null;      // steeper than 1 in 6
+  const clear = [-1, -0.5, 0, 0.5, 1].every((f) => [-1, 1].every((g) => { const p = f * (long + 5), q = g * (wide + 9); return pointInRing(flat, n, b.x + p * c - q * e, b.y + p * e + q * c); }));
+  return clear ? { long, wide } : null;
+};
 export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
@@ -316,12 +323,27 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         quad([[...a, z + LIP], [...c, z + LIP], [...d, z + LIP], [...e, z + LIP]], u);
         quad([[...d, z], [...e, z], [...e, z + LIP], [...d, z + LIP]], u);
       };
+      // Every deck above the ground is open over the ramps, which lie one above the other
+      const ramp = holes.length ? null : rampOf(b, flat, n, pitch), at = (p: number, q: number, z: number) => [b.x + p * ax - q * ay, b.y + p * ay + q * ax, z];
+      const { long, wide } = ramp ?? { long: 0, wide: 0 }, well = ramp ? [...flat, ...[[-long, -wide], [-long, wide], [long, wide], [long, -wide]].flatMap(([p, q]) => at(p, q, 0).slice(0, 2))] : flat, gaps = ramp ? [n] : holes;
       for (let l = 0; l <= count; l++) {
         const z = land + l * pitch + (l ? 0 : 0.08);
         ink = tone; face = l === count ? FACE.PARKING : FACE.FLOOR;
-        cap3(flat, holes, z);
+        cap3(l ? well : flat, l ? gaps : holes, z);
+        if (ramp && l < count) {
+          const up = land + (l + 1) * pitch, a = -long, c = long, w = wide - 0.02, t = 0.25;
+          quad([at(a, -w, z), at(c, -w, up), at(c, w, up), at(a, w, z)]);
+          face = FACE.SOFFIT; quad([at(a, w, z - t), at(c, w, up - t), at(c, -w, up - t), at(a, -w, z - t)]);
+          face = FACE.CONCRETE;
+          quad([at(a, -w, z - t), at(c, -w, up - t), at(c, -w, up), at(a, -w, z)]);
+          quad([at(c, w, up - t), at(a, w, z - t), at(a, w, z), at(c, w, up)]);
+        }
         if (!l) continue;
-        face = FACE.SOFFIT; cap3(flat, holes, z - 0.25, false);
+        if (ramp) {
+          for (const g of [-1, 1]) { const [x, y] = at(0, g * (wide + 0.1), 0); box(x, y, long, 0.1, b.angle, z - 0.25, z + 1, FACE.CONCRETE); }
+          if (l === count) { const [x, y] = at(-long - 0.1, 0, 0); box(x, y, 0.1, wide + 0.2, b.angle, z - 0.25, z + 1, FACE.CONCRETE); }
+        }
+        face = FACE.SOFFIT; cap3(well, gaps, z - 0.25, false);
         face = FACE.CONCRETE;
         let start = 0;
         for (const end of ends) { for (let k = start; k < end; k++) ring(z, start, end, k, BEAM, true); start = end; }
@@ -341,7 +363,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       }
       for (let q = 1; q * 16 < b.d * 2; q++) for (let p = 4; p < b.w * 2; p += 7.6) {
         const g = p - b.w, h = q * 16 - b.d, x = b.x + g * ax - h * ay, y = b.y + g * ay + h * ax;
-        if (inside(x, y, 1)) box(x, y, 0.3, 0.3, b.angle, land, roof - 0.2, FACE.CONCRETE);
+        if (inside(x, y, 1) && !(ramp && Math.abs(g) < long + 0.5 && Math.abs(h) < wide + 0.6)) box(x, y, 0.3, 0.3, b.angle, land, roof - 0.2, FACE.CONCRETE);
       }
       for (const [x, y] of towersOf(b)) if (inside(x, y, 3)) box(x, y, 3, 2.2, b.angle, land, roof + 2.9, FACE.CONCRETE, FACE.ROOF);
     }

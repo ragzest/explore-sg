@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { parseContainer } from '../data/container';
-import type { BuildingMeta, Index, SearchEntry } from '../data/schema';
+import { STYLE, type BuildingMeta, type Index, type SearchEntry } from '../data/schema';
 import { SearchIndex, normalise } from '../data/search';
 import { toLatLon } from '../data/svy21';
 import { Decks } from '../engine/decks';
@@ -66,6 +66,20 @@ describe('geometry', () => {
     const wall = (g: ReturnType<typeof block>) => { for (let t = 0; t < g.index.length; t += 3) { const v = [0, 1, 2].map((k) => g.index[t + k] * 3), xs = v.map((i) => g.position[i]), ys = v.map((i) => g.position[i + 1]), zs = v.map((i) => g.position[i + 2]); if (zs.every((z) => Math.abs(z) < 0.01) && Math.min(...xs) < 1 && Math.max(...xs) > 59 && Math.min(...ys) < 1.6) return true; } return false; };
     expect(wall(block(0))).toBe(false);
     expect(wall(block(1))).toBe(true);
+  });
+  it('cuts a way through every deck for the ramps of a car park', () => {
+    // 80 x 40 m with four decks above the ground
+    const g = extrude({ b_xy: Int16Array.from([0, 0, 800, 0, 800, 400, 0, 400]), b_n: [4], b_rings: [1], b_base: [0], b_top: [128], b_cat: [6], b_year: [90], b_levels: [4], b_src: [0], b_style: [STYLE.CARPARK], b_ground: [0] } as never, 0.1, true), P = g.position;
+    /** Heights of every face that lies over a point, seen from above. */
+    const over = (x: number, z: number) => { const out: number[] = []; for (let t = 0; t < g.index.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => P.slice(g.index[t + k] * 3, g.index[t + k] * 3 + 3)), d = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
+      const u = ((x - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (z - a[2])) / d, w = ((b[0] - a[0]) * (z - a[2]) - (x - a[0]) * (b[2] - a[2])) / d;
+      if (Math.abs(d) > 1e-6 && u >= 0 && w >= 0 && u + w <= 1) out.push(a[1] + u * (b[1] - a[1]) + w * (c[1] - a[1])); } return out.sort((p, q) => p - q); };
+    const pitch = 11.7 / 4, half = over(40.3, -20.4), beside = over(40.3, -8.1);
+    // Halfway up, each ramp is half a deck above the last floor, and there is headroom to the next
+    expect(half.filter((h) => h > 0.2).length).toBe(8);
+    for (let l = 0; l < 4; l++) expect(half.some((h) => Math.abs(h - (l + 0.5) * pitch) < 0.1)).toBe(true);
+    for (let l = 1; l <= 4; l++) { expect(half.some((h) => Math.abs(h - l * pitch) < 0.2)).toBe(false); expect(beside.some((h) => Math.abs(h - l * pitch) < 0.01)).toBe(true); }
   });
   it('measures walls from corner to corner, so windows never wrap one', () => {
     const r = runs([0, 0, 10, 0, 20, 0.5, 20, 10, 0, 10], 0, 5);
