@@ -164,7 +164,7 @@ function sound(a: AudioContext, out: AudioNode): Sound {
 
 export const bus: TravelMode = {
   id: 'bus', name: 'Bus', icon: 'bus', nowhere: 'No bus road near there, so you start at Marina Bay',
-  body: { length: L, width: W, wheelbase: REAR - FRONT, maxSpeed: 60 / 3.6, maxReverse: 2.5, accel: 1.5, brake: 4.5, coast: 0.7, grip: 3.2, steer: 0.62, steerTime: 0.8, lean: -0.012 },
+  body: { length: L, width: W, tall: 3.2, wheelbase: REAR - FRONT, maxSpeed: 60 / 3.6, maxReverse: 2.5, accel: 1.5, brake: 4.5, coast: 0.7, grip: 3.2, steer: 0.62, steerTime: 0.8, lean: -0.012 },
   eyes: { back: 15, up: 5.6, ahead: 9, eye: [-0.62, 3.52, -4.55], tilt: 0.1 },
   home: { x: 2560, y: -8170, heading: 1 },
   // Without a service the bus is free to drive on any main road
