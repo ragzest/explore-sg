@@ -1,5 +1,6 @@
 import { loadContainer } from '../data/container';
 import { get } from '../data/version';
+import { offset, readLanes, type LaneSet } from '../city/traffic/lanes';
 import { signal } from '../engine/signals';
 import { wrap } from './path';
 import { HEAD, STEP, depth, later, slide, solids, type Mover, type Solid } from './solids';
@@ -58,6 +59,23 @@ export class Network {
   clock = 0;
   /** How far the road through a point lies below the street, and what covers it. */
   below?: (x: number, y: number, dx: number, dy: number) => Below | null;
+  /** Fetches the lanes that the traffic uses, for each edge of a tile. */
+  lanes?: (key: string) => Promise<LaneSet[]>;
+  private marked = new Map<string, LaneSet[] | Promise<unknown>>();
+  /** The lanes of a road, once their file is there. */
+  lanesOf(e: Edge): LaneSet | null {
+    const [key, i] = e.id.split(':'), have = this.marked.get(key);
+    if (!have) void this.mark(key);
+    return Array.isArray(have) ? have[Number(i)] ?? null : null;
+  }
+  mark(key: string) {
+    const have = this.marked.get(key);
+    if (have || !this.lanes) return have;
+    // Without them a car keeps to where a lane usually is
+    const p = this.lanes(key).then((l) => { this.marked.set(key, l); }, () => { this.marked.set(key, []); });
+    this.marked.set(key, p);
+    return p;
+  }
   private tiles = new Map<string, Promise<void>>();
   private held = new Map<string, Edge[]>();
   private list?: Promise<{ tiles: Set<string>; names: string[] }>;
@@ -78,7 +96,7 @@ export class Network {
         this.edges.delete(e.id);
         for (const n of [e.a, e.b]) { const l = this.at.get(n)?.filter((o) => o !== e); if (l?.length) this.at.set(n, l); else this.at.delete(n); }
       }
-      this.held.delete(k); this.tiles.delete(k);
+      this.held.delete(k); this.tiles.delete(k); this.marked.delete(k);
     }
     return Promise.all(all);
   }
@@ -199,7 +217,9 @@ export class NetworkCourse implements Course {
     if (!best) return null;
     // Start in the lane, not on a corner, facing the way traffic goes
     const len = best.e.d[best.e.d.length - 1], q = along(best.e, Math.max(Math.min(4, len / 2), Math.min(len - Math.min(4, len / 2), best.at)));
-    const h = Math.atan2(q.dx, q.dy), way = this.way(best.e, heading === undefined ? h : heading, h), side = this.lane(best.e, q.half);
+    const h = Math.atan2(q.dx, q.dy), way = this.way(best.e, heading === undefined ? h : heading, h), usual = this.lane(best.e, q.half);
+    if (this.bit === F.CAR) await this.net.mark(best.e.id.split(':')[0]);
+    const side = this.marked(best.e, way, best.at, usual) ?? usual;
     this.enter(best.e);
     return { x: q.x - q.dy * way * side, y: q.y + q.dx * way * side, heading: wrap(way > 0 ? h : h + Math.PI) };
   }
@@ -217,6 +237,13 @@ export class NetworkCourse implements Course {
     if (e.cls > 6) return Math.min(0.5, half * 0.3);
     if (this.bit === F.BIKE) return Math.max(0, half - 1);
     return both ? half * 0.5 : e.cls < 5 && half > 4 ? half * 0.3 : 0;
+  }
+  /** Metres left of the centre line of the real lane nearest to `left`, where `at` metres along the edge. A car that has moved over stays in its new lane. */
+  private marked(e: Edge, way: number, at: number, left: number) {
+    const set = this.bit === F.CAR && e.cls <= 6 ? this.net.lanesOf(e) : null, n = (way > 0 ? set?.ahead : set?.back)?.length ?? 0, long = e.d[e.d.length - 1];
+    let best: number | null = null;
+    for (let l = 0; l < n; l++) { const o = offset(set!, way, l, way > 0 ? at : long - at, long); if (best === null || Math.abs(o - left) < Math.abs(best - left)) best = o; }
+    return best;
   }
   /** Remembers the edges that can be reached from here, so a road crossing overhead is never picked up by mistake. */
   private enter(e: Edge) {
@@ -443,18 +470,25 @@ export class NetworkCourse implements Course {
     const look = close ?? Math.max(body.wheelbase * 1.6, 3) + Math.abs(speed) * 0.55, far = 12 + (speed * speed) / (body.brake * 0.9);
     // Path speeds are advice, not limits, so a bicycle may keep its pace there
     const cap = (o: Edge) => (o.cls > 5 && this.bit === F.BIKE ? 99 : (o.limit / 3.6) * 1.05);
+    // Metres left of the middle line that the craft keeps to
+    let side = ((at.y - n.y) * n.dx - (at.x - n.x) * n.dy) * way;
     let left = look, aim: Guide | null = null, gone = 0, max = Math.min(body.maxSpeed, cap(e));
     let q = along(e, s), h = Math.atan2(q.dx * way, q.dy * way);
     const seen = new Set<Edge>([e]);
     while (gone < far || !aim) {
       const len = e.d[e.d.length - 1], room = way > 0 ? len - s : s, go = Math.min(room, aim ? 5 : Math.min(left, 5));
       s += go * way; gone += go; left -= go;
+      side = this.marked(e, way, s, side) ?? side;
       q = along(e, s);
       const nh = Math.atan2(q.dx * way, q.dy * way), turn = Math.abs(wrap(nh - h));
       // Slow enough to take the bend that starts here
       if (turn > 0.03) max = Math.min(max, Math.sqrt((body.grip * 0.5 * Math.max(4, go + body.wheelbase * 1.2)) / turn + 2 * body.brake * 0.35 * Math.max(0, gone - 4)));
       h = nh;
-      if (!aim && left <= 0.01) { const o = this.lane(e, q.half); aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
+      if (!aim && left <= 0.01) {
+        const lane = this.marked(e, way, s, side), most = Math.max(0, q.half - 1.1);
+        // Never against the kerb, where the road is narrower than its lanes
+        const o = lane === null ? this.lane(e, q.half) : Math.max(-most, Math.min(most, lane));
+        aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
       if (go >= room - 1e-3) {
         const end = way > 0 ? e.b : e.a;
         const on = this.onward(e, end, h, steer, seen);
@@ -465,9 +499,12 @@ export class NetworkCourse implements Course {
           if (gone < 4) { aim = { x: q.x + Math.sin(h) * look, y: q.y + Math.cos(h) * look, maxSpeed: 0, hold: true }; }
           break;
         }
-        const limit = cap(on.e);
+        const limit = cap(on.e), from = way;
         max = Math.min(max, Math.sqrt(limit * limit + 2 * body.brake * 0.35 * gone));
         e = on.e; way = on.way; s = way > 0 ? 0 : e.d[e.d.length - 1]; seen.add(e);
+        // Straight on in the same lane. After a left turn into the lane on the left, after a right turn into the one on the right
+        const p = along(e, s), dx = p.dx * way, dy = p.dy * way, back = Math.abs(wrap(Math.atan2(dx, dy) - h)) > 0.7 ? 8 : 0;
+        side = (q.y + q.dx * from * side - Math.cos(h) * back - p.y) * dx - (q.x - q.dy * from * side - Math.sin(h) * back - p.x) * dy;
       }
     }
     aim.maxSpeed = max;
@@ -477,7 +514,7 @@ export class NetworkCourse implements Course {
   /** Faces the other way in the opposite lane. */
   turn(at: Pose): Pose {
     if (!this.now) return at;
-    const n = nearest(this.now, at.x, at.y), h = Math.atan2(n.dx, n.dy), way = Math.cos(at.heading - h) >= 0 ? -1 : 1, o = Math.min(this.lane(this.now, n.half), Math.max(0, n.half - 0.5));
+    const n = nearest(this.now, at.x, at.y), h = Math.atan2(n.dx, n.dy), way = Math.cos(at.heading - h) >= 0 ? -1 : 1, usual = this.lane(this.now, n.half), o = Math.min(this.marked(this.now, way, n.at, usual) ?? usual, Math.max(0, n.half - 0.5));
     return { x: n.x - n.dy * way * o, y: n.y + n.dx * way * o, heading: wrap(way > 0 ? h : h + Math.PI) };
   }
 }
@@ -489,6 +526,7 @@ export const network = (ctx: Context) => {
   if (!n) {
     const made = (n = new Network(ctx.url, ctx.index.tileSize, ctx));
     nets.set(ctx.index, made);
+    made.lanes = (key) => loadContainer(`${import.meta.env.BASE_URL}${__CITY__}/traffic/lanes_${key}.bin`).then(readLanes);
     void tunnels(ctx).then((t) => { made.below = (x, y, dx, dy) => t.find(x, y, dx, dy, 1.2); }).catch(() => {});
   }
   return n;
