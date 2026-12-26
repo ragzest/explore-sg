@@ -1,5 +1,6 @@
 import earcut from 'earcut';
 import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
+import { EDGE, FINS, GREENS, SEEN, planOf, planTone, planTrim, seenParts } from './seen';
 import { Buf, hash, longestEdge, pointInRing, polygons, type Lay, type Mesh } from './geometry';
 
 /** What a face is, so the shader knows how to paint it. Keep in step with facades.ts. */
@@ -148,7 +149,9 @@ export function inset(flat: number[], n: number, d: number) {
 }
 
 /** The style a solid is drawn in. A tower that is part of a mall is not itself a mall: it has offices, rooms or flats. */
-export const styleOf = (s: Sections, i: number): number => { const st = s.b_style?.[i] ?? 0; return st === STYLE.MALL && s.b_top[i] > 450 ? STYLE.OFFICE_GLASS : st; };
+/** A low pyramid roof on the ground, as OpenStreetMap maps the large pavilions of estates and schools. It needs posts or walls under it. */
+const tent = (s: Sections, i: number) => s.b_roof?.[i] === SPIRE && !s.b_base[i] && s.b_top[i] < 100;
+export const styleOf = (s: Sections, i: number): number => { const st = s.b_style?.[i] ?? 0; return (st === STYLE.PLAIN || st === STYLE.SCHOOL || st === STYLE.HOUSE) && tent(s, i) ? STYLE.CANOPY : st === STYLE.MALL && s.b_top[i] > 450 ? STYLE.OFFICE_GLASS : st; };
 /** Styles that choose between the designs in facades-city.ts. */
 const SHARED: number[] = [STYLE.CONDO_TOWER, STYLE.CONDO_LOW, STYLE.OFFICE_GLASS, STYLE.OFFICE_GRID, STYLE.MALL, STYLE.FACTORY];
 
@@ -173,10 +176,38 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
   return out;
 }
 
-/** Streets whose paint is known from a photograph: Block 717 is strong red with cream ends (S5A-0043, 2024, CC BY 4.0, Wikimedia Commons). Its neighbours are taken to match. */
-const SEEN: Record<string, number> = { 'Tampines Street 71': 0.045, 'Tampines Street 72': 0.045 };
+/**
+ * How the row runs in which each shophouse or terrace house stands: 1 if its neighbours touch the long sides of its outline, -1 if they
+ * touch the ends, 0 if there are none or both do. The ridge of the roof follows the row, so that tiles and not a gable face the street.
+ */
+export function rowsOf(s: Sections, scale: number) {
+  const out = new Int8Array(s.b_rings.length), list: { i: number; n: number; flat: number[] }[] = [];
+  const cell = (x: number, y: number) => `${Math.floor(x / 25)},${Math.floor(y / 25)}`, near = new Map<string, number[]>();
+  for (const { i, flat, ends } of polygons(s, 'b', scale)) {
+    const st = styleOf(s, i);
+    if (st !== STYLE.SHOPHOUSE && st !== STYLE.HOUSE_ROW) continue;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let k = 0; k < ends[0]; k++) { x0 = Math.min(x0, flat[k * 2]); x1 = Math.max(x1, flat[k * 2]); y0 = Math.min(y0, flat[k * 2 + 1]); y1 = Math.max(y1, flat[k * 2 + 1]); }
+    for (let x = Math.floor(x0 / 25); x <= Math.floor(x1 / 25); x++) for (let y = Math.floor(y0 / 25); y <= Math.floor(y1 / 25); y++) {
+      const key = `${x},${y}`;
+      if (!near.has(key)) near.set(key, []);
+      near.get(key)!.push(list.length);
+    }
+    list.push({ i, n: ends[0], flat });
+  }
+  list.forEach(({ i, n, flat }, own) => {
+    const b = boxOf(flat, n), c = Math.cos(b.angle), e = Math.sin(b.angle);
+    const taken = (p: number, q: number) => {
+      const x = b.x + p * c - q * e, y = b.y + p * e + q * c;
+      return (near.get(cell(x, y)) ?? []).some((k) => k !== own && pointInRing(list[k].flat, list[k].n, x, y)) ? 1 : 0;
+    };
+    out[i] = Math.sign(taken(0, b.d + 0.8) + taken(0, -b.d - 0.8) - taken(b.w + 0.8, 0) - taken(-b.w - 0.8, 0));
+  });
+  return out;
+}
+
 /** Neighbouring blocks on one street share a colour scheme, as real precincts do. */
-export const streetTint = (m: BuildingMeta | undefined, spot: number) => (m?.s ? SEEN[m.s] ?? (hash(m.s) % 997) / 997 : spot);
+export const streetTint = (m: BuildingMeta | undefined, spot: number) => (planOf(m) ? 0.5 : m?.s ? SEEN[m.s] ?? (hash(m.s) % 997) / 997 : spot);
 export const hdbTone = (s: Sections, i: number, style: number, tint: number) => {
   if (s.b_wall?.[i]) return from565(s.b_wall[i]);
   const l = TONE_RGB[style];
@@ -242,21 +273,21 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
   const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4)), W = new Buf(new Float32Array(cap * 4));
   const A = new Buf(new Float32Array(cap * 2)), Y = new Buf(new Uint8Array(cap * 4)), T = new Buf(new Uint8Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
   let v = 0;
-  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy), rows = rowsOf(s, scale);
   for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     S.push(X.n);
     if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
-    const domed = styleOf(s, i) === STYLE.CANOPY && (s.b_roof?.[i] ?? 0) >= DOME && !b_base[i], tiled = !domed && pavilion(s, i), land = level[i], height = tiled || domed ? Math.min(EAVES, b_top[i] / 10) : b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
+    const domed = (styleOf(s, i) === STYLE.CANOPY || tent(s, i)) && (s.b_roof?.[i] ?? 0) >= DOME && !b_base[i], tiled = !domed && pavilion(s, i), land = level[i], height = tiled || domed ? Math.min(EAVES, b_top[i] / 10) : b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
     const m = b_id ? meta[b_id[i]] : undefined, spot = spotOf(flat);
-    const tint = streetTint(m, spot), seed = Math.floor(spot * 255.99);
+    const tint = streetTint(m, spot), plan = isHDB(style) ? planOf(m) : 0, seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
-    const tone = isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
+    const tone = plan ? planTone[plan - 1] : isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? weathered(b_roofc[i], pickTone(TILE_RGB, spot)) : pickTone(TILE_RGB, spot);
-    let face: number = FACE.SIDE, ink = tone, span = 1, wall = 0;
+    let face: number = FACE.SIDE, ink = tone, span = 1, wall = 0, mark = plan ? plan * 10 : tint;
     const vert = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u = 0, h = height) => {
-      P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, tint, land);
+      P.push(x, y, z); N.push(nx * 127, ny * 127, nz * 127, 0); I.push(cat, b_year[i], b_levels[i], b_src[i]); W.push(u, h, mark, land);
       A.push(span, b_base[i] / 10); Y.push(style, face, SHARED.includes(style) ? like[i] : (b_ground?.[i] ?? 0) + (isHDB(style) ? 4 * (s.b_flat?.[i] ?? 0) : 0), seed); T.push(ink[0], ink[1], ink[2], wall);
       return v++;
     };
@@ -313,6 +344,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     if (decks) { parking(decks); continue; }
 
     // ---- walls
+    const parts = plan ? seenParts(plan, runs(flat, 0, n).len, runs(flat, 0, n).dir, b.angle) : null;
     const posts: number[][] = [];
     let from = 0;
     for (const end of ends) {
@@ -323,7 +355,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         const nx = -(z1 - z0) / len, nz = (x1 - x0) / len, along = Math.abs(Math.cos(r.dir[e] - b.angle)), u = r.u[e];
         face = from ? FACE.SIDE : slab && along > 0.8 ? ((-nz * ax - nx * ay) * flip > 0 ? FACE.FRONT : FACE.SIDE) : slab && along < 0.35 ? FACE.END : FACE.SIDE;
         if (style === H.SHOPHOUSE || style === H.HOUSE_ROW) face = b.d < 4.6 && b.w > b.d * 1.5 && along > 0.8 ? FACE.PARTY : FACE.SIDE;
-        ink = tone; span = r.span[e]; wall = r.head[e] % 256;
+        ink = tone; span = r.span[e]; wall = r.head[e] % 256; if (parts) mark = plan * 10 + (from ? 0 : parts[e]);
         const a = vert(x0, base, z0, nx, 0, nz, u); vert(x1, base, z1, nx, 0, nz, u + len);
         vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
         X.push(a, a + 1, a + 2, a, a + 2, a + 3);
@@ -342,6 +374,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       }
       from = end;
     }
+    if (parts) mark = plan * 10;
     // The underside of a part that starts in mid-air, such as the head of a control tower
     if (detail && b_base[i] > 30) { ink = tone; face = FACE.SOFFIT; cap3(flat, holes, foot, false); }
     if (open) {
@@ -449,11 +482,11 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
 
     // ---- roof
     const hint = b_roof?.[i] ?? 0, homely = style === H.HOUSE || style === H.HOUSE_ROW || style === H.SHOPHOUSE;
-    if (domed) { bulb(hint, top, land + Math.max(EAVES + 1.5, b_top[i] / 10)); continue; }
+    if (domed) { bulb(hint, top, land + Math.max(EAVES + (hint === SPIRE ? Math.min(3.2, Math.max(1.2, b.d * 0.3)) : 1.5), b_top[i] / 10)); continue; }
     const wantsPitch = tiled ? b.d < 14 : hint >= 2 && hint <= 4 ? b.area < 2600 && b.d < 16 : hint !== 1 && homely && b.area < 700 && b.d < 14;
     if (wantsPitch && ends.length === 1 && b.fill > 0.72) {
       ink = tiled ? TERRACOTTA : tiles; face = FACE.TILES;
-      const row = style === H.SHOPHOUSE || style === H.HOUSE_ROW, narrow = row && b.d < 4.6 && b.w > b.d * 1.5;
+      const row = style === H.SHOPHOUSE || style === H.HOUSE_ROW, narrow = row && (rows[i] ? rows[i] > 0 : b.d < 4.6 && b.w > b.d * 1.5);
       // The ridge follows the street: across a narrow unit, along anything else
       const ang = narrow ? b.angle + Math.PI / 2 : b.angle, w = narrow ? b.d : b.w, d = narrow ? b.w : b.d;
       const hip = tiled || hint === 3 || hint === 4 || (!hint && !row), slope = d > 9 ? 0.36 : 0.48, over = 0.5, side = row ? 0.02 : over;
@@ -550,12 +583,12 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         // Newer towers end in an open concrete frame
         if ((style === H.HDB_TOWER || year > 2009) && height > 40) {
           const rim = inset(flat, n, 0.7), r = runs(rim, 0, n), z = roof + 4.6;
-          ink = tone;
+          ink = plan === FINS ? planTrim[plan - 1] : tone;
           for (let k = 0; k < n; k++) {
             const j = (k + 1) % n, len = r.len[k], x0 = rim[k * 2], y0 = rim[k * 2 + 1], x1 = rim[j * 2], y1 = rim[j * 2 + 1];
-            if (len < 2.5) continue;
+            if (len < 2.5 || (plan === GREENS && parts![k] !== EDGE.MIDDLE)) continue;
             box((x0 + x1) / 2, (y0 + y1) / 2, len / 2 + 0.25, 0.25, r.dir[k], z - 0.6, z, FACE.CONCRETE, FACE.CONCRETE, true);
-            const c = Math.max(1, Math.round(len / 7));
+            const c = Math.max(1, Math.round(len / (plan === GREENS ? 1.1 : 7)));
             for (let q = 0; q < c; q++) box(x0 + (x1 - x0) * (q / c), y0 + (y1 - y0) * (q / c), 0.25, 0.25, r.dir[k], roof, z - 0.6, FACE.CONCRETE, -1);
           }
         }
@@ -584,19 +617,20 @@ export function blockNumbers(s: Sections, scale: number, meta: BuildingMeta[], l
     const text = meta[s.b_id[i]]?.b, top = s.b_top[i] / 10;
     if (!text || s.b_cat[i] !== 1 || top < 14) continue;
     const n = ends[0], { angle } = longestEdge(flat, n), dx = Math.cos(angle), dy = Math.sin(angle);
-    const size = Math.min(5.5, top * 0.12), adv = size * 0.62, need = adv * text.length + 1;
+    // Blocks 414 to 416 of Fernvale Link carry a small number between the windows of their long sides
+    const low = planOf(meta[s.b_id[i]]) === GREENS, size = low ? 0.95 : Math.min(5.5, top * 0.12), adv = size * 0.62, need = adv * text.length + 1;
     for (const dir of [1, -1]) {
       let best = -1, score = -Infinity;
       for (let j = 0; j < n; j++) {
         const k = (j + 1) % n, ex = flat[k * 2] - flat[j * 2], ey = flat[k * 2 + 1] - flat[j * 2 + 1], l = Math.hypot(ex, ey);
-        if (l < need || ((ey / l) * dx - (ex / l) * dy) * dir < 0.8) continue;
+        if (l < need || (low ? l < 5.4 || l > 6.05 || Math.abs((ex / l) * dx + (ey / l) * dy) < 0.9 || ((ex / l) * dx + (ey / l) * dy) * dir < 0 : ((ey / l) * dx - (ex / l) * dy) * dir < 0.8)) continue;
         const reach = (((flat[j * 2] + flat[k * 2]) / 2) * dx + ((flat[j * 2 + 1] + flat[k * 2 + 1]) / 2) * dy) * dir;
         if (reach > score) { score = reach; best = j; }
       }
       if (best < 0) continue;
       const k = (best + 1) % n, x0 = flat[best * 2], y0 = flat[best * 2 + 1];
       const ex = flat[k * 2] - x0, ey = flat[k * 2 + 1] - y0, l = Math.hypot(ex, ey), tx = ex / l, ty = ey / l;
-      const off = (l - adv * text.length) / 2, y1 = level[i] + top - 2.2, yb = y1 - size;
+      const off = (l - adv * text.length) / 2, y1 = level[i] + (low ? 3.6 + 2.8 + 3.45 : top - 2.2), yb = y1 - size;
       for (let c = 0; c < text.length; c++) {
         const g = GLYPHS.indexOf(text[c]);
         if (g < 0) continue;

@@ -20,7 +20,7 @@
 .about-way { margin-top: 10px; font-size: 14px; line-height: 1.45; color: var(--soft); } .about-way button { padding: 0; color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .steps { list-style: none; margin-top: 8px; padding: 0; max-height: 190px; overflow: auto; border-block: 1px solid var(--line); }
 .steps li { display: grid; grid-template-columns: 20px 1fr auto; gap: 11px; align-items: center; padding: 7px 4px 7px 0; font-size: 14px; } .steps small { color: var(--soft); font-variant-numeric: tabular-nums; }
-.garage { display: flex; gap: 8px; margin: 13px -16px 0; padding: 2px 16px 6px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.garage { display: flex; gap: 8px; margin: 13px -16px 0; padding: 2px 16px 6px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: thin; mask-image: linear-gradient(90deg, transparent, #000 26px calc(100% - 26px), transparent); }
 .garage button { flex: none; width: 148px; padding: 8px 11px 10px; border-radius: 12px; text-align: left; box-shadow: inset 0 0 0 1px var(--line); scroll-snap-align: center; transition: background 0.2s; }
 .garage button:hover { background: var(--tint); } .garage [aria-checked='true'] { box-shadow: inset 0 0 0 2px var(--red); background: var(--tint); }
 .garage .art { display: block; width: 100%; height: 46px; margin-bottom: 5px; } .garage [aria-checked='true'] .art { animation: roll 0.55s cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -40,7 +40,9 @@
 .directions footer p { flex: 1; display: flex; gap: 11px; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--soft); white-space: nowrap; } .directions footer span { font-weight: 500; } .directions footer b { color: var(--ink); }
 .arrived strong { font-size: 20px; } .arrived footer { gap: 8px; padding: 10px 16px 12px; border: 0; margin-top: 2px; } .arrived footer button { flex: 1; padding: 9px; border-radius: 9px; font-weight: 640; background: var(--tint); } .arrived footer button:first-child { background: var(--ink); color: var(--paper); }
 .trip:has(.arrived) .say, .trip:has(.directions) .on-route { display: none; }
-@media (max-width: 1240px) { .trip:has(.directions) .place { max-width: calc(50vw - 226px); } .trip:has(.directions) .place strong { font-size: 18px; } }
+/* The name of the street wraps beside the directions and does not run under them */
+.trip:has(.directions) .place { max-width: calc(50vw - 226px); }
+@media (max-width: 1240px) { .trip:has(.directions) .place strong { font-size: 18px; } }
 .whereto { right: var(--gap); top: 18px; display: flex; padding: 5px; z-index: 3; transition: opacity 0.5s; } [data-quiet] .whereto:not(:focus-within) { opacity: 0; pointer-events: none; }
 .whereto button { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 13px; border-radius: 9px; font-weight: 620; } .whereto button:hover { background: var(--tint); } .whereto button + button { color: var(--soft); }
 .flag { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; visibility: hidden; }

@@ -92,7 +92,7 @@ export class Planner {
             continue;
           }
           // Nobody is dropped off on an expressway, on a bridge or in a tunnel
-          const odd = (e.cls === 0 ? 160 : craft === 'bicycle' && e.cls < 4 ? 15 : 0) + (e.level < 0 ? 200 : e.flags & F.BRIDGE ? 70 : 0) + (e.flags & F.LINK ? 60 : 0) + (craft === 'car' && e.cls === 6 ? (start ? 60 : 12) : 0) + (e.half < 1.2 && craft === 'car' ? 30 : 0);
+          const odd = (e.cls === 0 ? 160 : craft === 'bicycle' && e.cls < 4 ? 15 : 0) + (e.level < 0 ? 200 : e.flags & F.BRIDGE ? 70 : 0) + (e.flags & F.LINK ? 60 : 0) + (craft === 'car' && e.cls === 6 ? (start ? 60 : 12) : 0) + (e.half < 1.2 ? (craft === 'car' ? 30 : start ? 15 : 0) : 0);
           out.push({ ...spot, extra: (q.dist + odd) * (craft === 'car' ? 0.9 : 1.6), score: q.dist + odd });
         }
       }
@@ -145,7 +145,7 @@ export class Planner {
     const time = new Float32Array(n);
     let k = 0, clock = 12;
     for (let i = 1; i < n; i++) {
-      clock += (along[i] - along[i - 1]) / (craft === 'bicycle' ? 4.9 : Math.max(3, line.limits[i] * (line.limits[i] > 19 ? 0.86 : 0.56)));
+      clock += (along[i] - along[i - 1]) / (craft === 'bicycle' ? 4.4 : Math.max(3, line.limits[i] * (line.limits[i] > 19 ? 0.86 : 0.56)));
       for (; k < list.length && list[k].at <= along[i]; k++) { const t = list[k].kind; clock += t === 'on' || t === 'arrive' || t === 'start' ? 0 : t.startsWith('keep') || t === 'exit' || t === 'merge' ? 2 : craft === 'car' ? 14 : 5; }
       time[i] = clock;
     }

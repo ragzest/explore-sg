@@ -18,7 +18,7 @@ import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
 import { AIR } from './air';
-import { Halos } from './halos';
+import { Halos, spills } from './halos';
 import { sunLeft, Weather } from './weather';
 import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
@@ -60,7 +60,8 @@ export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: num
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
 interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void; /** The graphics card dropped everything. */ lost?(): void }
 /** Something from outside the city that is drawn and moves with it, such as the markers of Game Mode. */
-export interface Guest { root: THREE.Object3D; tick(dt: number): void; /** Right after the picture is drawn, while it can still be copied. */ drawn?(): void; dispose?(): void }
+export interface Guest { root: THREE.Object3D; tick(dt: number): void; /** Right after the picture is drawn, while it can still be copied. */ drawn?(): void; dispose?(): void; /** Shown in place of the city while it is there, such as a garage. */ stage?: Stage }
+export interface Stage { scene: THREE.Scene; camera: THREE.Camera; /** Asks for new shadows. */ fresh: boolean }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
 
 const DATA_KINDS: DataKind[] = ['year', 'levels', 'type', 'source'];
@@ -75,7 +76,7 @@ const geometry = (m: Mesh) => {
 };
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-interface Tile { group: THREE.Group; solids: THREE.Mesh; trees?: THREE.Mesh; data: TileData; used: number }
+interface Tile { group: THREE.Group; solids: THREE.Mesh; trees?: THREE.Mesh; data: TileData; used: number; /** Puts out the light from its ground floors. */ dim: () => void }
 
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
@@ -170,7 +171,7 @@ export class Engine {
   /** The line of a planned journey. */
   readonly way: RouteLine;
   private busStops?: BusStops; private host: Host;
-  private guest: Guest | null = null;
+  guest: Guest | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string; city?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -307,7 +308,7 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, reach: () => this.reach, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, reach: () => this.reach, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, covered: () => this.travel.active && this.travel.covered, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     // The parts reflect the sky, and a reflection that turns up later would compile all of their shaders again
     mirrorSky(this.renderer, this.dome, this.sky.ground, true);
     const unpack = this.pack();
@@ -524,7 +525,7 @@ export class Engine {
       group.add(trees);
     }
     this.scene.add(group);
-    const tile = { group, solids, trees, data: d, used: this.frame };
+    const tile = { group, solids, trees, data: d, used: this.frame, dim: spills(d.spill) };
     this.tiles.set(i, tile);
     this.estates?.add(i, d.estate);
     this.showFar();
@@ -537,7 +538,7 @@ export class Engine {
     if (!t) return;
     this.scene.remove(t.group);
     t.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-    this.tiles.delete(i);
+    this.tiles.delete(i); t.dim();
     this.estates?.drop(i);
     this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
@@ -972,8 +973,8 @@ export class Engine {
     U.uSky.value.copy(s.horizon).lerp(a.haze, on); U.uZenith.value.copy(s.top).lerp(a.zenith, on);
     fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
     // Humid air: a building a kilometre away has already paled a little
-    AIR.x = trip ? 1 / (13000 - 4000 * s.night) + cloud / 9000 + U.uRain.value / 1300 : 0;
-    this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.6 * near);
+    AIR.x = trip ? 1 / (13000 - 4000 * s.night) + cloud / 9000 + U.uRain.value / 600 : 0;
+    this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.85 * near);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
     this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);
     if (cloud > 0) {
@@ -998,7 +999,7 @@ export class Engine {
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
     }
     this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
-    this.draw(now, fixed !== undefined);
+    if (this.guest?.stage) this.play(this.guest.stage); else this.draw(now, fixed !== undefined);
     this.guest?.drawn?.();
     this.labels?.update(this.camera, this.size[0], this.size[1], now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
@@ -1007,6 +1008,13 @@ export class Engine {
     }
   }
 
+  /** Draws a guest's own scene in place of the city, through the same gate. */
+  private play(s: Stage) {
+    if (s.fresh) { this.renderer.shadowMap.needsUpdate = true; this.owed = true; s.fresh = false; }
+    this.gate.render(s.scene, s.camera);
+    // Something was not ready yet, and its shadow is missing
+    if (this.gate.shadows || this.gate.waiting) s.fresh = true;
+  }
   private draw(now: number, still: boolean) {
     const map = this.renderer.shadowMap;
     if (still) { this.renderer.render(this.scene, this.camera); this.weather?.keep(this.renderer, this.camera); return; }

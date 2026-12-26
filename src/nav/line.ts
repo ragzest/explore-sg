@@ -117,7 +117,8 @@ export function lay(legs: Leg[], car: boolean): Line {
     // Look past the short pieces of a junction, as long as the way stays close to one arc
     for (let k = i + 1, over = 0; k < all.length && k < i + 6; k++) {
       const o = all[k], q = centre(o.e, o.way, o.from), t = angle(end.dx, end.dy, q.dx, q.dy), size = o.to - o.from;
-      if (k > i + 1 && over > 42) break;
+      // On a path there is no junction to swing across, only its own corners
+      if (k > i + 1 && over > (car ? 42 : p.e.cls > 6 || o.e.cls > 6 ? 3 : 20)) break;
       if (Math.abs(t) > TURN && Math.abs(t) < 2.5 && (k === i + 1 || direct(all, i, k, end, q))) { j = k; turn = t; if (size >= SHORT) break; }
       if (size >= SHORT) break;
       over += size;
@@ -220,7 +221,8 @@ function finish(raw: Raw[], legs: number): Line {
       if (l < 0.4 || (l < 8 && dx * q.dx + dy * q.dy < l * 0.55)) continue;
     }
     if (line.starts[q.leg] < 0) line.starts[q.leg] = n / 2;
-    if (q.e.name !== name) { name = q.e.name; line.names.push([n / 2, name]); }
+    const called = q.e.name || (q.e.flags & F.LINK ? 'Slip road' : '');
+    if (called !== name) { name = called; line.names.push([n / 2, name]); }
     P.push(q.x, q.y); line.side.push(q.off); line.levels.push(level(q.e)); line.limits.push(q.e.limit / 3.6); line.up.push(q.up);
     line.middle.push(q.x + q.dy * q.off, q.y - q.dx * q.off);
   }

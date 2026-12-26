@@ -11,6 +11,7 @@ import { chunks, ground, largestFirst, packedLines, pieces, ribbons, type Mesh }
 import { estate } from './estate';
 import { fittings } from './fittings';
 import { blockNumbers, extrude } from './solids';
+import { spill } from './spill';
 import { bounds } from './walls-hit';
 
 export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; rail: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile'; url: string; x: number; y: number } | { type: 'streets'; url: string; lanes: string; x: number; y: number });
@@ -83,7 +84,7 @@ async function tile({ url, x: ox, y: oy }: Extract<Job, { type: 'tile' }>) {
   const solids = extrude(s, 0.1, true, meta, undefined, 0, 0, lay);
   return {
     solids, bounds: bounds(solids), ids: Uint16Array.from(s.b_id), meta, trees,
-    ground: ground(s, 0.1, land, ox, oy), roads: ribbons(roadLines(s, 0.1), FOLLOW), numbers: blockNumbers(s, 0.1, meta, lay), fittings: fittings(s, 0.1, lay), estate: estate(s, 0.1, meta, ox, oy, lay),
+    ground: ground(s, 0.1, land, ox, oy), roads: ribbons(roadLines(s, 0.1), FOLLOW), numbers: blockNumbers(s, 0.1, meta, lay), fittings: fittings(s, 0.1, lay), estate: estate(s, 0.1, meta, ox, oy, lay), spill: spill(s, 0.1, ox, oy, lay),
   };
 }
 

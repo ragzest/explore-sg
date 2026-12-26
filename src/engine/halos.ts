@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LampMap, LAMP_U } from './lamplight';
+import { LampMap, LAMP_U, WIDE } from './lamplight';
 import { U } from './materials';
 
 /** Lamp heads, one list for each tile: east, height of the ground, south, height of the lamp. */
@@ -8,7 +8,12 @@ let fresh = true;
 /** Adds the lamps of a tile. The result takes them away again. */
 export function lampHeads(list: Float32Array) { heads.add(list); fresh = true; return () => { heads.delete(list); fresh = true; }; }
 
-const FAR = 900, MOST = 3000;
+/** Lit shops, lobbies and void decks, which shine on the pavement but have no glow in the air: east, height of the ground, south, brightness. */
+const floors = new Set<Float32Array>();
+/** Adds the lit ground floors of a tile or a hall. The result puts them out again. */
+export function spills(list: Float32Array) { floors.add(list); fresh = true; return () => { floors.delete(list); fresh = true; }; }
+
+const FAR = 900, MOST = 6000, /** half the lamp map, and the 60 m until the next look */ NEAR = WIDE / 2 + 70;
 
 /** Lit street lamps: the glow in humid air round each, all in one draw call, and the light they cast (lamplight.ts). */
 export class Halos {
@@ -25,13 +30,14 @@ export class Halos {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
       uniforms: { uPx: U.uPx, uNight: U.uNight, uStreet: U.uStreet, uLift: U.uLift, uRain: U.uRain, uRatio: this.ratio },
       vertexShader: /* glsl */ `
-        attribute float aHigh; uniform float uPx, uLift, uRatio, uRain, uNight, uStreet; varying float vPower;
+        attribute float aHigh; /* below 0 for a lit ground floor, see gather() */ uniform float uPx, uLift, uRatio, uRain, uNight, uStreet; varying float vPower;
         void main(){
           vec4 p = viewMatrix * vec4(position.x, position.y * uLift + aHigh, position.z, 1.);
           float d = max(length(p.xyz), .1); p.xyz *= 1. - min(.5, .5 / d); // in front of its own housing
           gl_Position = projectionMatrix * p;
           float wide = (3.4 + 2.2 * uRain) / (uPx * d); // in pixels
           gl_PointSize = clamp(wide, 7., 260.) * uRatio;
+          if (aHigh < 0.) { gl_Position = vec4(2., 2., 2., 1.); gl_PointSize = 0.; }
           vPower = min(1., .35 + wide / 14.) * exp(-d / 420.) * uNight * uStreet;
         }`,
       fragmentShader: /* glsl */ `
@@ -49,7 +55,7 @@ export class Halos {
   /** Collects the lamps round the camera. Cheap to call often: it works only after a move of 60 m, or when a tile has arrived. */
   gather(eye: THREE.Vector3, on: boolean) {
     this.points.visible = on && U.uNight.value > 0.02;
-    LAMP_U.uLampBox.value.w = this.points.visible ? 1.45 * U.uNight.value : 0;
+    LAMP_U.uLampBox.value.w = this.points.visible ? 1.75 * U.uNight.value : 0;
     if (!this.points.visible) return;
     // The light is drawn anew each time, a few times a second. That is one small draw call, and a picture that was missed is soon made good
     if (!fresh && this.at.distanceTo(eye) < 60) { this.map.draw(this.renderer, eye); return; }
@@ -59,6 +65,10 @@ export class Halos {
     for (const l of heads) for (let i = 0; i < l.length && n < MOST; i += 4) {
       if (Math.hypot(l[i] - eye.x, l[i + 2] - eye.z) > FAR) continue;
       a.setXYZ(n, l[i], l[i + 1], l[i + 2]); h.setX(n++, l[i + 3]);
+    }
+    for (const l of floors) for (let i = 0; i < l.length && n < MOST; i += 4) {
+      if (Math.abs(l[i] - eye.x) > NEAR || Math.abs(l[i + 2] - eye.z) > NEAR) continue;
+      a.setXYZ(n, l[i], l[i + 1], l[i + 2]); h.setX(n++, -l[i + 3]);
     }
     a.needsUpdate = h.needsUpdate = true; g.setDrawRange(0, n);
     this.map.draw(this.renderer, eye);

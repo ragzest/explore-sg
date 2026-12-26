@@ -46,9 +46,11 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
     const s = (scene.current = new Scene(back.current!, front.current!, time));
     s.arrive = setPlace;
     lay(); s.step(0); s.start();
+    // The options can grow after the first picture, for example when the font arrives
+    const grown = new ResizeObserver(lay); grown.observe(dock.current!);
     addEventListener('resize', lay);
     document.documentElement.dataset.landing = '';
-    return () => { s.stop(); removeEventListener('resize', lay); delete document.documentElement.dataset.landing; };
+    return () => { s.stop(); grown.disconnect(); removeEventListener('resize', lay); delete document.documentElement.dataset.landing; };
     // The scene follows `time` in its own effect below
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lay]);
@@ -102,6 +104,13 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
   useEffect(() => { if (failed) onGone(); }, [failed, onGone]);
 
   const waiting = !!want && !ready;
+  // What each way in is called and what it leads to. Words at odd places in the title stay on the smallest screens
+  const vehicle = (SHORT[ride] ?? MODES.find((m) => m.id === ride)!.name).toLowerCase();
+  const WAYS: [string, Way, string, string[], string][] = [
+    ['start', choice, MODES.find((m) => m.id === ride)!.icon, ['', 'Explore', ` ${at.name}`], `Set off by ${vehicle}`],
+    ['play', 'game', 'trophy', ['', 'Play', ' the game'], 'Missions, races and places to find'],
+    ['over', 'map', 'map', ['Open the ', 'map'], 'Search and see the whole island'],
+  ];
   return (
     <div ref={root} className={`landing ${phase}`} data-sky={time} role="dialog" aria-label="Explore SG" onPointerMove={(e) => { if (e.pointerType === 'mouse') scene.current?.glance((e.clientX / innerWidth) * 2 - 1); }}>
       <canvas ref={back} aria-hidden />
@@ -120,9 +129,14 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
         <div className="rides" role="radiogroup" aria-label="Choose your ride">
           {MODES.map((m) => <button key={m.id} data-way={m.id} role="radio" aria-checked={ride === m.id} aria-label={m.name} disabled={waiting} onClick={() => takeRide(m.id)}><Icon name={m.icon} size={26} /><span>{SHORT[m.id] ?? m.name}</span></button>)}
         </div>
-        <button className="start" autoFocus disabled={waiting} onClick={() => setWant(choice)}>{waiting && want?.includes('@') ? 'Raising the city…' : `Explore ${at.name}`}</button>
-        <button className="over" disabled={waiting} onClick={() => setWant('map')}>{waiting && want === 'map' ? 'Raising the city…' : 'Open the map'}</button>
-        <button className="over play" disabled={waiting} onClick={() => setWant('game')}>{waiting && want === 'game' ? 'Raising the city…' : 'Play the game'}</button>
+        <div className="choose">
+          {WAYS.map(([key, to, icon, title, about]) => (
+            <button key={key} className={key} autoFocus={key === 'start'} disabled={waiting} aria-label={`${title.join('')}. ${about}`} onClick={() => setWant(to)}>
+              <Icon name={icon} size={30} />
+              <span><b>{waiting && want === to ? 'Raising the city…' : title.map((w, n) => (n % 2 ? w : <em key={n}>{w}</em>))}</b><small>{about}</small></span>
+            </button>
+          ))}
+        </div>
       </div>
       <p className="steering">{matchMedia('(pointer: coarse)').matches ? 'Press and hold either side to move' : <><kbd>A</kbd><kbd>D</kbd> drive on</>}</p>
       <i className="iris" aria-hidden />

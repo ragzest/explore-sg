@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CITY } from './facades-city';
 import { TERRA, patch } from './materials';
 import { HDB } from './facades-hdb';
+import { SEEN_GLSL } from './seen';
 import { TERRACE } from './facades-terrace';
 import { TRADES } from './trades';
 import { WALLS, wallTextures } from './walls';
@@ -22,7 +23,7 @@ const VERT_PARS = /* glsl */ `
 const VERT = /* glsl */ `
   int cat = int(aInfo.x + .5);
   // The miniature leans on its pastel palette, the realistic view on the building's own colour
-  vec3 c = mix(uCat[cat] * (.93 + .12 * aWall.z), aTone.rgb / 255., mix(.62, 1., uGlass));
+  vec3 c = mix(uCat[cat] * (.93 + .12 * min(aWall.z, 1.)), aTone.rgb / 255., mix(.62, 1., uGlass));
   if (uData > .001) {
     vec3 none = vec3(.80, .82, .83), d = none;
     if (uDataKind < .5) { if (aInfo.y > 0.) d = ramp((aInfo.y - 60.) / 60.); }
@@ -143,6 +144,40 @@ const FRAG_PARS = /* glsl */ `${TERRA}
   /** Trades that go by their number in shopart.py: open to the street without glass, and with goods along the side walls. */
   bool openShop(float slot){ return slot < 32. && (2179343265u >> uint(slot) & 1u) == 1u; }
   bool stocked(float slot){ return ((slot < 32. ? 3063513766u : 21551u) >> uint(mod(slot, 32.)) & 1u) == 1u; }
+  /** And where people sit down to eat or drink. */
+  bool eats(float slot){ return ((slot < 32. ? 155590913u : 192u) >> uint(mod(slot, 32.)) & 1u) == 1u; }
+  /**
+   * Round tables with four stools each, and people at some of them, in two rows from front to back. x is where the ray enters, y its height above
+   * the floor, and depth how far it gets. Returns the colour, and how deep that is or 0.
+   */
+  vec4 tables(float x, float y, float depth, float w, float door, float slot, float h, float px){
+    const float WIDE = 1.75, DEEP_ = 1.7, FIRST = 1.15;
+    vec4 got = vec4(0., 0., 0., depth); vec2 per = rD.xy / max(rD.z, 1e-3); float n = max(1., floor((w - .5) / WIDE)), edge = (w - n * WIDE) * .5;
+    vec3 top_ = fract(h * 5.) < .4 ? vec3(.78, .77, .72) : fract(h * 5.) < .7 ? vec3(.40, .25, .14) : vec3(.70, .62, .50), stool = uAccent[int(fract(h * 11.) * 7.99)] * .8;
+    for (int k = 1; k >= 0; k--) {                     // someone behind the table, drawn flat, then the leg of the table
+      float z = FIRST + float(k) * DEEP_, a = x + per.x * (z + .5) - edge, b = y + per.y * (z + .5), i = floor(a / WIDE);
+      if (z + .5 < got.w && i >= 0. && i < n && b > 0. && b < 1.35 && abs(edge + (i + .5) * WIDE - door) > .9 && h21(vec2(i + h * 70., float(k))) < .62) {
+        vec4 g = shopArt(slot, 2, vec2((mod(i + floor(h * 40.) + float(k), 2.) + fract(a / WIDE)) * .5, b / 1.35), px / vec2(WIDE * 2., 1.35));
+        if (g.a > .5) got = vec4(g.rgb, z + .5);
+      }
+      a = x + per.x * z - edge; b = y + per.y * z; i = floor(a / WIDE);
+      if (z < got.w && i >= 0. && i < n && b > 0. && b < .74 && abs(edge + (i + .5) * WIDE - door) > .9 && abs(fract(a / WIDE) - .5) * WIDE < (b < .04 ? .2 : .035)) got = vec4(vec3(.16), z);
+      for (int j = 0; j < 3; j++) {                    // and what the four stools stand on
+        float e = z + .62 * float(1 - j); a = x + per.x * e - edge; b = y + per.y * e; i = floor(a / WIDE);
+        if (e < got.w && i >= 0. && i < n && b > 0. && b < .45 && abs(edge + (i + .5) * WIDE - door) > .9 && abs(abs(fract(a / WIDE) - .5) * WIDE - (j == 1 ? .62 : 0.)) < .13 - .1 * b) got = vec4(stool * .7, e);
+      }
+    }
+    if (rD.y < -1e-3) for (int k = 0; k < 2; k++) {    // the seats, then the table tops, where the ray comes down to their height
+      float up = k == 0 ? .45 : .74, z = (y - up) / -rD.y * rD.z; vec2 c = vec2((x + per.x * z - edge) / WIDE, (z - FIRST) / DEEP_ + .5), i = floor(c);
+      if (y < up || z > got.w || i.x < 0. || i.x >= n || i.y < 0. || i.y > 1. || abs(edge + (i.x + .5) * WIDE - door) < .9) continue;
+      vec2 o = (c - i - .5) * vec2(WIDE, DEEP_); float d;
+      if (k == 0) { o = abs(o); d = min(length(o - vec2(.62, 0.)), length(o - vec2(0., .62))) - .16; if (d < 0.) got = vec4(stool * (d > -.02 ? .6 : 1.), z); }
+      else { d = length(o) - .42; if (d < 0.) {
+        vec2 plate = o - .2 * vec2(cos(h * 50. + i.x), sin(h * 50. + i.x)); float r = length(plate);
+        got = vec4(d > -.02 ? top_ * .5 : r < .06 ? vec3(.62, .36, .16) : r < .11 ? vec3(.86) : length(plate + o) < .04 ? vec3(.35, .16, .08) : top_, z); } }
+    }
+    return got.w < depth ? vec4(got.rgb * mix(1., .55, clamp(got.w / 5.5, 0., 1.)), got.w) : vec4(0.);
+  }
   /** What a shop window mirrors: the sky, over a dark row of houses and trees. */
   vec3 street(vec3 r){
     float far = atan(r.z, r.x) * 5., roofs = .10 + .30 * vnoise(vec2(far, 3.)) + .10 * vnoise(vec2(far * 7., 9.));
@@ -150,7 +185,7 @@ const FRAG_PARS = /* glsl */ `${TERRA}
   }
   /** A shop w metres wide and high metres to the ceiling, seen from its front, with goods near the window and a clear way in at door. */
   vec3 shop(vec2 p, float w, float high, float slot, float h, float door, float px){
-    bool open_ = openShop(slot), stock = stocked(slot);
+    bool open_ = openShop(slot), stock = stocked(slot), eat = eats(slot);
     float deep = open_ && !stock ? 3.4 : 4.2 + 2. * fract(h * 17.), n = max(1., floor(w / 5. + .5)), run = w / n, far = length(vWp - cameraPosition);
     vec3 q; int face = enter(p, vec4(0., 0., w, high), deep, q);
     float foot = px * (1. + length(q - vec3(p, 0.)) / far);
@@ -161,7 +196,15 @@ const FRAG_PARS = /* glsl */ `${TERRA}
       vec3 low_ = fract(h * 7.3) < .5 ? vec3(.62, .66, .62) : mix(vec3(.62, .58, .48), uAccent[int(h * 7.99)], .35);
       col = q.y < 1.4 ? low_ * (1. - .28 * near_ * step(.46, max(t.x, t.y))) : vec3(.60, .57, .50) * (.96 + .08 * vnoise(q.zy * 3.));
       float e_ = max(abs(g.x), abs(g.y));
-      if (n_ > .55 && e_ < 1.) col = e_ > .9 ? vec3(.10, .07, .05) : e_ > .66 ? vec3(.66, .63, .56) : mix(vec3(.42, .36, .28), uAccent[int(n_ * 53.) % 8] * .6, .4) * (.7 + .6 * vnoise(g * 3. + n_ * 40.));
+      if (n_ > .55 && e_ < 1. && !(eat && q.z < 3.3)) col = e_ > .9 ? vec3(.10, .07, .05) : e_ > .66 ? vec3(.66, .63, .56) : mix(vec3(.42, .36, .28), uAccent[int(n_ * 53.) % 8] * .6, .4) * (.7 + .6 * vnoise(g * 3. + n_ * 40.));
+      if (eat && abs(q.z - 1.75) < .95 && abs(q.y - 2.15) < .36) { // the menu, lit from behind: a dish and its price in every field
+        vec2 m = vec2((q.z - .8) / .38, (q.y - 1.79) / .36), i_ = floor(m), f_ = fract(m) - .5; float c_ = h21(i_ + h * 60.);
+        vec3 back_ = fract(h * 19.) < .5 ? vec3(.80, .74, .60) : uAccent[int(h * 7.99)] * .7;
+        col = back_ * 1.25;
+        if (length(f_ - vec2(0., .1)) < .27) col = mix(vec3(.95), mix(vec3(.75, .38, .12), vec3(.42, .52, .16), c_), step(length(f_ - vec2(0., .1)), .2)) * 1.2;
+        else if (abs(f_.y + .33) < .06 && abs(f_.x) < .15 + .2 * c_) col = vec3(.16, .08, .05);
+        col = mix(col, back_, smoothstep(.1, .3, foot / .38));
+      }
     }
     else if (face < 3) col = q.y > 3.2 ? vec3(.46, .44, .41) : shopArt(slot, 1, vec2(fract(face == 0 ? q.x / run : q.z / 5.), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
     else if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = vec3(.46, .43, .39) * (.85 + .15 * t.x * t.y); }
@@ -169,24 +212,25 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     col *= mix(1., .4, smoothstep(0., 5.5, q.z));
     // Racks half way in, then what stands near the window: dressed dummies, a film on the glass, or small goods on a low stage.
     // The goods are drawn four times, one behind the other, which gives them sides
-    bool models = slot == 32. || slot == 33. || slot == 37., film = slot == 3. || slot == 4. || slot == 11. || slot == 12.;
+    bool models = slot == 32. || slot == 33. || slot == 37., film = slot == 3. || slot == 4. || slot == 11. || slot == 12., bike = slot == 21.;
     vec2 per = max(rD.xy / max(rD.z, 1e-3), vec2(-60.)), stage = p + per * .22;
-    float tall = models ? 1.9 : film ? 1.8 : .72, lift = models || film ? 0. : .4, reps = models || film ? 1. : 2.;
+    float tall = models ? 1.9 : film ? 1.8 : bike ? 1.05 : .72, lift = models || film || bike ? 0. : .4, reps = models || film ? 1. : 2.;
     if (stock && !models && !film) {
       vec2 at = p + per * 2.1, t = vec2(at.x / run + .37, at.y / 1.4);
       if (q.z > 2.1 && t.y > 0. && t.y < 1. && abs(at.x - door) > 1.3) { vec4 goods = shopArt(slot, 2, vec2(fract(t.x), t.y), px * (1. + 2.1 / far) / vec2(run, 1.4)); col = mix(col, goods.rgb * .55, goods.a); }
     }
-    if (lift > 0. && shopArt(slot, 2, vec2(.03, .06), vec2(.05)).a > .3) {
+    if (eat) { vec4 seat = tables(p.x, p.y, q.z, w, door, slot, h, foot); if (seat.w > 0.) col = seat.rgb; }
+    if (stock && lift > 0. && shopArt(slot, 2, vec2(.03, .06), vec2(.05)).a > .3) {
       vec3 wood = mix(vec3(.62, .58, .50), vec3(.30, .20, .13), step(.5, fract(h * 13.))); float z = (lift - p.y) / min(rD.y, -1e-3) * rD.z, x = p.x + per.x * z;
       if (stage.y < lift) { if (abs(stage.x - door) > .8 && stage.x > 0. && stage.x < w) col = wood * .6 * mix(.7, 1., stage.y / lift); }
       else if (rD.y < 0. && z < .8 && abs(x - door) > .8 && x > 0. && x < w) col = wood;
     }
     for (int k = 3; k >= 0; k--) {
-      if (film && k > 0) continue;
-      float z = film ? .02 : (models ? .42 : .34) + float(k) * .045; vec2 at = p + per * z, t = vec2(at.x / run * reps, (at.y - lift) / tall);
+      if (film && k > 0 || eat) continue;
+      float z = film ? .02 : (models ? .42 : .34) + float(k) * (bike ? .32 : .045); vec2 at = p + per * z, t = vec2(at.x / run * reps, (at.y - lift) / tall);
       if (z > q.z || t.y < 0. || t.y > 1. || abs(at.x - door) < .8 || at.x < 0. || at.x > w) continue;
       vec4 goods = shopArt(slot, 2, vec2(fract(t.x), t.y), px * (1. + z / far) / vec2(run / reps, tall));
-      col = mix(col, goods.rgb * (k == 0 ? .95 : .6), goods.a);
+      col = mix(col, goods.rgb * (k == 0 ? .95 : bike ? .85 - .1 * float(k) : .6), goods.a);
     }
     return mix(vec3(dot(col, vec3(.3, .6, .1))), col, .74);
   }
@@ -199,14 +243,14 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     if (reach < 1.1 || abs(n0) > 6.) return got;
     float hs, slot = tradeAt(st, x + n0, w, u, seed, bays, hs), door = .22 + (w - .44) * (.2 + .6 * fract(hs * 7.)), rest = fract(hs * 23.), pick_ = fract(hs * 41.);
     if (rest < .10 + .22 * uNight) return got; // shut
-    bool film = slot == 3. || slot == 4. || slot == 11. || slot == 12., eat = slot == 0. || slot == 8. || slot == 17. || slot == 18. || slot == 22. || slot == 24. || slot == 27. || slot == 38.;
+    bool film = slot == 3. || slot == 4. || slot == 11. || slot == 12., eat = eats(slot), bike = slot == 21.;
     bool cloth = slot == 28. || slot == 19. || slot == 33., strings = slot == 7. || slot == 31., goods = stocked(slot) && !film && pick_ < .8, pots = !goods && !eat && pick_ > .35;
     float far = length(vWp - cameraPosition), foot = px * (1. + 1.6 / far);
     // Goods on a stand, drawn five times one behind the other, which gives them sides
     if (goods || pots) for (int k = 4; k >= 0; k--) {
       float z = 1.5 + float(k) * .08; if (z > reach) continue;
       vec2 at = p + per * z; at.x -= n0 * w;
-      float side = at.x < door ? 0. : 1., lift = pots ? .02 : .3 + .25 * fract(hs * 57. + side * .4), tall = pots ? .8 : .7;
+      float side = at.x < door ? 0. : 1., lift = pots || bike ? .02 : .3 + .25 * fract(hs * 57. + side * .4), tall = pots ? .8 : bike ? 1.05 : .7;
       if (at.x < .32 || at.x > w - .32 || abs(at.x - door) < .95 || at.y < 0. || at.y > lift + tall || (pots && min(at.x - .32, w - .32 - at.x) > .75)) continue;
       if (at.y < lift) { float leg = pots ? 0. : step(.12, at.y) * step(.09, abs(fract(at.x / .62) - .5) * .62); got = vec4(mix(vec3(.24, .17, .11), k == 0 ? vec3(.45, .33, .21) : vec3(.05), leg * (k == 0 ? step(at.y, lift - .05) * .6 + .4 : 1.)), z); continue; }
       vec4 g = shopArt(pots ? 7. : slot, 2, vec2(fract(at.x / 2.1 + hs * 5.), (at.y - lift) / tall), foot / vec2(2.1, tall));
@@ -236,7 +280,7 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     }
     return got;
   }
-${CITY}${WALLS}${HDB}${TERRACE}
+${CITY}${WALLS}${HDB}${SEEN_GLSL}${TERRACE}
   // Lit windows too far away to draw one by one. Each point of light stands for a block of 1, 2, 4... bays and floors, so that it never
   // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
   vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
@@ -260,9 +304,10 @@ const FRAG = /* glsl */ `
   int st = int(vStyle.x + .5), role = int(vStyle.y + .5), cat = int(vMeta.x + .5);
   // Height and length are the same across a wall, but reach each pixel with a tiny error. A 14 m mall then passes "over 14 m" at some
   // pixels only, and its posters flicker, so both are rounded back to what the map says.
-  float u = vW.x, y = vW.y, top = floor(vW.z * 10. + .5) / 10., tint = vW.w, seed = vStyle.w / 255., L = max(floor(vSpan * 100. + .5) / 100., .1), start = vMeta.z;
+  float u = vW.x, y = vW.y, top = floor(vW.z * 10. + .5) / 10., plan_ = floor(vW.w * .1 + .001), tint = plan_ > .5 ? .5 : vW.w, seed = vStyle.w / 255., L = max(floor(vSpan * 100. + .5) / 100., .1), start = vMeta.z;
   float ink = 1. - uData, px = max(fwidth(u), fwidth(y)), fine = 1. - smoothstep(.015, .09, px), mid = 1. - smoothstep(.12, .6, px);
-  vec3 accent = uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
+  int plan = int(plan_ + .5), part = plan > 0 ? int(vW.w - plan_ * 10. + .01) : 0; // blocks known from photos, see seen.ts
+  vec3 accent = plan > 0 ? seenAccent(plan) : uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
   bool hdb = st >= 1 && st <= 4;
   // HDB blocks pack what the ground floor is (0 void deck) with their commonest flat type
   float homes = hdb ? floor(vStyle.z / 4.) : 0., below = hdb ? vStyle.z - homes * 4. : vStyle.z;
@@ -316,6 +361,7 @@ const FRAG = /* glsl */ `
       float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.), scheme = floor(fract(tint * 11.3) * 4.);
       int side = role == 1 ? lobbySide(st, id.x) : 2, type = hdbRoom(homes, bay); bool bold = hdbBold(st, tint); vec3 deep = accent * accent * .55 + accent * .28;
       if (ground_) { kind = role == 2 ? 0 : WINDOW; box = vec4(w * .2, 1.1, w * .8, 2.4); }
+      else if (plan > 0) { int hole = seenBay(plan, part, id, p, w, bays, u, L, px, box, wall); wall = mix(col, wall, ink); kind = hole == 0 ? 0 : hole == 1 ? WINDOW : CORRIDOR; depth = hole == 1 ? .2 : 1.35; }
       else if (role == 2) { if (bays > 2. && id.x == floor(bays * .5)) { kind = WINDOW; box = vec4(w * .5 - .45, 1.1, w * .5 + .45, 2.2); } if (bold) { if (kind > 0) box = vec4(w * .5 - .28, 1.35, w * .5 + .28, 1.95); wall = mix(wall, vec3(.74, .68, .48), .8 * ink); } else if (id.x == floor(bays * .5) || bays < 2.) wall = mix(wall, accent, .75 * ink); }
       else if (side == 0) {
         kind = CORRIDOR; box = vec4(-.01, 1.08, w + .01, 2.52); depth = 1.35;
@@ -327,7 +373,7 @@ const FRAG = /* glsl */ `
         if (bold) wall = mix(wall, deep, .92 * ink * step(.24, p.y)); else wall = mix(wall, accent, hdbAccent(st, type, scheme, id.y, floor(bay / (homes < .5 ? 4. : homes + 1.))) * ink);
         if (st == 4 && type == 4) wall = mix(wall, vec3(.36, .38, .40), .7 * ink);
       }
-      if (!bold && !ground_ && side != 1) {
+      if (plan == 0 && !bold && !ground_ && side != 1) {
         vec2 more = hdbSecond(tint, role, id, p, bay, u, L, top, y, px) * ink;
         wall = mix(mix(wall, accent, more.x), uAccent[int(tint * 7.99) == 3 ? 2 : int(mod(floor(tint * 7.99) + 3., 8.))], side == 0 && p.y > 1.08 ? 0. : more.y);
       }
@@ -366,7 +412,7 @@ const FRAG = /* glsl */ `
     }
     wall *= 1. + mid * (.10 * (vnoise(vec2(u * .5, y * .4) + seed * 40.) - .5) - .09 * smoothstep(.55, .95, vnoise(vec2(u * 3.1, y * .16) + seed * 9.)));
     wall *= 1. + fine * .07 * (vnoise(vec2(u, y) * 18.) - .5);
-    if (hdb && y > top - 1.1) wall = mix(wall, accent, .5 * ink);
+    if (hdb && y > top - 1.1) wall = mix(wall, plan > 0 ? seenTrim(plan) : accent, (plan > 0 ? 1. : .5) * ink);
     if (st == 10) {
       if (!ground_ && role != 3 && upstairs) wall = stucco(way, wall, p, w, h, box, seed, terraceTrim(seed, col), ink, px);
       else if (kind == SHOP) wall = mix(wall, pillar(vec3(0., p.y, p.x), wall, seed, px), mid * ink);
@@ -379,7 +425,7 @@ const FRAG = /* glsl */ `
     }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
-    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), ink); }
+    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), plan > 0 ? .3 * ink : ink); }
     if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
     if ((st == 12 && va < 4.) || ((st == 11 || st == 13) && va == 3.)) wall = mix(wall, street(reflect(V, vWorldN)), (.03 + .42 * pow(1. - abs(dot(V, vWorldN)), 3.)) * ink); // polished stone
     if (role == 3) wall = mix(wall, sidewall(wall, col, st != 10, u, y, L, top, start, seed, px), ink);

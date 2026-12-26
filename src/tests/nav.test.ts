@@ -127,6 +127,16 @@ describe('driving there', () => {
 });
 
 describe('the route planner', () => {
+  it('keeps a bicycle on the path at corners', async () => {
+    const p = (await plan(JOURNEYS[4][0]))!.route.points, off: string[] = [];
+    for (let i = 0; i < p.length; i += 2) {
+      let near = Infinity;
+      for (const e of beside(p[i], p[i + 1])) if (e.flags & F.BIKE) { const q = nearest(e, p[i], p[i + 1]); near = Math.min(near, q.dist - q.half); }
+      if (near > 0.5) off.push(`${near.toFixed(1)} m at ${p[i].toFixed(0)},${p[i + 1].toFixed(0)}`);
+    }
+    expect(off.length, off.slice(0, 40).join('; ')).toBeLessThan(5);
+  });
+
   it('starts off in the direction in which a moving vehicle points', async () => {
     const j = (await plan(JOURNEYS[1][0]))!, p = j.route.points, i = 200, at = { x: p[i], y: p[i + 1], heading: Math.atan2(p[i + 2] - p[i], p[i + 3] - p[i + 1]) };
     const q = (await P.plan('car', at, { x: 2830, y: -8450, name: 'Marina Bay Sands' }))!, r = q.route.points;
@@ -148,6 +158,7 @@ describe('words on the way', () => {
     expect(next(list, 100)).toMatchObject({ turn: { road: 'B' }, left: 400, after: { road: 'C' } });
     expect(next(list, 700)).toMatchObject({ turn: { road: 'D' }, left: 2300, after: undefined });
     expect(words(list[2])).toBe('At the roundabout, take the second exit onto C');
+    expect(words({ at: 0, kind: 'right', road: 'Lorong 6', stay: true })).toBe('Turn right to stay on Lorong 6');
   });
   it('estimates the time from the roads behind and ahead', () => {
     expect(timeAt(list, 3000, 300, 250)).toBe(30); expect(timeAt(list, 3000, 300, 3000)).toBe(300);

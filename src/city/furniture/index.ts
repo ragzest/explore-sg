@@ -51,10 +51,16 @@ const DRAW: Draw[] = [
     for (const r of [-0.65, 0.65]) { if (!near) { part(b, s, r, 0, 0.07, 0.42, 0, 0.41); continue; } for (const f of [-0.18, 0.18]) { part(b, s, r, f, 0.06, 0.06, 0, 0.42); part(b, s, r, f, 0.12, 0.14, 0, 0.03); } part(b, s, r, 0, 0.06, 0.42, 0.36, 0.42, true); part(b, s, r, -0.24, 0.06, 0.05, 0.41, 0.88); part(b, s, r, 0.2, 0.05, 0.05, 0.46, 0.66); part(b, s, r, -0.02, 0.06, 0.48, 0.66, 0.7, true); }
   },
   /* litter bin */ litterBin,
-  /* post box */ (b, s, near) => {
-    b.paint('#f1f1ee'); part(b, s, 0, 0, 0.6, 0.5, 0.12, 1.35);
-    b.paint('#d2232a'); part(b, s, 0, 0, 0.62, 0.52, 1.35, 1.52); part(b, s, 0, 0, 0.5, 0.4, 0, 0.12);
-    if (near) { b.paint('#22272a'); b.panel(s.x, s.y, s.heading, 0.255, 0.4, 1.12, 1.17, NONE); b.paint('#ffffff'); b.panel(s.x, s.y, s.heading, 0.255, 0.5, 0.62, 0.87, CELL.letters); }
+  /* post box: a white steel cabinet with a slot for Singapore and one for other countries, as in photos of 2024 and 2025 */ (b, s, near) => {
+    b.paint('#a9a79f'); part(b, s, 0, 0, 0.86, 0.62, 0, 0.06); b.paint('#eceeee'); part(b, s, 0, 0, 0.78, 0.54, 0.06, 1.45);
+    if (!near) return;
+    const front = (r: number, w: number, z0: number, z1: number, out: number, uv: Uv = NONE) => b.panel(s.x + Math.cos(s.heading) * r, s.y - Math.sin(s.heading) * r, s.heading, out, w, z0, z1, uv);
+    b.paint('#ffffff'); front(0, 0.78, 0.06, 0.36, 0.273, CELL.letters);
+    b.paint('#c3c7c8'); for (const z of [0.36, 1.415]) front(0, 0.72, z, z + 0.008, 0.274); for (const r of [-0.36, 0.36]) front(r, 0.008, 0.36, 1.42, 0.274);
+    for (const r of [-0.19, 0.19]) { b.paint('#b7bcbd'); part(b, s, r, 0.275, 0.27, 0.02, 1.2, 1.26, true); b.paint('#15191b'); front(r, 0.24, 1.215, 1.24, 0.287); b.paint('#d9d6c8'); front(r, 0.2, 1.3, 1.335, 0.275); }
+    b.paint('#27408b'); front(0.14, 0.32, 1.08, 1.11, 0.275); b.paint('#fbfbf8'); front(0.14, 0.32, 0.92, 1.08, 0.275); b.paint('#8b9194'); for (let k = 0; k < 4; k++) front(0.14, 0.24, 0.95 + k * 0.03, 0.958 + k * 0.03, 0.276);
+    b.paint('#d2232a'); front(-0.12, 0.16, 0.76, 0.8, 0.275); b.paint('#27408b'); front(0, 0.3, 0.6, 0.625, 0.275); front(0, 0.22, 0.56, 0.575, 0.275);
+    b.paint('#8e9597'); for (const z of [0.5, 1.3]) part(b, s, -0.385, 0.25, 0.03, 0.05, z, z + 0.08); part(b, s, 0.3, 0.275, 0.03, 0.02, 0.86, 0.9);
   },
   /* drinking fountain */ (b, s) => { b.paint('#b4babb'); part(b, s, 0, 0, 0.32, 0.32, 0, 0.86); part(b, s, 0, 0.05, 0.44, 0.44, 0.86, 0.94, true); },
   /* fire hydrant */ hydrant,

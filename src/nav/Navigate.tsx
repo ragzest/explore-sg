@@ -28,6 +28,9 @@ const STARTS = ['Orchard', 'Marina Bay', 'Ang Mo Kio', 'Tampines', 'Jurong East'
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 const heading = (p: ArrayLike<number>) => { let i = 2; while (i < p.length - 2 && Math.hypot(p[i] - p[0], p[i + 1] - p[1]) < 5) i += 2; return Math.atan2(p[i] - p[0], p[i + 1] - p[1]); };
 
+/** Does a route set off the way the vehicle points? It can't turn on the spot, so it would never take up another. */
+const fits = (j: Journey | null, h: number) => !!j && Math.cos(heading(j.route.points) - h) > 0.6;
+
 /** Metres in the scene of a position on the globe, by closing in on it. */
 export function fromLatLon(lat: number, lon: number, origin: readonly number[]): { x: number; y: number } {
   let x = 0, y = 0;
@@ -62,8 +65,30 @@ export function Navigate(p: NavigateProps) {
       if (!t.active) await p.start(m, { x: r[0], y: r[1], heading: heading(r) });
       else if (t.mode?.id !== craft) await p.start(m);
       if (t.mode?.id !== craft) return false;
-      const at = t.pose, near = Math.hypot(at.x - r[0], at.y - r[1]) < 1 && Math.abs(Math.sin((at.heading - heading(r)) / 2)) < 0.12;
-      const j = near ? journey : await nav.plan(craft, { x: at.x, y: at.y, heading: at.heading }, to);
+      // From where it really stands. It may be on a road beside the planned start, and face the longer way round
+      const from = async () => {
+        const at = { ...t.pose };
+        if (Math.hypot(at.x - r[0], at.y - r[1]) < 1 && Math.abs(Math.sin((at.heading - heading(r)) / 2)) < 0.12) return journey;
+        let on = await nav.plan(craft, at, to);
+        if (landing && !fits(on, at.heading)) on = null;
+        if (!landing || (on && on.seconds < journey.seconds * 1.15 + 20)) return on;
+        // Nobody has set off yet, so it may turn
+        t.turn();
+        const back = await nav.plan(craft, { ...t.pose }, to);
+        if (fits(back, t.pose.heading) && (!on || back!.seconds < on.seconds)) return back;
+        t.turn();
+        return on;
+      };
+      let j = await from();
+      // Or on a path that leads nowhere: a little further along the way
+      for (let i = 2, s = 0, want = 20; landing && !j && want < 90 && i < r.length - 2; i += 2) {
+        s += Math.hypot(r[i] - r[i - 2], r[i + 1] - r[i - 1]);
+        if (s < want) continue;
+        want += 30;
+        const x = r[i], y = r[i + 1];
+        await t.jumpTo(m, { x, y, heading: Math.atan2(r[i + 2] - x, r[i + 3] - y) });
+        j = await from();
+      }
       if (!j || t.mode?.id !== craft) return false;
       set({ craft, to, journey: j, began: Date.now() });
       if (landing) {
@@ -94,7 +119,13 @@ export function Navigate(p: NavigateProps) {
       if ((!swapped && !q!.off) || performance.now() < after) return;
       after = performance.now() + 4000; moving.current = true;
       const at = t.pose, craft = swapped ?? d.craft;
-      void nav.plan(craft, { x: at.x, y: at.y, heading: at.heading }, d.to).then((j) => {
+      void nav.plan(craft, { x: at.x, y: at.y, heading: at.heading }, d.to).then(async (j) => {
+        if (!fits(j, at.heading) && t.auto && Math.abs(t.pose.speed) < 0.5 && now.current === d && t.mode?.id === craft) {
+          // Only the other way leads on from here
+          t.turn();
+          const { x, y, heading } = t.pose, back = await nav.plan(craft, { x, y, heading }, d.to);
+          if (fits(back, heading)) j = back; else if (j) t.turn();
+        }
         if (j && now.current === d && t.mode?.id === craft) { set({ ...d, craft, journey: j }); t.say(swapped ? `New route by ${craft}` : 'New route from here'); }
       }).catch(() => {}).finally(() => { moving.current = false; });
     }, 250);
@@ -203,7 +234,7 @@ function Planner({ engine, index, nav, find, warm, state, plan, setPlan, start, 
         </div>
       )}
       {tabs && journey && (
-        <p className="about-way">{[journey.expressway > 0.15 && 'Mostly by expressway', craft === 'bicycle' && journey.paths > 0.2 && `${Math.round(journey.paths * 100)}% on paths away from cars`, `${journey.turns.filter((q) => q.kind !== 'start' && q.kind !== 'on' && q.kind !== 'arrive').length} turns`, `there by ${arrival(journey.seconds)}`].filter(Boolean).join(', ')}.
+        <p className="about-way">{[journey.expressway > 0.15 && 'Mostly by expressway', craft === 'bicycle' && journey.paths > 0.2 && `${Math.min(100, Math.round(journey.paths * 100))}% on paths away from cars`, `${journey.turns.filter((q) => q.kind !== 'start' && q.kind !== 'on' && q.kind !== 'arrive').length} turns`, `there by ${arrival(journey.seconds)}`].filter(Boolean).join(', ')}.{' '}
           <button aria-expanded={steps} onClick={() => setSteps(!steps)}>{steps ? 'Hide directions' : 'Show directions'}</button></p>
       )}
       {tabs && journey === null && <p className="about-way">There is no way by {craft} between these places. Try the other vehicle, or a place nearby.</p>}
