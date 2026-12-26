@@ -12,13 +12,15 @@ from shapely import Point, Polygon, STRtree
 
 from common import publish
 from flights import flights
-from mapped import OSM, TILE_M, _outlines, layer
+from mapped import HALF_WIDTH, OSM, TILE_M, _outlines, drawn, layer
+from terminals import KERB_4, PARTS, terminals
 
 # Aircraft: length, span, sill height of the front doors, distance from the nose to the first and second door.
 # Keep the order in step with KINDS in src/city/airport/index.ts
 TYPES = {"narrow": (37.6, 35.8, 3.4, 5.0, 0), "wide": (66.8, 64.8, 4.9, 6.6, 18.5), "super": (72.7, 79.8, 5.1, 6.2, 21.5),
          "freighter": (70.6, 64.4, 4.9, 0, 0), "prop": (27.2, 27.1, 0, 0, 0), "jet": (24.0, 23.0, 0, 0, 0), "light": (8.2, 11.0, 0, 0, 0)}
 KIND = {k: i for i, k in enumerate(TYPES)}
+HEIGHTS = dict(name="Open Buildings 2.5D Temporal", publisher="Google Research", url="https://sites.research.google/gr/open-buildings/temporal/", licence="CC BY 4.0", date="2023-06-30")
 TUG, BELT, DOLLIES, CATERING, FUEL, POWER, STAIRS, LOADER = range(10, 18)
 DISPLACED = {"20R": 740}      # metres from the end of the runway to where aircraft may touch down, AIP Singapore AD 2.12
 GAP = 5                       # metres between the nose and the end of the stand
@@ -373,6 +375,23 @@ def main():
                     if plane(kind, mid + face * length / 2, h, rng.random()) and kind == "narrow":
                         serve(kind, mid + face * length / 2, h, False)
 
+    # The terminals. Walls that the base map draws round their outline go, also where a second outline lies on the first
+    halls = [dict(shape=r["shape"], name=(r["names"] or {}).get("primary") or "Changi Airport Terminal 1") for r in layer("building", ["names", "level"])
+             if r["shape"].area > 50000 and changi.intersects(r["shape"]) and ((r["names"] or {}).get("primary") in PARTS or r["level"] == 3)]
+    jewel = shapely.union_all([r["shape"] for r in layer("building", ["names"]) if "Jewel Changi Airport" in ((r["names"] or {}).get("primary") or "") and r["shape"].area > 20000])
+    area = shapely.union_all([r["shape"] for r in halls])
+    roads = shapely.union_all([r["shape"].buffer(max(3.2, HALF_WIDTH.get(r["class"], 3.2) * .7), cap_style="flat") for r in layer("segment", ["class", "subtype", "level_rules"])
+                               if r["subtype"] == "road" and r["class"] in (*HALF_WIDTH, "service") and not any(v["value"] for v in r["level_rules"] or []) and r["shape"].intersects(area)])
+    whole = {o.wkb: o for h in halls for o in drawn(h["shape"]) if o.area > 50000 and o.intersection(h["shape"]).area > .8 * o.area}
+    gone += [o.representative_point().coords[0] for o in whole.values()]
+    # The base map has the roof over Terminal 4's kerb as a building of its own
+    over = KERB_4
+    whole |= {o.wkb: o for r in layer("building", ["names"]) if r["shape"].area > 2000 and r["shape"].intersection(over).area > .8 * r["shape"].area
+              for o in drawn(r["shape"]) if o.intersection(over).area > .8 * o.area}
+    gone += [o.representative_point().coords[0] for o in whole.values() if o.intersection(over).area > .8 * o.area]
+    print("terminals replaced", [round(o.area) for o in whole.values()])
+    built = terminals(halls, roads, shapely.union_all([shapely.make_valid(r["shape"]) for r in aprons]), jewel.buffer(4))
+
     a = np.array(items, float)
     names = [*TYPES, *["-"] * 3, "tug", "belt", "dollies", "catering", "fuel", "power", "stairs", "loader"]
     print({names[k]: int((a[:, 3] == k).sum()) for k in np.unique(a[:, 3]).astype(int)}, "stands", stands, "bridges", len(tunnels), "outlines removed", len(gone))
@@ -381,9 +400,9 @@ def main():
     fly, field = surfaces(air, aprons, base, changi, seletar, leads, lounges)
     publish(
         "airport", "Airports", a[:, :2], heading=a[:, 2], kind=a[:, 3].astype(int), items={"p_tone": ("u1", np.rint(a[:, 4] * 255))},
-        extra={"bridges.bin": bridges, "field.bin": field, "flights.bin": fly}, sources=[OSM], replaces=gone,
-        measured="stands, gates, aprons, runways and taxiways, and most jet bridges at Changi",
-        estimated="which aircraft are parked, taxiing or flying and their colours, all ground vehicles, where the mapped stands end the exact parking spots, "
+        extra={"bridges.bin": bridges, "field.bin": field, "flights.bin": fly, "terminals.bin": built}, sources=[OSM, HEIGHTS], replaces=gone,
+        measured="stands, gates, aprons, runways and taxiways, most jet bridges at Changi, and the outlines of its terminals",
+        estimated="the heights of most terminal buildings, from satellite data, and what their walls and roofs look like, which aircraft are parked, taxiing or flying and their colours, all ground vehicles, where the mapped stands end the exact parking spots, "
                   "and the painted lines and lights, which follow the international standard",
         checks=[dict(name=n, lat=la, lon=lo, within=w, url=u) for n, la, lo, w, u in CHECKS])
 

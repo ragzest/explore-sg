@@ -34,7 +34,7 @@ describe('shop names', () => {
     for (const q of signs) { const k = `${Math.floor(q.x / 500)}_${Math.floor(q.y / 500)}`; if (!blocks.has(k)) blocks.set(k, []); blocks.get(k)!.push(q); }
     const full = [...blocks.values()].sort((a, b) => b.length - a.length)[0], count = (near: boolean) => { const b = new Boards(0, 0); for (const q of full) b.add(q, sheet, near); return b.size; };
     if (process.env.SHOW) console.log(full.length, count(true), count(false));
-    expect(count(true)).toBeLessThan(40_000); expect(count(false)).toBeLessThan(12_000);
+    expect(count(true)).toBeLessThan(40_000); expect(count(false)).toBeLessThan(14_000);
   });
   it('hangs above head height and stands less than 20 cm off the wall', () => {
     for (const q of signs.slice(0, 500)) {

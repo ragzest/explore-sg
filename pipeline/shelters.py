@@ -24,7 +24,8 @@ POLE = .7                           # half the ground kept free around the pole 
 KERB, PAST = .35, .7                # the roof stays this far behind the kerb, and this far past the side of a waiting bus
 LANE_STEP, BESIDE = 8, 1.2          # as in src/data/bus.ts
 ALONG = np.array([0, 1, -1, 2, -2, 3, -3, 4, -4, 5.5, -5.5, 7, -7, 9, -9])
-OUTWARD = np.arange(0, 6.1, .25)
+OUTWARD = np.arange(0, 8.2, .25)
+CLOSE = 6                          # metres back from the kerb, unless there is no room for a roof so close
 MANY = 6                            # services from which a stop gets the long shelter
 
 
@@ -93,9 +94,9 @@ def main():
     size, thin, along, off = np.zeros(len(rows), int), np.zeros(len(rows), bool), np.zeros(len(rows)), np.maximum(half + PAST + DEEP / 2, np.minimum(side, half + 6))
     todo = np.ones(len(rows), bool)
     tally = {}
-    # Beside a red cycling path, on either side of it, and only where nothing fits there, on top of it
+    # Beside a red cycling path, on either side of it, then farther from the kerb, and only where nothing fits there, on top of it
     kinds = ((3, DEEP), (2, DEEP), (1, DEEP), (2, NARROW), (1, NARROW))
-    for k, depth, over in (*((*v, False) for v in kinds), *((*v, True) for v in kinds), (0, POLE * 2, True)):
+    for k, depth, over, far in (*((*v, False, CLOSE) for v in kinds), *((*v, False, OUTWARD[-1]) for v in kinds), *((*v, True, CLOSE) for v in kinds), (0, POLE * 2, True, CLOSE)):
         i = np.flatnonzero(todo & (want >= k))
         if not len(i):
             continue
@@ -105,7 +106,7 @@ def main():
         d = half[who] + PAST + depth / 2 + o
         at = np.stack([bx, by], -1)[who] + ahead[who] * a[:, None] + left[who] * d[:, None]
         shape = box(at[:, 0], at[:, 1], heading[who], long, depth)
-        ok = np.ones(len(who), bool)
+        ok = o <= far
         for tree in (road, solid):
             ok[np.unique(tree.query(shape, predicate="intersects")[0])] = False
         if not over:
@@ -129,7 +130,7 @@ def main():
         size[i[fits]], along[i[fits]], off[i[fits]] = k, a[pick][fits], d[pick][fits]
         thin[i[fits]] = depth == NARROW
         todo[i[fits]] = False
-        tally[f"{LONG[k]} by {depth}{' on a cycling path' * (over and k > 0)}"] = int(fits.sum())
+        tally[f"{LONG[k]} by {depth}{' on a cycling path' * (over and k > 0)}{' far back' if far > CLOSE else ''}"] = int(fits.sum())
     # Nowhere beside the road: a pole at the nearest free spot to LTA's own point, or nothing if there is none
     i = np.flatnonzero(todo)
     grid = np.stack(np.meshgrid(np.arange(-12, 12.1, 1), np.arange(-12, 12.1, 1)), -1).reshape(-1, 2)

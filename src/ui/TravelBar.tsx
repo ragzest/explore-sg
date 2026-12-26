@@ -138,12 +138,15 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
   );
 }
 
+/** What the weather can be, and how hard it rains. */
+const RAIN: [string, number][] = [['Dry', 0], ['Rain', 0.45], ['Thunderstorm', 1]];
 const LOOK: Record<View, [string, string]> = {
   third: ['From behind', 'Follows close behind you'], first: ['From the seat', 'Through your own eyes'],
   high: ['From above', 'High up, to see the way ahead'], free: ['Free', 'Drag to turn it, scroll for distance. It stays there'],
 };
 
 function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, children }: Pick<HudProps, 'state' | 'engine' | 'hour' | 'setHour' | 'leave' | 'children'> & { mode: TravelMode; photo(): void; routes?: () => void }) {
+  const [rain, setRain] = useState(engine.rain);
   const t = engine.travel, go = useRef<HTMLButtonElement>(null), back = (f?: () => void) => () => { t.setMenu(false); f?.(); };
   useEffect(() => { go.current?.focus({ preventScroll: true }); }, []);
   const verb = ({ bicycle: 'Ride on', scooter: 'Ride on', car: 'Drive on', bus: 'Ride on', boat: 'Sail on', cablecar: 'Ride on' } as Record<string, string>)[mode.id] ?? 'Carry on';
@@ -172,6 +175,9 @@ function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, c
         <section>
           <label className="hours"><span><b>Time of day</b>{clock(hour)}</span>
             <input type="range" min={0} max={23.9} step={0.1} value={hour} aria-valuetext={clock(hour)} onChange={(e) => setHour(+e.target.value)} /></label>
+          <div className="looks" role="radiogroup" aria-label="Weather"><b>Weather</b>
+            {RAIN.map(([name, how]) => <button key={name} role="radio" aria-checked={rain === how} onClick={() => { setRain(how); engine.setRain(how); }}>{name}</button>)}
+          </div>
           {children}
           <dl className="controls">{keys.map(([k, what]) => <div key={what}><dt>{k.map((x) => <Key key={x} k={x} />)}</dt><dd>{what}</dd></div>)}</dl>
         </section>

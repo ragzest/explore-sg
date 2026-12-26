@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CITY } from './facades-city';
 import { TERRA, patch } from './materials';
 import { HDB } from './facades-hdb';
+import { SEEN_GLSL } from './seen';
 import { TERRACE } from './facades-terrace';
 import { TRADES } from './trades';
 import { WALLS, wallTextures } from './walls';
@@ -22,7 +23,7 @@ const VERT_PARS = /* glsl */ `
 const VERT = /* glsl */ `
   int cat = int(aInfo.x + .5);
   // The miniature leans on its pastel palette, the realistic view on the building's own colour
-  vec3 c = mix(uCat[cat] * (.93 + .12 * aWall.z), aTone.rgb / 255., mix(.62, 1., uGlass));
+  vec3 c = mix(uCat[cat] * (.93 + .12 * min(aWall.z, 1.)), aTone.rgb / 255., mix(.62, 1., uGlass));
   if (uData > .001) {
     vec3 none = vec3(.80, .82, .83), d = none;
     if (uDataKind < .5) { if (aInfo.y > 0.) d = ramp((aInfo.y - 60.) / 60.); }
@@ -189,7 +190,54 @@ const FRAG_PARS = /* glsl */ `${TERRA}
       col = mix(col, goods.rgb * (k == 0 ? .95 : .6), goods.a);
     }
     return mix(vec3(dot(col, vec3(.3, .6, .1))), col, .74);
-  }${CITY}${WALLS}${HDB}${TERRACE}
+  }
+  /**
+   * What shopkeepers put into the five-foot way before their shop: their goods on low stands, bolts of cloth and garlands on a rail, stools and
+   * tables where people eat, pots of plants elsewhere. p is where the ray enters, reach how deep it gets. Returns the colour, and how deep that is or 0.
+   */
+  vec4 wayside(vec2 p, float reach, float w, float x, int st, float u, float seed, float bays, float px){
+    vec2 per = max(rD.xy / max(rD.z, 1e-3), vec2(-60.)); vec4 got = vec4(0.); float n0 = floor((p.x + per.x * 1.6) / w);
+    if (reach < 1.1 || abs(n0) > 6.) return got;
+    float hs, slot = tradeAt(st, x + n0, w, u, seed, bays, hs), door = .22 + (w - .44) * (.2 + .6 * fract(hs * 7.)), rest = fract(hs * 23.), pick_ = fract(hs * 41.);
+    if (rest < .10 + .22 * uNight) return got; // shut
+    bool film = slot == 3. || slot == 4. || slot == 11. || slot == 12., eat = slot == 0. || slot == 8. || slot == 17. || slot == 18. || slot == 22. || slot == 24. || slot == 27. || slot == 38.;
+    bool cloth = slot == 28. || slot == 19. || slot == 33., strings = slot == 7. || slot == 31., goods = stocked(slot) && !film && pick_ < .8, pots = !goods && !eat && pick_ > .35;
+    float far = length(vWp - cameraPosition), foot = px * (1. + 1.6 / far);
+    // Goods on a stand, drawn five times one behind the other, which gives them sides
+    if (goods || pots) for (int k = 4; k >= 0; k--) {
+      float z = 1.5 + float(k) * .08; if (z > reach) continue;
+      vec2 at = p + per * z; at.x -= n0 * w;
+      float side = at.x < door ? 0. : 1., lift = pots ? .02 : .3 + .25 * fract(hs * 57. + side * .4), tall = pots ? .8 : .7;
+      if (at.x < .32 || at.x > w - .32 || abs(at.x - door) < .95 || at.y < 0. || at.y > lift + tall || (pots && min(at.x - .32, w - .32 - at.x) > .75)) continue;
+      if (at.y < lift) { float leg = pots ? 0. : step(.12, at.y) * step(.09, abs(fract(at.x / .62) - .5) * .62); got = vec4(mix(vec3(.24, .17, .11), k == 0 ? vec3(.45, .33, .21) : vec3(.05), leg * (k == 0 ? step(at.y, lift - .05) * .6 + .4 : 1.)), z); continue; }
+      vec4 g = shopArt(pots ? 7. : slot, 2, vec2(fract(at.x / 2.1 + hs * 5.), (at.y - lift) / tall), foot / vec2(2.1, tall));
+      if (g.a > .5) got = vec4(g.rgb * (k == 0 ? .95 : .55), z);
+    }
+    // Lengths of cloth, or strings of flowers and packets, on a rail under the ceiling
+    if ((cloth || strings) && reach > 1.3) {
+      vec2 at = p + per * 1.3; at.x -= n0 * w; float step_ = cloth ? .34 : .13, i = floor(at.x / step_), f = fract(at.x / step_), h = h21(vec2(i, hs * 90.)), end = cloth ? 1.25 + .3 * h : 1.75 + .35 * h;
+      if (at.x > .4 && at.x < w - .4 && abs(at.x - door) > (cloth ? .8 : .5) && at.y < 2.62 && at.y > 2.58) got = vec4(vec3(.35), 1.3);
+      else if (at.x > .4 && at.x < w - .4 && abs(at.x - door) > (cloth ? .8 : .5) && at.y < 2.58 && at.y > end) {
+        if (cloth && f < .9) {
+          vec3 dye = pow(.5 + .42 * cos(6.283 * (h * 5.3 + vec3(0., .33, .6))), vec3(1.6)); float hem = step(at.y, end + .16) + step(abs(at.y - end - .24), .02);
+          got = vec4(mix(dye, vec3(.72, .5, .14), min(hem, 1.) * .8) * (.72 + .28 * cos(f * 21. + h * 6.)), 1.3);
+        } else if (strings) {
+          float bead = length(vec2((f - .5) * step_, (fract(at.y / .055) - .5) * .055));
+          if (bead < .034) got = vec4((h < .4 ? vec3(.85, .36, .03) : h < .7 ? vec3(.86, .82, .70) : h < .85 ? vec3(.80, .58, .05) : vec3(.55, .05, .08)) * (1.1 - bead * 12.), 1.3);
+        }
+      }
+    }
+    // Plastic stools around small tables
+    if (eat && pick_ < .75 && reach > 1.25) for (int k = 1; k >= 0; k--) {
+      float z = 1.25 - .3 * float(1 - k); vec2 at = p + per * z; at.x -= n0 * w;
+      if (at.x < .5 || at.x > w - .5 || abs(at.x - door) < .9 || at.y < 0. || at.y > .8) continue;
+      float run = fract((at.x + hs * 3.) / 1.55) * 1.55 - .775; vec3 tint_ = pick_ < .3 ? vec3(.62, .05, .04) : pick_ < .5 ? vec3(.05, .16, .42) : vec3(.72, .42, .04);
+      if (k == 1) { if (abs(run) < .32 && at.y > .71 && at.y < .75) got = vec4(vec3(.72, .70, .65), z); else if (abs(run) < .025 && at.y < .72 || abs(run) < .2 && at.y < .04) got = vec4(vec3(.16), z); }
+      else { float s = abs(abs(run) - .5); if (at.y < .45 && (at.y > .40 ? s < .155 : abs(s - .11 - .05 * (1. - at.y / .45)) < .02 || at.y > .2 && at.y < .23 && s < .14)) got = vec4(tint_ * (at.y > .4 ? 1. : .75), z); }
+    }
+    return got;
+  }
+${CITY}${WALLS}${HDB}${SEEN_GLSL}${TERRACE}
   // Lit windows too far away to draw one by one. Each point of light stands for a block of 1, 2, 4... bays and floors, so that it never
   // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
   vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
@@ -213,9 +261,10 @@ const FRAG = /* glsl */ `
   int st = int(vStyle.x + .5), role = int(vStyle.y + .5), cat = int(vMeta.x + .5);
   // Height and length are the same across a wall, but reach each pixel with a tiny error. A 14 m mall then passes "over 14 m" at some
   // pixels only, and its posters flicker, so both are rounded back to what the map says.
-  float u = vW.x, y = vW.y, top = floor(vW.z * 10. + .5) / 10., tint = vW.w, seed = vStyle.w / 255., L = max(floor(vSpan * 100. + .5) / 100., .1), start = vMeta.z;
+  float u = vW.x, y = vW.y, top = floor(vW.z * 10. + .5) / 10., plan_ = floor(vW.w * .1 + .001), tint = plan_ > .5 ? .5 : vW.w, seed = vStyle.w / 255., L = max(floor(vSpan * 100. + .5) / 100., .1), start = vMeta.z;
   float ink = 1. - uData, px = max(fwidth(u), fwidth(y)), fine = 1. - smoothstep(.015, .09, px), mid = 1. - smoothstep(.12, .6, px);
-  vec3 accent = uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
+  int plan = int(plan_ + .5), part = plan > 0 ? int(vW.w - plan_ * 10. + .01) : 0; // blocks known from photos, see seen.ts
+  vec3 accent = plan > 0 ? seenAccent(plan) : uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
   bool hdb = st >= 1 && st <= 4;
   // HDB blocks pack what the ground floor is (0 void deck) with their commonest flat type
   float homes = hdb ? floor(vStyle.z / 4.) : 0., below = hdb ? vStyle.z - homes * 4. : vStyle.z;
@@ -269,6 +318,7 @@ const FRAG = /* glsl */ `
       float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.), scheme = floor(fract(tint * 11.3) * 4.);
       int side = role == 1 ? lobbySide(st, id.x) : 2, type = hdbRoom(homes, bay); bool bold = hdbBold(st, tint); vec3 deep = accent * accent * .55 + accent * .28;
       if (ground_) { kind = role == 2 ? 0 : WINDOW; box = vec4(w * .2, 1.1, w * .8, 2.4); }
+      else if (plan > 0) { int hole = seenBay(plan, part, id, p, w, bays, u, L, px, box, wall); wall = mix(col, wall, ink); kind = hole == 0 ? 0 : hole == 1 ? WINDOW : CORRIDOR; depth = hole == 1 ? .2 : 1.35; }
       else if (role == 2) { if (bays > 2. && id.x == floor(bays * .5)) { kind = WINDOW; box = vec4(w * .5 - .45, 1.1, w * .5 + .45, 2.2); } if (bold) { if (kind > 0) box = vec4(w * .5 - .28, 1.35, w * .5 + .28, 1.95); wall = mix(wall, vec3(.74, .68, .48), .8 * ink); } else if (id.x == floor(bays * .5) || bays < 2.) wall = mix(wall, accent, .75 * ink); }
       else if (side == 0) {
         kind = CORRIDOR; box = vec4(-.01, 1.08, w + .01, 2.52); depth = 1.35;
@@ -280,7 +330,7 @@ const FRAG = /* glsl */ `
         if (bold) wall = mix(wall, deep, .92 * ink * step(.24, p.y)); else wall = mix(wall, accent, hdbAccent(st, type, scheme, id.y, floor(bay / (homes < .5 ? 4. : homes + 1.))) * ink);
         if (st == 4 && type == 4) wall = mix(wall, vec3(.36, .38, .40), .7 * ink);
       }
-      if (!bold && !ground_ && side != 1) {
+      if (plan == 0 && !bold && !ground_ && side != 1) {
         vec2 more = hdbSecond(tint, role, id, p, bay, u, L, top, y, px) * ink;
         wall = mix(mix(wall, accent, more.x), uAccent[int(tint * 7.99) == 3 ? 2 : int(mod(floor(tint * 7.99) + 3., 8.))], side == 0 && p.y > 1.08 ? 0. : more.y);
       }
@@ -310,16 +360,16 @@ const FRAG = /* glsl */ `
     wall = mix(wall, trim, slab * .6 * mid);
     wall *= 1. - .16 * mid * line(p.y, -.0 + h - .06, .05, px) * step(slab, .5);
     if (st == 12 || st == 17 || (st == 13 && va == 3.) || (st == 11 && va == 3.)) { // stone and panels
-      vec2 c = vec2(u / 1.2 + .5 * mod(floor(y / .6), 2.), y / .6), g = fract(c);
+      bool laid = st == 17; vec2 c = vec2(u / 1.2 + (laid ? .5 * mod(floor(y / .6), 2.) : 0.), y / .6), g = fract(c); // cladding hangs in straight rows, masonry does not
       float joint = max(1. - smoothstep(.008, .008 + px, min(g.x, 1. - g.x) * 1.2), 1. - smoothstep(.008, .008 + px, min(g.y, 1. - g.y) * .6));
-      wall *= mix(1., (.94 + .10 * h21(floor(c) + seed)) * (1. - .22 * joint), mid);
+      wall *= mix(1., (laid ? .94 + .10 * h21(floor(c) + seed) : .985 + .03 * h21(floor(c) + seed)) * (1. - (laid ? .22 : .16) * joint), mid);
     } else if (st == 14 || st == 15) {
       float k = u * 25.; if (st == 14) { gN = normalize(vWorldN + T * cos(k) * .45 * fine); wall *= 1. - .10 * fine * step(.6, sin(k)); }
       if (st == 14) wall = mix(wall, accent * .9, .8 * ink * step(top - 1.2, y) * step(.4, seed));
     }
     wall *= 1. + mid * (.10 * (vnoise(vec2(u * .5, y * .4) + seed * 40.) - .5) - .09 * smoothstep(.55, .95, vnoise(vec2(u * 3.1, y * .16) + seed * 9.)));
     wall *= 1. + fine * .07 * (vnoise(vec2(u, y) * 18.) - .5);
-    if (hdb && y > top - 1.1) wall = mix(wall, accent, .5 * ink);
+    if (hdb && y > top - 1.1) wall = mix(wall, plan > 0 ? seenTrim(plan) : accent, (plan > 0 ? 1. : .5) * ink);
     if (st == 10) {
       if (!ground_ && role != 3 && upstairs) wall = stucco(way, wall, p, w, h, box, seed, terraceTrim(seed, col), ink, px);
       else if (kind == SHOP) wall = mix(wall, pillar(vec3(0., p.y, p.x), wall, seed, px), mid * ink);
@@ -332,8 +382,9 @@ const FRAG = /* glsl */ `
     }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
-    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), ink); }
+    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), plan > 0 ? .3 * ink : ink); }
     if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
+    if ((st == 12 && va < 4.) || ((st == 11 || st == 13) && va == 3.)) wall = mix(wall, street(reflect(V, vWorldN)), (.03 + .42 * pow(1. - abs(dot(V, vWorldN)), 3.)) * ink); // polished stone
     if (role == 3) wall = mix(wall, sidewall(wall, col, st != 10, u, y, L, top, start, seed, px), ink);
     if (y < 0. && !hdb && st != 5 && st != 10) wall = plinth(col, u, -y, seed, px, T, ink);
 
@@ -344,6 +395,10 @@ const FRAG = /* glsl */ `
     vec3 paneFar = kind == CURTAIN ? mix(vBase * 1.25, uSky * .85, .42) : mix(vec3(.10, .12, .13), uSky * .62, glassy + .22);
     if (kind == CORRIDOR || kind == BALCONY || kind == DECK) paneFar = wall * (kind == DECK ? .16 : .42);
     rooms(st, id, r, seed);
+    if (hdb && kind == WINDOW) { // no two flats look the same from far away either: curtains, blinds, a dark room
+      float cloth = step(.45, r) * (.30 + .55 * fract(r * 5.3));
+      paneFar = mix(paneFar * (.65 + .8 * fract(r * 11.7)), mix(vec3(.40, .36, .28), vec3(.24, .30, .33), fract(r * 29.)), cloth);
+    }
     float litFar = kind == 0 ? 0. : kind == CORRIDOR ? .5 : kind == DECK ? .3 : .38;
     if (mask > 0. && near > 0.) {
       vec3 n = vWorldN, keepGlow = gGlow; float sun = 1., ao = 1.;
@@ -429,6 +484,11 @@ const FRAG = /* glsl */ `
             if (g.y > hang) { view = shut(g, st == 10 && hang == 0. ? fract(hs * 61.) : .1, px); view = mix(view, vec3(.16), hang > 0. ? line(g.y, hang, .04, px) : 0.); gGlow = keepGlow; sun = sunny(q, box); ao = .8; }
           }
         } else if (kind == SHOP && st == 10) { view = face == 3 ? mix(vec3(.55, .30, .24), vec3(.62, .58, .5), step(.5, fract(floor(q.x / .3) * .5 + floor(q.z / .3) * .5))) : face < 3 ? pillar(q, wall, seed, px) : wall * .8; gGlow += vec3(1., .8, .5) * view * .25 * uNight; }
+        if (kind == SHOP && st == 10) {
+          vec4 thing = wayside(p, q.z, w, id.x, st, u, seed, bays, px);
+          if (thing.w > 0.) { vec3 at = vec3(p + rD.xy / max(rD.z, 1e-3) * thing.w, thing.w); view = thing.rgb; n = vWorldN; sun = sunny(at, box); ao = .75; gGlow = keepGlow + thing.rgb * vec3(1., .85, .6) * .4 * uNight; }
+          else if (face == 3 && q.z > 1.4) view *= .7;
+        }
         if (kind == DECK) { view *= face == 4 ? .5 : 1.; }
         gGlow += vec3(1., .93, .78) * view * lampOn * (kind == DECK ? .35 : .75) * (face == 4 ? 1.4 : 1.);
         // Glass balustrade on private balconies
@@ -515,9 +575,27 @@ const FRAG = /* glsl */ `
         vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y);
         if (abs(vWorldN.y) < .5) { col *= skin(uPlaster, at, 1.8, .9, T, close); col *= 1. - .15 * close * smoothstep(.4, .95, vnoise(vec2(at.x * 3., y * .5))); }
         else col *= .7;
+        if (vSpan < -.5 && ink > 0.) { // the outside of a parapet: a painted stripe, a steel rail, or plants that hang over it. Which one is made up
+          float v = y + vSpan, way = fract(seed * 5.3), leaf = vnoise(vec2(u * 1.1, seed * 30.)) * .6 + vnoise(vec2(u * 6., v * 5.)) * .4;
+          vec3 strong = mix(accent, accent * accent, .5);
+          if (way < .4) col = mix(col, strong, .9 * band(v, way < .2 ? -.46 : .55, way < .2 ? .0 : .95, px));
+          else if (way < .65) {
+            float open_ = band(v, .28, .98, px), bar = mix(.28, step(.72, fract(u / .13)), 1. - smoothstep(.02, .06, px)), post = step(abs(fract(u / 1.9) - .5), .018);
+            col = mix(col, mix(vec3(.035, .036, .036), mix(vec3(.55), strong, .6), max(max(bar, post), line(v, .98, .05, px))), open_);
+          } else if (way < .85) {
+            float bush = smoothstep(-.06, .06, v - 1.02 + 1.1 * leaf * step(.35, fract(floor(u / 7.6) * .37 + seed * 7.)));
+            col = mix(col, mix(vec3(.035, .085, .02), vec3(.12, .20, .045), vnoise(vec2(u, v) * 13.)), bush * .95);
+          }
+          col *= 1. - .3 * mid * line(v, -.42, .04, px);
+        }
         gGlow += col * uNight * .04;
       }
-      if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
+      if (hdb && y < .139 && abs(vWorldN.y) < .5) { // the plinth on a slope: small tiles under a pale edge, wet and dark at the foot
+        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float edge = step(-.02, y);
+        vec3 tile = fract(seed * 7.1) < .5 ? vec3(.34, .19, .12) : vec3(.36, .34, .30);
+        col = mix(tile * (.85 + .3 * h21(floor(at / vec2(.2, .1)))) * (1. - .35 * close * step(.45, max(t.x, t.y))), vec3(.55, .54, .50), edge);
+        col *= .92 + .12 * grain;
+      } else if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
         vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float way = fract(seed * 3.1), tiled = step(.62, way);
         if (way < .45) { // one colour from floor to ceiling, over a dark skirting
           float k = fract(seed * 5.7); vec3 warm = k < .4 ? vec3(.74, .66, .47) : k < .6 ? vec3(.72, .44, .22) : k < .75 ? vec3(.62, .68, .62) : k < .88 ? vec3(.50, .60, .68) : vec3(.74, .73, .69);

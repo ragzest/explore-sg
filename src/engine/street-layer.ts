@@ -40,28 +40,29 @@ function surfaceMaterial() {
 const WORN = /* glsl */ `
 vec4 lay(vec4 under, vec3 c, float a){ float t = a + under.a * (1. - a); return t < .001 ? vec4(c, 0.) : vec4((c * a + under.rgb * under.a * (1. - a)) / t, t); }
 float hair(float d, float half_, float px){ return (1. - smoothstep(half_, half_ + px, abs(d))) * min(1., half_ * 2.2 / px); }
-vec4 used(vec2 p, float u, float x, float seed, float away){
+vec4 used(vec2 p, float u, float x, float code, float away){
+  float seed = mod(code, 128.), left = floor(code / 128.) - u;
   float px = max(.006, length(fwidth(p)) * .5), wide = texture2D(uWear, p / 47.).r, mid = texture2D(uWear, p.yx / 11.).r, fine = texture2D(uGrain, p / 1.3).r;
   float rim = 1. - smoothstep(1.1, 1.5, abs(x)), t = (abs(x) - .8) / .3, m = x / .3;
-  vec4 c = vec4(vec3(.05), rim * exp(-t * t) * (.08 + .3 * smoothstep(.3, .75, wide)) * (.75 + .5 * fine));
-  c = lay(c, vec3(.028), exp(-m * m) * smoothstep(.42, .75, mid) * .5);
-  // Somebody braked hard here
+  vec4 c = vec4(vec3(.05), rim * exp(-t * t) * (.05 + .13 * smoothstep(.3, .75, wide)) * (.75 + .5 * fine));
+  c = lay(c, vec3(.028), exp(-m * m) * smoothstep(.42, .75, mid) * .24);
+  // Somebody braked hard here: a faint pair of tracks that comes and goes slowly, and ends before the lane does
   float id = floor(u / 37.), h = h21(vec2(id, seed + 2.)), q = u - (id + .5) * 37.;
-  if (h < .3) { float far = 4. + 30. * h, w = x + q * q * (h - .15) * .012 - (h * 6. - 1.) * .3; c = lay(c, vec3(.018), (hair(w - .72, .07, px) + hair(w + .72, .07, px)) * (1. - smoothstep(far * .3, far, abs(q))) * .6 * (.4 + fine)); }
+  if (h < .16) { float far = 4. + 60. * h, w = x + q * q * (h - .15) * .012 - (h * 6. - 1.) * .3; c = lay(c, vec3(.018), (exp(-pow((w - .72) / .085, 2.)) + exp(-pow((w + .72) / .085, 2.))) * (1. - smoothstep(0., far, abs(q))) * smoothstep(0., 6., min(u, left)) * .3 * (.3 + fine)); }
   // A sealed patch
   id = floor(u / 23.); h = h21(vec2(id, seed + 5.)); q = u - (id + .5) * 23.;
-  if (h < .34) {
+  if (h < .2) {
     float k = h21(vec2(id + 9., seed)), jog = (vnoise(p * 1.7) - .5) * .025; vec2 size = vec2(1. + 7. * k * k, .45 + .85 * h21(vec2(seed, id))), e = abs(vec2(q, x - (k - .5) * 1.2)) - size + jog;
     float d = max(e.x, max(e.y, abs(x) - 1.45));
-    c = lay(c, vec3(h < .22 ? .062 : .175) * (.4 + 1.2 * fine), (1. - smoothstep(-px, px, d)) * .6);
-    c = lay(c, vec3(.02), hair(d, .022, px) * .6);
+    c = lay(c, vec3(h < .11 ? .15 : .2) * (.4 + 1.2 * fine), (1. - smoothstep(-px - .03, px + .02, d)) * (.3 + .25 * mid));
+    c = lay(c, vec3(.02), hair(d, .012, px) * .28 * smoothstep(.3, .6, mid));
   }
   // Cracks across the lane and along its edge, some of them filled with tar
   id = floor(u / 9.); h = h21(vec2(id, seed + 11.)); float old = smoothstep(.56, .72, vnoise(p * .035 + 7.));
   float run = u - (id + .3 + .4 * h) * 9. + (vnoise(vec2(x * 1.6, id + seed)) - .5) * 1.1 + (vnoise(vec2(x * 7., id)) - .5) * .16;
-  c = lay(c, vec3(.022), hair(run, h > .85 ? .014 : .004, px) * step(.5, h) * old * (1. - smoothstep(.7, 1.5, abs(x + (h - .5) * 2.))) * .7);
+  c = lay(c, vec3(.022), hair(run, h > .85 ? .014 : .004, px) * step(.5, h) * old * (1. - smoothstep(.7, 1.5, abs(x + (h - .5) * 2.))) * .4);
   float side = x - 1.3 * (seed < 48. ? 1. : -1.) + (vnoise(vec2(u * .45, seed)) - .5) * .5 + (vnoise(vec2(u * 2.6, seed)) - .5) * .12;
-  c = lay(c, vec3(.022), hair(side, .004 + .009 * step(.7, vnoise(vec2(u * .05, seed))), px) * old * smoothstep(.4, .55, vnoise(vec2(u * .11, seed + 3.))) * .7);
+  c = lay(c, vec3(.022), hair(side, .004 + .009 * step(.7, vnoise(vec2(u * .05, seed))), px) * old * smoothstep(.4, .55, vnoise(vec2(u * .11, seed + 3.))) * .4);
   c.a *= 1. - smoothstep(60., 135., away);
   return c;
 }`;

@@ -35,6 +35,8 @@
 - **Food upstairs in a building that stays:** Chinatown Complex (Roots: food on the second level, shops on the ground, market in the basement), Shunfu Mart, Bukit Merah Central and Hong Lim (stall numbers 02) and Fernvale (third floor, opening speech on pmo.gov.sg). `uppers()` hangs an open corridor with lit stalls on their walls, 1.1 m deep, but not over a road or where another building stands. The corridor and the row of stalls are made up. Hong Lim also has stalls on the ground floor, which shows as ordinary shops.
 - **Two more are upstairs:** Anchorvale Village (Time Out: level 2) and Kampung Admiralty (Wikipedia: level 2). Their corridor is only as long as their stalls need.
 - **On the ground floor of a larger building:** Albert Centre (sethlui.com: level 1), People's Park (Roots: first level; stall numbers 01) and Jalan Kukoh (stall numbers 01). `GROUND` opens the wall nearest the registered place, as long as the stalls need, where the floor is less than 1.8 m above the pavement and nothing stands in the way. Which wall is open is a guess. Steps lead up where there is room.
+- **Nine newer centres**, where the addresses of their stalls in Overture Places give the floor (#01, #02, #03): upstairs at Market Street (floors 2 and 3, also Mothership), One Punggol, Punggol Coast and Buangkok; on the ground floor at Marsiling Mall, Our Tampines Hub, Bukit Canberra and Woodleigh Village. Their front is as long as the stalls need, and which wall it is on is a guess.
+- **East Coast Lagoon** is a village of small roofs (Roots). `HUTS` makes each outline of more than 30 m² within 75 m a hall of its own: stalls under the two large ones, tables under the others. The height of 5.4 m is a guess.
 - **On a slope** the floor follows the land and the roof stays level.
 
 ## How it runs
@@ -47,6 +49,7 @@
 
 ## Gaps
 
-- Ten centres keep the painted front of the base map: Market Street, Marsiling Mall, Our Tampines Hub, One Punggol, Bukit Canberra, Punggol Coast, Woodleigh Village, Buangkok, Bukit Batok West and East Coast Lagoon. They are inside a mall or a building of many parts, their floor was not found, or it is too far above the pavement.
+- Bukit Batok West keeps the painted front of the base map: the floor of its building is more than 1.3 m above the pavement on every side.
+- East Coast Lagoon has room for about 26 of its 63 stalls under the roofs on the map.
 - Upper floors have no stairs outside, no diners and no parked cars.
 - Riders cannot go in: the mapped outline still counts as solid.

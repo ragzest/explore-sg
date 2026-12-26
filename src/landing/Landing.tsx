@@ -9,7 +9,7 @@ import { allows, PLACES } from './places';
 import { Scene } from './scene';
 import './landing.css';
 
-/** A ride and where it starts, such as `car@glam`, or `map`. */
+/** A ride and where it starts, such as `car@glam`, or `map`, or `game`. */
 export type Way = string;
 const clock = () => new Date().toLocaleTimeString('en-SG', { timeZone: 'Asia/Singapore', hour: 'numeric', minute: '2-digit' });
 /** What the sky is doing in Singapore right now. The sun sets close to seven all year. */
@@ -24,7 +24,7 @@ const SKIES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk',
 
 export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }: { /** Already on the way in, after the page had to be loaded again. */ going: Way | null; ready: boolean; failed: boolean; time: Time; setTime(t: Time): void; onEnter(w: Way): void; onGone(): void }) {
   const root = useRef<HTMLDivElement>(null), back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), art = useRef<HTMLHeadingElement>(null), dock = useRef<HTMLDivElement>(null), scene = useRef<Scene | null>(null);
-  const [tall, setTall] = useState(innerWidth / innerHeight < 0.95), [want, setWant] = useState(going), [ride, setRide] = useState(going && going !== 'map' ? going.split('@')[0] : 'bicycle'), [place, setPlace] = useState((going ?? '').split('@')[1] ?? PLACES[0].id), [phase, setPhase] = useState<'' | 'dive' | 'open'>(''), [now, setNow] = useState(clock);
+  const [tall, setTall] = useState(innerWidth / innerHeight < 0.95), [want, setWant] = useState(going), [ride, setRide] = useState(going?.includes('@') ? going.split('@')[0] : 'bicycle'), [place, setPlace] = useState((going ?? '').split('@')[1] ?? PLACES[0].id), [phase, setPhase] = useState<'' | 'dive' | 'open'>(''), [now, setNow] = useState(clock);
   const held = useRef(new Set<string>());
   const cb = useRef({ onEnter, onGone }); cb.current = { onEnter, onGone };
 
@@ -120,8 +120,9 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
         <div className="rides" role="radiogroup" aria-label="Choose your ride">
           {MODES.map((m) => <button key={m.id} data-way={m.id} role="radio" aria-checked={ride === m.id} aria-label={m.name} disabled={waiting} onClick={() => takeRide(m.id)}><Icon name={m.icon} size={26} /><span>{SHORT[m.id] ?? m.name}</span></button>)}
         </div>
-        <button className="start" autoFocus disabled={waiting} onClick={() => setWant(choice)}>{waiting && want !== 'map' ? 'Raising the city…' : `Explore ${at.name}`}</button>
+        <button className="start" autoFocus disabled={waiting} onClick={() => setWant(choice)}>{waiting && want?.includes('@') ? 'Raising the city…' : `Explore ${at.name}`}</button>
         <button className="over" disabled={waiting} onClick={() => setWant('map')}>{waiting && want === 'map' ? 'Raising the city…' : 'Open the map'}</button>
+        <button className="over play" disabled={waiting} onClick={() => setWant('game')}>{waiting && want === 'game' ? 'Raising the city…' : 'Play the game'}</button>
       </div>
       <p className="steering">{matchMedia('(pointer: coarse)').matches ? 'Press and hold either side to move' : <><kbd>A</kbd><kbd>D</kbd> drive on</>}</p>
       <i className="iris" aria-hidden />

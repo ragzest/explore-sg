@@ -457,6 +457,21 @@ def heading(line, at):
     return (b - a) / max(np.hypot(*(b - a)), 1e-6)
 
 
+def inside(line, room):
+    """A marking with what lies up to 1 m outside the room moved to its edge, and cut where it lies further out."""
+    out = []
+    for g in lines(shapely.segmentize(line, 3)):
+        xy = shapely.get_coordinates(g)
+        p = shapely.points(xy)
+        far = shapely.distance(p, room)
+        move = (far > 0) & (far <= 1)
+        if move.any():
+            xy[move] = shapely.get_coordinates(shapely.get_point(shapely.shortest_line(p[move], room), 1))
+        cut = np.flatnonzero(np.diff(np.r_[True, far > 1, True].astype(int)))
+        out += [shapely.LineString(xy[a:b]) for a, b in cut.reshape(-1, 2) if b - a > 1]
+    return shapely.MultiLineString(out)
+
+
 def markings(L, box, whole, units, s):
     """Lane markings of a tile, each as far as it lies in the tile and on the road. `whole` is the road surface of the tile."""
     for k in ("m_xy", "m_n", "m_style", "m_up"):
@@ -465,14 +480,16 @@ def markings(L, box, whole, units, s):
     hit = hit[L.lane_style[hit] > 0]
     geoms = L.lane.geometries[hit]
     lift = lifted(L, geoms)
-    # Off a bridge, paint ends where the asphalt does, give or take what the two surveys differ
-    ground = shapely.buffer(whole, 0.6, quad_segs=2)
-    shapely.prepare(ground)
+    # Off a bridge, paint keeps inside the kerb. Where the two surveys differ by up to a metre an edge line moves in, and further out it ends
+    beyond = shapely.difference(shapely.buffer(box, 3, join_style="mitre"), box)
+    inner = shapely.buffer(shapely.union(whole, beyond), -0.3, quad_segs=2)
+    shapely.prepare(inner)
     part, over = geoms.copy(), ~shapely.covers(box, geoms)
     part[over] = shapely.intersection(part[over], box)
-    out = ~lift & ~shapely.covers(ground, part)
-    part[out] = shapely.intersection(part[out], ground)
-    part[over | out] = shapely.line_merge(part[over | out])
+    out = ~lift & ~shapely.covers(inner, part)
+    part[out] = [inside(g, inner) for g in part[out]]
+    part[out] = shapely.line_merge(shapely.intersection(part[out], shapely.buffer(whole, 0.3, quad_segs=2)))     # a moved line may cut a corner
+    part[over] = shapely.line_merge(part[over])
     part, of = shapely.get_parts(part, return_index=True)
     # Crumbs that a cut leaves behind
     fit = (shapely.get_type_id(part) == 1) & ((shapely.length(part) > 1) | (shapely.length(part) > 0.9 * shapely.length(geoms[of])))
@@ -619,7 +636,7 @@ def main():
     tiles = sorted({(int(a), int(b)) for a, b in np.floor(xy / TILE_M)})
     work, named = cut, sys.argv[1:]
     if named[:1] == ["paint"]:
-        # Only the lane markings, and kerbs cut off at buildings: three minutes, after kerbs.py. The surface stays, so nothing that is built on it has to run again
+        # Only the lane markings, and kerbs cut off at buildings: five minutes, after kerbs.py. The surface stays, so nothing that is built on it has to run again
         work, named = repaint, named[1:]
         sys.path.append(str(Path(__file__).parent / "city"))
         from placement import walls

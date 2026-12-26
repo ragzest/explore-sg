@@ -5,6 +5,7 @@ import { parseContainer } from '../data/container';
 import type { Index } from '../data/schema';
 import { Decks } from '../engine/decks';
 import { pointInRing, polygons } from '../engine/geometry';
+import { offset, readLanes } from '../city/traffic/lanes';
 import { skyAt } from '../engine/hours';
 import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
@@ -63,6 +64,42 @@ describe('riding and driving', () => {
     }, 60000);
   }
 
+  it('keeps a car in the lanes of the road, straight on and after a turn', async () => {
+    const car = MODES.find((m) => m.id === 'car')!;
+    let all = 0, off = 0;
+    for (const [x, y] of [[2290, -8135], [1500, 2100], [13400, 500]]) {
+      const { net } = around(x, y);
+      net.lanes = (key) => Promise.resolve(readLanes(parse(`public/city/traffic/lanes_${key}.bin`)));
+      const course = new NetworkCourse(net, F.CAR, { oneWay: true });
+      let seed = 3;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let trip = 0; trip < 8; trip++) {
+        const p = await course.place(x + (rnd() - 0.5) * 900, y + (rnd() - 0.5) * 900, rnd() * 6);
+        await Promise.all([...net.edges.keys()].map((k) => net.mark(k.split(':')[0])));
+        const c: Craft = { ...p!, speed: 0, steer: 0, side: 0 };
+        for (let i = 0; i < 1500; i++) {
+          // Moves over now and then, and lets go again
+          const steer = i % 300 < 12 ? (trip % 2 ? -1 : 1) : 0;
+          const m = step(c, { throttle: 1, brake: 0, steer }, car.body, course, 0.033);
+          // Steered to the wrong side, where it has no lane
+          if (m.warning || i % 10 || i % 300 < 120 || Math.abs(c.speed) < 3) continue;
+          let miss = Infinity;
+          for (const e of net.edges.values()) {
+            if (Math.hypot(e.p[0] - c.x, e.p[1] - c.y) > e.d[e.d.length - 1] + 14) continue;
+            const n = nearest(e, c.x, c.y), way = n.dx * Math.sin(c.heading) + n.dy * Math.cos(c.heading), set = net.lanesOf(e), long = e.d[e.d.length - 1];
+            if (n.dist > 14 || Math.abs(way) < 0.97 || !set || e.cls > 5 || long < 16 || !(e.flags & (way > 0 ? F.FWD : F.BACK))) continue;
+            const w = Math.sign(way), left = ((c.y - n.y) * n.dx - (c.x - n.x) * n.dy) * w;
+            (w > 0 ? set.ahead : set.back).forEach((_, l) => { const o = offset(set, w, l, w > 0 ? n.at : long - n.at, long); miss = Math.min(miss, Math.abs(o - left)); });
+          }
+          if (miss < Infinity) { all++; if (miss > 0.6) off++; }
+        }
+      }
+    }
+    expect(all).toBeGreaterThan(500);
+    // The rest is on its way from one lane to another. Without the real lanes it is 70%
+    expect(off / all).toBeLessThan(0.1);
+  }, 60000);
+
   it('never lifts a bicycle onto a bridge that only has stairs or a lift', async () => {
     const bike = MODES.find((m) => m.id === 'bicycle')!, jumps: string[] = [];
     let far = 0, rises = 0;
@@ -91,6 +128,36 @@ describe('riding and driving', () => {
     // Bridges with a slope can still be ridden
     expect(rises).toBeGreaterThan(20);
   }, 60000);
+
+  it('carries a bicycle over the stairs where a path ends below a bridge, and back', async () => {
+    const bike = MODES.find((m) => m.id === 'bicycle')!;
+    // The overhead bridge over Pan-Island Expressway in MacPherson, where a user was stranded
+    const { net } = around(5887, -4142, { ground: () => 0, deck: () => 0 }), course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+    const c: Craft = { ...(await course.place(5862, -4143, Math.PI / 2))!, speed: 0, steer: 0, side: 0 };
+    c.heading = Math.PI / 2;
+    let last;
+    for (let i = 0; i < 400; i++) last = step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033);
+    expect(last!.end).toBe(true); expect(last!.warning).toContain('Stairs'); expect(course.height(c.x, c.y)).toBeLessThan(0.5);
+    // Steering there turns round, and the way back is open
+    const back = course.turn(c); expect(Math.sin(back.heading)).toBeLessThan(-0.9);
+    const up = course.climb(c)!; expect(up.up).toBeGreaterThan(4);
+    const ride = () => { let far = 0; for (let i = 0; i < 700; i++) { step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033); far += c.speed * 0.033; } return far; };
+    Object.assign(c, course.carry(c), { speed: 0 });
+    expect(course.height(c.x, c.y)).toBeGreaterThan(4); expect(ride()).toBeGreaterThan(30);
+    // Across the expressway it goes down again on the other side
+    expect(c.y).toBeLessThan(-4185); expect(course.climb(c)!.up).toBeLessThan(-4);
+    Object.assign(c, course.carry(c), { speed: 0 });
+    expect(course.height(c.x, c.y)).toBeLessThan(0.5); expect(ride()).toBeGreaterThan(30);
+  });
+
+  it('drives a calculated trip without corners that the wheels cannot take, or kinks on an expressway', () => {
+    const car = MODES.find((m) => m.id === 'car')!, bike = MODES.find((m) => m.id === 'bicycle')!;
+    // The mapped line steps 8 m aside within 10 m, and the ramp in Punggol Park folds back every 3 m
+    const kink = new Path({ id: 'k', name: '', note: '', speed: 25, trip: true, points: [0, 0, 0, 400, 8, 410, 0, 420, 0, 800], limits: [25, 25, 25, 25, 25] }, car.body);
+    for (let s = 20; s < kink.length - 60; s += 2) expect(kink.at(s).max * 3.6, `${s}`).toBeGreaterThan(44);
+    const fold = new Path({ id: 'f', name: '', note: '', speed: 5, trip: true, points: [-17.5, 6.3, -13.3, 4, -8.8, 0.2, -7.7, -0.4, -5.9, 0.4, -0.3, 6.3, -0.4, 2.8, -2.9, -0.3, 0.3, 1.5, -0.4, -3.4, 1.8, -2.8, 4.3, 0.3, 4.7, -3.7, 2.3, -6.8, 1.7, -7.8, 2.6, -9.6, 4.8, -9.3, 12.5, -0.4, 20.1, 8.5] }, bike.body);
+    for (let s = 2, last = fold.pose(1, 1.06).heading; s < fold.length - 1; s++) { const h = fold.pose(s, 1.06).heading; expect(Math.atan(Math.abs(Math.atan2(Math.sin(h - last), Math.cos(h - last))) * 1.06), `${s}`).toBeLessThan(bike.body.steer); last = h; }
+  });
 
   it('keeps all four wheels of a car on the asphalt, however it is steered', async () => {
     const x = 1500, y = 2100, { net } = around(x, y), course = new NetworkCourse(net, F.CAR, { oneWay: true }), car = MODES.find((m) => m.id === 'car')!.body;

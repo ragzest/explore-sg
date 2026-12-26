@@ -38,8 +38,8 @@ function lampModel(high: number, reach: number, twin: boolean, fine = true) {
 /** Black boxes with round lenses. aLens says which light a vertex belongs to: 1 red, 2 amber, 3 green. */
 function headModel(kind: number, fine = true) {
   const lens: number[] = [], parts: THREE.BufferGeometry[] = [], add = (g: THREE.BufferGeometry, l: number) => { parts.push(g); for (let i = 0; i < g.getAttribute('position').count; i++) lens.push(l); };
-  const disc = (y: number, r: number, l: number) => add(part(new THREE.CircleGeometry(r, fine ? 14 : 5).translate(0, y, 0.13), '#222'), l);
-  const hood = (y: number, r: number) => fine && add(part(new THREE.CylinderGeometry(r * 1.12, r * 1.12, 0.16, 10, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, y, 0.2), '#15171a'), 0);
+  const disc = (y: number, r: number, l: number) => add(part(new THREE.CircleGeometry(r, fine ? 20 : 5).translate(0, y, 0.13), '#222'), l);
+  const hood = (y: number, r: number) => fine && add(part(new THREE.CylinderGeometry(r * 1.2, r * 1.2, 0.11, 14, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, y, 0.175), '#15171a'), 0);
   if (kind === 4) {
     add(part(new THREE.SphereGeometry(0.17, fine ? 10 : 5, fine ? 7 : 3).translate(0, 0.2, 0), '#e8a21c'), 2);
     for (let i = 0; i < 9; i++) add(part(new THREE.CylinderGeometry(0.05, 0.05, 0.33, fine ? 7 : 3, 1, true).translate(0, 0.165 - 2.9 + i * 0.33, 0), i % 2 ? '#e3b21a' : '#17191c'), 0);
@@ -67,24 +67,29 @@ const lights = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, s
     else if (aSignal.x > .5 && aSignal.x < 1.5) {
       // Walkers stop for the last seconds of green
       bool go = now < .5 && signalAt(uTime + 6., aSignal.z, aSignal.y) < .5;
-      if (aLens > 2.5) vLit = vec4(.1, 1., .45, now < .5 ? (go ? 1. : step(.5, fract(uTime * 1.5))) : 0.); else if (aLens > .5) vLit = vec4(1., .12, .06, now < .5 ? 0. : 1.);
+      if (aLens > 2.5) vLit = vec4(.1, 1., .45, now < .5 ? (go ? 1. : step(.5, fract(uTime * 1.5))) : 0.); else if (aLens > .5) vLit = vec4(1., .02, .01, now < .5 ? 0. : 1.);
     }
-    else if (aLens > .5) vLit = abs(3. - aLens - now) < .5 ? vec4(aLens < 1.5 ? vec3(1., .1, .05) : aLens < 2.5 ? vec3(1., .6, .05) : vec3(.1, 1., .5), 1.) : vec4(0.);`,
-  vertEnd: beyond(700), fragPars: 'varying vec4 vLit;', fragEnd: 'outgoingLight += vLit.rgb * vLit.a * 1.6;',
+    else if (aLens > .5) vLit = abs(3. - aLens - now) < .5 ? vec4(aLens < 1.5 ? vec3(1., .02, .01) : aLens < 2.5 ? vec3(1., .42, .01) : vec3(.1, 1., .5), 1.) : vec4(0.);`,
+  vertEnd: beyond(700), fragPars: 'varying vec4 vLit;', fragEnd: 'outgoingLight += vLit.rgb * vLit.a * 1.15;',
 });
 const signs = (map: THREE.Texture | null, key: string, green: boolean) => patch(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, alphaTest: green ? 0 : 0.5 }), key, {
-  vertPars: `attribute vec4 aCell; ${green ? 'varying vec4 vPlate;' : ''}`,
+  vertPars: `attribute vec4 aCell; ${green ? 'varying vec4 vPlate;' : 'varying vec2 vFace;'}`,
   vert: green
     // The cell is as high as the plate and wider than most of them, so that letters keep their shape
     ? `${STAND} vec2 size = vec2(length(instanceMatrix[0]), length(instanceMatrix[1])); vPlate = vec4((uv - .5) * size, size / 2.); vMapUv = aCell.xy + vec2(.5 + (uv.x - .5) * size.x / size.y / ${CELL_ASPECT.toFixed(4)}, uv.y) * aCell.zw;`
-    : `${STAND} vMapUv = aCell.xy + uv * aCell.zw;`,
-  vertEnd: beyond(450), fragPars: `uniform float uNight; ${green ? 'varying vec4 vPlate;' : ''}`,
+    : `${STAND} vMapUv = aCell.xy + uv * aCell.zw; vFace = uv;`,
+  vertEnd: beyond(450), fragPars: `uniform float uNight; ${green ? 'varying vec4 vPlate;' : 'varying vec2 vFace;'}`,
   frag: green ? /* glsl */ `
     vec2 q = abs(vPlate.xy) - vPlate.zw + .11;
     float edge = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .11, px = fwidth(vPlate.y);
     if (edge > 0.) discard;
     float white = max(texture2D(map, vMapUv).a, (1. - smoothstep(.006, .006 + px, abs(edge + .02))) * (1. - smoothstep(.008, .03, px)));
-    diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.33, .345, .36);`,
+    diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : /* glsl */ `
+    if (!gl_FrontFacing) {
+      // Bare aluminium, with the two rails that clamp it to the post
+      float rail = abs(abs(vFace.y - .5) - .2), px = fwidth(vFace.y);
+      diffuseColor.rgb = vec3(.36, .375, .39) * (1. + .16 * sin(vFace.x * 9. + vFace.y * 3.)) * mix(1., mix(1.35, .5, smoothstep(.03, .045, rail)), 1. - smoothstep(.05, .05 + px, rail));
+    }`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .35;', // reflective film in the light of lamps
 });
 /** Just above the ground, or just above a flyover. A number decides, not the text of the shader, so that both share one shader. */

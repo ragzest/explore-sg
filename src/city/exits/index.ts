@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LINE_COLOURS, lineOfCode, type Sections } from '../../data/schema';
+import { glow } from '../glow';
 import { Faces, depth, flatGround, glass, lettering, solid } from '../stations/shapes';
 import { pitKey, pits } from './pits';
 import { Boards } from '../stations/sign';
@@ -110,6 +111,25 @@ function furnish(ring: P[], { at: [x, y], out: o, half }: Door, floor: number, t
     f.paint('#7f898b', 0.4).quad(q(lift - 0.97, -0.5, 0.02), q(lift - 0.97, 0.5, 0.02), q(lift - 0.97, 0.5, 2.1), q(lift - 0.97, -0.5, 2.1));
     f.paint('#3a4245', 0.2).quad(q(lift - 0.98, -0.012, 0.02), q(lift - 0.98, 0.012, 0.02), q(lift - 0.98, 0.012, 2.1), q(lift - 0.98, -0.012, 2.1));
   }
+  // A long hall: on each way through it a row of gates and machines, then benches, columns and boards along its middle
+  const way = (from: P, e: P) => {
+    const w = (a: number, r: number): P => [from[0] + e[0] * a - e[1] * r, from[1] + e[1] * a + e[0] * r], span = (a: number, side: number) => { let r = 0; while (r < 12 && inside(w(a, (r + 0.2) * side), ring)) r += 0.2; return r; };
+    for (let a = 7, k = 0; a < 70 && inside(w(a + 3, 0), ring); a += 5, k++) {
+      const u = 0.45 - span(a, -1), v = span(a, 1) - 0.45, wide = v - u, m = (u + v) / 2, box = (r: number, da: number, dr: number, h0: number, h1: number, s = a) => { const p = w(s, r); f.box(p[0], p[1], e[0], e[1], da, dr, floor + h0, floor + h1); };
+      if (wide < 3) continue;
+      if (!k) {
+        for (let r = u + 0.5; r < v - 0.4; r += 0.95) { f.paint('#c3c8c9', 0.35); box(r, 0.85, 0.12, 0, 1.02); f.paint('#3fbf6b', 1.2); box(r, 0.88, 0.06, 0.84, 0.92); }
+        f.paint('#17383f', 0.5); box(m, 0.08, Math.min(3, wide / 2 - 0.4), 2.35, 2.8); f.paint('#e8efec', 0.9); box(m, 0.09, Math.min(2.2, wide / 2 - 0.8), 2.52, 2.63);
+      } else if (k % 3 === 1) {
+        f.paint('#d8dcdc', 0.35); box(v - 0.45, 1.9, 0.4, 0, 1.95); f.paint('#5fa3c9', 1.1); for (const s of [-1.2, 0, 1.2]) box(v - 0.87, 0.35, 0.03, 1, 1.55, a + s);
+        f.paint('#5b6265', 0.1); box(m, 0.9, 0.22, 0.4, 0.47); for (const s of [-0.7, 0.7]) box(m, 0.07, 0.2, 0, 0.4, a + s);
+      } else if (k % 3 === 2) {
+        f.paint('#17383f', 0.4); box(m, 0.07, 0.7, 0, 2.1); f.paint('#efece0', 0.9); box(m, 0.08, 0.6, 0.8, 1.95);
+      } else { f.paint('#d9d7cf', 0.3); box(m, 0.35, 0.35, 0, tall); f.paint('#8b6a4c', 0.1); box(m, 0.75, 0.75, 0.4, 0.48); }
+    }
+  };
+  if (deep > 18) way(c(5, 0), [-o[0], -o[1]]);
+  else if (deep > 3.5) for (const s of [1, -1]) way(c(deep / 2, 0), [o[1] * s, -o[0] * s]);
   // Lamps across the ceiling, and a dark beam between them
   for (let a = 1.2; a < deep - 0.8; a += 1.8) {
     const u = -reach(a, -1) + 0.3, v = reach(a, 1) - 0.3;
@@ -161,6 +181,8 @@ const open: Open = async (city) => {
       const body = f.mesh(solid), panes = g.mesh(glass), names = t.mesh(signs);
       if (body) { body.castShadow = body.receiveShadow = true; body.customDepthMaterial = depth; }
       for (const m of [body, panes, names]) if (m) group.add(m);
+      const doors = spots.flatMap((p) => all[tile.p_ring[p.i]]?.doors ?? []).flatMap(({ at, out }) => [at[0] + out[0] * 1.5, at[1] + out[1] * 1.5]);
+      if (doors.length) glow(group, city, doors, 0.8);
       return group;
     },
   };
