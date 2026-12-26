@@ -24,3 +24,4 @@ The ground has no hole, so `Terrain.at()` and everything that stands on the grou
 - Creeks within 20 m of mangrove on the coastal habitat map of NParks. They are not lined with concrete.
 - Canals that are mapped as rivers, such as Sungei Ulu Pandan at Clementi.
 - The underside of low bridges. A road that crosses at street level is a thin sheet over the water.
+- **Taken away:** outlines under 350 m² that programs traced from the air (Google, Microsoft) and that lie for more than 40% in a canal. They are pipe bridges, slabs and gates at most, and stood in the water as houses. What a person mapped, or what has a use or a name, stays. The 40% and 350 m² are judgement.

@@ -38,6 +38,7 @@
 .landing .go button:active { transform: translateY(1px); }
 .landing .start:hover { background: #bf231c; }
 .landing .over:hover { background: #fff; }
+.landing .play { background: #0f5148; color: #ffd24a; } .landing .play:hover { background: #0b3f38; }
 .landing .go button:disabled { cursor: progress; }
 .landing .go button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 .landing .steering { position: absolute; left: 22px; top: 18px; height: 38px; display: flex; align-items: center; gap: 5px; color: var(--word); font-weight: 600; transition: color 0.9s; pointer-events: none; }

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { CELL, random } from './leaves';
 
-/** Shapes in the order of pipeline/city/trees.py. */
-export const SHAPES = ['rain', 'angsana', 'flame', 'broad', 'pink', 'palm', 'forest', 'mangrove', 'small', 'conifer', 'fig'] as const;
-type Crown = 'umbrella' | 'dome' | 'column' | 'palm';
+/** Shapes in the order of pipeline/city/trees.py. The last three are picked in index.ts, for some of the small trees and palms. */
+export const SHAPES = ['rain', 'angsana', 'flame', 'broad', 'pink', 'palm', 'forest', 'mangrove', 'small', 'conifer', 'fig', 'frangipani', 'traveller', 'royal'] as const;
+type Crown = 'umbrella' | 'dome' | 'column' | 'palm' | 'fan';
 interface Kind {
   /** Height and crown radius the model is built at. Real trees are stretched from there. */
   h: number; r: number;
@@ -12,23 +12,28 @@ interface Kind {
   crown: Crown; lobes: number; cells: [number, number][]; cards: number; card: number; bark: string;
   /** Thickness of a lobe against its width. */
   flat?: number; roots?: 'stilts' | 'aerial' | 'buttress'; limbs?: number;
+  /** Clumps of bird's nest fern that sit on the limbs. */
+  ferns?: number;
 }
 export const KINDS: Record<(typeof SHAPES)[number], Kind> = {
-  rain: { h: 18, r: 11, bole: 0.24, trunk: 0.62, crown: 'umbrella', lobes: 26, cells: [[CELL.FINE, 1]], cards: 620, card: 2.7, bark: '#c9c1b0', flat: 0.42, limbs: 7 },
-  angsana: { h: 17, r: 7.5, bole: 0.26, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.DROOP, 1]], cards: 520, card: 2.4, bark: '#cdc3ad', flat: 0.85, limbs: 6 },
+  rain: { h: 18, r: 11, bole: 0.24, trunk: 0.62, crown: 'umbrella', lobes: 38, cells: [[CELL.FINE, 1]], cards: 620, card: 2.7, bark: '#c9c1b0', flat: 0.36, limbs: 8, ferns: 9 },
+  angsana: { h: 17, r: 7.5, bole: 0.26, trunk: 0.5, crown: 'dome', lobes: 26, cells: [[CELL.DROOP, 1]], cards: 540, card: 2.2, bark: '#cdc3ad', flat: 0.8, limbs: 7, ferns: 4 },
   flame: { h: 13, r: 5.6, bole: 0.3, trunk: 0.3, crown: 'umbrella', lobes: 17, cells: [[CELL.FINE, 0.74], [CELL.YELLOW, 0.26]], cards: 420, card: 2, bark: '#d3cab8', flat: 0.6, limbs: 5 },
   broad: { h: 13, r: 4.6, bole: 0.27, trunk: 0.3, crown: 'dome', lobes: 17, cells: [[CELL.BROAD, 1]], cards: 440, card: 1.8, bark: '#bdb4a4', flat: 0.9, limbs: 5 },
   pink: { h: 8.5, r: 3, bole: 0.3, trunk: 0.16, crown: 'dome', lobes: 12, cells: [[CELL.LIGHT, 0.72], [CELL.PINK, 0.28]], cards: 280, card: 1.35, bark: '#d2c9b9', flat: 0.7, limbs: 5 },
-  palm: { h: 10, r: 2.8, bole: 0.78, trunk: 0.2, crown: 'palm', lobes: 0, cells: [[CELL.FROND, 1]], cards: 17, card: 3.1, bark: '#dcd6c8' },
+  palm: { h: 10, r: 2.8, bole: 0.78, trunk: 0.2, crown: 'palm', lobes: 0, cells: [[CELL.FROND, 1]], cards: 17, card: 3.6, bark: '#dcd6c8' },
   forest: { h: 28, r: 7, bole: 0.42, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.FOREST, 1]], cards: 480, card: 2.7, bark: '#cfc8b8', flat: 0.7, limbs: 6, roots: 'buttress' },
   mangrove: { h: 8, r: 3.4, bole: 0.26, trunk: 0.13, crown: 'dome', lobes: 12, cells: [[CELL.MANGROVE, 1]], cards: 280, card: 1.5, bark: '#ab9c8a', flat: 0.7, limbs: 4, roots: 'stilts' },
   small: { h: 5, r: 2.2, bole: 0.24, trunk: 0.09, crown: 'dome', lobes: 10, cells: [[CELL.GLOSSY, 0.55], [CELL.LIGHT, 0.45]], cards: 220, card: 1.05, bark: '#c0b5a2', flat: 0.85, limbs: 4 },
-  conifer: { h: 15, r: 2.7, bole: 0.14, trunk: 0.22, crown: 'column', lobes: 18, cells: [[CELL.NEEDLE, 1]], cards: 360, card: 1.7, bark: '#ab9a86', flat: 0.7, limbs: 0 },
-  fig: { h: 17, r: 9, bole: 0.2, trunk: 0.8, crown: 'dome', lobes: 24, cells: [[CELL.GLOSSY, 1]], cards: 600, card: 2.4, bark: '#cbc3b5', flat: 0.75, limbs: 8, roots: 'aerial' },
+  conifer: { h: 15, r: 2.7, bole: 0.14, trunk: 0.22, crown: 'column', lobes: 44, cells: [[CELL.NEEDLE, 1]], cards: 420, card: 1.5, bark: '#ab9a86', flat: 0.7, limbs: 0 },
+  fig: { h: 17, r: 9, bole: 0.2, trunk: 0.8, crown: 'dome', lobes: 24, cells: [[CELL.GLOSSY, 1]], cards: 600, card: 2.4, bark: '#cbc3b5', flat: 0.75, limbs: 8, roots: 'aerial', ferns: 3 },
+  frangipani: { h: 5, r: 2.4, bole: 0.2, trunk: 0.13, crown: 'umbrella', lobes: 16, cells: [[CELL.GLOSSY, 0.86], [CELL.BLOOM, 0.14]], cards: 170, card: 0.95, bark: '#c9c3b8', flat: 0.5, limbs: 6 },
+  traveller: { h: 7, r: 2.9, bole: 0.34, trunk: 0.17, crown: 'fan', lobes: 0, cells: [[CELL.BLADE, 1]], cards: 21, card: 3, bark: '#a99f8c' },
+  royal: { h: 15, r: 3.2, bole: 0.74, trunk: 0.27, crown: 'palm', lobes: 0, cells: [[CELL.FROND, 1]], cards: 15, card: 3.7, bark: '#e2ddd2' },
 };
 export const SIZES = SHAPES.map((s) => KINDS[s]);
 
-const MOSS = new THREE.Color('#7d8059');
+const FERN = new THREE.Color(0.36, 0.62, 0.22), MOSS = new THREE.Color('#7d8059');
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
 /** Collects triangles. `aLeaf` is 0 on wood and 1 on leaves; colour carries the shade inside the crown. */
@@ -70,6 +75,16 @@ export class Builder {
     const v = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([s, t]) => this.put(at.clone().addScaledVector(a, s).addScaledVector(b, t), normal, (s + 1) / 2, (1 - t) / 2, cell, c, 1));
     this.i.push(v[0], v[1], v[2], v[0], v[2], v[3]);
   }
+  /** One arching leaf. `rise` is its angle at the foot and `bend` how far it comes down, both in radians. */
+  arch(from: THREE.Vector3, a: number, rise: number, bend: number, long: number, wide: number, colour: THREE.Color, steps: number, cell: number = CELL.BLADE) {
+    const out = V(Math.cos(a), 0, Math.sin(a)), side = V(-out.z, 0, out.x), at = from.clone(), rows: number[][] = [];
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps, w = rise - bend * t, up = V(-out.x * Math.sin(w), Math.cos(w), -out.z * Math.sin(w)).add(V(0, 0.35, 0)), c = colour.clone().multiplyScalar(0.55 + 0.5 * t);
+      rows.push([-1, 0, 1].map((h) => this.put(at.clone().addScaledVector(side, h * wide).add(V(0, h ? wide * 0.3 : 0, 0)), up.clone().addScaledVector(side, -h * 0.35).normalize(), t, (h + 1) / 2, cell, c, 1)));
+      at.addScaledVector(out, (Math.cos(w) * long) / steps).add(V(0, (Math.sin(w) * long) / steps, 0));
+    }
+    for (let s = 0; s < steps; s++) for (let h = 0; h < 2; h++) { const [p, q] = [rows[s], rows[s + 1]]; this.i.push(p[h], p[h + 1], q[h], q[h], p[h + 1], q[h + 1]); }
+  }
   done() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
@@ -82,6 +97,7 @@ export class Builder {
 /** Builds a tree. `detail` 1 is for standing next to, 0 for across the road: the same tree with fewer, larger pieces. */
 export function model(k: Kind, detail: 0 | 1, seed: number) {
   const b = new Builder(), r = random(seed), wood = new THREE.Color(k.bark), sides = detail ? 12 : 5, fine = detail ? 1.1 : 0, foot = k.h * k.bole;
+  if (k.crown === 'fan') return fan(b, k, detail, r, wood);
   if (k.crown === 'palm') return palm(b, k, detail, r, wood);
   const mid = V(0, (foot + k.h) / 2 * 0.98, 0), half = (k.h - foot) / 2, flat = k.flat ?? 0.8;
   // Lobes are the clumps of leaves at the ends of the limbs
@@ -89,14 +105,14 @@ export function model(k: Kind, detail: 0 | 1, seed: number) {
   for (let i = 0; i < k.lobes; i++) {
     const t = (i + 0.5) / k.lobes, a = i * 2.39996 + r() * 0.5;
     if (k.crown === 'umbrella') {
-      const q = Math.sqrt(t) * 0.8, size = k.r * (0.33 - 0.09 * t) * (0.85 + 0.3 * r());
+      const q = Math.sqrt(t) * 0.86, size = k.r * (0.27 - 0.07 * t) * (0.72 + 0.5 * r());
       lobes.push({ at: V(Math.cos(a) * q * k.r, k.h - size * flat - (k.h - foot) * (0.44 * q * q + 0.1 * r()), Math.sin(a) * q * k.r), r: size });
     } else if (k.crown === 'column') {
-      const y = foot + (k.h - foot) * (0.08 + 0.88 * t), w = k.r * (1 - 0.82 * t) * (0.55 + 0.15 * r());
-      lobes.push({ at: V(Math.cos(a) * w * 0.75, y, Math.sin(a) * w * 0.75), r: Math.max(0.5, k.r * (0.52 - 0.3 * t)) });
+      const y = foot + (k.h - foot) * (0.03 + 0.93 * t), w = k.r * (1 - 0.86 * t) * (0.25 + 0.7 * r());
+      lobes.push({ at: V(Math.cos(a) * w * 0.75, y, Math.sin(a) * w * 0.75), r: Math.max(0.4, k.r * (0.42 - 0.26 * t) * (0.8 + 0.4 * r())) });
     } else {
-      const y = 1 - 1.62 * t, q = Math.sqrt(Math.max(0, 1 - y * y)), in_ = 0.6 + 0.14 * r(), size = k.r * (0.4 - 0.06 * r());
-      lobes.push({ at: V(Math.cos(a) * q * k.r * in_, mid.y + y * half * (0.74 + 0.1 * r()), Math.sin(a) * q * k.r * in_), r: size });
+      const y = 1 - 1.62 * t, q = Math.sqrt(Math.max(0, 1 - y * y)), in_ = 0.5 + 0.32 * r(), size = k.r * (0.4 - 0.16 * r());
+      lobes.push({ at: V(Math.cos(a) * q * k.r * in_, mid.y + y * half * (0.66 + 0.2 * r()), Math.sin(a) * q * k.r * in_), r: size });
     }
   }
   // Trunk, limbs to the outer lobes, and twigs from the limbs to the rest
@@ -110,6 +126,11 @@ export function model(k: Kind, detail: 0 | 1, seed: number) {
     const from = fork.clone().lerp(stop, 0.12 + 0.3 * r()), to = near.l.at.clone(), elbow = from.clone().lerp(to, 0.45).add(V(0, (to.y - from.y) * (k.crown === 'umbrella' ? 0.2 : 0.05), 0));
     b.tube([from, elbow, to], [k.trunk * 0.5, k.trunk * 0.32, k.trunk * 0.1], detail ? 7 : 3, wood, fine * 1.3);
     limbs.push(elbow);
+    // Bird's nest ferns sit in the forks and on the limbs of old trees
+    if (detail && i < (k.ferns ?? 0)) for (const t of k.ferns! > many && i < k.ferns! - many ? [0.28, 0.7] : [0.3 + 0.35 * r()]) {
+      const at = from.clone().lerp(elbow, t).add(V(0, k.trunk * 0.35, 0)), big = 0.75 + 0.5 * r();
+      for (let j = 0; j < 13; j++) b.arch(at, j * 2.39996, 1.25 - 1.1 * (j / 13), 0.9, big * (0.85 + 0.3 * r()), big * 0.15, FERN, 2);
+    }
   }
   if (detail && limbs.length) for (const { l } of outer) {
     const from = limbs.reduce((p, q) => (q.distanceTo(l.at) < p.distanceTo(l.at) ? q : p));
@@ -135,9 +156,10 @@ export function model(k: Kind, detail: 0 | 1, seed: number) {
     // Leaves face outwards and up, loosely. The light they catch follows the shape of the whole crown
     const face = out.clone().add(V((r() - 0.5) * 1.5, (r() - 0.5) * 1.1 + 0.35, (r() - 0.5) * 1.5)).normalize();
     const whole = V((at.x - mid.x) / k.r, (at.y - mid.y) / half, (at.z - mid.z) / k.r), normal = whole.clone().multiplyScalar(0.75).addScaledVector(out, 0.7).add(V(0, 0.25, 0)).normalize();
-    const shade = THREE.MathUtils.clamp(0.34 + 0.42 * Math.min(1, whole.length()) + 0.2 * out.y + 0.16 * whole.y, 0.3, 1.02) * (0.9 + 0.2 * r());
+    const shade = THREE.MathUtils.clamp(0.42 + 0.36 * Math.min(1, whole.length()) + 0.2 * out.y + 0.15 * whole.y, 0.4, 1.04) * (0.9 + 0.2 * r());
     let u = r(), cell = k.cells[0][0];
     for (const [c, share] of k.cells) { cell = c; if ((u -= share) < 0) break; }
+    if (cell === CELL.BLOOM && out.y < 0) cell = CELL.GLOSSY;
     if (cell === CELL.YELLOW && whole.y < 0.1) cell = CELL.FINE; // this tree flowers on top
     b.card(at, face, normal, size * (0.8 + 0.4 * r()), cell === CELL.NEEDLE || cell === CELL.DROOP ? (r() - 0.5) * 0.9 : r() * 6.28, cell, new THREE.Color(shade, shade, shade));
   }
@@ -145,12 +167,14 @@ export function model(k: Kind, detail: 0 | 1, seed: number) {
 }
 
 function palm(b: Builder, k: Kind, detail: 0 | 1, r: () => number, wood: THREE.Color) {
-  const top = k.h * k.bole, lean = V((r() - 0.5) * 0.8, top, (r() - 0.5) * 0.8), green = new THREE.Color('#7f9a55');
+  const top = k.h * k.bole, sway = k.trunk > 0.25 ? 0.15 : 0.8, lean = V((r() - 0.5) * sway, top, (r() - 0.5) * sway), green = new THREE.Color('#7f9a55');
   b.tube([V(0, -0.3, 0), V(0, 0.4, 0), V(lean.x * 0.35, top * 0.5, lean.z * 0.35), lean], [k.trunk * 1.5, k.trunk * 1.1, k.trunk, k.trunk * 0.72], detail ? 12 : 5, wood, detail ? 1.2 : 0, CELL.RINGS);
   b.tube([lean, lean.clone().add(V(0, k.h * 0.1, 0))], [k.trunk * 0.85, k.trunk * 0.4], detail ? 7 : 4, green);
-  const crown = lean.clone().add(V(0, k.h * 0.09, 0)), n = detail ? 26 : 12, steps = detail ? 8 : 3;
+  // Bunches of green nuts under the leaves
+  if (detail && k.trunk < 0.25) for (let i = 0; i < 7; i++) { const a = i * 2.4, at = lean.clone().add(V(Math.cos(a) * 0.32, k.h * 0.055 - 0.12 * (i % 2), Math.sin(a) * 0.32)); b.tube([at.clone().add(V(0, 0.15, 0)), at, at.clone().add(V(0, -0.14, 0))], [0.05, 0.13, 0.03], 5, new THREE.Color('#8f9a4a')); }
+  const crown = lean.clone().add(V(0, k.h * 0.09, 0)), n = detail ? k.cards + 3 : Math.round(k.cards * 0.7), steps = detail ? 8 : 3;
   for (let i = 0; i < n; i++) {
-    const a = i * 2.39996 + r() * 0.3, t = i / n, rise = 1.25 - 1.55 * t + 0.2 * r(), out = V(Math.cos(a), 0, Math.sin(a)), side = V(-out.z, 0, out.x), long = k.card * (0.92 + 0.16 * r()), wide = long * 0.34;
+    const a = i * 2.39996 + r() * 0.3, t = i / n, rise = 1.38 - 1.5 * t + 0.25 * r(), out = V(Math.cos(a), 0, Math.sin(a)), side = V(-out.z, 0, out.x), long = k.card * (0.92 + 0.16 * r()), wide = long * (detail ? 0.21 : 0.26);
     const rows: number[][] = [];
     for (let s = 0; s <= steps; s++) {
       const q = s / steps, w = rise - 1.75 * q, at = crown.clone();
@@ -158,6 +182,24 @@ function palm(b: Builder, k: Kind, detail: 0 | 1, r: () => number, wood: THREE.C
       const normal = V(-out.x * Math.sin(w), Math.max(0.2, Math.cos(w)), -out.z * Math.sin(w)).addScaledVector(out, 0.3).normalize(), c = new THREE.Color().setScalar(0.68 + 0.34 * q - 0.18 * t);
       // The two halves of the leaf hang from its rib
       rows.push([-1, 0, 1].map((h) => b.put(at.clone().addScaledVector(side, (h * wide) / 1).add(V(0, h ? -wide * 0.42 : 0, 0)), normal.clone().addScaledVector(side, h * 0.45).normalize(), q, (h + 1) / 2, CELL.FROND, c, 1)));
+    }
+    for (let s = 0; s < steps; s++) for (let h = 0; h < 2; h++) { const [p, q] = [rows[s], rows[s + 1]]; b.i.push(p[h], p[h + 1], q[h], q[h], p[h + 1], q[h + 1]); }
+  }
+  return b.done();
+}
+
+/** Traveller's palm: long leaves in one flat fan. */
+function fan(b: Builder, k: Kind, detail: 0 | 1, r: () => number, wood: THREE.Color) {
+  const top = k.h * k.bole, n = detail ? k.cards : 11, steps = detail ? 5 : 2;
+  b.tube([V(0, -0.3, 0), V(0, top * 0.5, 0), V(0, top, 0)], [k.trunk * 1.2, k.trunk, k.trunk * 0.9], detail ? 10 : 4, wood, detail ? 1 : 0, CELL.RINGS);
+  for (let i = 0; i < n; i++) {
+    const lean = ((i + 0.5) / n - 0.5) * 2.75, bow = 0.3 * lean, foot = V(Math.sin(lean) * 0.2, top - 0.1, (r() - 0.5) * 0.12), stalk = k.h * 0.27 * (0.9 + 0.2 * r()), at = foot.clone().add(V(Math.sin(lean) * stalk, Math.cos(lean) * stalk, 0));
+    b.tube([foot, at], [0.055, 0.03], 3, new THREE.Color('#8fa05a'));
+    const long = k.h * 0.36 * (0.9 + 0.2 * r()), tone = 0.85 + 0.35 * r(), rows: number[][] = [], tip = (r() - 0.5) * 0.5;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps, w = lean + bow * t, wide = V(Math.cos(w), -Math.sin(w), 0), c = new THREE.Color(0.42, 0.7, 0.34).multiplyScalar(tone * (0.7 + 0.35 * t));
+      rows.push([-1, 0, 1].map((h) => b.put(at.clone().addScaledVector(wide, h * 0.27).add(V(0, 0, h ? 0.08 : 0)), V(h * 0.3, 0.5, 0.8).normalize(), t, (h + 1) / 2, CELL.BLADE, c, 1)));
+      at.add(V((Math.sin(w) * long) / steps, (Math.cos(w) * long) / steps, (tip * t) / steps));
     }
     for (let s = 0; s < steps; s++) for (let h = 0; h < 2; h++) { const [p, q] = [rows[s], rows[s + 1]]; b.i.push(p[h], p[h + 1], q[h], q[h], p[h + 1], q[h + 1]); }
   }
