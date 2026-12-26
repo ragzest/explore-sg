@@ -1,5 +1,5 @@
-import { AREAS, COURSES } from './data';
-import { today } from './missions';
+import { AREAS, type Kind } from './data';
+import { MISSIONS, today } from './missions';
 import type { Day, Save } from './progress';
 
 /** A small goal for a day or a week. It counts by itself while the player does anything else. */
@@ -55,5 +55,18 @@ export function currentTasks(now: number): Task[] {
   const two = (list: Make[], r: () => number, n: number) => { const rest = [...list], out: Make[] = []; while (out.length < n) out.push(rest.splice(Math.floor(r() * rest.length), 1)[0]); return out; };
   return [...two(EASY, d, 2).map((m) => make(m, d, day, false, 60)), make(pick(d, MIDDLE), d, day, false, 90), ...two(WEEK, w, 3).map((m) => make(m, w, `w${mon}`, true, 250))];
 }
+/** Every week something else pays double. The themes take turns, so each one comes back after two months. */
+export interface Theme { id: string; name: string; note: string; icon: string; kinds: Kind[]; cats: string[] }
+export const THEMES: Theme[] = [
+  { id: 'icons', name: 'Postcard week', note: 'New landmarks pay double', icon: 'landmark', kinds: ['landmark'], cats: [] },
+  { id: 'wheels', name: 'Pedal week', note: 'Cycling missions pay double', icon: 'bicycle', kinds: [], cats: ['cycle'] },
+  { id: 'heartland', name: 'Heartland week', note: 'New HDB estates and neighbourhoods pay double', icon: 'estate', kinds: ['estate', 'neighbourhood'], cats: [] },
+  { id: 'water', name: 'River and sea week', note: 'Water missions and new piers pay double', icon: 'boat', kinds: ['waters'], cats: ['water'] },
+  { id: 'garden', name: 'Garden City week', note: 'New parks pay double', icon: 'park', kinds: ['park'], cats: [] },
+  { id: 'roads', name: 'Open road week', note: 'Driving missions pay double', icon: 'car', kinds: [], cats: ['drive'] },
+  { id: 'secrets', name: 'Week of secrets', note: 'Hidden finds pay double', icon: 'hidden', kinds: ['hidden'], cats: [] },
+  { id: 'wander', name: 'Wandering week', note: 'Exploration missions pay double', icon: 'explore', kinds: [], cats: ['explore'] },
+];
+export const theme = (now: number) => THEMES[Math.floor((new Date(`${week(now)}T00:00:00Z`).getTime() / DAY + 3) / 7) % THEMES.length];
 /** The route of the week, for everybody the same, to beat one's own time on. */
-export const weekly = (now: number) => { const all = COURSES.filter((c) => c.m < 9500); return all[Math.floor(dice(`race${week(now)}`)() * all.length)]; };
+export const weekly = (now: number) => { const all = MISSIONS.filter((m) => !m.season && m.goal.type === 'route' && m.goal.timed); return all[Math.floor(dice(`race${week(now)}`)() * all.length)]; };

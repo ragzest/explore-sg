@@ -44,6 +44,10 @@ await page.keyboard.press('Escape'); await page.waitForSelector('.pause'); await
 await page.waitForSelector('.welcome', { timeout: 60000 }); await shot('game-welcome');
 await page.fill('.welcome input', 'Test'); await page.click('.welcome .g-go');
 await step(20); await shot('game-hub');
+await page.click('.hub header nav button:text-is("Garage")'); await step(8); await shot('game-garage');
+check(await page.evaluate(() => !!window.sg.guest.stage), 'the garage takes the place of the city');
+await page.click('.hub header nav button:text-is("Play")'); await step(2);
+check(await page.evaluate(() => !window.sg.guest.stage), 'and gives it back');
 await page.click('.play .acts .g-go');
 await page.waitForSelector('.hud', { timeout: 60000 }); await step(15); await shot('game-mission');
 check((await state()).ride === 'bicycle', 'the first mission starts by bicycle');
