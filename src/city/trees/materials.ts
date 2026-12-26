@@ -51,10 +51,11 @@ export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], prune
         float off = distance(vAt, cameraPosition + way * t), past = 4. * smoothstep(.75, 1., t);
         if (vLeaf > .5) keep = min(keep, smoothstep(2.2, 3.4, off + past));
         else {
-          // A trunk goes as a whole or stays as a whole, so no stump is left in the grass. Its limbs go where they are in the way
+          // A trunk goes as a whole or stays as a whole, so no stump is left in the grass. Its limbs go with the leaves around them
           vec2 line = way.xz; float u = clamp(dot(vFoot - cameraPosition.xz, line) / max(dot(line, line), .01), 0., 1.);
           keep = smoothstep(.8, 1.5, distance(vFoot, cameraPosition.xz + line * u) + 4. * smoothstep(.75, 1., u));
-          if (vUp > 2.4) keep = min(keep, smoothstep(.8, 1.6, off + past));
+          float limb = step(1.6, vUp) * smoothstep(.45, 1., distance(vAt.xz, vFoot));
+          keep = min(keep, mix(1., min(smoothstep(2.5, 6.5, seen), smoothstep(2.2, 3.4, off + past)), limb));
         }
         // Street trees are pruned to let people pass. Farther off, the tips stay
         ${pruned ? 'if (vLeaf > .5) keep = min(keep, max(smoothstep(2.2, 3.2, vUp), smoothstep(14., 26., seen)));' : ''}
