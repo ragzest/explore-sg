@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LINE_COLOURS, lineOfCode, type Sections } from '../../data/schema';
+import { glow } from '../glow';
 import { Faces, depth, flatGround, glass, lettering, solid } from '../stations/shapes';
 import { pitKey, pits } from './pits';
 import { Boards } from '../stations/sign';
@@ -180,6 +181,8 @@ const open: Open = async (city) => {
       const body = f.mesh(solid), panes = g.mesh(glass), names = t.mesh(signs);
       if (body) { body.castShadow = body.receiveShadow = true; body.customDepthMaterial = depth; }
       for (const m of [body, panes, names]) if (m) group.add(m);
+      const doors = spots.flatMap((p) => all[tile.p_ring[p.i]]?.doors ?? []).flatMap(({ at, out }) => [at[0] + out[0] * 1.5, at[1] + out[1] * 1.5]);
+      if (doors.length) glow(group, city, doors, 0.8);
       return group;
     },
   };
