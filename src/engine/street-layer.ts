@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Chunk, Mesh } from './geometry';
+import { Batches, batched, type Held } from './batch';
+import type { Mesh, Piece } from './geometry';
 import { CLOSER, NEARER, SURFACE, U, patch } from './materials';
 import { picture } from './picture';
 import { RoadsideKit } from './roadside-layer';
@@ -12,7 +13,7 @@ mask.needsUpdate = true;
 U.uPaved.value = mask;
 
 function surfaceMaterial() {
-  return patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'street-ground', {
+  return batched(patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'street-ground', {
     flat: true,
     vertPars: 'attribute float aKind; flat varying float vKind;',
     vert: 'transformed.y *= uLift; vKind = aKind;',
@@ -29,7 +30,7 @@ function surfaceMaterial() {
       else { near = paving(p, away, k == 3); far = uRoadCol[7]; }
       diffuseColor.rgb = mix(far, near, uStreet);`,
     fragEnd: `outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet * (int(vKind + .5) == 2 ? .35 : 1.);`,
-  });
+  }));
 }
 
 /**
@@ -68,7 +69,7 @@ vec4 used(vec2 p, float u, float x, float seed, float away){
 /** Paint on the road. Thin lines are widened to about a pixel and faded by the same factor, so they never flicker. */
 function paintMaterial(deck: boolean) {
   const m = new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); // the picture itself stays solid
-  return patch(m, `street-paint-${deck}`, {
+  return batched(patch(m, `street-paint-${deck}`, {
     flat: true,
     vertPars: 'attribute vec2 aOff; attribute vec4 aRoad; uniform float uPx, uStreet; varying vec4 vM; varying float vFade, vSide; flat varying float vTint;',
     vert: /* glsl */ `
@@ -96,10 +97,10 @@ function paintMaterial(deck: boolean) {
       float solid = vTint > 2.5 ? uStreet * (1. - smoothstep(60., 125., vM.w)) * (vTint > 3.5 && vTint < 4.5 ? .75 : 1.) : worn * mix(.8, .95, uStreet);
       diffuseColor = vec4(col, on * vFade * solid);
       if (vTint > 5.5) { diffuseColor = used(vec2(p.x, -p.y), vM.x, vSide, floor(vM.y + .5), vM.w); diffuseColor.a *= vFade; gTar = uStreet; }`,
-  });
+  }));
 }
 
-const kerbMaterial = () => patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'street-kerb', {
+const kerbMaterial = () => batched(patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'street-kerb', {
   vertPars: 'attribute float aRun; varying vec3 vAt; varying float vRun;',
   vert: 'transformed.y *= uLift; vAt = (modelMatrix * vec4(transformed, 1.)).xyz; vRun = aRun;',
   vertEnd: 'if (distance(vAt, cameraPosition) > 420.) gl_Position = vec4(0., 0., 2., 1.);',
@@ -115,9 +116,9 @@ const kerbMaterial = () => patch(new THREE.MeshLambertMaterial({ side: THREE.Dou
     }
     diffuseColor.rgb = mix(uRoadCol[4] * .8, stone, uStreet);`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * .6 * uNight * uStreet;',
-});
+}));
 
-interface Tile { group: THREE.Group; used: number }
+interface Tile { group: THREE.Group; held: { held: Held; at: THREE.Sphere; far: number }[]; used: number }
 interface Source { load(url: string, x: number, y: number): Promise<StreetTile>; url(path: string): string; shape(m: Mesh): THREE.BufferGeometry; size: number; ready(o: THREE.Object3D): Promise<void> }
 
 /** Road surface, kerbs, footpaths and markings around the camera. They stream apart from the buildings, over a shorter range. */
@@ -131,8 +132,10 @@ export class StreetLayer {
   private kit = new RoadsideKit();
   private frame = 0;
   private eye = new THREE.Vector3();
+  private batches: Batches;
 
   constructor(private from: Source, private most: number) {
+    this.batches = new Batches((o) => from.ready(o)); this.root.add(this.batches.root);
     for (const [u, name] of [[U.uGrain, 'asphalt'], [U.uWear, 'wear'], [U.uPaving, 'paving'], [U.uGrass, 'grass']] as const) {
       void picture(new URL(`../textures/${name}.webp`, from.url('')).href).then((t) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = most > 4 ? 8 : 4; t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -148,7 +151,8 @@ export class StreetLayer {
   /** Loads the tiles nearest to a scene position. `reach` is how far out they matter, in metres. */
   stream(x: number, y: number, reach: number, eye: THREE.Vector3) {
     this.eye.copy(eye);
-    for (const t of this.tiles.values()) this.thin(t.group);
+    this.batches.follow(eye.x, eye.z);
+    for (const t of this.tiles.values()) this.thin(t);
     const s = this.from.size, want: { key: string; tx: number; ty: number; d: number }[] = [];
     this.frame++;
     if (reach > 0) for (let tx = Math.floor((x - reach) / s); tx <= Math.floor((x + reach) / s); tx++) for (let ty = Math.floor((y - reach) / s); ty <= Math.floor((y + reach) / s); ty++) {
@@ -170,44 +174,44 @@ export class StreetLayer {
     const s = this.from.size, x = (tx + 0.5) * s, y = (ty + 0.5) * s;
     try {
       const d = await this.from.load(this.from.url(`streets/${key}.bin`), x, y), group = new THREE.Group();
-      const lay = ({ mesh, parts }: { mesh: Mesh; parts: Chunk[] }, material: THREE.Material, order: number, far: number) => {
-        if (!parts.length) return;
-        const whole = this.from.shape(mesh);
+      const layers = new THREE.Group(), spots: { at: THREE.Sphere; far: number }[] = [];
+      const lay = (parts: Piece[], material: THREE.Material, order: number, far: number) => {
         for (const c of parts) {
-          const g = new THREE.BufferGeometry();
-          for (const [k, a] of Object.entries(whole.attributes)) g.setAttribute(k, a);
-          g.setIndex(new THREE.BufferAttribute(c.index, 1));
+          const g = this.from.shape(c.mesh);
           g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + 60); // the land is stretched a little when drawn
           const o = new THREE.Mesh(g, material);
-          o.renderOrder = order; o.receiveShadow = true; o.userData.far = far;
-          group.add(o);
+          o.renderOrder = order; o.receiveShadow = true;
+          spots.push({ at: g.boundingSphere.clone().translate(new THREE.Vector3(x, 0, -y)), far });
+          layers.add(o);
         }
       };
       lay(d.ground, this.mat.ground, -12.5, Infinity); lay(d.detail, this.mat.paint, -12.2, 130); lay(d.marks, this.mat.paint, -12, 900);
       lay(d.kerbs, this.mat.kerb, -9.5, 300); lay(d.deckMarks, this.mat.deckPaint, -7.5, 900);
       this.kit.build(d.roadside, group, lay, s);
-      group.position.set(x, 0, -y);
+      group.position.set(x, 0, -y); layers.position.copy(group.position);
       // The simple roads stay until these can be drawn
       await this.from.ready(group);
+      const held = (await this.batches.take(layers)).map((h, i) => ({ held: h, ...spots[i] })), t: Tile = { group, held, used: this.frame };
       this.root.add(group);
-      this.tiles.set(key, { group, used: this.frame });
+      this.tiles.set(key, t);
       this.mark(tx, ty, 255);
-      this.thin(group);
+      this.thin(t);
     } catch { this.failed.add(key); } finally { this.loading.delete(key); }
   }
   /** Hides what is too small to see from the camera. */
-  private thin(group: THREE.Group) {
-    const eye = this.eye, c = new THREE.Vector3(), half = this.from.size / 2, night = U.uNight.value > 0.02;
+  private thin({ group, held }: Tile) {
+    const eye = this.eye, half = this.from.size / 2, night = U.uNight.value > 0.02;
     for (const o of group.children as THREE.Mesh[]) {
-      const { far, dark } = o.userData, tile = o instanceof THREE.InstancedMesh, s = o.geometry.boundingSphere;
-      const d = tile || !s ? Math.hypot(Math.max(0, Math.abs(eye.x - group.position.x) - half), Math.max(0, Math.abs(eye.z - group.position.z) - half), eye.y) : c.copy(s.center).add(group.position).distanceTo(eye) - s.radius;
+      const { far, dark } = o.userData, d = Math.hypot(Math.max(0, Math.abs(eye.x - group.position.x) - half), Math.max(0, Math.abs(eye.z - group.position.z) - half), eye.y);
       o.visible = d < far && (!dark || night);
     }
+    for (const { held: h, at, far } of held) h.show(at.center.distanceTo(eye) - at.radius < far);
   }
   private drop(key: string) {
     const t = this.tiles.get(key)!, [tx, ty] = key.split('_').map(Number);
     this.root.remove(t.group);
-    for (const o of t.group.children) if (o instanceof THREE.InstancedMesh) o.dispose(); else (o as THREE.Mesh).geometry.dispose();
+    for (const { held } of t.held) held.remove();
+    for (const o of t.group.children) if (o instanceof THREE.InstancedMesh) o.dispose();
     for (const o of (t.group.userData.own ?? []) as { dispose(): void }[]) o.dispose();
     this.tiles.delete(key);
     this.mark(tx, ty, 0);

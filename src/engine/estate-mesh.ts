@@ -54,6 +54,9 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
       } else if (vPart == 4) {
         float slat = fract(at.y / .125);
         col *= vN.y > .5 ? .5 : mix(.62, .25 + .95 * smoothstep(.1, .6, slat), 1. - smoothstep(.03, .09, px));
+      } else if (vPart == 7 && side && vSize.y > .5) { // a window sash standing open: a pale frame round glass
+        vec2 rim_ = min(vec2(vSize.z, vSize.y) - at.zy, at.zy); float in_ = smoothstep(.045, .045 + px, min(rim_.x, rim_.y));
+        col = mix(col, vec3(.16, .20, .21) + .16 * vBox.y, in_);
       } else if (vPart == 5) {
         vec3 q = (vBox - vec3(0., .5, .5)) * 2.;
         // The crown is round: its top and sides are only as wide as it still is there, or they would hang beside it

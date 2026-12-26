@@ -129,6 +129,47 @@ export const HDB = /* glsl */ `
     v = mix(v, cast_, bar); gGlow *= 1. - bar;
     return v;
   }
+  /** A second colour on blocks that are not painted boldly, one design for each street: x how strong the accent is, y how strong the second colour. role 2 is a blank end, u metres along it. */
+  vec2 hdbSecond(float tint, int role, vec2 id, vec2 p, float bay, float u, float L, float top, float y, float px){
+    float k = floor(fract(tint * 17.9) * 5.);
+    if (role == 2) { // blank ends: the accent from edge to edge with two stripes, or a band at the head
+      if (k == 1. || k == 3.) return vec2(.85, .9 * band(abs(u - L * .5), L * .30, L * .30 + .7, px));
+      return vec2(k == 2. ? .8 * step(top - 9.5, y) : 0., 0.);
+    }
+    if (k == 1.) return vec2(0., .9 * step(mod(bay, 4.), .5) * band(p.x, -.1, .55, px));
+    if (k == 2.) return vec2(id.y < 3. ? .5 : 0., y > top - 9.5 ? .55 : 0.);
+    if (k == 3.) return vec2(0., .75 * step(mod(id.y, 3.), .5) * (1. - smoothstep(.92, .92 + px, p.y)));
+    return vec2(0., k == 4. ? .6 * step(mod(floor(bay / 4.), 3.), .5) : 0.);
+  }
+  /** The service yard behind its opening, b as in hdbOpening(): tiles, a kitchen door or window, a washing machine, and clothes on a pole. d is the home's own number. */
+  vec3 yard(vec2 q, vec4 b, float d, vec3 wall, float px){
+    float wide = b.z - b.x, x = q.x - b.x, fine = 1. - smoothstep(.02, .07, px);
+    if (fract(d * 13.) > .5) x = wide - x;
+    vec2 tile = abs(fract(vec2(x, q.y) / .2) - .5);
+    vec3 v = mix(wall, vec3(.70, .70, .66), .6) * .62; v *= 1. - .16 * fine * step(.46, max(tile.x, tile.y));
+    float door = wide - 1.05;
+    if (x > door && x < door + .85 && q.y < 2.1) { // the kitchen, lit after dark in some homes
+      v = mix(vec3(.10, .11, .11), vec3(.42, .43, .42), .5 * step(q.y, 1.15)); v = mix(v, vec3(.60, .61, .60), max(line(x, door + .02, .04, px), max(line(x, door + .83, .04, px), line(q.y, 1.15, .05, px))));
+      gGlow += vec3(1., .9, .72) * uNight * step(.6, fract(d * 7.)) * step(1.15, q.y) * .5;
+    }
+    if (fract(d * 5.) < .7) { // a washing machine or a shelf, whose top shows over the wall
+      float m = abs(x - .42); if (m < .31 && q.y < 1.18) v = vec3(.58, .59, .59) * (1. - .35 * fine * line(q.y, 1.08, .02, px));
+      if (fract(d * 11.) < .5 && m < .14 && q.y > 1.18 && q.y < 1.42) v = mix(vec3(.10, .28, .42), vec3(.55, .20, .12), step(.5, fract(d * 19.)));
+    }
+    if (fract(d * 3.) < .62) {
+      float n = floor(x / .46), h = h21(vec2(n, d * 90.)), c = (fract(x / .46) - .5) * .46, below = 2.18 - q.y, sort = fract(h * 7.), long_ = sort < .45 ? .66 : sort < .75 ? .92 : .72;
+      float half_ = sort < .45 ? (below < .20 ? .21 - .25 * abs(below - .08) : .145) : sort < .75 ? .13 : .19;
+      float on = step(abs(c), half_) * step(0., below) * step(below, long_) * step(.18, fract(h * 23.));
+      if (sort < .45) on *= step(.055, length(vec2(c, below)));                       // a shirt has a neck,
+      else if (sort < .75) on *= 1. - step(abs(c), .018) * step(.22, below);        // trousers have two legs, and the rest are towels
+      float dye = fract(h * 41.);
+      vec3 cloth = dye < .30 ? vec3(.62, .61, .58) : dye < .45 ? vec3(.055, .065, .10) : dye < .58 ? vec3(.12, .20, .34) : dye < .68 ? vec3(.42, .10, .09) : dye < .78 ? vec3(.33, .42, .46) : dye < .88 ? vec3(.50, .36, .28) : vec3(.18, .30, .22);
+      if (sort > .75) cloth *= 1. - .3 * step(.5, fract(below / .16)) * step(.5, fract(h * 61.));
+      v = mix(v, cloth * (.86 + .22 * sin(c * 62. + h * 30.)), on * fine + .35 * (1. - fine) * step(0., below) * step(below, .8));
+      v = mix(v, vec3(.66, .60, .46), line(q.y, 2.2, .025, px));
+    }
+    return v;
+  }
   /** Where a precinct puts its accent colour: whole columns of rooms, bands of floors, or frames. The scheme is shared by a street. */
   float hdbAccent(int st, int type, float scheme, float floor_, float home){
     if (scheme < 1.) return type == 1 ? .85 : 0.;
