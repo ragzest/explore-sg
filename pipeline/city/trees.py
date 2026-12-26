@@ -1,5 +1,5 @@
 """Trees, found one by one in a satellite map of the canopy. Usage: python pipeline/city/trees.py
-After a change of public/data/nav alone, `python pipeline/city/trees.py clear` takes out the trees that now stand in the way.
+After a change of paths alone, `python pipeline/city/trees.py clear` moves the trees and shrubs that now stand in the way, or takes them out.
 
 Needs public/data (tiles, streets, decks), because trunks are kept out of the buildings and roads that are drawn.
 The method and its limits are in docs/city/trees.md.
@@ -16,6 +16,7 @@ from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 
 import canopy
+import keepclear
 from common import DEST, OUT_LAND, RAW, TILE_M, UNIT, data_gov, open_data, publish, scene
 from config import OUT, OVERTURE_RELEASE, ROOT
 from container import pack, unpack
@@ -36,6 +37,7 @@ SIZE = {RAIN: (18, 10), ANGSANA: (17, 7), FLAME: (12, 5), BROAD: (13, 4.5), PINK
         SMALL: (5, 2), CONIFER: (14, 2.5), FIG: (18, 9)}
 IMAGES = 2018                                # the satellite pictures are from 2017 to 2019
 MARGIN = 40
+ASIDE, VERGE, LEAFY = 2.5, .3, .45           # metres: how far `clear` may move a trunk, the grass between it and a path, and what a shrub keeps from the edge
 LOT_W, LOT_L = 2.4, 4.8                      # a car parking lot, as in carparks.py
 CLUMP_M = 22                                 # side of the square that a forest clump covers
 A_WATER, A_PARK, A_FOREST, A_WETLAND, A_GOLF = 5, 2, 3, 11, 12
@@ -72,6 +74,17 @@ def lanes(tile):
     rows = shapely.polygons(np.stack([start, start + end, start + end + LOT_L * into, start + LOT_L * into], 1))
     taken = np.array([shapely.union_all(rows[s["w_of"] == i]) for i in range(len(g))], object)
     return shapely.buffer(shapely.buffer(shapely.difference(g, taken), -1.6), 1.6)     # nor are the gaps between lots
+
+
+def lots(tile):
+    """The whole asphalt of the HDB car parks in and around a tile."""
+    out = [np.empty(0, object)]
+    for x in (-1, 0, 1):
+        for y in (-1, 0, 1):
+            p = DEST / "carparks" / f"a{tile[0] + x}_{tile[1] + y}.bin"
+            if p.exists():
+                out.append(areas(unpack(p.read_bytes())[1], "s", .05, (np.array(tile) + [x, y] + .5) * TILE_M)[0])
+    return np.concatenate(out)
 
 
 class Around:
@@ -272,7 +285,7 @@ def tile(key):
         A.build = np.concatenate([A.build, shapely.buffer(A.build[court], 5, join_style="mitre")])
     A.build = np.concatenate([A.build, SHELTERS[shapely.intersects(SHELTERS, shapely.box(*corner, *(corner + side)))]])
     A.build, A.road = A.build[~shapely.is_empty(A.build)], A.road[~shapely.is_empty(A.road)]
-    solid = np.concatenate([A.build, A.road, A.lane, A.beside[np.isin(A.beside_kind, (0, 1)) & ~shapely.is_empty(A.beside)]])
+    solid = np.concatenate([A.build, A.road, A.lane, A.beside[np.isin(A.beside_kind, (0, 1, 5)) & ~shapely.is_empty(A.beside)]])
     if len(solid):
         wall = np.concatenate([np.full(len(A.build), .9), np.full(len(A.road) + len(A.lane), .9), np.full(len(solid) - len(A.build) - len(A.road) - len(A.lane), .35)])
         # A thick trunk needs more room beside a path, or it would stand in the way of whoever uses it
@@ -408,13 +421,9 @@ def recorded():
     return np.array(out), date
 
 
-def prepare():
-    global BIG, PETROL, SHELTERS, TILES, MAPPED, DECKS, LAND, SHORE, HABITAT, SITES
-    import pyarrow.parquet as pq
-    petrol = DEST / "petrol" / "manifest.json"
-    PETROL = shapely.points(np.array(json.loads(petrol.read_text())["replaces"]).reshape(-1, 2)) if petrol.exists() else np.empty(0, object)
-    stops = json.loads((ROOT / "public" / "bus" / "bus.json").read_text())["stops"]
-    SHELTERS = shapely.buffer(shapely.points(np.array([s[3:5] for s in stops], float)), 3.5, quad_segs=2)
+def grounds():
+    """What Around needs, from files that the app loads."""
+    global BIG, TILES, LAND
     TILES = {(t[0], t[1]): i for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"])}
     _, s = unpack(OUT_LAND.read_bytes())
     g, kind = areas(s, "a", 1, 0)
@@ -423,6 +432,16 @@ def prepare():
     field, _ = areas(unpack((DEST / "airport" / "field.bin").read_bytes())[1], "g", .1, 0)
     g, kind = np.concatenate([g, field]), np.concatenate([kind, np.full(len(field), 10)])
     BIG = STRtree(g[kind > 1]), kind[kind > 1]                      # areas over 2,500 m2. Smaller ones are in the tiles
+
+
+def prepare():
+    global PETROL, SHELTERS, MAPPED, DECKS, SHORE, HABITAT, SITES
+    import pyarrow.parquet as pq
+    grounds()
+    petrol = DEST / "petrol" / "manifest.json"
+    PETROL = shapely.points(np.array(json.loads(petrol.read_text())["replaces"]).reshape(-1, 2)) if petrol.exists() else np.empty(0, object)
+    stops = json.loads((ROOT / "public" / "bus" / "bus.json").read_text())["stops"]
+    SHELTERS = shapely.buffer(shapely.points(np.array([s[3:5] for s in stops], float)), 3.5, quad_segs=2)
     canopy.fetch(LAND)
     SHORE = shapely.simplify(shapely.boundary(LAND), 5)
     shapely.prepare(LAND)
@@ -450,26 +469,90 @@ CHECKS = [("Tembusu Lawn, Botanic Gardens", 1.3096, 103.8155), ("Rain trees of C
           ("East Coast Park", 1.3010, 103.9120), ("Bukit Timah summit", 1.3547, 103.7764), ("Sungei Buloh", 1.4467, 103.7300), ("Orchard Road", 1.3035, 103.8330)]
 
 
+def step_aside(xy, room, tile, walls, own):
+    """Moves points that are nearer than `room` metres to a path to the nearest free ground, at most ASIDE metres away.
+
+    Returns the new places and which points found none. `walls` is what else a trunk cannot stand in or within .9 m of."""
+    paths = keepclear.around(tile)
+    T, S = STRtree(paths), STRtree(walls)
+    bad = np.zeros(len(xy), bool)
+    if len(xy) and len(paths):
+        bad[T.query(shapely.points(xy), predicate="dwithin", distance=room)[0]] = True
+    out, lost = xy.copy(), np.zeros(len(xy), bool)
+    taken = cKDTree(xy) if len(xy) else None
+    ring = np.array([(np.sin(a) * r, np.cos(a) * r) for r in np.arange(.25, ASIDE + .01, .25) for a in np.arange(0, 2 * np.pi, np.pi / 12)])
+    for i in np.flatnonzero(bad):
+        q = np.round((xy[i] + ring) / UNIT) * UNIT
+        p = shapely.points(q)
+        ok = own(q)
+        ok[T.query(p, predicate="dwithin", distance=room[i])[0]] = False
+        ok[S.query(p, predicate="dwithin", distance=.9)[0]] = False
+        near = taken.query(q, k=2)
+        ok &= np.where(near[1][:, 0] == i, near[0][:, 1], near[0][:, 0]) > 2.2
+        if ok.any():
+            out[i] = q[np.argmax(ok)]
+        else:
+            lost[i] = True
+    return out, lost
+
+
+def clear_tile(name):
+    """One tile of `clear`: how many trees and shrubs moved, and how many went."""
+    t = tuple(map(int, name.split("_")))
+    mid = (np.array(t) + .5) * TILE_M
+    A = Around(*t)
+    solid = np.concatenate([A.build, A.road, lots(t), A.area[np.isin(A.area_kind, BARE)]])     # carparks.py has left room for the trunks that stand on its lots now
+    solid = solid[~shapely.is_empty(solid)]
+    own = lambda q: (np.floor(q / TILE_M) == t).all(1) & (np.abs(q - mid) < TILE_M / 2 - UNIT).all(1)
+    f, g = DEST / "trees" / f"{name}.bin", DEST / "planting" / f"{name}.bin"
+    _, s = unpack(f.read_bytes())
+    xy, kind = s["p_xy"].reshape(-1, 2) * UNIT + mid, s["p_kind"].astype(int)
+    shape, r = kind % CLUMP, s["p_r"] / 2
+    one = kind & CLUMP == 0                                         # a clump unfolds into trees that keep off paths by themselves
+    new, lost = step_aside(xy, np.where(one, np.maximum(keepclear.TRUNK[shape] * r, .1) + VERGE, 0), t, solid, own)
+    new[~one], lost[~one] = xy[~one], False
+    blocks = in_the_way(np.column_stack([new, s["p_h"], r, np.zeros(len(xy))]), *t)
+    lost |= blocks & one & (kind & KNOWN == 0)
+    known = lost & (kind & KNOWN > 0)                               # a tree on record stays where it is recorded
+    new[known], lost[known] = xy[known], False
+    moved = ~lost & (np.abs(new - xy) > UNIT / 2).any(1)
+    save = lambda f, s, at, stay: f.write_bytes(pack({k: ({"int16": "i2", "uint8": "u1"}[str(v.dtype)], (np.rint((at - mid) / UNIT).astype("i2") if k == "p_xy" else v.reshape(len(stay), -1))[stay].ravel()) for k, v in s.items()}))
+    if moved.any() or lost.any():
+        save(f, s, new, ~lost)
+    count = [int(moved.sum()), int(lost.sum()), 0, 0]
+    if g.exists():
+        _, s = unpack(g.read_bytes())
+        at, kind = s["p_xy"].reshape(-1, 2) * UNIT + mid, s["p_kind"]
+        to, gone = at.copy(), np.zeros(len(at), bool)
+        pit = np.flatnonzero(kind == 0)
+        if len(pit) and len(xy):                                    # the soil goes with its tree
+            d, i = cKDTree(xy).query(at[pit])
+            hit = d < .3
+            to[pit[hit]], gone[pit[hit]] = new[i[hit]], lost[i[hit]]
+        paths, low = keepclear.around(t), np.flatnonzero((kind > 0) & (kind != 5))      # 5 is on Esplanade Bridge
+        if len(paths) and len(low):
+            gone[low[np.unique(STRtree(paths).query(shapely.points(at[low]), predicate="dwithin", distance=LEAFY)[0])]] = True
+        if gone.any() or (to != at).any():
+            save(g, s, to, ~gone)
+        count[2:] = int((~gone & (to != at).any(1)).sum()), int(gone.sum())
+    return count
+
+
 def clear():
-    """Takes trees that stand in the way of a road or path out of the files there are. Trees on record stay."""
-    made = json.loads((DEST / "trees" / "manifest.json").read_text())
-    gone, size = 0, 0
-    for name in made["tiles"]:
-        t, f = tuple(map(int, name.split("_"))), DEST / "trees" / f"{name}.bin"
-        _, s = unpack(f.read_bytes())
-        xy, kind = s["p_xy"].reshape(-1, 2) * UNIT + (np.array(t) + .5) * TILE_M, s["p_kind"]
-        stay = ~in_the_way(np.column_stack([xy, s["p_h"], s["p_r"] / 2, np.zeros(len(xy))]), *t) | (kind & CLUMP > 0) | (kind & KNOWN > 0)
-        gone += int((~stay).sum())
-        if not stay.all():
-            f.write_bytes(pack({k: ({"int16": "i2", "uint8": "u1"}[str(v.dtype)], v.reshape(len(kind), -1)[stay].ravel()) for k, v in s.items()}))
-        size += f.stat().st_size
-    made.update(count=made["count"] - gone, bytes=size)
-    (DEST / "trees" / "manifest.json").write_text(json.dumps(made, ensure_ascii=False, separators=(",", ":")))
-    print("trees taken out of the way:", gone)
+    """Moves trees that stand in the way of a road or path in the files there are, or takes them out. Trees on record stay."""
+    grounds()
+    made = {part: json.loads((DEST / part / "manifest.json").read_text()) for part in ("trees", "planting")}
+    names = sys.argv[2:] or made["trees"]["tiles"]
+    with multiprocessing.get_context("fork").Pool(4) as pool:
+        n = np.sum(pool.map(clear_tile, names, chunksize=2), axis=0)
+    for part, gone in zip(made, (n[1], n[3])):
+        made[part].update(count=made[part]["count"] - int(gone), bytes=sum((DEST / part / f"{name}.bin").stat().st_size for name in made[part]["tiles"]))
+        (DEST / part / "manifest.json").write_text(json.dumps(made[part], ensure_ascii=False, separators=(",", ":")))
+    print(dict(zip(("trees moved", "trees taken out", "pits moved", "shrubs and pits taken out"), n.tolist())))
 
 
 def main():
-    if sys.argv[1:] == ["clear"]:
+    if sys.argv[1:2] == ["clear"]:
         return clear()
     coast, tree_date = prepare()
     keys = sorted(t for t in TILES if LAND.intersects(shapely.box(t[0] * TILE_M, t[1] * TILE_M, (t[0] + 1) * TILE_M, (t[1] + 1) * TILE_M)))
