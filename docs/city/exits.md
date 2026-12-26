@@ -23,7 +23,7 @@ Every post is then checked against the buildings and roads that the app draws, a
 ## Gaps
 
 - The glass, the roof and the way the stairs run are the same everywhere. Older entrances, such as those of 1987, look different in reality.
-- The lift, wall panels, posters and lamps inside an entrance are the same idea everywhere and are estimates.
+- The lift, wall panels, posters and lamps inside an entrance, and the gates, machines and benches in a long one, are the same idea everywhere and are estimates.
 - The ground cannot be cut open, so the stairs and escalators are drawn by a shader on a flat patch of floor. They stand still, and no train or hall shows below.
 - LTA records a point for each exit, not which way it faces. A door is on the nearest side of its outline.
 - An outline above 1,500 m², such as Stadium, stays a building and gets a sign post. The outline of Dhoby Ghaut station below the ground is taken off the map.

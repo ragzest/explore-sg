@@ -6,6 +6,7 @@ Needs data/raw/place.parquet (python pipeline/download.py). Run it before shopfr
 outside, and again after the building tiles change. Also paints public/textures/letters.webp. See docs/city/shopnames.md.
 """
 import collections
+import json
 import re
 import sys
 import unicodedata
@@ -20,7 +21,7 @@ from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
-from common import open_data, publish, scene  # noqa: E402
+from common import data_gov, open_data, publish, scene  # noqa: E402
 from config import OVERTURE_RELEASE, RAW, ROOT  # noqa: E402
 from hawkerart import HAN, font  # noqa: E402
 from mapped import OSM  # noqa: E402
@@ -59,6 +60,12 @@ DINING = (24, 38, 22, 0, 27)
 KIND = [("bakery", 1), ("hardware", 5), ("furniture", 30), ("home", 45), ("mobile", 20), ("jewel", 36), ("shoe", 34), ("eyewear", 10), ("watch", 41), ("seafood", 22), ("indian", 18), ("halal", 17), ("malay", 17), ("indonesian", 17),
         ("barber", 4), ("hair", 4), ("grocery", 42), ("supermarket", 42), ("fruit", 23), ("butcher", 23), ("florist", 7), ("gift", 25), ("tea", 13), ("dessert", 13), ("bicycle", 21), ("veterinar", 14), ("fabric", 28), ("children", 46), ("tailor", 19)]
 HOMELY = {"personal_or_beauty_service", "wellness_service", "tutoring_service", "specialty_school", "place_of_learning", "shopping", "flowers_and_gifts_store", "printing_service", "arts_crafts_and_hobby_store", "specialty_store"}
+# Old quarters, by URA's subzone, and the trades they are known for: number, sign, and a second line in Chinese or Tamil. For shophouses without a name on record
+QUARTERS = {"LITTLE INDIA": [(28, "SAREES & TEXTILES", "புடவைகள்"), (31, "SPICES", "மசாலா"), (7, "FLOWER GARLANDS", "பூ மாலை"), (36, "GOLDSMITH", "தங்க நகை"), (9, "PROVISION SHOP", "மளிகை கடை"),
+                             (18, "VEGETARIAN RESTAURANT", "சைவ உணவகம்"), (19, "TAILOR", "தையல் கடை"), (28, "SAREE CENTRE", "புடவைகள்")],
+            "KAMPONG GLAM": [(28, "BATIK & TEXTILES", ""), (30, "CARPETS", ""), (17, "NASI PADANG", ""), (35, "PERFUMES", ""), (18, "MURTABAK", ""), (45, "BASKETS & CRAFTS", ""), (28, "SILKS", "")],
+            "CHINATOWN": [(16, "MEDICAL HALL", "中药行"), (29, "TEA MERCHANT", "茶庄"), (9, "DRIED SEAFOOD", "海味"), (24, "NOODLE HOUSE", "面家"), (25, "SOUVENIRS", "手信"), (1, "CONFECTIONERY", "饼家"), (36, "GOLDSMITH", "金铺")]}
+SUBZONES, TAMIL = "d_8594ae9ff96d0c708bc2af633048edfb", "FreeSerif:bold"
 UNIT = re.compile(r"#\s*(B?\d+)|\b(?:level|floor)\s*(\d+)|\b(B\d)-\d", re.I)
 UPPER = re.compile(r"^\W*\d+[A-D]\b")                    # 30B Temple Street is a floor above the shop
 SKIP = re.compile(r"\b(atm|cdm|closed|former|relocated|carpark|car park|mscp|bus stop|station|temple|church|mosque|escort|office|hq|headquarters|warehouse|stall|home[- ]?based|freelance|void deck|lobby|test)\b|https?|www\.|\.com|@\w|[#$%*=<>{}\[\]^~_\\]|\d{5,}|^(blk|block|no)\b|^\W*\d+\w?\W*$"
@@ -147,20 +154,60 @@ def match(found, xy, b, sort, streets):
     return out
 
 
-def letters(han):
-    """The sheet of letters as distance fields, and how wide each one is. Latin in three faces, then Chinese."""
+def quarters(b, sort, streets, given):
+    """Trades for the shophouses of old quarters that have no name on record: {bay: place}. Four in five get one, the choice is made up."""
+    path, date = data_gov(SUBZONES, "subzones.geojson")
+    out = {}
+    for f in json.loads(path.read_text())["features"]:
+        kinds = QUARTERS.get(f["properties"]["SUBZONE_N"])
+        if not kinds:
+            continue
+        g = shapely.geometry.shape(f["geometry"])
+        g = shapely.transform(shapely.force_2d(g), lambda c: scene(*c.T))
+        for k in np.flatnonzero((sort == TERRACE) & streets & shapely.contains_xy(g, *b[:, :2].T)):
+            own = int(b[k, 6] * 101)
+            if k not in given and own % 5:
+                beside = {out[j][0] for j in out if np.hypot(*(b[j, :2] - b[k, :2])) < 22}      # neighbours sell something else
+                turn = [kinds[(own * 7 + i) % len(kinds)] for i in range(len(kinds))]
+                slot, name, second = next((t for t in turn if t[1] not in beside), turn[0])
+                out[k] = (name, second, slot, False, "", "", 0, "")
+    return out, date
+
+
+def strip(word):
+    """A Tamil word as a row of cells. Its letters join and change shape, so it cannot be set letter by letter."""
+    k, f = 4, font(TAMIL, 30 * 4)
+    long = int(np.ceil(ImageDraw.Draw(Image.new("L", (1, 1))).textlength(word, font=f) / k)) + 4
+    big = Image.new("L", (-(-long // CELL) * CELL * k, CELL * k))
+    ImageDraw.Draw(big).text((big.width / 2, CELL * k * .62), word, font=f, fill=255, anchor="ms", stroke_width=1, stroke_fill=255)
+    return big
+
+
+def field(big):
+    """Distance to the edge of a letter, 127 on it, from a picture four times as large."""
+    ink, k = np.asarray(big) > 127, 4
+    far = ndimage.distance_transform_edt(ink) - ndimage.distance_transform_edt(~ink)
+    far = far.reshape(big.height // k, k, big.width // k, k).mean((1, 3)) / k
+    return np.clip(127.5 + far / SPREAD * 127.5, 0, 255)
+
+
+def letters(han, words):
+    """The sheet of letters as distance fields, and how wide each one is. Latin in three faces, then Chinese, then whole words in Tamil."""
     page, wide = np.zeros((PAGE, PAGE), np.uint8), []
     k = 4
     for n, (face, c) in enumerate([(f, c) for f in FACES for c in LATIN] + [(HAN, c) for c in han]):
         big = Image.new("L", (CELL * k, CELL * k))
         d, f = ImageDraw.Draw(big), font(face, (SIZE if face != HAN else 38) * k)
         d.text((CELL * k / 2, CELL * k * .74 if face != HAN else CELL * k / 2), c, font=f, fill=255, anchor="ms" if face != HAN else "mm", stroke_width=3 if face == HAN else 0, stroke_fill=255)
-        ink = np.asarray(big) > 127
-        far = ndimage.distance_transform_edt(ink) - ndimage.distance_transform_edt(~ink)
-        far = far.reshape(CELL, k, CELL, k).mean((1, 3)) / k
         y, x = n // COLS * CELL, n % COLS * CELL
-        page[y:y + CELL, x:x + CELL] = np.clip(127.5 + far / SPREAD * 127.5, 0, 255)
+        page[y:y + CELL, x:x + CELL] = field(big)
         wide.append(min(CELL, int(np.ceil(d.textlength(c, font=f) / k))) if face != HAN else 41)
+    for word in words:
+        for cell in np.split(field(strip(word)), strip(word).width // k // CELL, 1):
+            n += 1
+            y, x = n // COLS * CELL, n % COLS * CELL
+            page[y:y + CELL, x:x + CELL] = cell
+            wide.append(CELL)
     page[-8:, -8:] = 255
     assert n // COLS * CELL + CELL < PAGE - 8, "too many letters"
     out = ROOT / "public" / "textures" / "letters.webp"
@@ -180,21 +227,30 @@ def main():
     streets[STRtree(asphalt()).query(shapely.linestrings(np.stack([at + way, at + way * 16], 1)), predicate="intersects")[0]] = True
     found, xy = places()
     given = match(found, xy, b, sort, streets)
+    extras, zoned = quarters(b, sort, streets, given)
+    real = len(given)
+    found += extras.values()
+    given |= {k: i + len(found) - len(extras) for i, k in enumerate(extras)}
     # A character that only one sign needs is not worth its place on the sheet
     count = collections.Counter(c for i in given.values() for c in set(found[i][1]))
-    han = sorted((c for c, n in count.items() if n > 1), key=lambda c: (-count[c], c))[:COLS * (PAGE // CELL) - len(FACES) * len(LATIN) - COLS]
+    han = sorted((c for c, n in count.items() if n > 1 and c > "\u2e80"), key=lambda c: (-count[c], c))[:COLS * (PAGE // CELL) - len(FACES) * len(LATIN) - COLS]
     han, code = sorted(han), {c: i + 1 for i, c in enumerate(LATIN)}
     code.update({c: len(LATIN) + 2 + i for i, c in enumerate(han)}, **{" ": len(LATIN) + 1})
+    words, last = sorted({w for q in QUARTERS.values() for _, _, w in q if "\u0b80" <= w[:1] <= "\u0bff"}), len(LATIN) + 2 + len(han)
+    spelt = {}
+    for w in words:
+        cells = strip(w).width // 4 // CELL
+        spelt[w], last = list(range(last, last + cells)), last + cells
     pairs = [(k, i) for k, i in given.items() if found[i][0] or all(c in code for c in found[i][1])]
     use, who = np.array([p[0] for p in pairs]), [found[p[1]] for p in pairs]
     lines = np.zeros((len(use), LETTERS + SECOND), int)
     for row, f in zip(lines, who):
-        second = f[1] if all(c in code for c in f[1]) else ""
+        second = spelt[f[1]] if f[1] in spelt else [code[c] for c in f[1]] if all(c in code for c in f[1]) else []
         row[:len(f[0])] = [code[c] for c in f[0]]
-        row[LETTERS:LETTERS + len(second)] = [code[c] for c in second]
+        row[LETTERS:LETTERS + len(second)] = second
     names = {KIOSK: "in shop blocks", DECK: "under HDB blocks", TERRACE: "on shophouses", CITY: "in malls and offices"}
-    print(len(use), "signs:", {names[k]: int(n) for k, n in zip(*np.unique(sort[use], return_counts=True))}, "| from", dict(collections.Counter(f[5] for f in who)))
-    wide = letters(han)
+    print(real, "real names,", len(extras), "plain signs in old quarters; signs:", {names[k]: int(n) for k, n in zip(*np.unique(sort[use], return_counts=True))}, "| from", dict(collections.Counter(f[5] for f in who)))
+    wide = letters(han, words)
 
     used, ref = np.unique(ref[use], return_inverse=True)
     ring = [corners[i] for i in used]
@@ -217,9 +273,10 @@ def main():
                    "p_wide": ("u1", np.rint(b[use, 4] * 20).astype(int)), "p_high": ("u1", np.rint(b[use, 9] * 20).astype(int)), "p_ref": ("u2", ref), "text": ("u2", lines)}, extra=extra,
             sources=[dict(name="Places: names, kinds and positions of shops", publisher="Overture Maps Foundation, from Meta, Microsoft and AllThePlaces (CC0 1.0)", licence="CDLA-Permissive-2.0", credit="/licences/CDLA-Permissive-2.0.txt", **link),
                      dict(name="Some of those places", publisher="Foursquare, through Overture Maps Foundation", licence="Apache-2.0", credit="/licences/Apache-2.0.txt", **link),
-                     open_data("HDB Existing Building", "Housing & Development Board", OUTLINES, date), OSM],
+                     open_data("HDB Existing Building", "Housing & Development Board", OUTLINES, date),
+                     open_data("Master Plan 2019 Subzone Boundary", "Urban Redevelopment Authority", SUBZONES, zoned), OSM],
             measured="the names, what kind of shop they are, and the building",
-            estimated="which shop front of the building a name belongs to, the look of every sign, and whether a shop has closed since the record", checks=[c for c, _ in checks])
+            estimated="which shop front of the building a name belongs to, the look of every sign, plain signs with a trade in Little India, Kampong Glam and Chinatown, and whether a shop has closed since the record", checks=[c for c, _ in checks])
 
 
 if __name__ == "__main__":

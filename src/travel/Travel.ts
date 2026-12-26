@@ -64,7 +64,7 @@ export class Travel {
   /** Height that the camera stays under while the craft is below a low roof. */
   private roof = Infinity;
   /** How hard the last bump still shakes the camera, 0 to 1. */
-  private shake = 0; private nextKnock = 0; private stuck = 0;
+  private shake = 0; private nextKnock = 0; private stuck = 0; private lift = 0;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
   private guided: Guided | null = null;
   /** The trip while the craft keeps to its line by itself. */
@@ -100,18 +100,45 @@ export class Travel {
       see(me);
     });
   }
+  /** Bumps into something since the page opened. */
+  knocks = 0;
+  /** Drawn height of the craft. */
+  get altitude() { return this.height; }
   get active() { return !!this.mode; }
   /** Where the craft is now. */
   get pose(): Pose & { speed: number } { return this.craft; }
   /** The car or bicycle of a mode, and its paint. */
   chosen(mode: string) { const v = usual(mode); return this.picked.get(mode) ?? (v && { vehicle: v, colour: v.colours[0] }); }
+  /** Which car or bicycle the model of its mode is. Each mode keeps one model, so changing between modes builds nothing. */
+  private worn = new Map<string, string>();
+  /** Puts the craft of a mode into the scene. */
+  private wear(mode: TravelMode) {
+    const old = this.model, pick = this.chosen(mode.id), key = pick ? `${pick.vehicle.id} ${pick.colour}` : mode.id;
+    let model = this.models.get(mode.id);
+    if (!model || this.worn.get(mode.id) !== key) {
+      const before = model;
+      model = mode.model(this.host, pick && { id: pick.vehicle.id, colour: pick.colour });
+      // Drawn after tunnels and halls, which push everything drawn before them out of sight
+      for (const part of [model.root, model.cockpit]) part?.traverse((o) => { o.renderOrder += 20; });
+      this.models.set(mode.id, model); this.worn.set(mode.id, key);
+      (before?.root.userData.dispose as (() => void) | undefined)?.();
+    }
+    if (old) { this.rig.remove(old.root); if (old.cockpit) this.rig.remove(old.cockpit); }
+    this.model = model;
+    this.rig.add(model.root);
+    if (model.cockpit) this.rig.add(model.cockpit);
+  }
   /** Chooses the car or bicycle to go by, standing or on the way. Start its mode as usual if that is not running yet. */
   choose(id: string, colour?: string) {
     const v = vehicle(id);
     if (!v) return;
-    this.picked.set(v.mode, { vehicle: v, colour: colour ?? v.colours[0] });
+    const was = this.chosen(v.mode), now = { vehicle: v, colour: colour ?? v.colours[0] };
+    this.picked.set(v.mode, now);
     if (this.mode?.id !== v.mode) return;
     this.mode = fitted(this.mode, v);
+    const paint = this.model?.root.userData.paint as ((colour: string) => void) | undefined;
+    if (was?.vehicle !== v) this.wear(this.mode);
+    else if (paint && was.colour !== now.colour) { paint(now.colour); this.worn.set(v.mode, `${v.id} ${now.colour}`); }
     this.shade.scale.set(v.body.width * 1.7, 1, v.body.length * 1.25);
     this.craft.speed = Math.min(this.craft.speed, v.body.maxSpeed);
     this.push();
@@ -144,16 +171,7 @@ export class Travel {
       if (this.blend) { const back = Math.min(260, high * 0.5); this.blend.via = new THREE.Vector3(at.x - Math.sin(at.heading) * back, h.ground(at.x, at.y) + back * 0.42, -at.y + Math.cos(at.heading) * back); }
     }
     this.silence();
-    if (this.model) { this.rig.remove(this.model.root); if (this.model.cockpit) this.rig.remove(this.model.cockpit); }
-    let model = this.models.get(mode.id);
-    if (!model) {
-      this.models.set(mode.id, (model = mode.model(h)));
-      // Drawn after tunnels and halls, which push everything drawn before them out of sight
-      for (const part of [model.root, model.cockpit]) part?.traverse((o) => { o.renderOrder += 20; });
-    }
-    this.model = model;
-    this.rig.add(model.root);
-    if (model.cockpit) this.rig.add(model.cockpit);
+    this.wear(mode);
     this.shade.scale.set(mode.body.width * 1.7, 1, mode.body.length * 1.25);
     this.mode = mode; this.course = course; this.guided = null;
     this.jump(at);
@@ -308,7 +326,7 @@ export class Travel {
   }
   stops() { return this.guided?.path.stops ?? []; }
 
-  private ride(dt: number) {
+  private drive(dt: number) {
     const g = this.guided!, c = this.craft, body = this.mode!.body, i = this.input!;
     const trip = g.path.route.trip;
     if (g.arrived) { c.speed = 0; if (this.time - g.arrived > 1.5 && (i.steer || i.throttle || i.brake)) this.follow(null); return; }
@@ -327,7 +345,9 @@ export class Travel {
     // Boats keep clear of each other through their own course, and a cable car hangs from its cable
     const line = this.tracked ? this.course?.light?.(c, c.speed, body, false, points) : null;
     if (typeof line === 'number') want = Math.min(want, Math.sqrt(2 * body.brake * 0.3 * line));
+    g.ahead.off = this.tracked && this.course?.off ? (p, body) => this.course!.off!(p, body) : undefined;
     if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, g.path.route.levels ? (s) => { const p = g.path.at(s); return g.path.surface(s, this.host) - this.host.ground(p.x, p.y); } : this.height - this.host.ground(c.x, c.y), dt, Math.min(typeof line === 'number' ? line : Infinity, g.wait > 0 || g.paused || this.menu ? 0 : stop ? Math.max(0, stop.s - g.s) : Infinity), this.course?.rank?.()));
+    if (g.ahead.bell) { g.ahead.bell = false; this.horn(); }
     if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
     else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }
     c.speed += Math.max(-body.brake * dt, Math.min(body.accel * 0.7 * dt, want - c.speed));
@@ -365,10 +385,15 @@ export class Travel {
     const n = Math.max(1, Math.ceil(dt / 0.02));
     let knock = 0;
     for (let k = 0; k < n; k++) { const v = Math.abs(c.speed); this.last = step(c, input, mode.body, course, dt / n); if (this.last.struck) knock = Math.max(knock, v - Math.abs(c.speed)); }
-    if (knock > 0.35 && this.time > this.nextKnock) { this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
-    // Held at the end of a road: turn round there
-    this.stuck = this.last.end && input.throttle && !input.steer && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
-    if (this.stuck > 0.9) { this.stuck = 0; this.turn(); }
+    if (knock > 0.35 && this.time > this.nextKnock) { this.knocks++; this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
+    // Held at the end of a road: up or down the stairs if there are any, and otherwise, or when steering, turn round there
+    if (this.lift > 0 && (this.lift -= dt) <= 0) { const at = course.carry?.(c); if (at) this.jump(at); }
+    this.stuck = this.last.end && input.throttle && this.lift <= 0 && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
+    if (this.stuck > 0.9) {
+      this.stuck = 0;
+      if (input.steer || !course.climb?.(c)) this.turn();
+      else { this.lift = 0.45; this.host.canvas.animate?.([{ opacity: 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], 1000); }
+    }
     if (this.guided) this.along(dt);
   }
 
@@ -378,7 +403,7 @@ export class Travel {
     this.time += dt;
     input.update(dt, Math.abs(c.speed));
     if (this.menu) { input.throttle = input.steer = 0; input.brake = c.speed > 0.25 ? 1 : 0; }
-    if (this.rails) this.ride(dt);
+    if (this.rails) this.drive(dt);
     else this.free(dt);
     this.distance += Math.abs(c.speed) * dt;
     this.where.tend();
@@ -392,9 +417,10 @@ export class Travel {
     const front = g ? g.path.surface(g.s + half, this.host) : this.surface(c.x + s * half, c.y + o * half), back = g ? g.path.surface(g.s - half, this.host) : this.surface(c.x - s * half, c.y - o * half);
     const right = g ? 0 : this.surface(c.x + o * b.width, c.y - s * b.width), left = g ? 0 : this.surface(c.x - o * b.width, c.y + s * b.width);
     const k = 1 - Math.exp(-dt * 9), y = (front + back) / 2;
+    // Standing still it stays on the ground while that settles after the start.
     // A big step means the road under us has just loaded, so the camera goes along with it
     if (Math.abs(y - this.height) > 6 && !this.blend) this.host.camera.position.y += y - this.height;
-    this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (1 - Math.exp(-dt * 16));
+    this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (Math.abs(c.speed) < 0.2 ? 1 : 1 - Math.exp(-dt * 16));
     this.pitch += (Math.atan2(front - back, b.wheelbase) - this.pitch) * k;
     this.roll += (Math.atan2(left - right, b.width * 2) * (b.lean > 0 ? 0 : 1) + THREE.MathUtils.clamp(c.side * b.lean, -0.5, 0.5) - this.roll) * k;
     this.rig.position.set(c.x, this.height + 0.03, -c.y);

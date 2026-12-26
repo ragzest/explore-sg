@@ -59,6 +59,8 @@ export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
 interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void; /** The graphics card dropped everything. */ lost?(): void }
+/** Something from outside the city that is drawn and moves with it, such as the markers of Game Mode. */
+export interface Guest { root: THREE.Object3D; tick(dt: number): void; /** Right after the picture is drawn, while it can still be copied. */ drawn?(): void; dispose?(): void }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
 
 const DATA_KINDS: DataKind[] = ['year', 'levels', 'type', 'source'];
@@ -168,6 +170,7 @@ export class Engine {
   /** The line of a planned journey. */
   readonly way: RouteLine;
   private busStops?: BusStops; private host: Host;
+  private guest: Guest | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string; city?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -463,6 +466,13 @@ export class Engine {
     this.flyTo({ x, y, dist: 900, polar: 0.95 });
   }
 
+  /** Lets a guest into the city, or sees it off. There is one at a time, and none in Explore and Map. */
+  invite(make: ((host: Host) => Guest) | null) {
+    if (this.guest) { this.scene.remove(this.guest.root); this.guest.dispose?.(); }
+    this.guest = make?.(this.host) ?? null;
+    if (this.guest) this.scene.add(this.guest.root);
+  }
+
   // ------------------------------------------------------------ tiles
   loadTile(i: number): Promise<Tile> {
     const have = this.tiles.get(i);
@@ -675,9 +685,10 @@ export class Engine {
     if (this.highlight) { this.highlight.parent?.remove(this.highlight); (this.highlight.material as THREE.Material).dispose(); this.highlight = null; }
   }
 
-  async selectBuilding(tile: number, id: number, fly = false): Promise<Picked | null> {
+  /** Null when the map has no such building, for example because a model made by hand stands there. Undefined when something else was picked meanwhile. */
+  async selectBuilding(tile: number, id: number, fly = false): Promise<Picked | null | undefined> {
     const token = ++this.pickToken, t = await this.loadTile(tile);
-    if (token !== this.pickToken) return null;
+    if (token !== this.pickToken) return undefined;
     const { solids, ids, meta } = t.data, idx: number[] = [], box = new THREE.Box3(), p = new THREE.Vector3();
     let first = -1;
     for (let i = 0; i < ids.length; i++) {
@@ -850,8 +861,11 @@ export class Engine {
     this.sun.position.copy(this.sun.target.position).addScaledVector(storm ? ABOVE : this.sky.dir, r * 2 + 600);
   }
 
+  /** Kept, because asking the page for it in every frame makes the browser lay the page out there and then. */
+  private size = [0, 0];
   private resize = () => {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    this.size = [w, h];
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -920,6 +934,7 @@ export class Engine {
       if (f.t >= 1) this.flight = null;
     } else this.controls.update();
     if (!trip) this.keepAbove(dt);
+    this.guest?.tick(dt);
     const dist = this.controls.getDistance();
     this.camera.near = trip ? (this.travel.view === 'first' ? 0.12 : 0.4) : Math.max(4, dist * 0.04); this.camera.far = trip ? 30000 : dist * 6 + 45000; this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
@@ -984,7 +999,8 @@ export class Engine {
     }
     this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
     this.draw(now, fixed !== undefined);
-    this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
+    this.guest?.drawn?.();
+    this.labels?.update(this.camera, this.size[0], this.size[1], now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
       if (!trip) this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
