@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mesh } from './landmark-kit';
 
 /** Plain lettering for the names on the hand-made landmarks: one small sheet, painted when the first name is wanted. No logos. */
-const NAMES = ['MARINA BAY SANDS', 'THE SHOPPES', 'THEATRE', 'ARTSCIENCE MUSEUM', 'ESPLANADE', 'THE FULLERTON HOTEL', 'SINGAPORE FLYER', 'JEWEL', 'UNIVERSAL STUDIOS', 'SINGAPORE', 'RESORTS WORLD SENTOSA', 'SENTOSA', 'SKYHELIX', 'PALAWAN BEACH', 'FORT SILOSO', 'HYDROELECTRIC PLANT', 'JURASSIC PARK RAPIDS ADVENTURE'];
+const NAMES = ['MARINA BAY SANDS', 'THE SHOPPES', 'THEATRE', 'ARTSCIENCE MUSEUM', 'ESPLANADE', 'THE FULLERTON HOTEL', 'SINGAPORE FLYER', 'JEWEL', 'UNIVERSAL STUDIOS', 'SINGAPORE', 'RESORTS WORLD SENTOSA', 'SENTOSA', 'SKYHELIX', 'PALAWAN BEACH', 'FORT SILOSO', 'HYDROELECTRIC PLANT', 'JURASSIC PARK RAPIDS ADVENTURE', 'HAW PAR VILLA'];
 const W = 1024, H = 64, wide = NAMES.map((n) => n.length * 40);
 let sheet: THREE.MeshLambertMaterial | null = null;
 function material() {

@@ -9,7 +9,7 @@ import { faces, Pile, type V } from './landmark-kit';
 const TILE = '#86604c', RIDGE = '#5f8079', TIMBER = '#5e2a20', RED = '#a32c22', STONE = '#b8afa0', GOLD = '#c99a3b', DARK = '#3c4a52';
 const WHITE = '#f4f1e9', CREAM = '#ece5d4', SLATE = '#8d8f8c', BRICK = '#74402f';
 /** A tiled roof of southern Fujian: hollow slopes to the front (+z) and back, and a ridge that sags in the middle and ends in swallowtails. Half sizes w and d. */
-function swallow(p: Pile, x: number, y: number, z: number, w: number, d: number, rise: number, dragons = false) {
+export function swallow(p: Pile, x: number, y: number, z: number, w: number, d: number, rise: number, dragons = false, tile = TILE) {
   const N = dragons ? 10 : 6, K = dragons ? 5 : 3, lift = (s: number) => rise * 0.42 * Math.abs(s) ** 3;
   const at = (i: number, k: number, side: number, drop = 0): V => { const s = (i / N) * 2 - 1, t = k / K; return [x + s * w, y + rise * (1 - t) ** 1.35 + lift(s) * (1 - t * 0.55) - drop, z + side * d * t]; };
   const top: V[][] = [], under: V[][] = [];
@@ -17,13 +17,13 @@ function swallow(p: Pile, x: number, y: number, z: number, w: number, d: number,
     const q = [at(i, k, side), at(i, k + 1, side), at(i + 1, k + 1, side), at(i + 1, k, side)], u = [at(i, k, side, 0.3), at(i, k + 1, side, 0.3), at(i + 1, k + 1, side, 0.3), at(i + 1, k, side, 0.3)];
     top.push(side > 0 ? q : q.reverse()); under.push(side > 0 ? u.reverse() : u);
   }
-  faces(p, top, TILE); faces(p, under, TIMBER);
+  faces(p, top, tile); faces(p, under, TIMBER);
   // Rolls of tiles down the slope, and a green edge at the eaves
   const n = Math.round(w * 2 / 1.1);
   for (const side of [-1, 1]) {
     for (let j = 0; j <= n; j++) {
       const i = (j / n) * N;
-      for (let k = 0; k < K; k += 1) { const a = at(i, k, side), b = at(i, k + 1, side), e = 0.14; faces(p, [side > 0 ? [[a[0] - e, a[1] + 0.12, a[2]], [b[0] - e, b[1] + 0.12, b[2]], [b[0] + e, b[1] + 0.12, b[2]], [a[0] + e, a[1] + 0.12, a[2]]] : [[a[0] + e, a[1] + 0.12, a[2]], [b[0] + e, b[1] + 0.12, b[2]], [b[0] - e, b[1] + 0.12, b[2]], [a[0] - e, a[1] + 0.12, a[2]]]], '#6d4b3b'); }
+      for (let k = 0; k < K; k += 1) { const a = at(i, k, side), b = at(i, k + 1, side), e = 0.14; faces(p, [side > 0 ? [[a[0] - e, a[1] + 0.12, a[2]], [b[0] - e, b[1] + 0.12, b[2]], [b[0] + e, b[1] + 0.12, b[2]], [a[0] + e, a[1] + 0.12, a[2]]] : [[a[0] + e, a[1] + 0.12, a[2]], [b[0] + e, b[1] + 0.12, b[2]], [b[0] - e, b[1] + 0.12, b[2]], [a[0] - e, a[1] + 0.12, a[2]]]], tile === TILE ? '#6d4b3b' : RIDGE); }
     }
     for (let i = 0; i < N; i++) { const a = at(i, K, side), b = at(i + 1, K, side), o = side * 0.06; const q: V[] = [[a[0], a[1] - 0.32, a[2] + o], [b[0], b[1] - 0.32, b[2] + o], [b[0], b[1] + 0.12, b[2] + o], [a[0], a[1] + 0.12, a[2] + o]]; faces(p, [side > 0 ? q : q.reverse()], RIDGE); }
   }
@@ -47,7 +47,7 @@ function swallow(p: Pile, x: number, y: number, z: number, w: number, d: number,
   }
 }
 /** A hall: stone steps, red posts and panels, gilded beams, and a roof. Its front looks to +z. */
-function hall(p: Pile, x: number, z: number, w: number, d: number, h: number, bays: number, over: number, rise: number, parts: number[], dragons = false) {
+export function hall(p: Pile, x: number, z: number, w: number, d: number, h: number, bays: number, over: number, rise: number, parts: number[], dragons = false, tile = TILE) {
   p.box(x, 0, z, w * 2 + 2.4, 0.45, d * 2 + 2.4, STONE).box(x, 0.45, z - 0.5, w * 2, h - 0.45, d * 2 - 3, '#b5a792');
   for (let i = 0; i <= bays; i++) for (const s of [-1, 1]) { const q = x + ((i / bays) * 2 - 1) * w; p.add(new THREE.CylinderGeometry(0.27, 0.3, h - 0.6, 8).translate(q, h / 2 + 0.15, z + s * d), i % 2 || s < 0 ? RED : STONE).box(q, 0.45, z + s * d, 0.9, 0.35, 0.9, STONE); }
   const wide = (w * 2) / bays;
@@ -61,7 +61,7 @@ function hall(p: Pile, x: number, z: number, w: number, d: number, h: number, ba
   const total = parts.reduce((a, b) => a + b, 0), W = w + over;
   parts.forEach((part, i) => {
     const to = from + (2 * part) / total, mid = parts.length > 1 && i === (parts.length - 1) / 2;
-    swallow(p, x + ((from + to) / 2) * W, h + (mid ? 0.75 : 0), z, ((to - from) / 2) * W + (mid ? 0.3 : 0), d + over, rise, dragons && mid || dragons && parts.length > 1);
+    swallow(p, x + ((from + to) / 2) * W, h + (mid ? 0.75 : 0), z, ((to - from) / 2) * W + (mid ? 0.3 : 0), d + over, rise, dragons && mid || dragons && parts.length > 1, tile);
     from = to;
   });
   for (const s of [-1, 1]) if (dragons) p.add(new THREE.IcosahedronGeometry(0.62, 1).scale(1, 1.15, 1).translate(x + s * wide * 0.33, h - 1.45, z + d + 0.5), '#d23a26').box(x + s * wide * 0.33, h - 2.7, z + d + 0.5, 0.16, 0.6, 0.16, GOLD);
