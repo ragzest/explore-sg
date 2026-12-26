@@ -22,7 +22,7 @@ describe('mall entrances', () => {
     for (const t of m.tiles) {
       const raw = gunzipSync(readFileSync(`${DIR}${t}.bin`)), s = parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
       s.p_kind.forEach((_, i) => {
-        expect(s.p_top[i]).toBeGreaterThan(70);
+        expect(s.p_top[i]).toBeGreaterThan(70); expect(s.p_top[i]).toBeLessThanOrEqual(280);
         if (s.p_tall[i]) expect(s.p_tall[i]).toBeLessThanOrEqual(s.p_top[i] - 63);
         expect(s.p_wide[i]).toBeGreaterThan(50); expect(s.p_wide[i]).toBeLessThanOrEqual(160);
         expect([0, 24, 34, 45]).toContain(s.p_deep[i]);
