@@ -104,6 +104,8 @@ export class Travel {
   knocks = 0;
   /** Drawn height of the craft. */
   get altitude() { return this.height; }
+  /** The road or path under the user, by its id in the network, see `Course.road`. */
+  get road() { return this.course?.road?.(this.pose); }
   get active() { return !!this.mode; }
   /** Where the craft is now. */
   get pose(): Pose & { speed: number } { return this.craft; }

@@ -103,6 +103,8 @@ Explore, Map and Game are three ways into one city. Game Mode is a guest: `App.t
 
 **Ghosts.** A ride on a route is kept as the metres along it every two seconds (`core/ghost.ts`), so a ride of ten minutes takes some 300 letters. The best ride of each route goes along the next time, and a link (`#race=...`) carries a ride to a friend. Links are checked before use: anybody can write one.
 
+**The arrow** follows a legal way to the goal (`core/guide.ts`), from the same planner as the journeys of Explore. On a route it follows the route. It plans again when the player is on another road or path than planned (`travel.road`), goes against the traffic, or rides back. A path beside the road counts as another way, because no kerb lets one across. Boats, and whatever flies, get a straight arrow: `CRAFTS` lists who is led along roads.
+
 **Every week has a theme** that pays double and a route of its own, both from the date (`core/daily.ts`).
 
 **Markers add no shader.** Columns, rings and arrows are at most 17 draw calls with the same kind of material as the soft shade under every craft.
