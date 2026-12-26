@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /** One sheet of 4 by 4 pictures, painted once in code, apart from the scanned bark. The order is used by species.ts. */
-export const CELL = { FINE: 0, BROAD: 1, GLOSSY: 2, DROOP: 3, YELLOW: 4, PINK: 5, FROND: 6, NEEDLE: 7, MANGROVE: 8, FOREST: 9, BARK: 10, LIGHT: 11, RINGS: 12 } as const;
+export const CELL = { FINE: 0, BROAD: 1, GLOSSY: 2, DROOP: 3, YELLOW: 4, PINK: 5, FROND: 6, NEEDLE: 7, MANGROVE: 8, FOREST: 9, BARK: 10, LIGHT: 11, RINGS: 12, GRASS: 13, BLADE: 14, BLOOM: 15 } as const;
 const S = 256; // the unit the pictures are painted in, whatever the size of the sheet
 
 const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -70,6 +70,38 @@ function needles(c: CanvasRenderingContext2D, r: () => number) {
     c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(b) * l, y + Math.sin(b) * l * 0.9); c.stroke();
   }
 }
+/** Blades of cut grass from one root at the bottom edge, some of them dry, with a few round leaves of the weeds that grow between them. */
+function grass(c: CanvasRenderingContext2D, r: () => number) {
+  for (let i = 0; i < 95; i++) {
+    const x = S * (0.5 + (r() - 0.5) * 0.62), lean = (x - S / 2) * 0.75 + (r() - 0.5) * 95, h = S * (0.35 + 0.58 * r()) * (1 - Math.abs(x / S - 0.5)), w = 4 + 4.5 * r(), dry = r() < 0.12;
+    c.fillStyle = dry ? `hsl(${48 + 10 * r()} 42% ${34 + 14 * r()}%)` : `hsl(${78 + 20 * r()} ${46 + 12 * r()}% ${17 + 23 * (i / 95) + 6 * r()}%)`;
+    c.beginPath(); c.moveTo(x - w / 2, S); c.quadraticCurveTo(x + lean * 0.2 - w / 2, S - h * 0.6, x + lean, S - h); c.quadraticCurveTo(x + lean * 0.2 + w / 2, S - h * 0.55, x + w / 2, S); c.fill();
+  }
+  for (let i = 0; i < 16; i++) { c.fillStyle = `hsl(${88 + 16 * r()} 44% ${24 + 14 * r()}%)`; c.beginPath(); c.ellipse(S * (0.2 + 0.6 * r()), S * (0.72 + 0.24 * r()), 11, 7, r() * 3, 0, 7); c.fill(); }
+}
+/** One long leaf with a rib down its middle, base at the left. Pale, because every plant gives it its own colour. */
+function blade(c: CanvasRenderingContext2D, r: () => number) {
+  const m = S / 2, half = (t: number) => S * 0.46 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.05 + 0.95 * Math.pow(t, 0.72))), 0.62);
+  c.beginPath(); c.moveTo(0, m - 6);
+  for (let i = 0; i <= 40; i++) c.lineTo((i / 40) * S, m - half(i / 40));
+  for (let i = 40; i >= 0; i--) c.lineTo((i / 40) * S, m + half(i / 40));
+  c.closePath(); c.save(); c.clip();
+  const g = c.createLinearGradient(0, 0, 0, S); g.addColorStop(0, '#93a56b'); g.addColorStop(0.47, '#aebd84'); g.addColorStop(0.5, '#7f9358'); g.addColorStop(1, '#a4b57b');
+  c.fillStyle = g; c.fillRect(0, 0, S, S);
+  for (let i = 0; i < 80; i++) for (const s of [-1, 1]) { const x = (i / 80) * S * 1.1 - 14; c.strokeStyle = r() < 0.5 ? 'rgb(120 138 82 / .55)' : 'rgb(196 208 158 / .4)'; c.lineWidth = 1 + 1.6 * r(); c.beginPath(); c.moveTo(x, m); c.quadraticCurveTo(x + 16, m + s * S * 0.24, x + 44, m + s * S * 0.5); c.stroke(); }
+  c.fillStyle = 'rgb(150 120 60 / .4)'; for (let i = 0; i < 7; i++) { c.beginPath(); c.ellipse(S * r(), S * r(), 3 + 7 * r(), 2 + 4 * r(), 0, 0, 7); c.fill(); }
+  c.restore();
+  c.strokeStyle = '#dde3bd'; c.lineWidth = 5; c.beginPath(); c.moveTo(0, m); c.lineTo(S * 0.93, m); c.stroke();
+}
+/** A round head of small flowers with four petals, pale for the same reason. */
+function bloom(c: CanvasRenderingContext2D, r: () => number) {
+  for (let i = 0; i < 74; i++) {
+    const a = i * 2.39996, d = Math.sqrt((74 - i) / 74) * S * 0.38, x = S / 2 + Math.cos(a) * d, y = S / 2 + Math.sin(a) * d, l = 150 + 90 * (i / 74) + 15 * r(), k = r() * 1.6, z = 15 + 5 * r();
+    c.fillStyle = `rgb(${l} ${l} ${l})`;
+    for (let j = 0; j < 4; j++) { const w = k + j * 1.5708; c.beginPath(); c.ellipse(x + Math.cos(w) * z * 0.62, y + Math.sin(w) * z * 0.62, z * 0.62, z * 0.36, w, 0, 7); c.fill(); }
+    c.fillStyle = `rgb(${l * 0.6} ${l * 0.55} ${l * 0.45})`; c.beginPath(); c.arc(x, y, 2.6, 0, 7); c.fill();
+  }
+}
 let made: Promise<THREE.Texture> | undefined;
 /** Shared by everything that grows. `lite` halves its size for phones and slow computers. */
 export const leafSheet = (lite = false) => (made ??= new THREE.ImageLoader().loadAsync(new URL('./bark.webp', import.meta.url).href).catch(() => null).then((scans) => paint(scans, lite ? 1 : 2)));
@@ -80,6 +112,7 @@ function paint(scans: HTMLImageElement | null, sharp: number) {
     g.save(); g.beginPath(); g.rect((k % 4) * S, Math.floor(k / 4) * S, S, S); g.clip(); g.translate((k % 4) * S, Math.floor(k / 4) * S);
     const r = random(k * 977 + 5);
     if (SPRAYS[k]) spray(g, SPRAYS[k], r); else if (k === CELL.FROND) frond(g, r); else if (k === CELL.NEEDLE) needles(g, r);
+    else if (k === CELL.GRASS) grass(g, r); else if (k === CELL.BLADE) blade(g, r); else if (k === CELL.BLOOM) bloom(g, r);
     else if (k === CELL.BARK || k === CELL.RINGS) {
       // Neutral grey, coloured per species. Plain grey if the scans did not arrive
       g.fillStyle = '#b0b0b0'; g.fillRect(0, 0, S, S);
