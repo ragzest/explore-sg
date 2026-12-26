@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { patch } from '../../engine/materials';
 import { shiny } from '../kit';
 import { skins } from './car';
+import { LIVERY, STRIP_OF } from './coach';
 
 /** Turns the wheels as far as the vehicle has driven. */
-const ROLL = `vDo = aDo; vBrake = aLook.w; vSkin = aSkin;
+const ROLL = `vDo = aDo; vBrake = aLook.w; vSkin = aSkin; ${STRIP_OF}
   if (aDo > 6.5 && aDo < 7.5 && aLook.w < -.5) transformed = vec3(0.); // nobody sits in a parked car
   if (aHub.x > 0.) { float a = -aRun / aHub.x, c = cos(a), s = sin(a); vec2 q = transformed.yz - aHub; transformed.yz = aHub + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`;
 const PARS = { vertPars: 'attribute vec2 aSkin; varying vec2 vSkin; attribute float aDo; attribute vec4 aLook; attribute vec2 aHub; attribute float aRun; varying float vDo; varying float vBrake;', vert: ROLL, vertEnd: '#ifdef USE_COLOR\nif (aDo > .5 && aDo < 1.5) vColor.rgb = aLook.rgb;\n#endif', fragPars: 'varying vec2 vSkin; uniform sampler2D uSkin, uCode; varying float vDo; varying float vBrake; uniform float uNight, uTime;',
@@ -12,10 +13,14 @@ const PARS = { vertPars: 'attribute vec2 aSkin; varying vec2 vSkin; attribute fl
   frag: /* glsl */ `
     float does = vDo, sleek = 1., lamp = 0., cabin = step(8.5, vDo);
     if (cabin > .5) does = 4.;
-    vec4 skin = texture2D(uSkin, vSkin), code = texture2D(uCode, vSkin);
+    vec2 onSheet = vSkin * vec2(1., .5);
+    vec4 skin = texture2D(uSkin, onSheet), code = texture2D(uCode, onSheet);
+    // The wheel arches of a bus
+    if (vSkin.y > 1. && skin.a < .5) discard;
+    ${LIVERY}
     if (vSkin.x >= 0.) {
-      if (code.a < .5) { if (does > 7.5) discard; does = 4.; diffuseColor.rgb = vec3(.0056, .0086, .0116); }
-      else if (does < 7.5) { diffuseColor.rgb = diffuseColor.rgb * code.r + skin.rgb; sleek = code.g; lamp = code.b; if (code.r < .4) does = .2; }
+      if (code.a < .5) { if (does > 7.5) discard; does = 4.; if (vSkin.y > 1.) cabin = 1.; diffuseColor.rgb = vec3(.0056, .0086, .0116); }
+      else if (does < 7.5) { diffuseColor.rgb = diffuseColor.rgb * code.r + skin.rgb; sleek = code.g; lamp = code.b; if (code.r < .4 && does < 4.5) does = .2; }
     }` };
 let worn: ReturnType<typeof skins> | null = null;
 /** Gives a material the skins, which are drawn once. */
@@ -48,7 +53,7 @@ let gloss: THREE.Material | null = null;
 export const lacquer = () => (gloss ??= lacquered());
 function lacquered() {
   const m = patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true }), 'traffic-close', { ...PARS, fragEnd: `{ ${LIGHTS} }
-    if (does > 3.5 && does < 4.5 && vSkin.x >= 0.) diffuseColor.a = mix(.5, 1., pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.));` });
+    if (does > 3.5 && does < 4.5 && vSkin.x >= 0.) diffuseColor.a = mix(vSkin.y > 1. ? .74 : .5, 1., pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.));` });
   const before = m.onBeforeCompile;
   m.onBeforeCompile = (sh, renderer) => {
     before.call(m, sh, renderer);

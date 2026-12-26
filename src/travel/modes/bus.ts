@@ -3,10 +3,11 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { BusTrip } from '../../data/bus';
 import { boardNear, busNetwork, busTunnels, tripRoute } from '../busroute';
 import { lacquer } from '../../city/traffic/materials';
-import { cityBus, heavyWheels } from '../../city/traffic/heavy';
+import { AXLES, cityBus, DISPLAY, STEEL, TRACK } from '../../city/traffic/coach';
+import { heavyWheels } from '../../city/traffic/heavy';
 import { DARK, DO, box as part, detail, limb, type Look } from '../../city/traffic/shapes';
 import { F, NetworkCourse, network } from '../network';
-import { bar, beam, box, fuse, glow, paint, plate } from '../parts';
+import { bar, beam, box, fuse, glow, paint } from '../parts';
 import { engineSound, hiss } from '../sounds';
 import type { Model, Motion, Sound, TravelMode } from '../types';
 
@@ -20,10 +21,10 @@ export function showTrip(t: BusTrip | null) {
 }
 
 const W = 2.5, L = 12, R = 0.48, FRONT = -3.3, REAR = 2.75, DECK = 2.32;
-const GREEN = '#5fae32';
+const GREEN = '#7ec81c';
 
 /** Amber dots on black, as on the real thing. */
-function display(w: number, h: number, draw: () => string, px = 512) {
+function display(w: number, h: number, draw: () => { no: string; to?: string }, px = 512) {
   const c = document.createElement('canvas');
   c.width = px; c.height = Math.round((px * h) / w);
   const x = c.getContext('2d')!, t = new THREE.CanvasTexture(c);
@@ -31,8 +32,11 @@ function display(w: number, h: number, draw: () => string, px = 512) {
   const o = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, toneMapped: false }));
   return { o, paint() {
     x.fillStyle = '#0c0d0c'; x.fillRect(0, 0, c.width, c.height);
-    x.fillStyle = '#ffb52e'; x.font = `700 ${c.height * 0.74}px "Helvetica Neue", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(draw(), c.width / 2, c.height * 0.55, c.width * 0.94);
+    x.fillStyle = '#ff9a2e'; x.textBaseline = 'middle';
+    const { no, to } = draw(), font = (k: number) => { x.font = `700 ${c.height * k}px "Arial Narrow", "Helvetica Neue", Arial, sans-serif`; };
+    // The way it goes on the left, and the number large on the right
+    font(0.86); x.textAlign = to ? 'right' : 'center'; x.fillText(no, to ? c.width * 0.97 : c.width / 2, c.height * 0.55, c.width * (to ? 0.28 : 0.94));
+    if (to) { font(0.5); x.textAlign = 'left'; x.fillText(`> ${to.toUpperCase()}`, c.width * 0.03, c.height * 0.54, c.width * 0.63); }
     x.fillStyle = 'rgba(8,8,8,.38)';
     for (let i = 0; i < c.width; i += 4) x.fillRect(i, 0, 1, c.height);
     for (let j = 0; j < c.height; j += 4) x.fillRect(0, j, c.width, 1);
@@ -43,9 +47,9 @@ function display(w: number, h: number, draw: () => string, px = 512) {
 /** The bus of the traffic, up close and without what we make ourselves. What it needs from the shared paint sits in `looks` and `run`. */
 function coachwork(decks: 1 | 2) {
   detail.fine = true;
-  const x = W / 2 + 0.07, front = heavyWheels(x, R, 0.3, [-FRONT], 1.2), half = front.length / 2, one = heavyWheels(0.17, R, 0.3, [0]);
+  const x = TRACK, front = heavyWheels(x, R, 0.3, [-FRONT], 1.36, false, STEEL), half = front.length / 2, one = heavyWheels(0.17, R, 0.3, [0], 0, false, STEEL);
   // The front wheels steer, so only their dark wells belong to the body
-  const fixed = [...cityBus(decks, true), ...heavyWheels(x, R, 0.3, [-REAR], 1.2), front[half - 1], front[half * 2 - 1], ...saloon()].map((g) => (g.index ? g.toNonIndexed() : g));
+  const fixed = [...saloon(decks > 1 ? 2.2 : 2.62, AXLES[decks]), ...cityBus(decks, true), ...heavyWheels(x, R, 0.3, AXLES[decks].slice(1), 1.36, true, STEEL), front[half - 1], front[half * 2 - 1]].map((g) => (g.index ? g.toNonIndexed() : g));
   const body = mergeGeometries(fixed), sides = [one.slice(0, one.length / 2), one.slice(one.length / 2)].map((g) => mergeGeometries(g.map((q) => (q.index ? q.toNonIndexed() : q))));
   detail.fine = false;
   const colour = new THREE.Color(GREEN), looks = new THREE.InstancedBufferAttribute(new Float32Array([colour.r, colour.g, colour.b, 0]), 4), run = new THREE.InstancedBufferAttribute(new Float32Array(1), 1);
@@ -60,15 +64,18 @@ function coachwork(decks: 1 | 2) {
 }
 
 /** The lower deck as seen through the open doors: floor, far wall, seats, yellow poles and the stairs. */
-function saloon() {
+function saloon(roof: number, axles: number[]) {
   // Lit at night, like a sign
   const [FLOOR, WALL, POLE, SEAT, DIM] = ['#6d7377', '#cfd3d0', '#e3b414', '#3b7a57', '#9aa09f'].map((c): Look => [c, DO.sign]);
-  const parts = [part(2.3, 0.04, 10.4, 0, 0.36, 0.4, FLOOR), part(2.3, 0.03, 10.4, 0, 2.2, 0.4, WALL), part(0.03, 0.75, 10.4, 1.17, 0.74, 0.4, WALL), part(2.3, 1.8, 0.03, 0, 1.28, -4.7, DIM)];
+  const parts = [part(2.3, 0.04, 10.4, 0, 0.36, 0.4, FLOOR), part(2.3, 0.03, 10.4, 0, roof, 0.4, WALL), part(2.3, 1.8, 0.03, 0, 1.28, -4.7, DIM)];
+  // The far wall is dark where it shows round the wheels
+  const cuts = [5.6, ...axles.flatMap((f) => [f + 0.68, f - 0.68]), -4.8];
+  for (let i = 1; i < cuts.length; i++) if (cuts[i - 1] > cuts[i]) parts.push(part(0.03, 0.75, cuts[i - 1] - cuts[i], 1.17, 0.74, (cuts[i - 1] + cuts[i]) / 2, i % 2 ? WALL : DARK));
   // The steps at the doors are edged in yellow, the driver sits behind a panel on the right
   for (const f of [4.82, 0.3]) parts.push(part(0.06, 0.02, 1.1, -1.17, 0.385, f, POLE));
   parts.push(part(1.0, 1.0, 0.04, 0.65, 0.88, 4.15, DIM), part(0.5, 1.1, 0.12, 0.7, 1.0, 4.35, DARK), part(0.9, 1.75, 1.7, 0.68, 1.25, 2.6, DIM));
   for (const f of [1.1, 0.25, -0.6, -1.45, -3.3, -4.1]) for (const x of [0.42, 0.88]) parts.push(part(0.42, 0.08, 0.42, x, 0.8, f, SEAT), part(0.42, 0.6, 0.07, x, 1.12, f - 0.2, SEAT));
-  for (const [x, f] of [[-0.62, 4.05], [-0.62, 1.1], [-0.62, -0.5], [0.15, 0.7], [0.15, -1.1]]) parts.push(limb([x, 0.38, f], [x, 2.18, f], 0.018, POLE));
+  for (const [x, f] of [[-0.62, 4.05], [-0.62, 1.1], [-0.62, -0.5], [0.15, 0.7], [0.15, -1.1]]) parts.push(limb([x, 0.38, f], [x, roof, f], 0.018, POLE));
   return parts;
 }
 
@@ -76,19 +83,17 @@ interface Door { leaves: [THREE.Object3D, number][] }
 
 /** Everything outside, for a bus with one deck or two. */
 function outside(decks: 1 | 2) {
-  const root = new THREE.Group(), dark = paint('#1d2225', { shininess: 65, specular: '#4a524a' }), shell = coachwork(decks), high = decks > 1 ? { sign: 2.52, side: 2.45, door: 1.76 } : { sign: 2.63, side: 2.68, door: 1.94 };
+  const root = new THREE.Group(), dark = paint('#1d2225', { shininess: 65, specular: '#4a524a' }), shell = coachwork(decks), high = DISPLAY(decks);
   root.add(shell.body, ...shell.wheels);
   // The signs follow the curve of the front
-  const face = display(1.72, 0.3, () => `${signs.no}  ${signs.to}`, 768), side = display(1.1, 0.24, () => `${signs.no} ${signs.to}`), rear = display(0.5, 0.26, () => signs.no, 192);
+  const face = display(1.72, 0.3, () => signs, 768), side = display(1.1, 0.24, () => signs), rear = display(0.5, 0.26, () => ({ no: signs.no }), 192);
   const bent = new THREE.PlaneGeometry(1.72, 0.3, 10, 1), p = bent.getAttribute('position');
   for (let i = 0; i < p.count; i++) p.setZ(i, -0.12 * (p.getX(i) / (W / 2)) ** 2);
   face.o.geometry = bent;
-  face.o.position.set(0, high.sign, -L / 2 + 0.035); face.o.rotation.y = Math.PI;
-  side.o.position.set(-W / 2 - 0.012, high.side, -3.3); side.o.rotation.y = -Math.PI / 2;
-  rear.o.position.set(0.45, high.side, L / 2 - 0.03);
+  face.o.position.set(0, high.face, -L / 2 + (decks > 1 ? -0.05 : 0.0)); face.o.rotation.y = Math.PI;
+  side.o.position.set(-W / 2 - 0.012, high.side, -3.45); side.o.rotation.y = -Math.PI / 2;
+  rear.o.position.set(0, high.rear, L / 2 - 0.03);
   root.add(face.o, side.o, rear.o);
-  const back = plate('SG 1965 B', 0.52, 0.12), front = back.clone();
-  back.position.set(0, 0.52, L / 2 - 0.02); front.position.set(0, 0.46, -L / 2 - 0.06); front.rotation.y = Math.PI; root.add(back, front);
   // Doors on the left: front to board, middle to alight. The leaves slide apart.
   const doors: Door[] = [];
   const pane = paint('#3d525c', { shininess: 140, specular: '#c4d8e0', transparent: true, opacity: 0.75 });
