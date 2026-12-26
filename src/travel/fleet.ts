@@ -7,7 +7,7 @@ import { buildShip, shipLamps, vesselMaterial, weld, type ShipKind } from './shi
 
 /** Boats on each lane, and their speed in m/s. */
 const SERVICE: Record<string, [count: number, speed: number]> = { river: [5, 3.4], kallang: [5, 3.8], ubin: [4, 5], southern: [4, 9], hantu: [3, 9] };
-const DARK = new THREE.Color('#46587c');
+const DARK = new THREE.Color('#424a55');
 const PAINT = ['#27466b', '#23272b', '#7a2f2b', '#2f5e4e', '#3a4a58', '#8c5a2e', '#1f5f86'];
 const ALONG = [1, 0.5, 0, -0.5, -1];
 
@@ -184,7 +184,7 @@ export class Fleet {
     }
     const seen = report(boats);
     solids.moving.add((x, y, reach, see) => { if (this.root.visible) seen(x, y, reach, see); });
-    this.wakes = boats.map((b) => { const w = new Wake(b.hull.beam * 0.9); w.mesh.visible = false; this.root.add(w.mesh); return w; });
+    this.wakes = boats.map((b) => { const w = new Wake(b.hull.beam * 0.9, b.hull.length * 1.93); w.mesh.visible = false; this.root.add(w.mesh); return w; });
   }
   /** `me` is the user's own boat, when there is one. */
   update(dt: number, eye: THREE.Vector3, me: Traveller | null) {

@@ -8,6 +8,7 @@ import { solids, type Mover, type Solid } from '../../travel/solids';
 import { PAINT, SHADE, SHAPES, aircraft, hulls, type Plane } from './aircraft';
 import { field, lamps } from './field';
 import { place, type Timetable, timetables } from './flights';
+import { terminals } from './terminals';
 import { BEACON, tower } from './tower';
 import { VEHICLES, type Vehicle } from './vehicles';
 
@@ -28,7 +29,7 @@ const SMALL = ['#1d3557', '#8a1c2b', '#4b5a63', '#b98a2f', '#2e6f8e', '#e6e6e2']
 /** Aircraft, vehicles, jet bridges and the tower share one shader, and one for their shadows. */
 const metal = shiny(patch(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.32, metalness: 0 }), 'airport-plane', PAINT), 0.7);
 const paint = metal.onBeforeCompile;
-metal.onBeforeCompile = (s, r) => { paint.call(metal, s, r); s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vDo.x < -.5 || vDo.x > 3.5) roughnessFactor = 1.;'); };
+metal.onBeforeCompile = (s, r) => { paint.call(metal, s, r); s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (vDo.x < -.5 || vDo.x > 3.5) roughnessFactor = vDo.x > 9.5 ? gDull : 1.;'); };
 const shade = patch(new THREE.MeshDepthMaterial(), 'airport-shade', SHADE);
 
 /** Something built in place, drawn as the only copy of itself, so that it needs no shader of its own. */
@@ -114,12 +115,12 @@ const open: Open = async (city) => {
     root.add(...sets.map((s) => s.mesh), shine);
     return { levels, crew, sets, shine, where, what };
   };
-  let grounds: { ground: ReturnType<typeof field>; arms: THREE.Mesh; cab: THREE.Mesh } | null = null, asked = false;
+  let grounds: { ground: ReturnType<typeof field>; arms: THREE.Mesh; cab: THREE.Mesh; halls: THREE.Mesh[] } | null = null, asked = false;
   const settle = async () => {
-    const [b, f] = await Promise.all([city.load('bridges.bin'), city.load('field.bin')]), arms = fixed(bridges(b)), cab = fixed(tower()), ground = field(f);
-    root.add(ground.root, arms, cab);
+    const [b, f, t] = await Promise.all([city.load('bridges.bin'), city.load('field.bin'), city.load('terminals.bin')]), arms = fixed(bridges(b)), cab = fixed(tower()), ground = field(f), halls = terminals(t, metal, shade);
+    root.add(ground.root, arms, cab, ...halls);
     for (const m of [arms, cab]) if (m.userData.solids?.length) solids.add(m.userData.solids);
-    grounds = { ground, arms, cab };
+    grounds = { ground, arms, cab, halls };
   };
 
   /** Spots of each block in the scene. A block that was freed has lost its parent. */
@@ -187,10 +188,10 @@ const open: Open = async (city) => {
       away = city.riding && !here;
       if (here && !asked) { asked = true; settle().catch((e) => { asked = false; console.error('Airports', e); }); }
       if (grounds) {
-        const { ground, arms, cab } = grounds, far = (o: THREE.Object3D) => Math.hypot(o.position.x - eye.x, o.position.z - eye.z, eye.y);
+        const { ground, arms, cab, halls } = grounds, far = (o: THREE.Object3D) => Math.hypot(o.position.x - eye.x, o.position.z - eye.z, eye.y);
         for (const o of ground.root.children) if (o !== ground.glow) o.visible = !away && far(o) - (o as THREE.Mesh).geometry.boundingSphere!.radius < (o.userData.reach ?? Infinity);
         ground.glow.visible = city.night > 0.02 && !away;
-        arms.visible = far(arms) < 5000; cab.visible = far(cab) < 5000;
+        for (const h of halls) h.visible = !away; arms.visible = far(arms) < 5000; cab.visible = far(cab) < 5000;
       }
       if (!made) {
         if (!here && !(city.riding && loops.some((l) => Array.from({ length: l.count }, (_, i) => place(l, time, i)).some((at) => Math.hypot(at.x - eye.x, at.y + eye.z) < OVERHEAD)))) return;

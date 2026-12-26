@@ -43,13 +43,15 @@ People use the escalators at 191 of the 308 MRT entrances that have a glass hous
 
 People look at shop windows and at the goods outside. `pipeline/shoppers.py` finds the places: a side of the window away from the door, clear of the road, walls, parked cars, posts, crates and the footpath. The shops are the made-up ones of the [shopfronts](shopfronts.md) part. Three in ten of the free places are kept, 24 people at most are shown within 90 m, and who stands there changes every 150 seconds, out of sight. All of that is invented. Shops with steps up to the door have nobody, and neither have malls.
 
-After new footpaths run `fences.py`, `gardens.py`, `pools.py`, `shopfronts.py` and then `people.py shops`.
+After new footpaths run `fences.py`, `gardens.py`, `pools.py`, `plots.py`, `beds.py`, `yards.py`, `shopfronts.py` and then `people.py shops`.
 
 Footpaths that lie in the way of a bus line are left out (6 km), and so are those through the ramps of road bridges, which are walls with a road on top, and over the seats at the back of bus shelters.
 
 People use the drawn bridges, park connectors and boardwalks that a path leads to within 25 m, with no wall, road or water between. On a deck longer than 60 m they stroll even where no path is mapped near its end.
 
 Residents sit at the stone tables, on the benches and in the armchairs in the void decks of HDB blocks, wait for the lift and look for post (`residents.ts`), up to 34 within 75 m. **Made up:** where the furniture and the lifts are, that 60% of the tables, half of the benches and 55% of the lifts are in use by day, and who is there. `src/engine/stands.ts` lists the furniture as it is drawn.
+
+People walk through the void decks too. `pipeline/voiddecks.py` leads paths around the lift cores, columns and furniture, as the app draws them, from the path on one side of a block to the path on the other, or only to the lifts. **Mapped:** a few dozen of these ways, from footpaths that OpenStreetMap has under a block. **Guessed:** all others, about 1,900, the 10 people on every 100 m of them, and the way over the lawn between the block and the nearest path, 18 m at most. A block has none where the floor is more than 45 cm above the ground, or where a wall, road, fence or tree is in the way. `node tools/void-decks.mjs` writes what stands under the blocks and has to run before `people.py`, also after a change to void deck furniture.
 
 Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. At three in four basketball courts three people practise at one basket (`hoops.ts`): the ball bounces, flies and falls as gravity has it, and nobody misses. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
 
@@ -60,6 +62,6 @@ About one in 45 who set out pushes a pram, and one in 100 is in a powered wheelc
 ## Gaps
 
 - Swings, seesaws, spring animals and the pedals at fitness corners do not move under those who sit on them. Nobody uses pull-up bars, air walkers, rope domes or roundabouts, and nobody plays on courts other than those for basketball.
-- Nobody walks on the pavements of road bridges, uses underpasses, crosses a void deck, or goes in or out of a shop. 117 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
-- Umbrellas are only against the sun. They stay open under covered walkways, and two adults side by side have none. The wheels of prams and wheelchairs do not turn, and no child can be seen in a pram.
+- Nobody walks on the pavements of road bridges, uses underpasses, or goes in or out of a shop. 117 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
+- Umbrellas are only against the sun. They are closed under covered walkways and void decks, from one moment to the next. Two adults side by side have none. The wheels of prams and wheelchairs do not turn, and no child can be seen in a pram.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

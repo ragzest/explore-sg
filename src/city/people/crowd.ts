@@ -395,6 +395,7 @@ export class Crowd {
     if (!pram && this.all.filter((w) => w.wheels === 'chair').length >= CHAIRS) return false;
     const among = pram ? PARENTS : SEATED, one = this.person(among[Math.floor(this.random() * among.length)], e, s, way, false);
     one.wheels = pram ? 'pram' : 'chair'; one.pace *= 0.9; one.back = Math.max(one.back, 1.3); one.phone = one.bag = false; one.tall = 1; one.close = true;
+    one.next = this.choose(one);      // again, now that stairs are out of the question
     this.all.push(one);
     if (pram) { const two = this.person(one.look, e, s, way, false); two.lead = one; two.pushes = two.close = true; two.phone = two.bag = false; two.tall = 1; this.all.push(two); }
     return true;

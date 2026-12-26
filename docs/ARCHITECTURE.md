@@ -35,6 +35,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `monuments.ts`, `landmark-kit.ts`, `labels.ts` |
 | City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
+| Search | `src/search/`, addresses from `pipeline/addresses.py` |
+| Journeys: planning, directions, the line on the road | `src/nav/`, road map from `pipeline/routing.py`, see [NAVIGATION.md](NAVIGATION.md) |
 | Interface | `src/App.tsx`, `src/ui/` |
 | Title screen and logo | `src/landing/`, see [BRAND.md](BRAND.md) |
 
@@ -62,7 +64,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **The course is the collision system.** Every step of movement goes through `Course.move`, which may only return an allowed position. For bicycles and cars that is `NetworkCourse`: the craft stays inside the corridor of the road or path it is on, or of one connected to it, so it cannot reach a road that merely crosses overhead. `pipeline/nav.py` moves public roads onto the drawn asphalt, cuts the network where it would pass through a building and narrows each corridor to what is clear of walls. `pipeline/footing.py` then ends it at the kerb, at the wall of a tunnel, and where the deck or the ground ends (`e_room`, for every point), moves paths off the water onto the bank, closes the ones that have no bank within 5 m, and gives paths on footbridges their height (`e_up`). A path may still cross a drain up to 3 m wide without a deck. A test drives thousands of random metres and checks the result against the building outlines.
 
-**Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops. To add one for bicycles or cars, add its places to `pipeline/tours.json` and run `pipeline/tours.py`. During a guided trip `Course.track` keeps note of the road, so that steering away from it on a flyover does not drop the craft to the street below.
+**Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A car keeps to the lanes of the traffic (`Network.lanesOf`): it settles in the one it is nearest to, so moving over changes lanes. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops. To add one for bicycles or cars, add its places to `pipeline/tours.json` and run `pipeline/tours.py`. During a guided trip `Course.track` keeps note of the road, so that steering away from it on a flyover does not drop the craft to the street below.
 
 **Calculated trips never jump.** A `Route` with `trip: true` is followed from where the craft stands: it takes up the line with its own place, direction and speed, and drives the difference away. Steering gives the user the wheel, on the same physics as free movement. After 2.5 s without a key the craft takes the line up again if it is within 8 m and points the same way (`travel.auto = false` turns that off). `travel.trip()` gives the distance along the route, what is left, the nearest point, `arrived`, and `off` when a new route is needed.
 

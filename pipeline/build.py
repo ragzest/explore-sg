@@ -21,6 +21,7 @@ import heights as H
 import buried
 import malls
 import overlaps
+import precinct
 import styles as S
 from config import (CRS_SG, CRS_WGS84, HDB_DATE, ORIGIN_E, ORIGIN_N, OUT, OVERTURE_RELEASE, RAW, ROOT,
                     SATELLITE_BOX, SATELLITE_M, SATELLITE_TRUST, TILE_M)
@@ -1057,6 +1058,7 @@ def main():
     print(json.dumps(report, indent=1))
     malls.main()
     buried.main()
+    precinct.sort()
     overlaps.main()
 
 

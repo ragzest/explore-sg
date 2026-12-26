@@ -34,10 +34,10 @@ const PARS = { vertPars: 'attribute vec2 aSkin; varying vec2 vSkin; attribute fl
     // Little light reaches the lower half of a body, next to the road
     if (does < 1.5) diffuseColor.rgb *= mix(.5, 1., smoothstep(.08, .85, vTall));` };
 let worn: ReturnType<typeof skins> | null = null;
-/** Gives a material the skins, which are drawn once. */
-const skinned = <T extends THREE.Material>(m: T) => {
+/** Gives a material the skins, which are drawn once, or a picture of its own. */
+const skinned = <T extends THREE.Material>(m: T, own?: ReturnType<typeof skins>) => {
   const before = m.onBeforeCompile;
-  m.onBeforeCompile = (sh, renderer) => { before.call(m, sh, renderer); worn ??= skins(); sh.uniforms.uSkin = { value: worn.uSkin }; sh.uniforms.uCode = { value: worn.uCode }; };
+  m.onBeforeCompile = (sh, renderer) => { before.call(m, sh, renderer); const wears = own ?? (worn ??= skins()); sh.uniforms.uSkin = { value: wears.uSkin }; sh.uniforms.uCode = { value: wears.uCode }; };
   return m;
 };
 /** Lamps and lit signs. A parked vehicle, with a brake value below zero, has them off. */
@@ -65,7 +65,9 @@ export const paint = skinned(patch(new THREE.MeshLambertMaterial({ vertexColors:
 let gloss: THREE.Material | null = null;
 const RADIANCE = 'vec3 iblRadiance = getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', COAT = 'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );';
 export const lacquer = () => (gloss ??= lacquered());
-function lacquered() {
+/** The same lacquer, for a car with a picture of its own. It shares the shader program. */
+export const lacquerFor = (own: ReturnType<typeof skins>) => lacquered(own);
+function lacquered(own?: ReturnType<typeof skins>) {
   const m = shiny(patch(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true }), 'traffic-close', { ...PARS, fragEnd: `{ ${LIGHTS} }
     if (does > 3.5 && does < 4.5 && vSkin.x >= 0.) diffuseColor.a = mix(vSkin.y > 1. ? .74 : .55, 1., pow(1. - abs(dot(normalize(vViewPosition), normal)), 3.));` }));
   const before = m.onBeforeCompile;
@@ -79,5 +81,5 @@ function lacquered() {
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (rim) metalnessFactor = .75;\nif (does > 3.5 && does < 4.5) { metalnessFactor = 1.; diffuseColor.rgb = vec3(.15, .17, .18); }') // tinted glass, as a dark mirror
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (!lacquered) material.clearcoat = 0.;');
   };
-  return skinned(m);
+  return skinned(m, own);
 }
