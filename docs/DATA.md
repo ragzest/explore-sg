@@ -1,5 +1,7 @@
 # Data
 
+What you must do when you reuse any of this is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
 ## Sources
 
 | Source | Used for | Licence | Access |
@@ -20,7 +22,7 @@
 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
 | LTA road surveys: kerbs, lane and arrow markings, lamp posts, traffic lights, signs, guard rails | Street surfaces and everything beside the road, listed in [STREETS.md](STREETS.md) | Singapore Open Data Licence | Public API, no key |
 | City parts (station exits and so on) | One note each in [docs/city](city), sources in `public/city/<id>/manifest.json` | See each | See each |
-| [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
+| [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | MIT, with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
 
@@ -148,6 +150,8 @@ The browser gets a grid of distances to the nearest obstacle, always rounded dow
 Downloads are WGS84 degrees. Everything is projected to SVY21 (EPSG:3414, metres) before any distance or area is measured. The scene origin is E 28000, N 38000.
 
 ## Refresh
+
+The steps read each other's results, so keep the order. Some also read the result of a later step; they then use the version that is in the repository. Redrawing the logo or the people also needs `pipeline/requirements-art.txt`.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate

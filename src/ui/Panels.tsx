@@ -47,6 +47,8 @@ export function DataLegend({ kind, setKind }: { kind: DataKind; setKind(k: DataK
   );
 }
 
+const REPO = 'https://github.com/ragzest/explore-sg';
+
 export function About({ index, parts, close }: { index: Index; parts: Manifest[]; close(): void }) {
   return (
     <div className="veil" onClick={close}>
@@ -69,7 +71,9 @@ export function About({ index, parts, close }: { index: Index; parts: Manifest[]
           <li><a href="https://github.com/ualsg/hdb3d-data" target="_blank" rel="noreferrer">HDB 3D model</a>, NUS Urban Analytics Lab (Biljecki, 2020), used to link street codes to street names</li>
           {parts.map((p) => <li key={p.id}>{p.name}: {p.sources.map((s, i) => <span key={s.url}>{i ? '; ' : ''}<a href={s.url} target="_blank" rel="noreferrer">{s.name}</a>, {s.publisher}, {s.date}, {s.licence}{s.credit ? `. ${s.credit}` : ''}</span>)}. {p.estimated && `Estimated: ${p.estimated}`}</li>)}
         </ul>
-        <p className="fine">Built {index.built}. Not an official map, and not for navigation.</p>
+        <h3>Reuse</h3>
+        <p>The code is <a href={REPO} target="_blank" rel="noreferrer">on GitHub</a> under the MIT License, together with the processed map data, which is under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">Open Database License</a> and the terms of the sources above. See the <a href={`${REPO}/blob/main/THIRD_PARTY_NOTICES.md`} target="_blank" rel="noreferrer">licences and notices</a>.</p>
+        <p className="fine">Built {index.built}. Not an official map, not endorsed by any agency, and not for navigation. No warranty.</p>
         <button className="primary" onClick={close}>Back to the city</button>
       </section>
     </div>

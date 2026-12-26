@@ -1,0 +1,55 @@
+# Extra checks for pull requests from anybody but the owner. ci.yml runs the tests and the build for everyone.
+# Runs a contributor's code, so: no secrets, read only, and never pull_request_target.
+name: Contributions
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: contributions-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: pipx run ruff==0.17.8 check --output-format=github pipeline
+  files:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # HEAD is the pull request merged into main, so HEAD^1 is main. Fetch its commits, not the whole history
+      - name: Fetch the commits of the pull request
+        env: { COMMITS: '${{ github.event.pull_request.commits }}', NUMBER: '${{ github.event.pull_request.number }}' }
+        run: git fetch --no-tags --depth=$((COMMITS + 2)) origin "refs/pull/$NUMBER/merge" && git checkout --quiet FETCH_HEAD
+      - name: Licences and sizes of new files
+        run: node tools/check-assets.mjs HEAD^1
+      - name: Passwords and keys
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --no-banner --redact -v --log-opts="HEAD^1..HEAD" .
+  packages:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          # Licences that would put conditions on our own code
+          deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later
