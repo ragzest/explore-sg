@@ -25,8 +25,9 @@ const WHITE = '#c8caca';
 const BUSES = [...Array.from({ length: 26 }, (_, i) => `#${(0x7c + (i % 5)).toString(16)}${(0xc6 + ((i * 3) % 7)).toString(16)}1c`), ...['#efefed', '#eeefee', '#efeeed', '#eeeeef'], ...['#9b9d9e', '#9c9d9d']];
 export const PAINTS: Record<Name, string[]> = {
   hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, fast: CARS, suv: CARS, cross: CARS, mpv: [...CARS, '#c3c6c7', '#101113', '#4b3b4a'], taxi: TAXIS, van: [WHITE, WHITE, WHITE, '#b9bcbd'], lorry: [WHITE, '#3e6fa8', WHITE, '#c5a23c'], crew: [WHITE, '#3e6fa8', WHITE, '#4f8a63'],
-  tipper: ['#d8792a', '#3b6ea5', '#c9a227', '#7c8488'], mixer: ['#3b7d4f', '#2f62a3', '#c23b30'], trailer: ['#a8402f', '#2c5f8a', '#d17a2c', '#3f7a58', '#8d9296'], bus: BUSES, single: BUSES,
+  compactor: ['#8d9491', '#8d9491', '#1f5f9e', '#3c7d4e'], tipper: ['#d8792a', '#3b6ea5', '#c9a227', '#7c8488'], mixer: ['#3b7d4f', '#2f62a3', '#c23b30'], trailer: ['#a8402f', '#2c5f8a', '#d17a2c', '#3f7a58', '#8d9296'], bus: BUSES, single: BUSES,
   parked: ['#8d9296'],
+  scooter: ['#24272b', '#24272b', '#3f5f80', '#7c2522', '#c3c5c2', '#4e5356'], stood: ['#8d9296'],
   bike: ['#31343a', '#5d7f9f', '#8a2f2c', '#dedcd4', '#4d5a45'], courier: ['#12a150', '#12a150', '#e0568f', '#e8692c'], police: [WHITE], ambulance: [WHITE],
 };
 
@@ -64,15 +65,15 @@ const lettering = () => patch(new THREE.MeshLambertMaterial({ map: plates() }), 
 /** Metres ahead and up of the front and back plates, and how far each leans. */
 const PLATE: Partial<Record<Name, [number, number, number, number]>> = { saloon: [2.31, 0.4, -2.305, 0.69], fast: [2.33, 0.4, -2.285, 0.7], taxi: [2.29, 0.38, -2.265, 0.72], police: [2.31, 0.4, -2.305, 0.69], suv: [2.26, 0.5, -2.225, 0.785], cross: [2.25, 0.52, -2.205, 0.775], mpv: [2.34, 0.4, -2.335, 0.71], hatch: [1.99, 0.37, -1.955, 0.7], van: [2.37, 0.52, -2.365, 0.61], ambulance: [2.37, 0.52, -2.365, 0.61], lorry: [3.12, 0.6, -3.155, 0.62], crew: [3.12, 0.6, -3.155, 0.62] };
 /** Some saloons and high cars are of another design. Which ones follows from the vehicle itself, so it never changes. */
-const OTHER: Partial<Record<Name, [Name, number]>> = { saloon: ['fast', 0.35], suv: ['cross', 0.45] };
+const OTHER: Partial<Record<Name, [Name, number]>> = { saloon: ['fast', 0.35], suv: ['cross', 0.45], tipper: ['compactor', 0.4], bike: ['scooter', 0.6], parked: ['stood', 0.6] };
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 /** How many moving and parked vehicles are drawn at most. Of those, CLOSE of a kind and FINE together are in full detail. */
 const MOST = 180, PARKED = 420, CLOSE = 8, FINE = 15;
 /** Cars farther than this are simple shapes, in metres. */
 const PLAIN = 140;
 const SIZE = Object.fromEntries(KINDS.map((k) => [k.name, k])) as unknown as Record<Name, { length: number; width: number }>;
-SIZE.fast = SIZE.saloon; SIZE.cross = SIZE.suv;
-SIZE.parked = { length: 1.95, width: 0.8 };
+SIZE.fast = SIZE.saloon; SIZE.cross = SIZE.suv; SIZE.compactor = SIZE.tipper;
+SIZE.parked = SIZE.stood = { length: 1.95, width: 0.8 }; SIZE.scooter = SIZE.bike;
 
 const open: Open = (city) => {
   const root = new THREE.Group(), net = network(city.roads);

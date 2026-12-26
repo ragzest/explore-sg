@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Sections } from '../../data/schema';
 import type { Open } from '../types';
 import { hall } from './hall';
+import { lookOf, type Look } from './looks';
 import { ROOF, ROOF_COLOUR, across, roofAt, tiled } from './roofs';
 import { Faces, TILES, depth, flatGround, glass, lettering, solid } from './shapes';
 import { Boards } from './sign';
@@ -30,7 +31,7 @@ export function stations(s: Sections): Station[] {
 const CONCRETE = '#c9c6be', WALL = '#dcd9d0', DARK = '#4b5357', FLOOR = '#a9a59b', WINDOW = '#8fa9ad', BARGE = '#5b352c', STEP = 8;
 
 /** One station. `near` adds what only shows from close by: screen doors, columns, benches and signs. */
-function raise(t: Station, kind: number, ground: (x: number, y: number) => number, near: boolean, f: Faces, g: Faces, text: Faces, board: [number, number, number, number] | null) {
+function raise(t: Station, kind: number, look: Look, ground: (x: number, y: number) => number, near: boolean, f: Faces, g: Faces, text: Faces, board: [number, number, number, number] | null) {
   const n = t.axis.length, m = n >> 1, rail = ground(...t.axis[m]) + t.lift, top = rail + (t.light ? 0.95 : 1.05), under = rail - (t.light ? 1.85 : 2.6);
   const at = (i: number, o: number, h: number): [number, number, number] => [t.axis[i][0] + t.across[i][0] * o, h, t.axis[i][1] + t.across[i][1] * o];
   const strip = (to: Faces, a: (i: number) => [number, number], b: (i: number) => [number, number], from = 0, end = n - 1) => { for (let i = from; i < end; i++) to.quad(at(i, ...a(i)), at(i + 1, ...a(i + 1)), at(i + 1, ...b(i + 1)), at(i, ...b(i))); };
@@ -84,10 +85,11 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
     }
   }
 
-  /** What belongs to a tiled roof: a dark ceiling, columns on the platform, boards along the gables, and a room at each end of the platform. */
+  const tone = look.roof ?? (t.light && kind === ROOF.VAULT ? '#6fa39b' : ROOF_COLOUR[kind]);
+  /** What belongs to a gable: a dark ceiling, columns on the platform, boards along the gables, and a room at each end of the platform. */
   type V = [number, number, number];
   const timber = (rows: V[][]) => {
-    const last = rows.length - 1, malay = kind === ROOF.MALAY, A = rows[0].length - 1, ridge = A / 2, mixed = (a: V, b: V, k: number, up = 0): V => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k + up, a[2] + (b[2] - a[2]) * k];
+    const last = rows.length - 1, malay = kind === ROOF.MALAY, edge = look.edge ?? BARGE, A = rows[0].length - 1, ridge = A / 2, mixed = (a: V, b: V, k: number, up = 0): V => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k + up, a[2] + (b[2] - a[2]) * k];
     f.paint('#565d5e', 0.3); f.sheet(rows.map((r) => r.map((q): V => [q[0], q[1] - 0.2, q[2]])));
     for (let i = 1; i < n - 1; i += near ? 2 : 4) {
       const c = (t.lo[i] + t.hi[i]) / 2, w = (t.hi[i] - t.lo[i]) / 2 + 0.9, d: P = [t.across[i][1], -t.across[i][0]];
@@ -99,10 +101,10 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
     }
     for (const [k, i, to] of [[0, 0, -1], [last, n - 1, 1]]) {
       const d: P = [t.across[i][1] * to, -t.across[i][0] * to], r = rows[k].map((q): V => [q[0] + d[0] * 0.12, q[1], q[2] + d[1] * 0.12]), beam = (a: V, b: V, tall: number) => f.quad([a[0], a[1] - tall, a[2]], [b[0], b[1] - tall, b[2]], b, a);
-      f.paint(BARGE, 0.02); for (let j = 0; j < A; j++) beam([r[j][0], r[j][1] + 0.12, r[j][2]], [r[j + 1][0], r[j + 1][1] + 0.12, r[j + 1][2]], 0.6);
+      f.paint(edge, 0.02); for (let j = 0; j < A; j++) beam([r[j][0], r[j][1] + 0.12, r[j][2]], [r[j + 1][0], r[j + 1][1] + 0.12, r[j + 1][2]], 0.6);
       if (near) {
         // The open gable: a tie beam, a post and struts
-        f.paint(malay ? '#c29a63' : '#5d6668', 0.12);
+        f.paint(look.struts ?? '#5d6668', 0.12);
         const a = mixed(r[0], r[ridge], 0.12), b = mixed(r[A], r[ridge], 0.12), foot = mixed([a[0], r[0][1], a[2]], [b[0], r[A][1], b[2]], 0.5), high = r[ridge][1] - r[0][1];
         beam([a[0], r[0][1] + 0.5, a[2]], [b[0], r[A][1] + 0.5, b[2]], 0.32);
         for (const e of [a, b]) {
@@ -114,15 +116,15 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
       for (const p of t.plats) {
         const w = (p.hi[i] - p.lo[i]) / 2 - 1.7, [x, , y] = at(i, (p.lo[i] + p.hi[i]) / 2, 0), c: P = [x - d[0] * 3.2, y - d[1] * 3.2];
         if (w < 1) continue;
-        f.paint('#d9d6cd', 0.05).box(c[0], c[1], d[0], d[1], 3, w, top, top + 3); f.paint('#7a2f28', 0.05).box(x - d[0] * 0.18, y - d[1] * 0.18, d[0], d[1], 0.04, 0.95, top, top + 2.3);
+        f.paint(look.room ?? '#d9d6cd', 0.05).box(c[0], c[1], d[0], d[1], 3, w, top, top + 3); f.paint(look.door ?? '#7a2f28', 0.05).box(x - d[0] * 0.18, y - d[1] * 0.18, d[0], d[1], 0.04, 0.95, top, top + 2.3);
       }
     }
     // The capping along the ridge, dark at Eunos
-    f.paint(malay ? BARGE : ROOF_COLOUR[kind], 0.02); f.sheet([-0.3, 0, 0.3].map((o) => rows.map((r): V => { const d = Math.hypot(r[A][0] - r[0][0], r[A][2] - r[0][2]); return [r[ridge][0] + ((r[A][0] - r[0][0]) / d) * o, r[ridge][1] + (o ? -0.1 : 0.22), r[ridge][2] + ((r[A][2] - r[0][2]) / d) * o]; })));
+    f.paint(malay ? edge : tone, 0.02); f.sheet([-0.3, 0, 0.3].map((o) => rows.map((r): V => { const d = Math.hypot(r[A][0] - r[0][0], r[A][2] - r[0][2]); return [r[ridge][0] + ((r[A][0] - r[0][0]) / d) * o, r[ridge][1] + (o ? -0.1 : 0.22), r[ridge][2] + ((r[A][2] - r[0][2]) / d) * o]; })));
     // Two short roofs that stand above the ridge, with louvres under them
-    if (!malay) for (const [a, b] of [[0.29, 0.44], [0.56, 0.71]].map((q) => q.map((v) => Math.round(v * last)))) {
+    if (kind === ROOF.TILED && !t.light) for (const [a, b] of [[0.29, 0.44], [0.56, 0.71]].map((q) => q.map((v) => Math.round(v * last)))) {
       const cut = rows.slice(a, b + 1).map((r) => [mixed(r[ridge], r[ridge - 1], 0.62), r[ridge], mixed(r[ridge], r[ridge + 1], 0.62)]), up = cut.map((r) => r.map((q): V => [q[0], q[1] + 0.95, q[2]]));
-      f.paint(ROOF_COLOUR[kind], 0.02); f.sheet(up, (k, i) => [TILES + (k * STEP) / S, 50 + Math.abs(i - 1) * 3.4]);
+      f.paint(tone, 0.02); f.sheet(up, (k, i) => [TILES + (k * STEP) / S, 50 + Math.abs(i - 1) * 3.4]);
       f.paint('#4a3a33', 0.02); for (const o of [0, 2]) f.sheet([cut.map((r) => mixed(r[o], r[1], 0.12)), up.map((r) => mixed(r[o], r[1], 0.12))]);
       for (const k of [0, cut.length - 1]) f.sheet([cut[k], up[k]]);
     }
@@ -139,15 +141,37 @@ function raise(t: Station, kind: number, ground: (x: number, y: number) => numbe
     rows.push(l);
     for (const [e, q] of [[0, l[0]], [1, l[A]]] as const) eave[e].push(q);
   }
-  f.paint(t.light && kind === ROOF.VAULT ? '#6fa39b' : ROOF_COLOUR[kind], own ? 0.02 : 0.1);
-  f.sheet(rows, own ? (k, i) => [TILES + (k * STEP) / S, 50 + Math.abs(U[i]) * 11] : undefined);
+  f.paint(tone, own ? 0.02 : 0.1);
+  f.sheet(rows, own && kind !== ROOF.GABLE ? (k, i) => [TILES + (k * STEP) / S, 50 + Math.abs(U[i]) * 11] : undefined);
   if (own) timber(rows);
-  f.paint(own ? BARGE : '#eef0ee', own ? 0.02 : 0.25); for (const e of eave) f.sheet([e, e.map((q) => [q[0], q[1] - 0.45, q[2]] as [number, number, number])]);
+  f.paint(look.edge ?? (own ? BARGE : '#eef0ee'), own ? 0.02 : 0.25); for (const e of eave) f.sheet([e, e.map((q) => [q[0], q[1] - (kind === ROOF.WAVES ? 1.1 : 0.45), q[2]] as [number, number, number])]);
+  /** A pair of steel legs in a V, that lean outwards from the deck to the edge of the roof. */
+  const lean = (i: number, o: number, s: number) => {
+    const d: P = [t.across[i][1], -t.across[i][0]], e = eave[s > 0 ? 0 : 1][i * S];
+    for (const k of [-1, 1]) for (const w of [0, 1]) {
+      const a = at(i, o + s * 0.1, top - 0.6), l = k * 2.1, m = 0.3, b: V = [e[0] + d[0] * l, e[1] - 0.35, e[2] + d[1] * l], n = t.across[i];
+      if (w) f.quad([a[0] - d[0] * m, a[1], a[2] - d[1] * m], [a[0] + d[0] * m, a[1], a[2] + d[1] * m], [b[0] + d[0] * m, b[1], b[2] + d[1] * m], [b[0] - d[0] * m, b[1], b[2] - d[1] * m]);
+      else f.quad([a[0] - n[0] * m, a[1], a[2] - n[1] * m], [a[0] + n[0] * m, a[1], a[2] + n[1] * m], [b[0] + n[0] * m, b[1], b[2] + n[1] * m], [b[0] - n[0] * m, b[1], b[2] - n[1] * m]);
+    }
+  };
   // What holds the roof at its edges
   f.paint('#b8bdbb', 0.15);
   for (let i = 1; i < n - 1; i += near ? 2 : 4) for (const [o, s] of [[t.lo[i], 1], [t.hi[i], -1]]) {
     const [x, , y] = at(i, o + s * 0.15, 0);
-    if (kind !== ROOF.EXPO && !own) f.box(x, y, t.across[i][1], -t.across[i][0], 0.2, 0.2, top, top + (t.light ? 3.3 : 3.9), false);
+    if (kind === ROOF.WAVES) { f.paint('#dfe3e2', 0.12); lean(i, o - s * 0.35, s); }
+    else if (kind !== ROOF.EXPO && !own) f.box(x, y, t.across[i][1], -t.across[i][0], 0.2, 0.2, top, top + (t.light ? 3.3 : 3.9), false);
+  }
+  if (kind === ROOF.WAVES) {
+    // Closed below, with tall glass between thin posts and a smooth white band along the deck
+    f.paint('#b9b4a6', 0.3); f.sheet(rows.map((r) => r.map((q): V => [q[0], q[1] - 1, q[2]])));
+    for (const [e, o, s] of [[eave[0], t.lo, -1], [eave[1], t.hi, 1]] as const) {
+      f.paint('#e4e7e6', 0.08); strip(f, (i) => [o[i] + s * 0.05, rail - 0.4], (i) => [o[i] + s * 0.45, rail + 0.3]); strip(f, (i) => [o[i] + s * 0.45, rail + 0.3], (i) => [o[i] + s * 0.05, top + 0.35]);
+      for (let i = 0; i < n - 1; i++) {
+        const a = at(i, o[i] - s * 0.35, top), b = at(i + 1, o[i + 1] - s * 0.35, top), roof = (k: number) => e[i * S][1] + (e[(i + 1) * S][1] - e[i * S][1]) * k - 1;
+        g.quad(a, b, [b[0], roof(1), b[2]], [a[0], roof(0), a[2]]);
+        if (near) for (const k of [0, 0.25, 0.5, 0.75]) f.paint('#8d7550', 0.15).box(a[0] + (b[0] - a[0]) * k, a[2] + (b[2] - a[2]) * k, t.across[i][1], -t.across[i][0], 0.06, 0.1, top, roof(k), false);
+      }
+    }
   }
   if (kind === ROOF.EXPO) {
     // The ticket hall has a round roof of its own, 38 m wide
@@ -218,16 +242,16 @@ function name(to: Faces, [x, y]: P, [dx, dy]: P, half: number, h0: number, h1: n
 }
 
 const open: Open = async (city) => {
-  const s = await city.load('stations.bin'), all = stations(s), boards = new Boards(JSON.parse(new TextDecoder().decode(s.names as Uint8Array)) as [string, string[]][]), signs = lettering(boards.texture), ground = flatGround(city.ground);
+  const s = await city.load('stations.bin'), all = stations(s), names = JSON.parse(new TextDecoder().decode(s.names as Uint8Array)) as [string, string[]][], boards = new Boards(names), signs = lettering(boards.texture), ground = flatGround(city.ground);
   return {
     rings: [450, 3200],
     block(spots, tile, lod) {
       const f = new Faces(), g = new Faces(), text = new Faces(), group = new THREE.Group();
       // From afar the glass is painted, which saves a draw call for each square
-      for (const p of spots) { const i = tile.p_ref[p.i]; raise(all[i], p.kind, ground, lod === 0, f, lod ? f : g, text, lod === 0 ? boards.of(i) : null); }
-      const body = f.mesh(solid), panes = g.mesh(glass), names = text.mesh(signs);
+      for (const p of spots) { const i = tile.p_ref[p.i]; raise(all[i], p.kind, lookOf(names[i][1]), ground, lod === 0, f, lod ? f : g, text, lod === 0 ? boards.of(i) : null); }
+      const body = f.mesh(solid), panes = g.mesh(glass), title = text.mesh(signs);
       if (body) { body.castShadow = body.receiveShadow = true; body.customDepthMaterial = depth; }
-      for (const o of [body, panes, names]) if (o) group.add(o);
+      for (const o of [body, panes, title]) if (o) group.add(o);
       return group;
     },
   };

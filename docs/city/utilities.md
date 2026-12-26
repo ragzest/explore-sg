@@ -8,3 +8,5 @@
 - **No pylons:** every power tower and nearly every overhead line in the map data around Singapore stands in Johor. The one short line mapped here (83 m) is left out.
 - **Left out:** 29 masts and lights on top of buildings, 159 substations without a small outline (large ones stay ordinary buildings), 33 without a building (in the open or below ground), 33 inside a larger building.
 - **In a lane:** 11 substations stand in a drawn lane with no clear place within 5 m, so they are left out, and their plain box too. One moved aside.
+
+**Close up:** the steel doors, warning signs, vents, rain pipes and streaks on the walls are made up after photos of real ones, and use the sheet in `src/city/sheet.ts`.

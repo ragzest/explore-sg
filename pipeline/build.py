@@ -18,6 +18,7 @@ from shapely.ops import substring
 from shapely.strtree import STRtree
 
 import heights as H
+import buried
 import malls
 import overlaps
 import styles as S
@@ -1055,6 +1056,7 @@ def main():
     dump("report.json", report)
     print(json.dumps(report, indent=1))
     malls.main()
+    buried.main()
     overlaps.main()
 
 

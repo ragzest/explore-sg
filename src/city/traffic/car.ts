@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BUS_SHEET, busSkins } from './coach';
+import { ABOVE, STRIP, truckSkins } from './truck';
 import { DO, PAINT, REAR, RIM, box, detail, limb, look, pair, pebble, solid, type Look } from './shapes';
 
 /**
@@ -139,13 +140,15 @@ function posts(front: number, back: number, w: number, cf: number, cb: number, e
 }
 
 /** Where things are on the skin: each car has a strip across it, the wall below and the cabin above. */
-/** Height in pixels of the part of the sheet that the cars have, below the buses. */
-const SHEET = 3072;
+/** Height in pixels of the part of the sheet that the cars and lorries have, below the buses. */
+const SHEET = ABOVE + STRIP;
 /** Where a skin is on the whole sheet: up to 1 for cars, from 1 to 2 for buses. */
 export const ON_SHEET = `vec2 onSheet = vec2(vSkin.x, vSkin.y > 1. ? (${SHEET}. + (vSkin.y - 1.) * ${BUS_SHEET}.) / ${SHEET + BUS_SHEET}. : vSkin.y * ${(SHEET / (SHEET + BUS_SHEET)).toFixed(6)});`;
 const LONG = 6.7, WALL = 0.7, LOW = 0.12, TALL = 1.12;
-const onWall = (row: number, u: number, y: number) => [u / LONG, 1 - (row + 1 - ((y - LOW) / TALL) * WALL) / ORDER.length];
-const onCabin = (row: number, u: number, t: number) => [u / LONG, 1 - (row + (1 - (0.03 + t * 0.94)) * (1 - WALL)) / ORDER.length];
+/** The eight cars and the strip for lorries are equally high. */
+const ROWS = 9;
+const onWall = (row: number, u: number, y: number) => [u / LONG, 1 - (row + 1 - ((y - LOW) / TALL) * WALL) / ROWS];
+const onCabin = (row: number, u: number, t: number) => [u / LONG, 1 - (row + (1 - (0.03 + t * 0.94)) * (1 - WALL)) / ROWS];
 
 /** Lettering on a panel, painted in the free space behind the strip of a car: the row, and from which height to which. */
 const DECALS = { taxi: [5, 0.95, 1.14], door: [5, 0.16, 0.38], police: [5, 0.7, 0.9], policeDark: [5, 0.45, 0.65], ambulance: [1, 0.95, 1.1], chequers: [1, 0.6, 0.85] } as const;
@@ -436,6 +439,7 @@ export function skins() {
     else if (name === 'ambulance') text('AMBULANCE', '#b01b1f', 1);
     else for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) block((i * w) / 4, (j * h) / 2, w / 4 + 0.5, h / 2 + 0.5, (i + j) % 2 ? '#c3d62c' : '#b81d20', code(0, 0.8));
   }
+  truckSkins(A, D, fill, code);
   const as = (x: CanvasRenderingContext2D, colour: boolean) => { const t = new THREE.CanvasTexture(x.canvas); if (colour) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.premultiplyAlpha = false; return t; };
   return { uSkin: as(A, true), uCode: as(D, false) };
 }

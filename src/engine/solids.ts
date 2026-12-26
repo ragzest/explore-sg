@@ -215,6 +215,8 @@ export const rampOf = (b: { x: number; y: number; w: number; d: number; angle: n
 };
 /** Half the length and width of a building in steps of 25 cm, the way the shader gets them for floors and ceilings. */
 export const roundBox = (b: { w: number; d: number }) => [Math.min(511, Math.round(b.w * 4)), Math.min(255, Math.round(b.d * 4))];
+/** Metres from one row of solar panels on an HDB roof to the next. The shader draws their seams at the same distance, see FACE.SOLAR in facades.ts. */
+const SOLAR_ROW = 2.6;
 /** Lift and stair cores in a void deck, along its middle line, with half their length and width. */
 export const coresOf = (b: { x: number; y: number; w: number; d: number; angle: number }, flat: number[], n: number) => {
   const count = Math.max(1, Math.round(b.w / 16)), w = Math.min(3.4, b.w * 0.3), d = Math.min(2.6, b.d * 0.42), c = Math.cos(b.angle), e = Math.sin(b.angle);
@@ -274,7 +276,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       return r;
     };
     const cap3 = (pts: number[], hole: number[], y: number, up = true) => {
-      const k = v, tri = earcut(pts, hole), was = span, inside = face === FACE.SOFFIT || face === FACE.FLOOR || face === FACE.PARKING;
+      const k = v, tri = earcut(pts, hole), was = span, inside = face === FACE.SOFFIT || face === FACE.FLOOR || face === FACE.PARKING || (isHDB(style) && (face === FACE.ROOF || face === FACE.SOLAR));
       // Beams, tiles and painted lots line up with the building, so floors and ceilings carry their place in it: metres from the middle, along and across
       const o = inside ? boxOf(flat, n) : null, c = o ? Math.cos(o.angle) : 0, e = o ? Math.sin(o.angle) : 0, size = o ? roundBox(o) : [0, 0];
       for (let j = 0; j < pts.length / 2; j++) {
@@ -501,6 +503,22 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       if (isHDB(style)) {
         // What stands on the roof follows the generation of the block. The kind is typical, the exact place is a guess
         const cores = Math.max(1, Math.round(b.w / 16)), year = 1900 + b_year[i], solar = seed % 10 < 6, d = Math.min(2.6, b.d * 0.4), pitched = year > 1987 && year < 2006 && seed % 10 < 7;
+        const taken: number[][] = []; // half length and depth of what stands there, with room to walk around it
+        /** Boxes along the block, as long as the roof and what stands on it allow. */
+        const along = (q: number, half: number, least: number, each: (from: number, to: number) => void) => {
+          const STEP = 1.2, last = Math.ceil(b.w / STEP);
+          let from = NaN;
+          for (let k = -last; k <= last + 1; k++) {
+            const p = k * STEP, on = k <= last && [-1, 1].every((g) => [-1, 1].every((e) => { const [x, y] = [p + (g * STEP) / 2, q + e * (half + 0.5)]; return pointInRing(flat, n, b.x + x * ax - y * ay, b.y + x * ay + y * ax); }))
+              && !taken.some(([x, y, w, h]) => Math.abs(p - x) < w + STEP / 2 && Math.abs(q - y) < h + half);
+            if (on && Number.isNaN(from)) from = p - STEP / 2;
+            if (!on && !Number.isNaN(from)) { if (p - STEP / 2 - from > least) each(from, p - STEP / 2); from = NaN; }
+          }
+        };
+        const flat_ = (from: number, to: number, q: number, half: number, z0: number, z1: number, side: number, lid = side) => {
+          const p = (from + to) / 2;
+          return box(b.x + p * ax - q * ay, b.y + p * ay + q * ax, (to - from) / 2, half, b.angle, roof + z0, roof + z1, side, lid);
+        };
         for (let q = 0; q < cores; q++) {
           const p = ((q + 0.5) / cores - 0.5) * 2 * b.w;
           // Point blocks bend, so the middle line can lie outside: look to both sides of it
@@ -508,10 +526,19 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
           if (e === undefined) continue;
           if (pitched) hat(b.x + p * ax - e * ay, b.y + p * ay + e * ax, 3.7, d + 0.6, roof + 3.4, 2);
           else { put(p, e, 3.4, d + 0.3, 0.2, FACE.CONCRETE, FACE.ROOF, 3.4); if (style < 3) put(p + 0.6, e, 1.7, d * 0.7, 1.7, FACE.CONCRETE, FACE.ROOF, 3.6); } // the water tank sits on the lift room
-          put(p + 5.2, e, 1.6, Math.min(1.6, d), 2.3, FACE.PLANT);
-          put(p - 4.6, e, 0.12, 0.12, 5.2, FACE.PLANT);
-          if (solar) for (const f of [-1, 1]) { const g = Math.min(1.5, b.d * 0.22); put(p + f * 8 * (f > 0 ? 1.45 : 1), 0, 3.4, Math.max(g, b.d - 2.4), 0.12, FACE.SOLAR, FACE.SOLAR, 0.7); }
+          taken.push([p, e, 4, d + 1]);
+          if (put(p + 5.2, e, 1.6, Math.min(1.6, d), 2.3, FACE.PLANT)) taken.push([p + 5.2, e, 2.2, 2.2]);
+          if (put(p - 4.6, e, 0.05, 0.05, 6.5, FACE.PLANT)) taken.push([p - 4.6, e, 0.5, 0.5]);
         }
+        // Solar panels in rows on short legs, with a walk between them. Elsewhere a water pipe runs from core to core
+        if (solar) for (let k = -Math.floor(b.d / SOLAR_ROW); k <= b.d / SOLAR_ROW; k++) {
+          const q = k * SOLAR_ROW;
+          along(q, 0.95, 3, (from, to) => {
+            const r = flat_(from, to, q, 0.95, 0, 0.5, FACE.SOLAR, -1); // the shader paints legs and shade on the sides
+            face = FACE.SOLAR; cap3(r.flat(), [], roof + 0.5);
+          });
+        }
+        else along(b.d * 0.55, 0.12, 4, (from, to) => flat_(from, to, b.d * 0.55, 0.12, 0, 0.24, FACE.PLANT));
         // Newer towers end in an open concrete frame
         if ((style === H.HDB_TOWER || year > 2009) && height > 40) {
           const rim = inset(flat, n, 0.7), r = runs(rim, 0, n), z = roof + 4.6;

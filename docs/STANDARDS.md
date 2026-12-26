@@ -69,7 +69,7 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 | Draw calls in any street view | 30 | 700 |
 | Shader programs in a ride, shadow variants included | 4 | 130 |
 | Meshes per block | 3 | |
-| Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
+| Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, planting 7, people 6, in files under 100 KB | 48 MB |
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
@@ -152,6 +152,7 @@ Nothing passes through anything, and nothing stands where it cannot. One list se
 - `measured` and `estimated` are shown to users in plain words. Say what is recorded and what is made up.
 - `sources` needs name, publisher, link, licence and date. How you matched, cleaned and estimated goes in your own note, `docs/city/<id>.md`. Leave `docs/DATA.md` alone, or every branch conflicts there.
 - Accepted: Singapore Open Data Licence, ODbL, CC BY, CC0, MIT, public domain, CDLA-Permissive-2.0, Apache-2.0. The last two ask that their text goes with the data: it is in `public/licences/`, link it from the source's `credit`. In Overture's places layer check the licence of each record. CC BY-SA 3.0 and 4.0 are accepted for sound recordings only: each clip stays a file of its own, the manifest names the author, page, licence and what was changed, and a `LICENCE.txt` beside the files says the clips are under the same licence. Not accepted: Google Maps or Street View, OneMap content that needs a token, anything marked proprietary, non-commercial or no-derivatives.
+- **Notices.** Whoever adds a scan, model, sound, font or data source from outside also adds it to `THIRD_PARTY_NOTICES.md`, in the same pull request.
 - Prefer the official register over OpenStreetMap, and OpenStreetMap over a guess. Do not mix duplicates: match the two within a stated distance.
 
 ## Location checks
@@ -193,12 +194,13 @@ Where two kinds of thing meet:
 | Sun, sky, clouds, haze, rain, wet ground, reflections: `hours.ts`, `sky.ts`, `reflect.ts` | Light and weather |
 
 - **Batches** (`src/engine/batch.ts`). Meshes that a `block()` returns and that use `built()` or `sheet()` are joined with everything else of that material, over all blocks and parts, and cost one draw call together. You need to do nothing for it. For a material of your own that comes from `patch()`, wrap it in `batched()`. A mesh that you move, hide or change after `block()` has returned must have `userData.batch = false`. What an instanced mesh draws is not joined.
-- The stencil buffer is shared bit by bit. Bit 1 belongs to `canals` and bit 2 to `tunnels`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
+- The stencil buffer is shared bit by bit. Bit 1 belongs to `canals`, bit 2 to `tunnels` and bit 4 to the shadows of `people` (never set back, because they are drawn once a frame). Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.
 - **A tile rebuild gets a pause.** All the reruns below take about 25 minutes. When yours are ready to start, ask the integration thread: until your merge, nobody else merges `public/data/nav`, `public/data/streets`, `public/bus/lanes.bin` or `public/city/{traffic,parked,people,names,sites}`. Code may still be merged.
 - After a tile rebuild, rerun what reads the buildings: `lines.py`; in `city/`: `rail`, `stations`, `exits`, `petrol`, `utilities`, `tanks`, `sites`, `names`, `airport`, `ports`; then `nav.py`, `footing.py` and `tours.py`; then `city/traffic.py`, `city/parked.py`, `buslanes.py`, `city/trees.py clear` for trees that stand on the new lines, and `city/people.py walk` followed by `city/people.py files`. In this order. If the tests still name a missing building, rerun the part they name.
 - After a rebuild of `public/data/streets`, rerun in `city/`: `furniture`, `chargers`, `utilities`, `petrol`, `walkways`, `linkways`, in any order. They keep off the asphalt.
+- **Addresses.** The live site serves `public/data` and `public/city` from folders named after their contents. Use `city.url()` or `ctx.url()`, and never write `/data/` or `/city/` into code. `node tools/ride.mjs` fails on a file that is not there.
 - Do not reformat or rename in files you do not own.
 
 ## Pull requests

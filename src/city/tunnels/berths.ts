@@ -41,50 +41,73 @@ export function build(b: Berth, out: Batch) {
   quad([at(-h, wall, STEP), at(h, wall, STEP), at(h, wall, GLASSY), at(-h, wall, GLASSY)], [[0, -h - DOOR, 0, GLASS], [0, h - DOOR, 0, GLASS], [GLASSY - STEP, h - DOOR, 0, GLASS], [GLASSY - STEP, -h - DOOR, 0, GLASS]]);
   // The box that the bus stands in, seen from above: left out where the platform is
   quad([at(-h, -EDGE * 2, 0.015), at(h, -EDGE * 2, 0.015), at(h, -0.05, 0.015), at(-h, -0.05, 0.015)], [[0, -h, h, PAINT], [0, h, h, PAINT], [EDGE * 2 - 0.05, h, h, PAINT], [EDGE * 2 - 0.05, -h, h, PAINT]]);
-  const steel = [0.6, 0.62, 0.63], seat = [0.16, 0.36, 0.42];
-  for (const side of [-RAIL, RAIL]) {
-    const a = DOOR + side, from = 0.75, to = b.deep - 0.75;
-    if (to - from < 0.5) continue;
-    for (const z of [0.6, 1.05]) box(a - 0.025, a + 0.025, from, to, z, z + 0.05, steel);
-    for (const o of [from, (from + to) / 2, to]) box(a - 0.03, a + 0.03, o - 0.03, o + 0.03, STEP, 1.1, steel);
+  const steel = [0.4, 0.42, 0.43], bright = [0.56, 0.58, 0.59], seat = [0.16, 0.36, 0.42];
+  // Rails of steel tube for the queues: one lane for the front door, and two behind it
+  const from = 0.75, to = b.deep - 0.75;
+  if (to - from >= 0.5) for (const a of [DOOR + RAIL, DOOR - RAIL, DOOR - RAIL * 3, DOOR - RAIL * 5]) {
+    for (const z of [0.45, 0.78, 1.1]) box(a - 0.025, a + 0.025, from + 0.05, to - 0.05, z, z + 0.05, z > 1 ? bright : steel);
+    for (const o of [from, (from + to) / 2, to]) box(a - 0.03, a + 0.03, o - 0.03, o + 0.03, STEP, o === (from + to) / 2 ? 1.1 : 1.08, bright);
   }
+  // Coloured plates over the queue
+  const [p0, p1] = plates(b.deep), up = ((p1 - p0) * PLATES) / W;
+  box(PLATE_AT - 0.03, PLATE_AT + 0.03, p0, p1, 2.28, 2.28 + up, [0.09, 0.11, 0.12]);
+  for (const o of [p0 + 0.2, p1 - 0.2]) box(PLATE_AT - 0.015, PLATE_AT + 0.015, o - 0.015, o + 0.015, 2.28 + up, 5.38, steel);
   const back = b.deep - 0.3;
   for (let k = 0; k < 6; k++) { const w = (BENCH[1] - BENCH[0]) / 6, a = BENCH[0] + w * k; box(a + 0.04, a + w - 0.04, back - 0.44, back, STEP + 0.38, STEP + 0.45, seat); }
   box(BENCH[0], BENCH[1], back - 0.26, back - 0.18, STEP + 0.3, STEP + 0.38, steel);
   for (const a of [BENCH[0] + 0.5, BENCH[1] - 0.5]) box(a - 0.04, a + 0.04, back - 0.26, back - 0.18, STEP, STEP + 0.3, steel);
   // Rods and frame of the sign over the platform
   for (const o of [0.45, 1.95]) box(SIGN_AT - 0.02, SIGN_AT + 0.02, o - 0.02, o + 0.02, 3.42, 5.38, steel);
-  box(SIGN_AT - 0.05, SIGN_AT + 0.05, 0.18, 2.22, 2.88, 3.42, [0.09, 0.11, 0.12]);
+  box(SIGN_AT - 0.05, SIGN_AT + 0.05, 0.18, 2.22, 2.88, 3.42, [0.08, 0.17, 0.21]);
 }
 
-const SIGN_AT = 6, COLS = 4, ROWS = 8;
-/** Boards with the numbers of the berths: over the platform for both ways, and over the door. */
+const SIGN_AT = 6, PLATE_AT = DOOR + RAIL + 0.08, COLS = 4, ROWS = 8;
+/** Pixels of the signs of one berth: the dark one above, the coloured plates below. */
+const W = 384, SIGN = 102, PLATES = 62, CELL = SIGN + PLATES;
+/** Metres of the plates over the queue, from the edge of the platform. */
+const plates = (deep: number) => { const wide = Math.min(1.7, deep - 1), mid = deep / 2 + 0.1; return [mid - wide / 2, mid + wide / 2]; };
+
+/** Signs of the berths of one interchange: over the platform for both ways, over the door, and plates over the queue. */
 export function boards(list: Berth[]) {
-  const pos: number[] = [], uv: number[] = [];
-  const put = (b: Berth, a: [number, number], z: [number, number], c: [number, number]) => {
-    const n = (b.no - 1) % (COLS * ROWS), u = (n % COLS) / COLS, v = 1 - (Math.floor(n / COLS) + 1) / ROWS;
+  const pos: number[] = [], uv: number[] = [], high = CELL * ROWS;
+  const put = (b: Berth, a: [number, number], z: [number, number], c: [number, number], top: number, tall: number) => {
+    const n = (b.no - 1) % (COLS * ROWS), u = (n % COLS) / COLS, v = Math.floor(n / COLS) * CELL + top;
     for (const [i, j] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
       const [x, y] = place(b, a[0] + (c[0] - a[0]) * i, a[1] + (c[1] - a[1]) * i);
-      pos.push(x, z[j] - b.down, -y); uv.push(u + i / COLS, v + j / ROWS);
+      pos.push(x, z[j] - b.down, -y); uv.push(u + i / COLS, 1 - (v + tall * (1 - j)) / high);
     }
   };
   for (const b of list) {
-    put(b, [SIGN_AT - 0.06, 2.2], [2.9, 3.4], [SIGN_AT - 0.06, 0.2]);
-    put(b, [SIGN_AT + 0.06, 0.2], [2.9, 3.4], [SIGN_AT + 0.06, 2.2]);
-    put(b, [DOOR - 1, b.deep - 0.08], [2.62, 3.12], [DOOR + 1, b.deep - 0.08]);
+    put(b, [SIGN_AT - 0.06, 2.2], [2.9, 3.4], [SIGN_AT - 0.06, 0.2], 0, SIGN);
+    put(b, [SIGN_AT + 0.06, 0.2], [2.9, 3.4], [SIGN_AT + 0.06, 2.2], 0, SIGN);
+    put(b, [DOOR - 1, b.deep - 0.08], [2.62, 3.12], [DOOR + 1, b.deep - 0.08], 0, SIGN);
+    const [o0, o1] = plates(b.deep), z: [number, number] = [2.28, 2.28 + ((o1 - o0) * PLATES) / W];
+    put(b, [PLATE_AT - 0.035, o1], z, [PLATE_AT - 0.035, o0], SIGN, PLATES);
+    put(b, [PLATE_AT + 0.035, o0], z, [PLATE_AT + 0.035, o1], SIGN, PLATES);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   return g;
 }
-export function numbers() {
-  const c = document.createElement('canvas'), W = 256, H = 64, x = (c.width = W * COLS, c.height = H * ROWS, c.getContext('2d')!);
-  x.fillStyle = '#12181b'; x.fillRect(0, 0, c.width, c.height);
+/** The signs as a picture. `services` are those that leave from each berth, in the order of the berths. */
+export function numbers(services: string[][]) {
+  const c = document.createElement('canvas'), x = (c.width = W * COLS, c.height = CELL * ROWS, c.getContext('2d')!), font = (weight: number, size: number) => { x.font = `${weight} ${size}px "Helvetica Neue", Arial, sans-serif`; };
   x.textBaseline = 'middle';
   for (let n = 0; n < COLS * ROWS; n++) {
-    const l = (n % COLS) * W, t = Math.floor(n / COLS) * H + H / 2 + 2;
-    x.fillStyle = '#f4f4ee'; x.textAlign = 'left'; x.font = '600 34px "Helvetica Neue", Arial, sans-serif'; x.fillText('Berth', l + 22, t);
-    x.fillStyle = '#ffc72e'; x.textAlign = 'right'; x.font = '700 50px "Helvetica Neue", Arial, sans-serif'; x.fillText(`${n + 1}`, l + W - 22, t);
+    const l = (n % COLS) * W, t = Math.floor(n / COLS) * CELL, list = services[n] ?? [];
+    x.fillStyle = '#15303c'; x.fillRect(l, t, W, CELL);
+    x.fillStyle = '#e9eeec'; x.textAlign = 'center'; font(600, 21); x.fillText('Berth', l + 56, t + 20);
+    x.strokeStyle = '#e9eeec'; x.lineWidth = 3; x.strokeRect(l + 16, t + 36, 80, 54); font(700, 42); x.fillText(`B${n + 1}`, l + 56, t + 65, 72);
+    font(600, 21); x.fillText('Bus services', l + 246, t + 20);
+    const rows = list.length > 4 ? 2 : 1, cols = Math.max(1, Math.ceil(Math.min(8, list.length) / rows));
+    x.fillStyle = '#ffd24a'; font(700, rows > 1 ? 29 : 42);
+    list.slice(0, 8).forEach((s, i) => x.fillText(s, l + 116 + (260 / cols) * ((i % cols) + 0.5), t + (rows > 1 ? 47 + 32 * Math.floor(i / cols) : 64), 260 / cols - 10));
+    // One plate for each service, as they hang over the queues: green, blue and red in turn
+    const m = Math.min(3, list.length) || 1;
+    for (let i = 0; i < m; i++) {
+      x.fillStyle = ['#17705a', '#1f4f9c', '#b3282d'][(n + i) % 3]; x.fillRect(l + (W / m) * i + (i ? 3 : 0), t + SIGN, W / m - (i ? 3 : 0), PLATES);
+      x.fillStyle = '#fff'; font(700, 46); x.fillText(list[i] ?? `B${n + 1}`, l + (W / m) * (i + 0.5), t + SIGN + 33, W / m - 16);
+    }
   }
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
