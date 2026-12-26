@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bin binary
+*.webp binary
+*.mp3 binary
+public/data/** linguist-generated
+public/city/** linguist-generated
+public/bus/** linguist-generated

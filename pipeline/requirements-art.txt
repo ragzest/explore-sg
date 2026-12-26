@@ -1,0 +1,9 @@
+# Only for redrawing the logo (logo.py) and the people (cast.py). Everything else needs requirements.txt alone.
+-r requirements.txt
+cairosvg
+fonttools
+pymeshlab
+xatlas
+scikit-image
+embreex
+trimesh
