@@ -469,10 +469,21 @@ const FRAG = /* glsl */ `
         gGlow += col * uNight * .04;
       }
       if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
-        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float tiled = step(.4, fract(seed * 3.1));
-        if (y > .14 && y < 1.36) { col = mix(mix(accent, vec3(dot(accent, vec3(.33))), .25) * .8, vec3(.42, .36, .30), tiled); col *= 1. - tiled * .3 * close * step(.46, max(t.x, t.y)); }
+        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float way = fract(seed * 3.1), tiled = step(.62, way);
+        if (way < .45) { // one colour from floor to ceiling, over a dark skirting
+          float k = fract(seed * 5.7); vec3 warm = k < .4 ? vec3(.74, .66, .47) : k < .6 ? vec3(.72, .44, .22) : k < .75 ? vec3(.62, .68, .62) : k < .88 ? vec3(.50, .60, .68) : vec3(.74, .73, .69);
+          col = mix(col, warm, .85); if (y < .30) col *= .5;
+        } else if (y > .14 && y < 1.36) { col = mix(mix(accent, vec3(dot(accent, vec3(.33))), .25) * .8, vec3(.42, .36, .30), tiled); col *= 1. - tiled * .3 * close * step(.46, max(t.x, t.y)); }
         col *= skin(uPlaster, at, 1.4, 1.2, T, close) * (1. - .35 * smoothstep(.5, .0, y - .14 - .25 * vnoise(at * 6.)));
         gSun = 1. - smoothstep(1.9, 2.4, y);
+        float pick = h21(floor(vWp.xz / 3.1) + floor(vWorldN.xz * 2.5) + seed * 9.);
+        if (pick < .16 && vSpan > .5) { // a notice, or a sign that says what not to do here
+          vec2 q = vec2(u - vSpan * .5, y - 1.72); float in_ = 1. - smoothstep(0., px, max(abs(q.x) - .15, abs(q.y) - .21));
+          vec3 sheet = pick < .06 ? vec3(.80) : mix(vec3(.80, .79, .74), paint(pick * 6.), step(.02, q.y) * .8);
+          sheet *= 1. - .5 * close * step(q.y, .0) * step(.5, fract(q.y / .035)) * step(abs(q.x), .12);
+          if (pick < .06) { float r_ = length(q - vec2(0., .07)); sheet = mix(sheet, vec3(.62, .03, .03), max(line(r_, .095, .022, px), step(r_, .095) * line(q.x + q.y - .07, 0., .018, px))); }
+          col = mix(col, sheet, in_);
+        }
       }
     }
     else if (role == 14) {
@@ -492,6 +503,12 @@ const FRAG = /* glsl */ `
         vec2 l = abs(fract(g / vec2(6., 5.)) - .5) * vec2(6., 5.); float strip = band(l.x, -1., .62, w2) * band(l.y, -1., .06, w2);
         col = mix(col, vec3(.92), strip); gGlow += vec3(1., .96, .86) * strip * mix(.25, 1.6, uNight);
         float pipe = abs(fract(g.y / 10. + .33) - .5) * 10.; col *= 1. - .22 * close * band(pipe, .035, .07, w2);
+        if (hdb) { // gas in yellow, water in white, clipped under the slab
+          float gas = abs(g.y - room_.y * .38), water = abs(abs(g.x) - room_.x * .55); if (!placed) gas = water = 9.;
+          vec3 yellow = vec3(.70, .47, .05); float a = 1. - smoothstep(.035, .035 + w2, gas), b2 = 1. - smoothstep(.05, .05 + w2, water);
+          col *= 1. - .35 * mid * max(band(gas, .03, .14, w2 + .03), band(water, .04, .17, w2 + .03));
+          col = mix(col, vec3(.80, .80, .77), b2); col = mix(col, yellow, a); gGlow = mix(gGlow, col * (uNight * .25 + (1. - uNight) * (.06 + .15 * day)), max(a, b2));
+        }
       }
     }
     else if (role == 15) {
@@ -501,6 +518,11 @@ const FRAG = /* glsl */ `
         if (placed) { col *= 1. - .16 * smoothstep(4.6, 5.6, rim) * (1. - smoothstep(9., 11., rim)); col = mix(col, vec3(.86), lots(in_, room_, w2)); }
       } else {
         vec2 t = abs(fract(g / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y)));
+        if (hdb && seed < .72) { // smooth screed, or pale tiles, in most decks
+          bool screed = seed < .48; vec2 s2 = abs(fract(g / (screed ? 6. : .4)) - .5);
+          col = (screed ? vec3(.46, .46, .44) : vec3(.58, .53, .45)) * (.93 + .12 * grain) * (1. - (screed ? .3 : .16) * close * step(screed ? .4975 : .485, max(s2.x, s2.y)));
+          if (screed) col *= mix(1., .90 + .20 * vnoise(xz * 1.1), close);
+        }
         if (hdb) col *= mix(1., (.5 + texture2D(uPlaster, g / 2.6).b) * (.93 + .14 * h21(floor(g / .6))) * (1. - .22 * smoothstep(.55, .8, vnoise(xz * .7))), close);
       }
       gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4;
