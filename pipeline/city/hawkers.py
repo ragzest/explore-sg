@@ -36,17 +36,18 @@ FLOORS = {"Tiong Bahru": ("market", "food"), "Geylang Serai": ("market", "food")
           "Margaret Drive": ("food", "food"), "Senja": ("food", "food"), "Holland Village": ("both", "shops")}
 # Centres on an upper floor of a building that stays as it is: floors below them, and the height of the first and of every other floor in facades.ts
 UPPER = {"Smith Street Blk 335": (1, 3.6, 3.4), "Shunfu Road": (1, 3.6, 3.4), "Bukit Merah Central Blk 163": (1, 3.6, 3.4), "Upper Cross Street Blk 531A": (1, 3.6, 3.4), "Fernvale": (2, 3.5, 3.5),
-         "Anchorvale Village": (1, 3.6, 3.4), "Kampung Admiralty": (1, 3.6, 3.4)}
+         "Anchorvale Village": (1, 3.6, 3.4), "Kampung Admiralty": (1, 3.6, 3.4), "Market Street": (1, 5.5, 3.9), "Market Street Hawker": (2, 5.5, 3.9),
+         "One Punggol": (1, 3.5, 3.5), "Punggol Coast": (1, 4.4, 3.6), "Buangkok": (1, 5.4, 5.)}
+PART = ("Anchorvale Village", "Kampung Admiralty", "Market Street", "One Punggol", "Punggol Coast", "Buangkok")      # of those, the ones that share their floor with other things
 # Centres on the ground floor of a larger building, which opens up along as much of the wall as the stalls need: the style of that part of the building
-GROUND = {"Albert Centre": 18, "People's Park": 1, "Jalan Kukoh": 1}
+GROUND = {"Albert Centre": 18, "People's Park": 1, "Jalan Kukoh": 1, "Marsiling Mall": 13, "Tampines Hub": 16, "Bukit Canberra": 16, "Woodleigh Village": 18}
 CLEAR = 3.55                           # metres from their floor to the top of the beam
 MOST = 6                               # tables for each cooked food stall, which is 24 seats
 REACH = 1.1                            # metres that their open corridor stands out from the wall
 STAIRS = 3.4                           # metres that steps up to a ground floor may take
 BELOW = {"Golden Mile": .5}            # share of the stalls in the basement
 TALL = {"Amoy Street": 9., "Taman Jurong": 17.5, "Pasir Ris Central": 10.}      # where the height on the map does not suit the floors
-# Other floors above or below, and nothing found that says which floor the stalls are on
-STACKED = re.compile(r"East Coast Lagoon|Bukit Canberra|Tampines Hub")
+HUTS = {"East Coast Lagoon": (75, 5.4)}      # centres of many small roofs: how far they reach from the registered place, and the height of a roof
 STALL, DEEP, BACK = 2.7, 2.6, 5.2      # a cooked food stall is 2.7 m wide and 2.6 m deep, and two stand back to back
 SLAB, SPAN = 2.3, 6.4                  # a market stall, and the distance from one double row to the next
 SEAT, QUEUE = 2.55, 1.05               # from table to table, and the room kept free in front of a stall
@@ -75,7 +76,7 @@ def label(p, kind):
     elif "Blk" in name:
         street, blk = re.match(r"(.*?) Blk ([\w/ ]+)$", name.replace(" and ", "/")).groups() if re.match(r"(.*?) Blk ([\w/ ]+)$", name.replace(" and ", "/")) else (name, "")
         name = f"Blk {blk.strip()} {street}"
-    name = re.sub(r"\s*\(.*", "", name)
+    name = re.sub(r"\s*\(.*", "", re.sub(r"^(Hawker Centre) @ (.*)", r"\2 \1", name))
     if not re.search(r"market|food|hawker|centre|makan|court|square|village", name, re.I):
         name += {"HC": " Food Centre", "MK": " Market"}.get(kind, " Market & Food Centre")
     return re.sub(r"\s+", " ", re.sub(r"\band\b", "&", name)).upper().strip()
@@ -90,7 +91,7 @@ def register():
     out = []
     for f in json.loads(path.read_text())["features"]:
         p = f["properties"]
-        if not p["STATUS"].startswith(STANDALONE) or STACKED.search(p["NAME"]):
+        if not p["STATUS"].startswith(STANDALONE):
             continue
         r = code.get(p["ADDRESSPOSTALCODE"], {})
         cooked = int(p["NUMBER_OF_COOKED_FOOD_STALLS"] or r.get("no_of_cooked_food_stalls") or 0)
@@ -113,6 +114,16 @@ def halls():
     used, out, lost = {}, [], []
     for c in centres:
         at = Point(c["at"])
+        reach = next((v[0] for k, v in HUTS.items() if k in c["name"]), 0)
+        if reach:                                         # the largest first. What the map draws inside another roof, and boxes of less than 30 square metres, go with the nearest
+            huts = [i for i in tree.query(at.buffer(reach), predicate="intersects") if single(i) and A[i, 3] == 0 and A[i, 4] and G[i].area < 1500]
+            c["parts"] = []
+            for i in sorted(huts, key=lambda i: -G[i].area):
+                if G[i].area > 30 and not any(G[i].intersection(G[k]).area > 1 for k in c["parts"]):
+                    c["parts"].append(i)
+                    used[i] = c
+            c["inside"] = [(i, min(c["parts"], key=lambda k: G[i].distance(G[k]))) for i in huts if i not in used]
+            continue
         near = [i for i in tree.query(at.buffer(6), predicate="intersects") if fits(i, c)]
         i = min(near, key=lambda i: (G[i].distance(at), -G[i].area), default=None)
         if i is None or i in used:
@@ -132,8 +143,8 @@ def halls():
         area = sum(G[i].area for i in c.get("parts", []))
         for i in c.get("parts", []):
             g, share = G[i], G[i].area / area
-            top = LOW.get(c["name"], TALL.get(c["key"], A[i, 2] / 10))
-            h = dict(name=c["name"], sign=c["sign"], shape=g, top=top, storeys=2 if top > 7.6 else 1, open=0, dine=0, cooked=round(c["cooked"] * share), fresh=round(c["fresh"] * share))
+            top = LOW.get(c["name"], TALL.get(c["key"], next((v[1] for k, v in HUTS.items() if k in c["name"]), A[i, 2] / 10)))
+            h = dict(name=c["name"], sign=c["sign"], shape=g, top=top, inside=[G[k] for k, by in c.get("inside", []) if by == i], storeys=2 if top > 7.6 else 1, open=0, dine=0, cooked=round(c["cooked"] * share), fresh=round(c["fresh"] * share))
             if c["floors"]:                               # only the stalls of the ground floor are laid out one by one
                 food = [f in ("food", "both") for f in c["floors"]]
                 h.update(storeys=max(len(food), 3 if top > 10 and c["floors"][1] == "shops" else 2), open=sum(f != "shops" for f in c["floors"][1:]), dine=sum(food[1:]),
@@ -372,7 +383,7 @@ def uppers():
             up = max(z.mean(), z.max() + 1.5 - top, z.max() - .3 if deck else min(z.max() - .3, z.mean() + 3)) - height(ring + step / 2 + way * REACH)
             print(f"{c['sign']}: floor {up.min():.1f} to {up.max():.1f} m above the pavement")
             free &= (up > -.15) & (up < 1.8)
-        if key in GROUND or key in ("Anchorvale Village", "Kampung Admiralty"):           # no more wall than the stalls fill, nearest to the registered place
+        if key in GROUND or any(k in key for k in PART):           # no more wall than the stalls fill, nearest to the registered place
             order = np.argsort(np.where(free, np.hypot(*(ring + step / 2 - c["at"]).T), np.inf))
             free[order[np.cumsum(size[order] * free[order]) > c["cooked"] * STALL * 1.1]] = False
         if not below and not free.all():                  # a front of a stall or two is not worth it
@@ -446,7 +457,7 @@ def main():
         extra[f"hall{i}.bin"] = file
         xy.append(mid)
         heading.append((np.pi / 2 - angle) % (2 * np.pi))
-        replaces.append(h["shape"].representative_point().coords[0])
+        replaces += [g.representative_point().coords[0] for g in (h["shape"], *h["inside"])]
         total += [count[k] for k in range(5)]
         if count[COOKED] < h["cooked"] or count[FRESH] < h["fresh"]:
             short.append(f"{h['sign']} {count[COOKED]}/{h['cooked']} cooked, {count[FRESH]}/{h['fresh']} market")
