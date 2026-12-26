@@ -20,7 +20,9 @@ const times = (n: number, c: string) => Array<string>(n).fill(c);
 const CARS = ['#e9eaea', '#e9eaea', '#e9eaea', '#17181a', '#17181a', '#6d7276', '#6d7276', '#a9aeb2', '#a9aeb2', '#24344f', '#7d1a1c', '#4a3a30', '#31513f', '#2f6f9f'];
 // Each operator's main colour, in proportion to its fleet in March 2026
 const TAXIS = [...times(22, '#1766b5'), ...times(9, '#e9bd1f'), ...times(8, '#c9202b'), ...times(7, '#6d1f2c'), ...times(2, '#a9683c'), '#0f5a3c'];
-const WHITE = '#eeeeec', BUSES = [...times(6, '#4f9b3a'), '#d8d8d4'];
+const WHITE = '#eeeeec';
+/** Eight in ten buses are green by now, the rest still wear the white or grey of their operator: an estimate. The shades differ a little because the display of a bus follows from its shade, see coach.ts. */
+const BUSES = [...Array.from({ length: 26 }, (_, i) => `#${(0x7c + (i % 5)).toString(16)}${(0xc6 + ((i * 3) % 7)).toString(16)}1c`), ...['#efefed', '#eeefee', '#efeeed', '#eeeeef'], ...['#9b9d9e', '#9c9d9d']];
 export const PAINTS: Record<Name, string[]> = {
   hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, suv: CARS, mpv: [...CARS, '#e9eaea', '#5d4a5c'], taxi: TAXIS, van: [WHITE, WHITE, WHITE, '#b9bcbd'], lorry: [WHITE, '#3e6fa8', WHITE, '#c5a23c'], crew: [WHITE, '#3e6fa8', WHITE, '#4f8a63'],
   tipper: ['#d8792a', '#3b6ea5', '#c9a227', '#7c8488'], mixer: ['#3b7d4f', '#2f62a3', '#c23b30'], trailer: ['#a8402f', '#2c5f8a', '#d17a2c', '#3f7a58', '#8d9296'], bus: BUSES, single: BUSES,

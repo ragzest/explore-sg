@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { busSkins } from './coach';
 import { DO, PAINT, REAR, RIM, box, detail, limb, look, pair, pebble, solid, type Look } from './shapes';
 
 /**
@@ -243,9 +244,11 @@ function lining(s: Spec, c: ReturnType<typeof cabin>, row: number) {
 
 /** Draws the skins of all cars: a picture, and next to it how much of the car's own paint shows (red), how smooth it is (green) and whether it lights up (blue). Clear parts are windows. */
 export function skins() {
-  const size = 2048, make = (k: number) => { const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = c.height = size * k; x.scale(k, k); return x; }, A = make(1), D = make(0.5);
+  // The buses have the upper half of the sheet
+  const size = 2048, make = (k: number) => { const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = size * k; c.height = size * 2 * k; x.scale(k, k); return x; }, A = make(1), D = make(0.5);
+  busSkins(A, D);
   const each = (go: (x: CanvasRenderingContext2D) => void) => { go(A); go(D); };
-  each((x) => { x.fillRect(0, 0, size, size); x.lineJoin = 'round'; x.lineCap = 'round'; });
+  each((x) => { x.translate(0, size); x.lineJoin = 'round'; x.lineCap = 'round'; });
   A.fillStyle = '#000'; A.fillRect(0, 0, size, size); D.fillStyle = 'rgb(255,255,0)'; D.fillRect(0, 0, size, size);
   type Way = (x: CanvasRenderingContext2D) => void;
   const grey = (v: number) => Math.round(v * 255), code = (paint: number, smooth: number, lamp = 0) => `rgb(${grey(paint)},${grey(smooth)},${grey(lamp)})`;
