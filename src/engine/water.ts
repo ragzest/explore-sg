@@ -72,7 +72,7 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
     for (int i = 0; i < 2; i++) {
       vec2 g = (i == 0 ? mat2(.86, .5, -.5, .86) : mat2(.33, .94, -.94, .33)) * p / (i == 0 ? .45 : .62) + float(i) * 17.3, cell = floor(g); g.x += .5 * mod(cell.y, 2.); cell = floor(g); float beat = uTime * 1.6 + h21(cell) * 9., life = fract(beat);
       vec2 at = vec2(h21(cell + floor(beat)), h21(cell + floor(beat) + 5.)) * .64 + .18, o = fract(g) - at; float far = length(o) + 1e-4;
-      slope += o / far * sin((far - life * .32) * 55.) * exp(-abs(far - life * .32) * 22.) * (1. - life) * uRain * step(h21(cell - floor(beat)), .7) * 1.1 * (1. - smoothstep(12., 45., away));
+      slope += o / far * sin((far - life * .32) * 55.) * exp(-abs(far - life * .32) * 22.) * (1. - life) * uRain * step(h21(cell - floor(beat)), .8) * 1.7 * (1. - smoothstep(12., 45., away));
     }
   }
   // Two palettes: the map's own colours from above, and true ones at street level
@@ -137,6 +137,8 @@ vec3 waterTop(vec3 body, vec2 slope, vec3 at, float away, int kind){
   float h = max(dot(normalize(V + uSunDir), normalize(vec3(N.x, 1., N.z))), 0.);
   float glint = mix(pow(h, 900.) * 5., pow(h, 90.) * .30, smoothstep(150., 3500., away)) + pow(h, 160.) * .16;
   col += mix(vec3(1., .90, .70), vec3(.55, .65, .9) * .5, uNight) * glint * (1. - uCloud) * (1. - uData) * (kind == 8 ? .4 : 1.);
+  // Rain breaks up the mirror: thousands of splashes give the surface one dull grey, most of all where it is seen at a low angle
+  col = mix(col, uSky * mix(.34, .62, smoothstep(5., 160., away)), uRain * mix(.30, .62, smoothstep(5., 160., away)) * real * (1. - uData) * (kind == 8 ? .5 : 1.));
   // City lights stand on the water as long shaking streaks, wherever buildings line the far bank
   if (uNight > .05 && uData < .5 && away < 6000. && kind != 8) {
     vec2 d = -normalize(V.xz); float glow = 0.;

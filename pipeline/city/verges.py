@@ -22,9 +22,11 @@ import keepclear  # noqa: E402
 from beds import RUN, VERGE as GRASS, painted, plants, walls  # noqa: E402
 from common import DEST, publish  # noqa: E402
 from config import OUT, TILE_M  # noqa: E402
+from container import unpack  # noqa: E402
 from gardens import chance, rectangle  # noqa: E402
 from obstacles import boundaries, discs, fences as hoardings  # noqa: E402
 from placement import base, files, footpaths, lots, network, stops  # noqa: E402
+from shopfronts import bays  # noqa: E402
 from space import items as placed, polygons  # noqa: E402
 from waters import feet, pillars  # noqa: E402
 
@@ -127,12 +129,17 @@ def main():
     walk, sort = footpaths()
     spot, radius, leaves = discs()
     old = plants((RUN, 256))
+    shop = bays()
+    shop = shop[0][shop[1]]                            # nobody plants a hedge before the door of a shop, where its goods and tables stand
+    parking = np.concatenate([polygons(s["s_xy"].reshape(-1, 2) / 20, s["s_n"], s["s_rings"], (np.array([int(v) for v in f.stem[1:].split("_")]) + .5) * TILE_M)
+                              for f in sorted((DEST / "carparks").glob("a*.bin")) for s in [unpack(f.read_bytes())[1]]])       # the asphalt of HDB car parks
     shelter = np.concatenate([np.ravel(np.asarray(s, object)) for s in stops()])
     for what, gap in ((b["geom"], .9), (paths, .55), (tarmac, .6), (paving[kind != GRASS], .45), (ride, .5), (walk[sort == 0], .9), (walk[(sort > 0) & (sort < 9)], 5.), (walk[sort == 9], 1.5),
-                      (lots(), .8), (water, 1.), (shapely.get_parts(pillars()), .45), (np.concatenate([hoardings(), boundaries(), walls()]), .5), (shelter, 6.), (shapely.points(old[old[:, 3] > 0, :2]), 1.),
+                      (lots(), .8), (parking, .5), (water, 1.), (shapely.get_parts(pillars()), .45), (np.concatenate([hoardings(), boundaries(), walls()]), .5), (shelter, 6.), (shapely.points(old[old[:, 3] > 0, :2]), 1.),
                       (shapely.buffer(shapely.points(spot[~leaves]), radius[~leaves], quad_segs=2), .25),
                       (shapely.points(np.concatenate([placed(p)[0] for p in ("everyday", "furniture", "roadside", "carparks", "taxistands")])), 1.2),
-                      (shapely.points(np.concatenate([placed(p)[0] for p in ("utilities", "tanks", "petrol", "chargers", "sites", "gardens", "pools", "exits", "play")])), 4.), (kept.geometries, .8)):
+                      (shapely.points(np.concatenate([placed(p)[0] for p in ("utilities", "tanks", "petrol", "chargers", "sites", "gardens", "pools", "exits", "play")])), 4.), (kept.geometries, .8),
+                      (shapely.points(shop[:, :2] + shop[:, 2:4] * 2), 2.6)):
         what = what[~shapely.is_empty(what) & ~shapely.is_missing(what)]
         left = np.flatnonzero(ok)
         ok[left[np.unique(STRtree(what).query(bed[left], predicate="dwithin", distance=gap)[0])]] = False

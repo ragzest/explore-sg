@@ -30,7 +30,7 @@ Esplanade Bridge has bougainvillea in its median: 134 beds of 2 m, placed by `br
 
 - **All of it is an estimate.** Real roads and estates have such beds, but no open data says where, and the canopy map cannot tell something this narrow from the lawn. Which stretch of 36 m has one, and of what, is drawn by lot: 85% of medians, 30% of verges, 30% of footpath edges and 42% of HDB walls. Many of those drop out for want of room, and so does a plain hedge or ground cover with no neighbour. None stand in forest, wetland or golf courses.
 - Runs stand on both sides of 1,000 or so viaduct columns, wherever the map has grass there. No run goes through a column.
-- A run needs grass under all of it, as the app paints it. It keeps clear of asphalt, footpaths, cycling paths, lots, walls, fences, trunks, posts, other plants and water, 5 m from every crossing and 6 m from bus shelters. In medians it is at most 0.9 m high, so that drivers see over it.
+- A run needs grass under all of it, as the app paints it. It keeps clear of asphalt, car parks, footpaths, cycling paths, lots, walls, fences, trunks, posts, other plants and water, 5 m from every crossing and 6 m from bus shelters. In medians it is at most 0.9 m high, so that drivers see over it.
 - `p_kind` from 24 on is a run: 24 hedge, 25 shrubs, 26 hedge and flowers, 27 ground cover. `runOf()` in `src/city/planting/bed.ts` turns it into plants.
 - **Order:** after `beds.py`, and after a change to the streets, footpaths, trees or street furniture.
 
