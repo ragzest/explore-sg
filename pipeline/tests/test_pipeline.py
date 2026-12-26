@@ -36,6 +36,11 @@ def test_no_lone_hut_is_a_tower():
     assert huts.lower(write=False) == 0, "run python pipeline/huts.py after a tile rebuild"
 
 
+def test_no_landed_house_hides_between_hdb_blocks():
+    import precinct
+    assert precinct.sort(write=False) == 0, "run python pipeline/precinct.py after a tile rebuild"
+
+
 def test_bad_heights_are_clamped():
     assert H.choose_height(H.OFFICE, None, 9000, None, None)[0] == 320
     assert H.choose_height(H.SHELTER, None, 1, None, None)[0] == 2.5
