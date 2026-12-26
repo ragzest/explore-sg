@@ -3,14 +3,23 @@ import { toLatLon } from '../data/svy21';
 import type { Picked } from '../engine/Engine';
 import { Icon } from './icons';
 
-export type Selection = { type: 'building'; b: Picked } | { type: 'area'; a: Area } | { type: 'station'; s: Station } | { type: 'landmark'; l: Landmark };
+export type Selection = { type: 'building'; b: Picked } | { type: 'area'; a: Area } | { type: 'station'; s: Station } | { type: 'landmark'; l: Landmark } | { type: 'place'; name: string; note: string; x: number; y: number };
+/** Where to go for each of them. */
+export function spot(sel: Selection): { name: string; x: number; y: number } {
+  if (sel.type === 'area') return { name: sel.a.name, x: sel.a.x, y: sel.a.y };
+  if (sel.type === 'station') return { name: `${sel.s.name} station`, x: sel.s.x, y: sel.s.y };
+  if (sel.type === 'landmark') return { name: sel.l.name, x: sel.l.x, y: sel.l.y };
+  if (sel.type === 'place') return { name: sel.name, x: sel.x, y: sel.y };
+  const { b } = sel;
+  return { name: b.meta.b ? `Blk ${b.meta.b}${b.meta.s ? ` ${b.meta.s}` : ''}` : b.meta.n ?? CATEGORIES[b.cat], x: b.x, y: b.y };
+}
 const num = (n: number) => n.toLocaleString('en-SG');
 
 function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
   return <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
-export function Card({ sel, index, onClose }: { sel: Selection; index: Index; onClose(): void }) {
+export function Card({ sel, index, onClose, onGo }: { sel: Selection; index: Index; onClose(): void; onGo(): void }) {
   let title = '', sub: React.ReactNode = '', body: React.ReactNode = null, foot: React.ReactNode = null;
   if (sel.type === 'building') {
     const { b } = sel, m = b.meta, hdb = !!m.b, est = b.src > 2;
@@ -48,6 +57,8 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
     const { s } = sel, lines = [...new Set(s.codes.map(lineOfCode))].filter((l) => l < 9);
     title = s.name; sub = lines.length > 1 ? 'Interchange station' : 'Station';
     body = <ul className="lines">{lines.map((l) => <li key={l}><i style={{ background: LINE_COLOURS[l] }} />{l < 7 ? `${LINE_NAMES[l]} Line` : LINE_NAMES[l]}<b>{s.codes.filter((c) => lineOfCode(c) === l).join(' ')}</b></li>)}</ul>;
+  } else if (sel.type === 'place') {
+    title = sel.name; sub = sel.note;
   } else {
     const { l } = sel;
     title = l.name; sub = 'Landmark';
@@ -57,6 +68,7 @@ export function Card({ sel, index, onClose }: { sel: Selection; index: Index; on
   return (
     <section className="panel card" aria-live="polite">
       <header><div><h2>{title}</h2><p>{sub}</p></div><button className="bare" aria-label="Close" onClick={onClose}><Icon name="close" size={18} /></button></header>
+      <button className="primary go" onClick={onGo}><Icon name="route" size={18} />Go here</button>
       {body}{foot && <footer>{foot}</footer>}
     </section>
   );
