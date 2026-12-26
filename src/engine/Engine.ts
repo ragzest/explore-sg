@@ -18,7 +18,7 @@ import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
 import { AIR } from './air';
-import { Halos } from './halos';
+import { Halos, spills } from './halos';
 import { sunLeft, Weather } from './weather';
 import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
@@ -60,7 +60,8 @@ export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: num
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
 interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void; /** The graphics card dropped everything. */ lost?(): void }
 /** Something from outside the city that is drawn and moves with it, such as the markers of Game Mode. */
-export interface Guest { root: THREE.Object3D; tick(dt: number): void; /** Right after the picture is drawn, while it can still be copied. */ drawn?(): void; dispose?(): void }
+export interface Guest { root: THREE.Object3D; tick(dt: number): void; /** Right after the picture is drawn, while it can still be copied. */ drawn?(): void; dispose?(): void; /** Shown in place of the city while it is there, such as a garage. */ stage?: Stage }
+export interface Stage { scene: THREE.Scene; camera: THREE.Camera; /** Asks for new shadows. */ fresh: boolean }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
 
 const DATA_KINDS: DataKind[] = ['year', 'levels', 'type', 'source'];
@@ -75,7 +76,7 @@ const geometry = (m: Mesh) => {
 };
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-interface Tile { group: THREE.Group; solids: THREE.Mesh; trees?: THREE.Mesh; data: TileData; used: number }
+interface Tile { group: THREE.Group; solids: THREE.Mesh; trees?: THREE.Mesh; data: TileData; used: number; /** Puts out the light from its ground floors. */ dim: () => void }
 
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
@@ -170,7 +171,7 @@ export class Engine {
   /** The line of a planned journey. */
   readonly way: RouteLine;
   private busStops?: BusStops; private host: Host;
-  private guest: Guest | null = null;
+  guest: Guest | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string; city?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -524,7 +525,7 @@ export class Engine {
       group.add(trees);
     }
     this.scene.add(group);
-    const tile = { group, solids, trees, data: d, used: this.frame };
+    const tile = { group, solids, trees, data: d, used: this.frame, dim: spills(d.spill) };
     this.tiles.set(i, tile);
     this.estates?.add(i, d.estate);
     this.showFar();
@@ -537,7 +538,7 @@ export class Engine {
     if (!t) return;
     this.scene.remove(t.group);
     t.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-    this.tiles.delete(i);
+    this.tiles.delete(i); t.dim();
     this.estates?.drop(i);
     this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
@@ -998,7 +999,7 @@ export class Engine {
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
     }
     this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
-    this.draw(now, fixed !== undefined);
+    if (this.guest?.stage) this.play(this.guest.stage); else this.draw(now, fixed !== undefined);
     this.guest?.drawn?.();
     this.labels?.update(this.camera, this.size[0], this.size[1], now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
@@ -1007,6 +1008,13 @@ export class Engine {
     }
   }
 
+  /** Draws a guest's own scene in place of the city, through the same gate. */
+  private play(s: Stage) {
+    if (s.fresh) { this.renderer.shadowMap.needsUpdate = true; this.owed = true; s.fresh = false; }
+    this.gate.render(s.scene, s.camera);
+    // Something was not ready yet, and its shadow is missing
+    if (this.gate.shadows || this.gate.waiting) s.fresh = true;
+  }
   private draw(now: number, still: boolean) {
     const map = this.renderer.shadowMap;
     if (still) { this.renderer.render(this.scene, this.camera); this.weather?.keep(this.renderer, this.camera); return; }
