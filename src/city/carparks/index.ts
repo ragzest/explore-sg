@@ -13,25 +13,64 @@ const TILE = 1500, UNIT = 0.05, WIDE = 2.4, LONG = 4.8, BEND = 24, KERB = 0.13;
 const FULL = 0.62; // share of lots with a car in them, a guess
 const PAINT = ['#e9eaea', '#e9eaea', '#c4c7ca', '#c4c7ca', '#8d9296', '#5b6065', '#1d1f22', '#1d1f22', '#26364f', '#7c1f1f', '#5d5346', '#2f5a68'].map((c) => new THREE.Color(c));
 
-// aLot is metres along and into a row of lots. Below zero it is bare asphalt
+/** Older estates have interlocking pavers in place of tar: everywhere, or only under the lots. Which car park has what is a guess. */
+const PAVED = 0.45, PAVED_LOTS = 0.7;
+// aLot is metres along and into a row of lots, then 8 * number of its first lot + 2 * paving + red. Off the lots it is the heading of the pavers, -1, 2 * paving.
+// Paving is 0 for tar, 1 for pavers under the lots only, 2 for pavers everywhere
 const ground = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'carpark-ground', {
   flat: true,
   vertPars: 'attribute vec3 aLot; varying vec3 vLot;',
   vert: 'transformed.y += terra(position.xz).x * uLift; vLot = aLot;',
   vertEnd: NEARER,
-  fragPars: `varying vec3 vLot; uniform vec3 uRoadCol[8]; uniform float uNight; ${SURFACE}`,
+  fragPars: `varying vec3 vLot; uniform vec3 uRoadCol[8]; uniform float uNight; ${SURFACE}
+    const int DIGIT[10] = int[10](63, 6, 91, 79, 102, 109, 125, 7, 127, 111);
+    float bar(vec2 q, vec2 a, vec2 b){ vec2 d = b - a; return length(q - a - d * clamp(dot(q - a, d) / dot(d, d), 0., 1.)); }
+    // Distance to a stencilled digit, 1 wide and 2 high
+    float digit(vec2 q, int n){
+      int on = DIGIT[n]; float d = 9.;
+      if ((on & 1) > 0) d = min(d, bar(q, vec2(0., 2.), vec2(1., 2.))); if ((on & 2) > 0) d = min(d, bar(q, vec2(1., 2.), vec2(1.)));
+      if ((on & 4) > 0) d = min(d, bar(q, vec2(1.), vec2(1., 0.))); if ((on & 8) > 0) d = min(d, bar(q, vec2(0.), vec2(1., 0.)));
+      if ((on & 16) > 0) d = min(d, bar(q, vec2(0.), vec2(0., 1.))); if ((on & 32) > 0) d = min(d, bar(q, vec2(0., 1.), vec2(0., 2.)));
+      if ((on & 64) > 0) d = min(d, bar(q, vec2(0., 1.), vec2(1.)));
+      return d;
+    }
+    // Grey concrete pavers of 22 x 11 cm with zigzag sides. q runs along them, p is the place on the map
+    vec3 pavers(vec2 q, vec2 p, float w){
+      vec2 c = vec2(q.x / .225, (q.y + .016 * (abs(fract(q.x / .1125) - .5) * 4. - 1.)) / .1125); c.x += .5 * mod(floor(c.y), 2.);
+      vec2 f = min(fract(c), 1. - fract(c)) * vec2(.225, .1125);
+      float near_ = 1. - smoothstep(.02, .07, w), joint = (1. - smoothstep(.005, .007 + w, min(f.x, f.y))) * near_, moss = smoothstep(.45, .8, vnoise(p * .31));
+      vec3 col = mix(vec3(.235, .230, .212), vec3(.200, .192, .178), vnoise(p * .09)) * (1. + .30 * near_ * (h21(floor(c)) - .5));
+      col *= 1. + 1.1 * (texture2D(uWear, p / 24.).r - .5) + .5 * (texture2D(uGrain, p / 1.7).r - .5) * near_;
+      return mix(col * (1. - .10 * (1. - near_)), mix(vec3(.055, .052, .046), vec3(.060, .080, .030), moss), joint * .85);
+    }`,
   frag: /* glsl */ `
     vec2 p = vec2(vGround.x, -vGround.y);
     float away = distance(cameraPosition, vec3(vGround.x, 0., vGround.y));
     vec3 col = mix(uRoadCol[6] * .94, asphalt(p, away) * 1.06, uStreet);
-    if (vLot.y > -.5) {
-      float w = max(fwidth(p.x), fwidth(p.y)), side = abs(fract(vLot.x / 2.4 + .5) - .5) * 2.4;
-      float line = max(1. - smoothstep(.05, .05 + w, side), 1. - smoothstep(.05, .05 + w, abs(vLot.y - .06)));
+    float w = max(fwidth(p.x), fwidth(p.y));
+    bool lot = vLot.y > -.5; int mark = int(vLot.z + .5), laid = (mark >> 1) & 3;
+    if (laid == 2 || (laid == 1 && lot)) {
+      float s = sin(vLot.x), c = cos(vLot.x);
+      col = mix(col, pavers(lot ? vLot.xy : vec2(c * p.x - s * p.y, s * p.x + c * p.y), p, w), uStreet); gTar *= .4;
+    }
+    if (lot) {
+      float side = abs(fract(vLot.x / 2.4 + .5) - .5) * 2.4, back = abs(vLot.y - .06), front = abs(vLot.y - 4.74);
+      float line = max(1. - smoothstep(.05, .05 + w, side), 1. - smoothstep(.05, .05 + w, back));
+      // On pavers only the corners are marked
+      if (laid > 0) line = max((1. - smoothstep(.05, .05 + w, side)) * step(min(back, front), .45), (1. - smoothstep(.05, .05 + w, min(back, front))) * step(side, .4));
       line *= mix(1., .35, smoothstep(.12, .6, w)) * (1. - smoothstep(.6, 1.6, w));
+      // The lot's number, read from the lane
+      if (w < .05 && uStreet > 0.) {
+        int n = (mark >> 3) + int(vLot.x / 2.4) + 1; vec2 q = vec2(1.2 - mod(vLot.x, 2.4), 4.52 - vLot.y) / .12;
+        float d = 9., wide = n > 99 ? 3. : n > 9 ? 2. : 1.;
+        q.x += wide * .95 - .45;
+        for (float k = wide - 1.; k > -.5; k--) { d = min(d, digit(q - vec2(k * 1.9, 0.), n % 10)); n /= 10; }
+        line = max(line, 1. - smoothstep(.15, .15 + w / .12, d));
+      }
       // Oil drips where engines stand
       float oil = smoothstep(1., .1, length(vec2(side - 1.2, (vLot.y - 3.4) * .7))) * vnoise(p * 2.3);
       col *= 1. - .35 * oil * uStreet;
-      col = mix(col, vLot.z > .5 ? vec3(.55, .09, .07) : vec3(.80, .80, .77), line * (.6 + .35 * vnoise(p * 7.)));
+      col = mix(col, (mark & 1) > 0 ? vec3(.55, .09, .07) : vec3(.80, .80, .77), line * (.6 + .35 * vnoise(p * 7.)));
     }
     diffuseColor.rgb = col;`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
@@ -84,8 +123,9 @@ function read(s: Sections, tx: number, ty: number): Lot[] {
 
 function surface(lots: Lot[]) {
   const P: number[] = [], L: number[] = [];
-  const add = (v: number[], u: number, w: number, red: number) => { P.push(v[0], 0, -v[1]); L.push(u, w, red); };
-  for (const { rings } of lots) {
+  const add = (v: number[], u: number, w: number, sort: number) => { P.push(v[0], 0, -v[1]); L.push(u, w, sort); };
+  const laid = lots.map(({ rings: [r] }) => { const k = chance(r[0], r[1]); return k < PAVED ? 2 : k < PAVED_LOTS ? 1 : 0; });
+  for (const [i, { rings, rows }] of lots.entries()) {
     const flat = rings.flat(), holes: number[] = [];
     let n = 0;
     for (const r of rings.slice(0, -1)) holes.push((n += r.length / 2));
@@ -94,17 +134,18 @@ function surface(lots: Lot[]) {
       const a = at(tri[i]), b = at(tri[i + 1]), c = at(tri[i + 2]);
       bend((b[0] - a[0]) * (c[1] - a[1]) > (c[0] - a[0]) * (b[1] - a[1]) ? [a, b, c] : [a, c, b], out);
     }
-    for (const v of out) add(v, 0, -1, 0);
+    for (const v of out) add(v, rows[0]?.heading ?? 0, -1, laid[i] * 2);
   }
   // Rows come after every surface, so paint always lies on top
-  for (const { rows } of lots) for (const { x, y, heading, n } of rows) {
-    const s = Math.sin(heading), c = Math.cos(heading), red = chance(y, x) < 0.14 ? 1 : 0;
+  for (const [i, { rows }] of lots.entries()) { let count = 0; for (const { x, y, heading, n } of rows) {
+    const s = Math.sin(heading), c = Math.cos(heading), sort = count * 8 + laid[i] * 2 + (chance(y, x) < 0.14 ? 1 : 0);
+    count += n;
     const v = (u: number, w: number) => [x + c * u + s * w, y - s * u + c * w];
     for (let k = 0; k < n; k += 8) {
       const a = k * WIDE, b = Math.min(n, k + 8) * WIDE;
-      for (const [u, w] of [[a, 0], [b, LONG], [a, LONG], [a, 0], [b, 0], [b, LONG]]) add(v(k ? u : u || -0.06, w), u, w, red);
+      for (const [u, w] of [[a, 0], [b, LONG], [a, LONG], [a, 0], [b, 0], [b, LONG]]) add(v(k ? u : u || -0.06, w), u, w, sort);
     }
-  }
+  } }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aLot', new THREE.Float32BufferAttribute(L, 3));
   return g;

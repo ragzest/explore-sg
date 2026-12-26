@@ -166,8 +166,10 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
   return out;
 }
 
+/** Streets whose paint is known from a photograph: Block 717 is strong red with cream ends (S5A-0043, 2024, CC BY 4.0, Wikimedia Commons). Its neighbours are taken to match. */
+const SEEN: Record<string, number> = { 'Tampines Street 71': 0.045, 'Tampines Street 72': 0.045 };
 /** Neighbouring blocks on one street share a colour scheme, as real precincts do. */
-export const streetTint = (m: BuildingMeta | undefined, spot: number) => (m?.s ? (hash(m.s) % 997) / 997 : spot);
+export const streetTint = (m: BuildingMeta | undefined, spot: number) => (m?.s ? SEEN[m.s] ?? (hash(m.s) % 997) / 997 : spot);
 export const hdbTone = (s: Sections, i: number, style: number, tint: number) => {
   if (s.b_wall?.[i]) return from565(s.b_wall[i]);
   const l = TONE_RGB[style];

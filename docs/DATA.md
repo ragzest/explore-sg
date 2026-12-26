@@ -101,7 +101,7 @@ Public roads that run through a building are left open: the building starts 5.5 
 
 HDB Property Information also gives each block its homes by type (one-room to executive). The commonest type (`b_flat`) and homes per floor (`b_floor`) travel with the block and steer its facade.
 
-Estimated on every HDB block, because nobody publishes it: the order of rooms along a wall, which side the corridor is on, the paint scheme, window grilles, air conditioners, laundry, plants, pipes and void deck furniture. The wall lines, storeys, flat types, block numbers and street names are real.
+Estimated on every HDB block, because nobody publishes it: the order of rooms along a wall, which side the corridor is on, the paint scheme, window grilles, air conditioners, laundry, plants, pipes and void deck furniture. The wall lines, storeys, flat types, block numbers and street names are real. The paint of Tampines Street 71 and 72, strong red with cream ends and teal window hoods, follows a [photograph of Block 717](https://commons.wikimedia.org/wiki/File:(SGP-Singapore)_Block_717_Tampines_2024-05-17.jpg) (S5A-0043, 2024, CC BY 4.0); its neighbours are assumed to match.
 
 Multi-storey car parks have an open deck for each storey on record. Columns, stair towers, ramps and the cars on the decks are estimates. A ramp runs straight up the middle where cars can turn at both ends: 970 of 1,352 car parks have the room, and the others show none.
 
