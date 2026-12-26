@@ -1,4 +1,4 @@
-"""Street surfaces, one file per tile. Usage, after decks.py: python pipeline/streets.py [tx,ty ...]
+"""Street surfaces, one file per tile. Usage, after decks.py: python pipeline/streets.py [paint] [tx,ty ...]
 
 Measured by LTA: kerb lines, lane markings, arrows. Mapped by OpenStreetMap: footpaths and zebra crossings.
 Estimated: the edge of a road where no kerb was surveyed, and pavements beside roads where nobody mapped one.
@@ -10,6 +10,7 @@ import multiprocessing
 import os
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -456,6 +457,72 @@ def heading(line, at):
     return (b - a) / max(np.hypot(*(b - a)), 1e-6)
 
 
+def markings(L, box, whole, units, s):
+    """Lane markings of a tile, each as far as it lies in the tile and on the road. `whole` is the road surface of the tile."""
+    for k in ("m_xy", "m_n", "m_style", "m_up"):
+        s[k] = []
+    hit = np.sort(L.lane.query(box, predicate="intersects"))
+    hit = hit[L.lane_style[hit] > 0]
+    geoms = L.lane.geometries[hit]
+    lift = lifted(L, geoms)
+    # Off a bridge, paint ends where the asphalt does, give or take what the two surveys differ
+    ground = shapely.buffer(whole, 0.6, quad_segs=2)
+    shapely.prepare(ground)
+    part, over = geoms.copy(), ~shapely.covers(box, geoms)
+    part[over] = shapely.intersection(part[over], box)
+    out = ~lift & ~shapely.covers(ground, part)
+    part[out] = shapely.intersection(part[out], ground)
+    part[over | out] = shapely.line_merge(part[over | out])
+    part, of = shapely.get_parts(part, return_index=True)
+    # Crumbs that a cut leaves behind
+    fit = (shapely.get_type_id(part) == 1) & ((shapely.length(part) > 1) | (shapely.length(part) > 0.9 * shapely.length(geoms[of])))
+    geoms, hit, lift = part[fit], hit[of[fit]], lift[of[fit]]
+    indoors = np.zeros(len(geoms), bool)
+    indoors[L.hall.query(shapely.line_interpolate_point(geoms, .5, normalized=True), predicate="within")[0]] = True
+    keep = (lift | ~buried(L, geoms, whole)) & ~indoors
+    hit, geoms, lift = hit[keep], geoms[keep], lift[keep]
+    order = np.lexsort([L.lane_style[hit], lift])
+    for style in np.unique(L.lane_style[hit]):
+        for up in (0, 1):
+            pick = [i for i in order if L.lane_style[hit[i]] == style and lift[i] == up]
+            if not pick:
+                continue
+            for g in shapely.simplify(lines(geoms[pick]) if style != 17 else shapely.get_parts(geoms[pick]), 0.03):
+                c = units(np.array(g.coords))
+                if len(c) < 2:
+                    continue
+                s["m_xy"].append(c)
+                s["m_n"].append(len(c))
+                s["m_style"].append(style)
+                s["m_up"].append(up)
+
+
+def repaint(tile):
+    """Only the lane markings of a tile, on the surface that it has. Kerbs of driveways under a building go, as they would show through its walls."""
+    from space import polygons      # in city/
+    L, (tx, ty) = cut.layers, tile
+    f = OUT / "streets" / f"{tx}_{ty}.bin"
+    _, old = unpack(f.read_bytes())
+    mid = np.array([tx + .5, ty + .5]) * TILE_M
+    box = shapely.box(*(mid - TILE_M / 2), *(mid + TILE_M / 2))
+    s = {}
+    whole = shapely.union_all(polygons(old["a_xy"].reshape(-1, 2) / SCALE, old["a_n"], old["a_rings"], mid))
+    markings(L, box, whole, lambda xy: np.rint((xy - mid) * SCALE).astype(int), s)
+    s["m_xy"] = np.concatenate(s["m_xy"]).ravel() if s["m_xy"] else []
+    n = old["k_n"].astype(int)
+    kerb = shapely.linestrings(old["k_xy"].reshape(-1, 2) / SCALE + mid, indices=np.repeat(np.arange(len(n)), n))
+    i, j = repaint.walls.query(kerb, predicate="intersects")
+    for k in np.unique(i):
+        kerb[k] = shapely.difference(kerb[k], shapely.union_all(repaint.walls.geometries[j[i == k]]))
+    kerb = shapely.get_parts(kerb)
+    kerb = kerb[shapely.length(kerb) > 0.3]
+    s["k_n"] = shapely.get_num_coordinates(kerb).tolist()
+    s["k_xy"] = np.rint((shapely.get_coordinates(kerb) - mid) * SCALE).astype(int).ravel()
+    names = {k: f"{v.dtype.kind}{v.dtype.itemsize}" for k, v in old.items()}
+    f.write_bytes(pack({k: (names[k], s.get(k, old[k])) for k in old}))
+    return tile, f.stat().st_size
+
+
 def cut(tile):
     L, (tx, ty) = cut.layers, tile
     x0, y0 = tx * TILE_M, ty * TILE_M
@@ -516,29 +583,7 @@ def cut(tile):
         c = units(np.array(g.coords))
         s["k_xy"].append(c if ok else c[::-1])
         s["k_n"].append(len(c))
-    # Lane markings belong to the tile that holds their middle
-    hit = np.sort(L.lane.query(box, predicate="intersects"))
-    hit = hit[shapely.intersects(box, shapely.centroid(L.lane.geometries[hit])) & (L.lane_style[hit] > 0)]
-    geoms = L.lane.geometries[hit]
-    lift = lifted(L, geoms)
-    indoors = np.zeros(len(geoms), bool)
-    indoors[L.hall.query(shapely.line_interpolate_point(geoms, .5, normalized=True), predicate="within")[0]] = True
-    keep = (lift | ~buried(L, geoms, whole)) & ~indoors
-    hit, geoms, lift = hit[keep], geoms[keep], lift[keep]
-    order = np.lexsort([L.lane_style[hit], lift])
-    for style in np.unique(L.lane_style[hit]):
-        for up in (0, 1):
-            pick = [i for i in order if L.lane_style[hit[i]] == style and lift[i] == up]
-            if not pick:
-                continue
-            for g in shapely.simplify(lines(geoms[pick]) if style != 17 else shapely.get_parts(geoms[pick]), 0.03):
-                c = np.clip(units(np.array(g.coords)), -32767, 32767)
-                if len(c) < 2:
-                    continue
-                s["m_xy"].append(c)
-                s["m_n"].append(len(c))
-                s["m_style"].append(style)
-                s["m_up"].append(up)
+    markings(L, box, whole, units, s)
     hit = np.sort(L.arrow.query(box, predicate="contains"))
     at = shapely.get_coordinates(L.arrow.geometries[hit])
     turn = np.radians(L.arrow_turn[hit])
@@ -572,12 +617,20 @@ def main():
     L = cut.layers = Layers()
     xy = np.concatenate([p for _, p in L.roads])
     tiles = sorted({(int(a), int(b)) for a, b in np.floor(xy / TILE_M)})
-    if len(sys.argv) > 1:
-        tiles = [tuple(map(int, a.split(","))) for a in sys.argv[1:]]   # just these
+    work, named = cut, sys.argv[1:]
+    if named[:1] == ["paint"]:
+        # Only the lane markings, and kerbs cut off at buildings: three minutes, after kerbs.py. The surface stays, so nothing that is built on it has to run again
+        work, named = repaint, named[1:]
+        sys.path.append(str(Path(__file__).parent / "city"))
+        from placement import walls
+        repaint.walls = STRtree(shapely.buffer(walls(), -0.1, join_style="mitre"))
+        tiles = [t for t in tiles if (OUT / "streets" / f"{t[0]}_{t[1]}.bin").exists()]
+    if named:
+        tiles = [tuple(map(int, a.split(","))) for a in named]   # just these
     print(len(tiles), "tiles,", round(time.time() - t0), "s to read", flush=True)
     total, done = 0, []
     with multiprocessing.get_context("fork").Pool(4, os.nice, (10,)) as pool:
-        for i, (tile, size) in enumerate(pool.imap_unordered(cut, tiles, chunksize=1)):
+        for i, (tile, size) in enumerate(pool.imap_unordered(work, tiles, chunksize=1)):
             total += size
             done += [f"{tile[0]}_{tile[1]}"] if size else []
             if i % 25 == 0 or len(tiles) < 10:

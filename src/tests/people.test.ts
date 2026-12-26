@@ -6,6 +6,7 @@ import { Crowd, K, mayCross, Paths, readPaths, rolls, type Path } from '../city/
 import { bake, BONES, CLIPS, SEAT, WIDTH } from '../city/people/gait';
 import { guests } from '../city/people/guests';
 import { LAP, PLAY, players, round } from '../city/people/playing';
+import { ball, BALL, play, RIM, SPOTS, TURN } from '../city/people/hoops';
 import { party } from '../city/people/residents';
 import { FURNITURE } from '../engine/estate';
 import { Shoppers } from '../city/people/shoppers';
@@ -158,6 +159,44 @@ describe('people', () => {
     for (const g of first) if (Math.hypot(g.x - at.x, g.y - at.y) < 38) expect(later).toContain(g);
     shoppers.clear();
   });
+  it('wait in front of the lift doors, facing them', () => {
+    let waits = 0, letters = 0;
+    for (let k = 0; k < 400; k++) {
+      const turned = k * 0.13, r = (k * 0.6180339) % 1;
+      for (const kind of [FURNITURE.LIFT, FURNITURE.LETTERS]) {
+        const who = party(100, -200, 12, turned, kind, r);
+        if (who.length) { if (kind === FURNITURE.LIFT) waits++; else letters++; }
+        for (const g of who) {
+          const x = g.x - 100, y = g.y - 200, ahead = x * Math.sin(turned) + y * Math.cos(turned), side = x * Math.cos(turned) - y * Math.sin(turned);
+          expect(ahead).toBeLessThan(-0.6); expect(ahead).toBeGreaterThan(-2); expect(Math.abs(side)).toBeLessThan(1.3); expect(Math.cos(g.heading - turned)).toBeGreaterThan(0.9);
+        }
+        who.forEach((a, i) => who.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.6)));
+      }
+    }
+    expect(waits).toBeGreaterThan(150); expect(letters).toBeGreaterThan(40);
+  });
+  it('throw a ball through the hoop and catch it again', () => {
+    let was = ball(0), through = 0;
+    const joints = jointsOf(casts[0], 0), { data } = bake(joints);
+    for (let t = 0; t < TURN * 3; t += 0.01) {
+      const b = ball(t);
+      expect(b[2]).toBeGreaterThan(BALL - 0.005);
+      // Nothing jumps, and nothing flies faster than anybody throws
+      expect(Math.hypot(b[0] - was[0], b[1] - was[1], b[2] - was[2]) / 0.01).toBeLessThan(11);
+      if (was[2] >= RIM && b[2] < RIM) { through++; expect(Math.hypot(b[0], b[1])).toBeLessThan(0.23 - BALL + 0.02); }
+      was = b;
+      const busy = SPOTS.map((_, k) => play(t, k)).filter((p) => p.pose);
+      expect(busy.length).toBeLessThan(2);
+      SPOTS.forEach(([u, v], k) => {
+        const p = play(t, k); if (p.pose !== 'throw' || p.at > 0.6 || p.at < 0.3) return;
+        // The ball is at the fingers: the wrist is 0.1 to 0.2 m from its skin
+        const c = CLIPS.throw, row = c.from + Math.min(c.frames - 1, Math.round(p.at * c.frames)), n = BONES.indexOf('hand.R'), o = (row * WIDTH + n * 3) * 4, h = joints[n], w = [0, 1, 2].map((i) => data[o + i * 4] * h.x + data[o + i * 4 + 1] * h.y + data[o + i * 4 + 2] * h.z + data[o + i * 4 + 3]);
+        const l = Math.hypot(u, v), ahead = ((b[0] - u) * -u + (b[1] - v) * -v) / l;
+        expect(Math.hypot(ahead + w[2], b[2] - w[1] - p.hop), `at ${p.at.toFixed(2)}`).toBeLessThan(0.42);
+      });
+    }
+    expect(through).toBe(3);
+  });
   it('push prams with their hands on the handle', () => {
     for (let n = 0; n < LOOKS.length; n++) {
       if (LOOKS[n].child) continue;
@@ -244,6 +283,23 @@ describe('people', () => {
         expect(foot.z - hip.z).toBeLessThan(-0.4); expect(foot.y).toBeGreaterThan((foot.z - hip.z) * 0.65);
       }
     }
+  });
+  it('stand about only to talk, face to face, or to look at a phone', () => {
+    const paths = new Paths(async () => [], () => false), roll = dice(11);
+    paths.add('0_0', [{ ...straight(1, 2, -60, 60, K.PATH, 20), stand: new Float32Array([40, 0.6, 0.3]) }]);
+    let talks = 0, phones = 0;
+    for (let n = 0; n < 40; n++) {
+      const crowd = new Crowd(paths, roll);
+      for (let t = 0; t < 2; t += 0.05) crowd.update(0.05, t, 0, 0, 170, 24, 1);
+      for (const w of crowd.all) if (w.still) {
+        if (!w.talks) { phones++; expect(w.phone).toBe(true); continue; }
+        talks++;
+        const other = crowd.all.filter((o) => o !== w && o.talks).sort((a, b) => Math.hypot(a.x - w.x, a.y - w.y) - Math.hypot(b.x - w.x, b.y - w.y))[0], d = Math.hypot(other.x - w.x, other.y - w.y);
+        expect(d).toBeGreaterThan(0.6); expect(d).toBeLessThan(1.3);
+        expect((Math.sin(w.heading) * (other.x - w.x) + Math.cos(w.heading) * (other.y - w.y)) / d).toBeGreaterThan(0.85);
+      }
+    }
+    expect(talks).toBeGreaterThan(10); expect(phones).toBeGreaterThan(5);
   });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);

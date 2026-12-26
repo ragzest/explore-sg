@@ -47,13 +47,14 @@ SERVICES = [
 # Noise barriers beside elevated MRT track. LTA's releases of 2018 and 2019 name these stations and two stretches in full,
 # but give no positions, so the 450 m to either side of a named station are an estimate
 QUIET, QUIET_FAR, QUIET_GAP = ["NS1", "NS5", "NS8", "NS10", "NS11", "NS16", "NS17", "EW7", "EW23", "EW26", "EW28"], 450, 140
+QUIET_CLOSE = ["NS3", "NS14"]      # the barrier runs past the platforms, as photos show
 QUIET_WHOLE = [("NS15", "NS16"), ("EW26", "EW27")]
 
 
 def quiet(xy, at):
     """Which points of a track have a noise barrier beside them. None do at the platforms."""
-    p, stops = shapely.points(xy), shapely.points(np.array([v[1] for c, v in at.items() if c[:2] in ("NS", "EW", "CG")]))
-    near = [shapely.Point(at[c][1]).buffer(QUIET_FAR) for c in QUIET] + [shapely.LineString([at[a][1], at[b][1]]).buffer(260) for a, b in QUIET_WHOLE]
+    p, stops = shapely.points(xy), shapely.points(np.array([v[1] for c, v in at.items() if c[:2] in ("NS", "EW", "CG") and c not in QUIET_CLOSE]))
+    near = [shapely.Point(at[c][1]).buffer(QUIET_FAR) for c in QUIET + QUIET_CLOSE] + [shapely.LineString([at[a][1], at[b][1]]).buffer(260) for a, b in QUIET_WHOLE]
     return shapely.intersects(shapely.union_all(near), p) & (shapely.distance(shapely.union_all(stops), p) > QUIET_GAP)
 
 

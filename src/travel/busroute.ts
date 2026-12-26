@@ -1,4 +1,4 @@
-import { BusNetwork, type BusBerths, type BusDecks, type BusFile, type BusPath, type BusTrip } from '../data/bus';
+import { BusNetwork, compareServices, type BusBerths, type BusDecks, type BusFile, type BusPath, type BusTrip } from '../data/bus';
 import { loadContainer } from '../data/container';
 import { tunnels, type Tunnels } from './tunnels';
 import type { Context, Pose, Route } from './types';
@@ -139,6 +139,25 @@ export function berthOn(points: Float64Array, list: BusBerths[string], from: num
     if (at !== undefined) fits.push(at);
   }
   return fits.sort((a, b) => a - b)[id % (fits.length || 1)];
+}
+/** Which services leave from each berth of an interchange, in the order of its berths. */
+export function berthServices(net: BusNetwork, code: string) {
+  const list = net.berths[code] ?? [], out: string[][] = list.map(() => []);
+  for (const trip of net.trips) {
+    if (net.stops[trip.stops[0]].code !== code) continue;
+    const { points, stops } = tripRoute(net, trip);
+    for (let i = 2, d = 0; i < points.length; i += 2) {
+      const dx = points[i] - points[i - 2], dy = points[i + 1] - points[i - 1], l = Math.hypot(dx, dy);
+      if (l && d + l >= stops![0].at) {
+        const t = (stops![0].at - d) / l, x = points[i - 2] + dx * t, y = points[i - 1] + dy * t, k = list.findIndex((b) => Math.hypot(b[0] - x, b[1] - y) < 0.8);
+        if (k >= 0 && !out[k].includes(trip.no)) out[k].push(trip.no);
+        break;
+      }
+      d += l;
+    }
+  }
+  for (const l of out) l.sort(compareServices);
+  return out;
 }
 /** Metres of a trip at either end within which a bus looks for its berth. */
 const YARD = 260;
