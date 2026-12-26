@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadContainer } from '../data/container';
 import { get } from '../data/version';
 import type { Index, Sections } from '../data/schema';
+import { Batches, type Held } from '../engine/batch';
 import { U } from '../engine/materials';
 import { TILE, unpack, wanted } from './blocks';
 import { solids, type Solid } from '../travel/solids';
@@ -12,9 +13,10 @@ import type { City, Manifest, Open, Part, Spot, Stock } from './types';
 const CODE = import.meta.glob<{ default: Open }>('./*/index.ts');
 const REACH = [900];
 
-interface Block { object: THREE.Object3D | null; lod: number; clear?(): void }
+interface Block { object: THREE.Object3D | null; held: Held[]; lod: number; clear?(): void }
 /** Registers what is solid in an object, so that nobody rides through it. */
-const harden = (o: THREE.Object3D) => { const all: Solid[] = []; o.traverse((c) => { if (c.userData.solids) all.push(...c.userData.solids); }); return all.length ? solids.add(all) : undefined; };
+const listed = (o: THREE.Object3D) => { const all: Solid[] = []; o.traverse((c) => { if (c.userData.solids) all.push(...c.userData.solids); }); return all; };
+const harden = (o: THREE.Object3D) => { const all = listed(o); return all.length ? solids.add(all) : undefined; };
 interface Live { m: Manifest; on: boolean; root: THREE.Group; part?: Part; failed?: boolean; has: Set<string>; tiles: Map<string, Promise<{ s: Sections; blocks: Map<string, Spot[]> }>>; blocks: Map<string, Block>; busy: Set<string>; settled: boolean }
 interface Host { index: Index; scene: THREE.Scene; lite: boolean; reach(): number; ground(x: number, y: number): number; riding(): boolean; focus(): City['focus']; rider(): (Pose & { speed: number }) | null; roads: Context; night(): number; speaker(): City['speaker']; redraw(): void; ready(o: THREE.Object3D): Promise<void> }
 
@@ -39,8 +41,10 @@ export class Parts {
   private look = new THREE.Vector3();
   private facing = 0;
   private dead = false;
+  private batches: Batches;
 
   constructor(private h: Host, list: Manifest[], private base = '/city/') {
+    this.batches = new Batches((o) => h.ready(o)); h.scene.add(this.batches.root);
     this.list = list.map((m) => ({ m, on: true, root: new THREE.Group(), has: new Set(m.tiles), tiles: new Map(), blocks: new Map(), busy: new Set(), settled: false }));
     for (const l of this.list) { l.root.name = l.m.id; h.scene.add(l.root); void this.open(l); }
   }
@@ -63,10 +67,11 @@ export class Parts {
     } catch (e) { this.fail(l, e); }
   }
   /** One broken part must not take the city down with it. */
-  private fail(l: Live, e: unknown) { console.error(`City part ${l.m.id}`, e); l.failed = true; l.root.visible = false; }
+  private fail(l: Live, e: unknown) { console.error(`City part ${l.m.id}`, e); l.failed = true; this.reveal(l); }
+  private reveal(l: Live) { l.root.visible = l.on && !l.failed; for (const b of l.blocks.values()) for (const held of b.held) held.show(l.root.visible); }
 
   show(id: string, on: boolean) {
-    for (const l of this.list) if (l.m.id === id) { l.on = on; l.root.visible = on && !l.failed; }
+    for (const l of this.list) if (l.m.id === id) { l.on = on; this.reveal(l); }
     this.next = 0; this.h.redraw();
   }
   /** Is some part, now loaded and switched on, drawing this instead of the base map? */
@@ -85,6 +90,7 @@ export class Parts {
   private drop(l: Live, k: string) {
     const o = l.blocks.get(k)?.object;
     l.blocks.get(k)?.clear?.();
+    for (const held of l.blocks.get(k)?.held ?? []) held.remove();
     l.blocks.delete(k);
     if (!o) return;
     l.root.remove(o);
@@ -98,11 +104,16 @@ export class Parts {
     try {
       const { s, blocks } = await this.tile(l, t);
       if (this.dead) return;
-      const spots = blocks.get(k), object = spots?.length ? await l.part!.block!(spots, s, lod) : null;
+      const spots = blocks.get(k); let object = spots?.length ? await l.part!.block!(spots, s, lod) : null;
+      if (this.dead) return;
+      // Solid things are read before the batches take their meshes away
+      const solid = object ? listed(object) : [], held = object ? await this.batches.take(object) : [];
+      if (object && held.length && Batches.empty(object)) object = null;
       if (object) await this.h.ready(object);
       if (this.dead) return;
       this.drop(l, k);
-      l.blocks.set(k, { object, lod, clear: object ? harden(object) : undefined });
+      l.blocks.set(k, { object, held, lod, clear: solid.length ? solids.add(solid) : undefined });
+      for (const one of held) { one.place(); one.show(l.root.visible); }
       if (object) { l.root.add(object); this.h.redraw(); }
     } catch (e) { this.fail(l, e); }
     finally { l.busy.delete(k); }
@@ -116,6 +127,7 @@ export class Parts {
     this.facing = Math.atan2(this.look.x, -this.look.z);
     if (lift !== this.lift) { this.lift = lift; for (const [o, [x, y]] of this.standing) o.position.y = this.h.ground(x, y); }
     U.uEye.value.copy(eye);
+    this.batches.follow(eye.x, eye.z);
     const me = this.h.rider();
     if (me) solids.refresh(me.x, me.y); else { const f = this.h.focus(); if (f.distance < 900) solids.refresh(f.x, f.y, 330); else solids.movers.length = 0; }
     for (const l of this.list) if (l.on && !l.failed && l.part?.tick) try { l.part.tick(dt, U.uTime.value); } catch (e) { this.fail(l, e); }
@@ -154,6 +166,7 @@ export class Parts {
         const g = o.geometry as THREE.BufferGeometry, n = (g.index?.count ?? g.getAttribute('position').count) / 3;
         meshes++; triangles += n * (o instanceof THREE.InstancedMesh ? o.count : 1);
       });
+      for (const b of l.blocks.values()) for (const held of b.held) { meshes++; triangles += held.triangles; }
       return { id: l.m.id, failed: !!l.failed, blocks: l.blocks.size, meshes, triangles: Math.round(triangles) };
     });
   }

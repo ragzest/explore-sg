@@ -125,6 +125,24 @@ export function chunks(m: { position: Float32Array; index: Uint32Array }, size: 
   }));
 }
 
+/** The same squares, each with corners of its own, for a batch. */
+export interface Piece { mesh: Mesh; centre: [number, number, number]; radius: number }
+export function pieces(m: Mesh, size: number): Piece[] {
+  if (!m.index.length) return [];
+  const all = Object.entries(m).filter(([k]) => k !== 'index') as [string, Float32Array][], corners = m.position.length / 3, now = new Int32Array(corners).fill(-1);
+  return chunks(m, size).map(({ index, centre, radius }) => {
+    const used: number[] = [], at = index.map((v) => { if (now[v] < 0) { now[v] = used.length; used.push(v); } return now[v]; });
+    const mesh = { index: at } as Mesh;
+    for (const [k, a] of all) {
+      const n = a.length / corners, out = new (a.constructor as Float32ArrayConstructor)(used.length * n);
+      used.forEach((v, i) => { for (let j = 0; j < n; j++) out[i * n + j] = a[v * n + j]; });
+      (mesh as unknown as Record<string, unknown>)[k] = out;
+    }
+    for (const v of used) now[v] = -1;
+    return { mesh, centre, radius };
+  });
+}
+
 export interface Line { xy: ArrayLike<number>; cls: number; half: number; y?: number; closed?: boolean }
 
 /** Adds points along long straights, so a ribbon can follow the ground. */

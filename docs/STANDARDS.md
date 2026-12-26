@@ -150,14 +150,30 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 | Files | Owner |
 | --- | --- |
-| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
-| `materials.ts` road and ground, `decks`, `palette.ts`, `hours.ts` | Streets |
+| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
+| `materials.ts` road and ground, `decks`, `palette.ts` except its lights | Streets |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |
 | `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18), from the void deck up | HDB |
 | The same files: ground floors with shops and markets (`SHOPS`, `MARKET`) in HDB blocks and shophouses, and the part `hawkers` | Hawker centres and shops |
 | The same files: every other style, malls included | Condominiums and commercial |
+| `src/engine/batch.ts`, `gate.ts`, `patch()` in `materials.ts` | Integration |
 
+Where two kinds of thing meet:
+
+| Thing | Owner |
+| --- | --- |
+| Shopfronts, shop interiors and shop names, also in malls and HDB blocks | Hawker centres and shops |
+| Outside walls of malls, offices and condominiums | Condominiums and commercial |
+| Void decks, playgrounds and HDB car parks | HDB |
+| Road signs, lamp posts, kerbs, gratings in the road, and how traffic behaves | Streets |
+| Models and movement of cars, lorries, motorcycles, bicycles, taxis and boats | Vehicles |
+| Buses, bus stops and interchanges | Bus |
+| Benches, bins, bollards, post boxes, notice boards, drain covers on footpaths, and the part `furniture` | Street details |
+| Petrol stations, EV chargers, footbridges, covered walkways, substations | Infrastructure |
+| Sun, sky, clouds, haze, rain, wet ground, reflections: `hours.ts`, `sky.ts`, `reflect.ts` | Light and weather |
+
+- **Batches** (`src/engine/batch.ts`). Meshes that a `block()` returns and that use `built()` or `sheet()` are joined with everything else of that material, over all blocks and parts, and cost one draw call together. You need to do nothing for it. For a material of your own that comes from `patch()`, wrap it in `batched()`. A mesh that you move, hide or change after `block()` has returned must have `userData.batch = false`. What an instanced mesh draws is not joined.
 - The stencil buffer is shared bit by bit. Bit 1 belongs to `canals` and bit 2 to `tunnels`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.
