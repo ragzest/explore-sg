@@ -209,6 +209,9 @@ def main():
         name[i] = named.rows[r]["name"] if r >= 0 else None
     # A name plate runs along the street it names
     face[street] = np.where((row >= 0)[:, None], np.column_stack([-way[:, 1], way[:, 0]]), face[street])
+    # It is held at one end, so it reaches to the side where the nearest road is farther off
+    tip = lambda way: any_road(xy[street] + np.column_stack([face[street][:, 1], -face[street][:, 0]]) * way * 1.6, 60)[1]
+    face[street] = np.where((tip(1) < tip(-1))[:, None], -face[street], face[street])
     keep = slot < 4
     out["i"] = dict(xy=xy[keep], base=shared[keep], turn=turn(face[keep]), code=code[keep], slot=slot[keep], name=name[keep], up=up(xy[keep]))
     # Signs over the road hang from the flyover, footbridge or gantry they were surveyed at, or from an arm with a post at the kerb
