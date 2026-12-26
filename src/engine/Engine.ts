@@ -972,8 +972,8 @@ export class Engine {
     U.uSky.value.copy(s.horizon).lerp(a.haze, on); U.uZenith.value.copy(s.top).lerp(a.zenith, on);
     fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
     // Humid air: a building a kilometre away has already paled a little
-    AIR.x = trip ? 1 / (13000 - 4000 * s.night) + cloud / 9000 + U.uRain.value / 1300 : 0;
-    this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.6 * near);
+    AIR.x = trip ? 1 / (13000 - 4000 * s.night) + cloud / 9000 + U.uRain.value / 600 : 0;
+    this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.85 * near);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
     this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);
     if (cloud > 0) {

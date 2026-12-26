@@ -55,7 +55,7 @@ export class Halos {
   /** Collects the lamps round the camera. Cheap to call often: it works only after a move of 60 m, or when a tile has arrived. */
   gather(eye: THREE.Vector3, on: boolean) {
     this.points.visible = on && U.uNight.value > 0.02;
-    LAMP_U.uLampBox.value.w = this.points.visible ? 1.45 * U.uNight.value : 0;
+    LAMP_U.uLampBox.value.w = this.points.visible ? 1.75 * U.uNight.value : 0;
     if (!this.points.visible) return;
     // The light is drawn anew each time, a few times a second. That is one small draw call, and a picture that was missed is soon made good
     if (!fresh && this.at.distanceTo(eye) < 60) { this.map.draw(this.renderer, eye); return; }
