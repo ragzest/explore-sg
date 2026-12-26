@@ -16,17 +16,17 @@ vec3 wetten(vec3 lit, vec3 view, vec3 n, float cover, vec3 worldUp){
   float up = smoothstep(.55, .95, dot(n, worldUp)), w = uSoak * cover;
   if (w < .01) return lit;
 #ifdef GRAINED
-  lit *= 1. - w * mix(.10, .52, up) * min(1., gSlick * 8.);
+  lit *= 1. - w * mix(.10, .62, up) * min(1., gSlick * 8.);
   if (up < .01) return lit;
   vec3 at = (vec4(view, 0.) * viewMatrix).xyz + cameraPosition; float away = length(view);
   // Water stands in hollows, more of it on asphalt than between grass
   float hollow = vnoise(at.xz * .19) * .6 + vnoise(at.xz * .83 + 7.) * .4, hard = gSlick * max(gTar, .6);
-  float pool = smoothstep(mix(.86, .44, w), mix(.95, .60, w), hollow) * smoothstep(.5, .9, hard), film = mix(.42, 1., pool) * w * smoothstep(.0, .6, hard);
+  float pool = smoothstep(mix(.86, .47, w), mix(.95, .53, w), hollow) * smoothstep(.5, .9, hard), film = mix(.42, 1., pool) * w * smoothstep(.0, .6, hard);
   vec3 tilt = normalize(mix(n, worldUp, .55 + .45 * pool));
-  if (away < 30. && uDrip > .01) { vec2 k = (drops(at.xz * 3.1, uClock) + drops(at.xz * 4.7 + 3.3, uClock + .37)) * uDrip * (1. - smoothstep(14., 30., away)); tilt = normalize(tilt + (viewMatrix * vec4(k.x, 0., k.y, 0.)).xyz * mix(.03, .10, pool)); }
+  if (away < 30. && uDrip > .01) { vec2 k = (drops(at.xz * 3.1, uClock) + drops(at.xz * 4.7 + 3.3, uClock + .37)) * uDrip * (1. - smoothstep(14., 30., away)); tilt = normalize(tilt + (viewMatrix * vec4(k.x, 0., k.y, 0.)).xyz * mix(.05, .22, pool)); }
   vec3 e = normalize(view), r = reflect(e, tilt);
-  // More than clean water has when looked at from above: the grains of asphalt under it all point some way to the sky
-  float f = mix(.09, .16, pool) + .84 * pow(1. - max(dot(-e, tilt), 0.), 4.);
+  // A clouded sky is far brighter than wet asphalt, more than the screen can show, so puddles get more of it than clean water mirrors
+  float f = mix(.05, .34, pool) + .84 * pow(1. - max(dot(-e, tilt), 0.), 4.);
   vec3 seen = vec3(0.); float sum = 0.;
   if (uMirror.w > .5) for (int i = 0; i < 5; i++) {
     float t = i == 0 ? 1.6 : i == 1 ? 5. : i == 2 ? 14. : i == 3 ? 40. : 160.;
@@ -36,7 +36,7 @@ vec3 wetten(vec3 lit, vec3 view, vec3 n, float cover, vec3 worldUp){
     seen += mix(uGloom, c, in_); sum += 1.;
   }
   seen = sum > 0. ? seen / sum : uGloom;
-  lit = mix(lit * (1. - .25 * pool * w), seen, clamp(f * film, 0., .9));
+  lit = mix(lit * (1. - .35 * pool * w), seen, clamp(f * film, 0., .9));
   return lit;
 #else
   return lit * (1. - w * mix(.10, .42, up));
