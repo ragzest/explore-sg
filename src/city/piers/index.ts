@@ -8,7 +8,7 @@ import type { Open, Spot } from '../types';
 
 // Keep in step with pipeline/city/piers.py
 // Decks: 0 fixed on piles, 1 floating, 2 solar panels, 3 floats of a fountain. Items:
-const PILE = 1, RAIL = 2, MOTOR = 3, SAIL = 4, GUIDE = 5;
+const PILE = 1, RAIL = 2, MOTOR = 3, SAIL = 4, GUIDE = 5, LAMP = 6;
 /** Height of each deck above still water, and how thick it is, in metres. Estimates. */
 const DECK = [{ top: 2.6, thick: 0.7 }, { top: 0.55, thick: 0.75 }, { top: 0.55, thick: 0.35 }, { top: 0.3, thick: 0.4 }];
 const CHUNK = 3000, REACH = 9000;
@@ -115,6 +115,14 @@ function decks(s: Sections) {
   return root;
 }
 
+/** What a float of the light show carries: two moving lamps under clear domes, a pump box, and a ring of nozzles. The float lies along z. */
+const lamp = (() => {
+  const parts = [box(0.9, 0.35, 1.1, 0, 0.48, 0, '#8d9498'), box(0.5, 0.12, 5, 0, 0.36, 0, '#4a5054')];
+  for (const z of [-1.9, 1.9]) parts.push(box(0.75, 0.22, 0.75, 0, 0.42, z, '#33383b'), tinted(new THREE.SphereGeometry(0.36, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.53, z), '#c9d3d6'));
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; parts.push(tinted(new THREE.CylinderGeometry(0.05, 0.07, 0.4, 5).translate(Math.cos(a) * 0.38, 0.8, Math.sin(a) * 0.42), '#b9bfc1')); }
+  return mergeGeometries(parts)!;
+})();
+
 const TINT = ['#ffffff', '#ffffff', '#f4f1e8', '#dfe6ea', '#9fb2c2', '#ffffff'].map((c) => new THREE.Color(c));
 function lay(model: THREE.BufferGeometry, material: THREE.Material, spots: Spot[], scale: (s: Spot, k: THREE.Vector3) => THREE.Vector3, shadow: boolean, tint = false) {
   const m = new THREE.InstancedMesh(model, material, spots.length), at = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -144,7 +152,7 @@ const open: Open = async (city) => {
         if (l.length) g.add(lay(boatFar, afloat, l, boat, false, true));
         put(PILE, pile, fixed, one);
       } else {
-        put(MOTOR, motor, afloat, boat, true); put(SAIL, sail, afloat, boat, true); put(GUIDE, guide, afloat, one); put(PILE, pile, fixed, one); put(RAIL, rail, fixed, wide);
+        put(MOTOR, motor, afloat, boat, true); put(SAIL, sail, afloat, boat, true); put(GUIDE, guide, afloat, one); put(PILE, pile, fixed, one); put(LAMP, lamp, afloat, one); put(RAIL, rail, fixed, wide);
       }
       return g.children.length ? g : null;
     },

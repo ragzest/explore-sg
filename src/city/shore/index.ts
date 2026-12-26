@@ -189,7 +189,7 @@ function lay(model: THREE.BufferGeometry, material: THREE.Material, spots: Spot[
   g.setIndex(model.index); g.boundingSphere = model.boundingSphere;
   g.setAttribute('aJoin', new THREE.InstancedBufferAttribute(join, 2));
   const m = new THREE.InstancedMesh(g, material, spots.length), at = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  spots.forEach((s, i) => m.setMatrixAt(i, at.compose(p.set(s.x, 0, -s.y), q.setFromAxisAngle(up, -s.heading), k.set(size[s.i] / 10 / STEP, 1, 1))));
+  spots.forEach((s, i) => m.setMatrixAt(i, at.compose(p.set(s.x + (tile.p_fx[s.i] - 128) / 2000, 0, -s.y - (tile.p_fy[s.i] - 128) / 2000), q.setFromAxisAngle(up, -s.heading - (tile.p_fd[s.i] - 128) / 1e4), k.set(size[s.i] / 10 / STEP, 1, 1))));
   // Frees the cuts, and not a model that others share. The surf has a copy of its own
   m.addEventListener('dispose', () => { if (!g.hasAttribute('aSwash')) for (const name of Object.keys(model.attributes)) g.deleteAttribute(name); g.setIndex(null); g.dispose(); });
   m.computeBoundingSphere(); m.boundingSphere!.radius += 200;
