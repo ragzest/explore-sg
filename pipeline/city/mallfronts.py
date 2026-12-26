@@ -112,7 +112,7 @@ def main():
                    "p_side": ("u1", side), "p_lift": ("i2", np.rint(lift[kept] * 20)), "p_turn": ("i2", turn_rest(way[kept]))},
             sources=[OSM], measured="where the walls of each mall, the streets, the footpaths and the station exits are",
             estimated="where the doors are, and everything about them: the glass front, the canopy and the screens with their made-up pictures",
-            checks=[dict(name=n, lat=la, lon=lo, within=m, url=f"https://en.wikipedia.org/wiki/{u}") for n, la, lo, m, u in CHECKS])
+            checks=[dict(name=n, lat=la, lon=lo, within=80, url="https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view") for n, la, lo in CHECKS])
 
 
 def free_side(solid, b, at, along, way, own, wide, s):
@@ -125,8 +125,10 @@ def free_side(solid, b, at, along, way, own, wide, s):
     return ok
 
 
-CHECKS = [("ION Orchard", 1.3040, 103.8319, 200, "ION_Orchard"), ("Tampines Mall", 1.3525, 103.9447, 200, "Tampines_Mall"), ("Nex", 1.3506, 103.8720, 200, "Nex,_Singapore"),
-          ("Causeway Point", 1.4361, 103.7860, 200, "Causeway_Point"), ("Junction 8", 1.3503, 103.8488, 200, "Junction_8")]
+# Station exits that LTA surveyed, each beside a mall with a way in
+CHECKS = [("Orchard station Exit 6, beside Wisma Atria", 1.30365, 103.83232), ("Tampines station Exit B, beside Tampines Mall", 1.35354, 103.94509),
+          ("Serangoon station Exit E, beside Nex", 1.35082, 103.87290), ("Woodlands station Exit 1, beside Causeway Point", 1.43670, 103.78574),
+          ("Bishan station Exit E, beside Junction 8", 1.35103, 103.84843)]
 
 if __name__ == "__main__":
     main()

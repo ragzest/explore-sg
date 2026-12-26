@@ -15,4 +15,4 @@ Everything about the entrances is an **estimate**, their places too: nobody publ
 - Malls are the buildings that are drawn with shop fronts (`MALL` in `pipeline/styles.py`), over 700 square metres and 7 m high.
 - The shops beside the doors belong to the walls of the building. See `docs/city/shopfronts.md`.
 - **Order:** after the building tiles, the streets, the trees, the footpaths, the linkways, `fences.py` and `exits.py`. Then `names.py`. It takes about half a minute.
-- The entrances are checked against the published positions of five malls.
+- The entrances are checked against five station exits beside malls, which LTA surveyed.
