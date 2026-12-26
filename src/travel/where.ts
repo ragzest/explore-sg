@@ -6,6 +6,8 @@ import type { Context, Pose } from './types';
 
 /** Water is sampled every CELL metres in a square of SIDE cells around the craft. */
 const CELL = 6, SIDE = 160;
+/** Rows of it that are made in one frame. */
+const ROWS = 6;
 
 /** Tells where the craft is in words, and draws the round map. Works for every mode, on land or water. */
 export class Where {
@@ -15,6 +17,8 @@ export class Where {
   /** Points of the guided route, drawn on the map. */
   line: ArrayLike<number> | null = null;
   private water?: HTMLCanvasElement; private wx = Infinity; private wy = Infinity; private from = 0;
+  /** The next picture of the water, made a few rows at a time so that no frame has to wait for it. */
+  private next: { x: number; y: number; row: number; img: ImageData; areas: number[] } | null = null;
   constructor(private net: Network, private ctx: Pick<Context, 'index' | 'url'>) {}
   private get index(): Index { return this.ctx.index; }
 
@@ -25,16 +29,25 @@ export class Where {
       if (performance.now() - this.from > 5000 && !matchMedia('(pointer: coarse)').matches) void Waters.load(this.ctx.url('')).catch(() => {});
       return;
     }
-    if (Math.hypot(at.x - this.wx, at.y - this.wy) < 40) return;
-    const w = Waters.ready, x0 = (this.wx = Math.round(at.x / CELL) * CELL) - (SIDE / 2) * CELL, y1 = (this.wy = Math.round(at.y / CELL) * CELL) + (SIDE / 2) * CELL;
+    if (this.next || Math.hypot(at.x - this.wx, at.y - this.wy) < 40) return;
+    const w = Waters.ready, x = Math.round(at.x / CELL) * CELL, y = Math.round(at.y / CELL) * CELL, x0 = x - (SIDE / 2) * CELL, y1 = y + (SIDE / 2) * CELL;
     const areas = w.meta.areas.map((_, i) => i).filter((i) => { const a = w.meta.areas[i]; return x0 < a.x0 + a.w * a.cell && x0 + SIDE * CELL > a.x0 && y1 > a.y1 - a.h * a.cell && y1 - SIDE * CELL < a.y1; });
     if (!this.water) { this.water = document.createElement('canvas'); this.water.width = this.water.height = SIDE; }
-    const c = this.water.getContext('2d')!, img = c.createImageData(SIDE, SIDE);
-    for (let j = 0, k = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++, k += 4) {
+    this.next = { x, y, row: 0, areas, img: this.water.getContext('2d')!.createImageData(SIDE, SIDE) };
+  }
+  /** Call once a frame. */
+  tend() {
+    const n = this.next, w = Waters.ready;
+    if (!n || !w) return;
+    const x0 = n.x - (SIDE / 2) * CELL, y1 = n.y + (SIDE / 2) * CELL, { data } = n.img, end = Math.min(SIDE, n.row + ROWS);
+    for (let j = n.row, k = n.row * SIDE * 4; j < end; j++) for (let i = 0; i < SIDE; i++, k += 4) {
       const x = x0 + (i + 0.5) * CELL, y = y1 - (j + 0.5) * CELL;
-      if (areas.some((a) => w.clear(a, x, y) > 0)) { img.data[k] = 143; img.data[k + 1] = 193; img.data[k + 2] = 209; img.data[k + 3] = 255; }
+      if (n.areas.some((a) => w.clear(a, x, y) > 0)) { data[k] = 143; data[k + 1] = 193; data[k + 2] = 209; data[k + 3] = 255; }
     }
-    c.putImageData(img, 0, 0);
+    n.row = end;
+    if (end < SIDE) return;
+    this.water!.getContext('2d')!.putImageData(n.img, 0, 0);
+    this.wx = n.x; this.wy = n.y; this.next = null;
   }
 
   update(at: Pose, name?: string) {
@@ -87,12 +100,23 @@ export class Where {
       for (const e of this.near) if (test(e)) trace(e.p);
       c.lineWidth = width; c.strokeStyle = colour; c.stroke();
     }
-    if (this.line) { c.beginPath(); trace(this.line); c.lineWidth = 3 / s; c.strokeStyle = '#d8432f'; c.stroke(); }
+    if (this.line) { c.beginPath(); within(c, this.line, at, reach * 1.1); c.lineWidth = 3 / s; c.strokeStyle = '#d8432f'; c.stroke(); }
     for (const q of this.index.stations) if (q.open && Math.hypot(q.x - at.x, q.y - at.y) < reach * 1.1) { c.beginPath(); c.arc(q.x, q.y, 4 / s, 0, 7); c.fillStyle = '#2f7f55'; c.fill(); c.lineWidth = 1.5 / s; c.strokeStyle = '#fff'; c.stroke(); }
     c.restore();
     c.beginPath(); c.arc(r, r, r - 2.5, 0, 7); c.lineWidth = 3; c.strokeStyle = '#fffdf8'; c.stroke();
     const nx = r - Math.sin(at.heading) * (r - 13), ny = r - Math.cos(at.heading) * (r - 13);
     c.font = '700 13px "Bricolage Grotesque Variable", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#d8432f'; c.fillText('N', nx, ny);
     c.beginPath(); c.moveTo(r, r - 9); c.lineTo(r + 6.5, r + 7); c.lineTo(r, r + 3.5); c.lineTo(r - 6.5, r + 7); c.closePath(); c.fillStyle = '#d8432f'; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
+  }
+}
+
+/** Only the pieces of a long line that show on the map: a route across the island has thousands of points. */
+function within(c: CanvasRenderingContext2D, p: ArrayLike<number>, at: Pose, reach: number) {
+  let on = false;
+  for (let i = 2; i < p.length; i += 2) {
+    const ax = p[i - 2], ay = p[i - 1], bx = p[i], by = p[i + 1];
+    const show = Math.min(ax, bx) < at.x + reach && Math.max(ax, bx) > at.x - reach && Math.min(ay, by) < at.y + reach && Math.max(ay, by) > at.y - reach;
+    if (show) { if (!on) c.moveTo(ax, ay); c.lineTo(bx, by); }
+    on = show;
   }
 }

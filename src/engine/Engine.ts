@@ -29,6 +29,7 @@ import { Waters } from '../data/waters';
 import { Fleet } from '../travel/fleet';
 import { aboard, afloat } from '../travel/modes/boat';
 import { BusStops } from '../travel/stops';
+import { RouteLine } from '../nav/ribbon';
 import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, JobOf, OverviewData, StreetTile, TileData } from './worker';
@@ -136,6 +137,7 @@ export class Engine {
   private halted = false;
   private since = 0;
   private crawling = 0;
+  private lag = 0;
   private behind = 0;
   private pixels = true; // fewer pixels still help
   private tried: { ratio: number; slow: number } | null = null;
@@ -156,6 +158,8 @@ export class Engine {
   city?: Parts;
   /** Riding, driving and sailing. It owns the camera while a mode is active. */
   readonly travel: Travel;
+  /** The line of a planned journey. */
+  readonly way: RouteLine;
   private busStops?: BusStops; private host: Host;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string; city?: string } = {}) {
@@ -192,6 +196,7 @@ export class Engine {
       blocked: (ray, far) => { let d = Infinity; if (U.uShow.value.some((v) => v > 0.5)) for (const t of this.tiles.values()) d = Math.min(d, hitWall(ray, far, t.solids, t.data.solids, t.data.bounds, U.uShow.value)); return d; },
     };
     this.travel = new Travel(host, (s) => this.on.travel?.(s));
+    this.way = new RouteLine(this.scene, host);
 
     this.worker.onmessage = (e) => {
       this.answered = true;
@@ -832,17 +837,19 @@ export class Engine {
     if ((this.since += dt) < 1) return;
     this.since = 0;
     const max = Math.min(devicePixelRatio, this.lite || this.travel.active ? 1.5 : 2), low = Math.min(max, this.lite ? 0.75 : 1), late = this.slow > 0.021;
+    // Landing in a new place is slow for a second or two while it loads. Only a device that stays behind needs fewer pixels
+    this.lag = late ? this.lag + 1 : 0;
     let next = Math.min(max, this.ratio);
+    this.calm = late ? 0 : this.calm + 1;
     // Far too slow for three seconds, so more than loading: no time to try things out one by one
     this.crawling = this.slow > 0.07 ? this.crawling + 1 : 0;
     if (this.crawling > 2 && (this.reach > 0.5 || this.ratio > low + 0.02)) { this.reach = 0.5; next = low; this.tried = null; this.pixels = true; }
-    this.calm = late ? 0 : this.calm + 1;
-    if (this.tried) {
+    else if (this.tried) {
       // Fewer pixels that bring nothing only blur the picture
       if (this.slow > this.tried.slow * 0.93) { next = Math.min(max, this.tried.ratio); this.pixels = false; }
       this.tried = null;
-    } else if (late && this.pixels && this.ratio > low + 0.02) { next = Math.max(low, this.ratio * 0.8); this.tried = { ratio: this.ratio, slow: this.slow }; }
-    else if (late && this.reach > 0.5 && ++this.behind > 3) { this.reach = Math.max(0.5, this.reach - 0.25); this.behind = 0; this.pixels = true; }
+    } else if (this.lag > 2 && this.pixels && this.ratio > low + 0.02) { next = Math.max(low, this.ratio * 0.8); this.tried = { ratio: this.ratio, slow: this.slow }; }
+    else if (this.lag > 2 && this.reach > 0.5 && ++this.behind > 3) { this.reach = Math.max(0.5, this.reach - 0.25); this.behind = 0; this.pixels = true; }
     else if (this.slow < 0.0175 && this.calm > 8) next = Math.min(max, this.ratio * 1.1);
     if (Math.abs(next - this.ratio) > 0.02) { this.calm = 0; this.ratio = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
@@ -928,6 +935,7 @@ export class Engine {
       for (const o of this.viaducts) o.visible = !own;
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
     }
+    this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
     this.draw(now, fixed !== undefined);
     this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {

@@ -19,6 +19,15 @@ Changi and Seletar: 217 parked aircraft, 662 ground vehicles, 167 jet bridge tun
 
 **Replaces** 179 mapped "buildings" on aprons and taxiways. They are aircraft and jet bridges that were traced as buildings from aerial pictures.
 
+**Terminals.** `pipeline/city/terminals.py` replaces the mapped boxes of Terminals 1 to 4, which were all 30 m tall with one flat roof.
+
+- *Recorded:* the outlines (OpenStreetMap), the roads and decks that pass through them, and these sizes: Terminal 3 is 25 m tall ([SOM](https://www.som.com/project/changi-international-airport-terminal-3)) with 916 skylights of 12.5 m² ([TYLin](https://www.tylin.com/node/132)), Terminal 4 is 25 m tall with a skylit gallery of 300 by 18 m ([Archinect](https://archinect.com/GreenA/project/changi-airport-terminal-4)), Terminal 1 has a 204 m canopy over its kerb, a glass front 12 m high and a glazed ridge on its roof ([TravelDaily](https://www.traveldailynews.asia/asia-pacific/changi-airport-terminal-1-tropical-city/)).
+- *Measured from space:* the other heights, 16 to 24 m, rounded from Google Open Buildings 2.5D Temporal (2023, CC BY 4.0). Piers read 15 to 20 m there. Large flat roofs and corner blocks read unevenly, so those can be several metres out.
+- *Worked out:* each outline is cut into halls, corner blocks, links and piers. Where a road runs below, the building starts 5.6 m up on columns. Over a kerb on a deck only the roof is left. Walls near aircraft stands get service bays and a long window for the gate lounges, walls towards the city get glass or panels.
+- *Made up:* the pattern of panels, posts, doors and windows, the slope of the metal roofs, the exact places of skylights, ridges and the gallery, plant on the roofs, the coloured fins of Terminal 4, and where the names stand. No photographs were available to compare with, only descriptions.
+- Jewel and the tower belong to the landmarks. The forecourt between Terminal 1 and Jewel stays open.
+- Bicycles and cars still treat the mapped outline as solid.
+
 **Left out on purpose.** The two air bases that share the runways stay as the base map draws them. Nothing is added there, except the surface of runway 02R/20L, which is openly mapped.
 
 **Seletar's control tower.** It stands where the aerodrome chart in Singapore's Aeronautical Information Publication (AIP, chart AD-2-WSSL-ADC-1) draws it, laid on the mapped building. That can be some 3 m out. The Civil Aviation Authority gives a height of 32 m above the sea, about 23 m above the ground. The glass all around is real, the rest of the shape is made up. The beacon flashes white and green in turn, every 2.5 seconds, as the chart says. The Changi tower belongs to the landmarks.
