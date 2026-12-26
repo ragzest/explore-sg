@@ -78,11 +78,20 @@ function draw() {
   box('#111517', 850, 40, 36, 28); box('#61d08a', 853, 44, 30, 9); box('#b7bdbe', 850, 84, 36, 60); for (let i = 0; i < 12; i++) box('#30373b', 854 + (i % 3) * 10, 90 + Math.floor(i / 3) * 12, 7, 8); box('#111517', 852, 160, 32, 5);
   box('#0c0f10', 722, 306, 112, 46); box('#3b4347', 722, 306, 112, 9);
   // Labels
-  box('#f3f4f2', 896, 0, 128, 128); box('#2f9a55', 902, 6, 116, 34); say('RECYCLE', '#fff', 22, 960, 24, 108);
-  ['Paper', 'Plastic', 'Glass', 'Metal'].forEach((t, i) => { const cx = 931 + (i % 2) * 58, cy = 62 + Math.floor(i / 2) * 42; box(['#2f6fb0', '#e0a92e', '#3c8a4e', '#8b9194'][i], cx - 26, cy - 17, 52, 36); say(t, '#fff', 14, cx, cy + 1, 48); });
+  // What goes into a blue bin: four coloured fields with a sign and a thing each, and below them what does not
+  box('#1d63b0', 896, 0, 128, 128);
+  ['#3f9b52', '#2f5fae', '#d2382f', '#e2b53a'].forEach((col, i) => {
+    const l = 900 + i * 30, m = l + 15; box(col, l, 6, 30, 82); x.strokeStyle = '#fff'; x.lineWidth = 2.5; x.beginPath(); x.moveTo(m, 12); x.lineTo(m + 9, 28); x.lineTo(m - 9, 28); x.closePath(); x.stroke();
+    if (i === 0) { box('#fff', m - 6, 44, 12, 26); box('#fff', m - 3, 36, 6, 9); } else if (i === 1) { box('#fff', m - 9, 42, 18, 24); for (let k = 0; k < 4; k++) box(col, m - 6, 46 + k * 5, 12, 1.5); } else if (i === 2) { box('#fff', m - 5, 48, 10, 22); box('#fff', m - 2, 38, 4, 10); } else { box('#fff', m - 7, 44, 14, 22); box(col, m - 7, 48, 14, 2); box(col, m - 7, 60, 14, 2); }
+    box('rgba(255,255,255,.8)', l + 5, 76, 20, 2.5); box('rgba(255,255,255,.8)', l + 8, 81, 14, 2.5);
+  });
+  box('#15191b', 900, 90, 120, 30); for (let i = 0; i < 5; i++) { x.strokeStyle = '#d2382f'; x.lineWidth = 2; x.beginPath(); x.arc(914 + i * 23, 105, 9, 0, 7); x.moveTo(908 + i * 23, 99); x.lineTo(920 + i * 23, 111); x.stroke(); box('#e8e8e4', 911 + i * 23, 100, 6, 10); }
   box('#12805a', 896, 128, 128, 128); x.strokeStyle = '#fff'; x.lineWidth = 3; x.strokeRect(902, 134, 116, 116); say('EV', '#fff', 54, 960, 180); say('Charging', '#fff', 21, 960, 226, 104);
   box('#0f1a1f', 896, 256, 128, 64); box('#46e08c', 906, 266, 46, 44); box('#bfd4db', 962, 268, 50, 7); box('#7f979f', 962, 282, 40, 5); box('#7f979f', 962, 294, 46, 5);
-  box('#f4f4f0', 896, 320, 128, 64); box('#15191b', 906, 330, 108, 10); say('LETTERS', '#b3242a', 22, 960, 363, 108);
+  // Foot of a post box: houses, a bridge and a pillar box in blue and red
+  box('#f4f5f5', 896, 320, 128, 64); box('#27408b', 896, 352, 128, 32);
+  for (const [l, w, h, col] of [[896, 26, 46, '#27408b'], [924, 14, 30, '#d2232a'], [940, 20, 40, '#4f86c6'], [962, 12, 34, '#d2232a'], [974, 22, 42, '#7ea6d8'], [998, 10, 56, '#d2232a'], [1009, 15, 38, '#27408b']] as const) box(col, l, 384 - h, w, h);
+  for (let i = 0; i < 4; i++) box('#f4f5f5', 900 + i * 5.5, 356, 3, 8); x.fillStyle = '#d2232a'; x.beginPath(); x.arc(950, 338, 6, 0, 7); x.fill(); box('#27408b', 896, 380, 128, 4);
   // A lit shop behind glass: 1,024 pixels for 11.6 m
   box('#f2efe4', 0, 384, S, 256); box('#fbfaf3', 0, 384, S, 40); for (let i = 0; i < 9; i++) box('#ffffff', 20 + i * 114, 396, 78, 7);
   shelves(6, 436, 318, 180, 5); shelves(610, 432, 220, 186, 5);
@@ -127,7 +136,9 @@ function draw() {
   [...LETTERS].forEach((t, i) => say(t, '#fff', 25, 28 + (i % 14) * 24, 978 + Math.floor(i / 14) * 32, 20));
   for (let i = 0; i < 10; i++) say(String(i), '#fff', 58, 370 + i * 36, 996, 32);
   // Steel grating in a concrete frame, chequered plate, glazed tiles, washed pebbles
-  box('#b9b5ab', 736, 960, 64, 64); box('#1b1d1d', 746, 960, 44, 64); for (let i = 0; i < 8; i++) box('#8c9294', 746, 961 + i * 8, 44, 4); box('#767d80', 766, 960, 4, 64);
+  // One metre of the drain. Its bars are 3 cm apart, so from a few steps away it has to read as one even grey
+  box('#b3aea3', 736, 960, 64, 64); for (let i = 0; i < 500; i++) { const g = 150 + Math.floor(rnd() * 50); box(`rgba(${g},${g - 3},${g - 12},.5)`, 736 + rnd() * 62, 960 + rnd() * 62, 2, 2); }
+  box('#7c8081', 752, 960, 32, 64); for (let i = 0; i < 32; i++) box('#5d6162', 754, 960 + i * 2, 28, 1); box('#888c8d', 767, 960, 2, 64); box('#6b6e6d', 752, 960, 32, 1);
   box('#8e938f', 800, 960, 64, 64); for (let i = 0; i < 64; i++) { const l = 803 + (i % 8) * 8, t = 964 + Math.floor(i / 8) * 8; box('#a9aea9', l, t, (i + Math.floor(i / 8)) % 2 ? 5 : 2, (i + Math.floor(i / 8)) % 2 ? 2 : 5); } x.strokeStyle = '#5d625f'; x.lineWidth = 3; x.strokeRect(801.5, 961.5, 61, 61); box('#4b504d', 829, 960, 3, 64); for (const l of [812, 848]) box('#3c403e', l, 989, 7, 5);
   box('#d8d4cc', 864, 960, 64, 64); for (let i = 0; i < 16; i++) { const v = 232 + Math.floor(rnd() * 22); box(`rgb(${v},${v},${v})`, 865 + (i % 4) * 16, 961 + Math.floor(i / 4) * 16, 14, 14); }
   box('#a79c8a', 928, 960, 96, 64); for (let i = 0; i < 1500; i++) { x.fillStyle = pick(['#bdb5a6', '#a1968a', '#b5aa98', '#cbc5b8', '#978c7d', '#aea89f']); x.beginPath(); x.arc(928 + rnd() * 96, 960 + rnd() * 64, 0.8 + rnd() * 0.9, 0, 7); x.fill(); }

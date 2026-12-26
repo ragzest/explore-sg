@@ -1,13 +1,16 @@
 import earcut from 'earcut';
 import * as THREE from 'three';
 import { batched } from '../../engine/batch';
+import { lampHeads } from '../../engine/halos';
 import type { Sections } from '../../data/schema';
 import { NEARER, SURFACE, patch } from '../../engine/materials';
+import { flat, lit } from '../glow';
 import { grounded, scatter } from '../kit';
 import { guest } from '../parked';
 import { standing, touch, type Standing } from '../traffic/standing';
 import type { Open, Spot } from '../types';
 import { car, farCar } from './car';
+import { headsOf, pole, posts, solidsOf, type Post } from './posts';
 
 /** HDB surface car parks: asphalt inside the surveyed kerbs, painted lots, and some parked cars. */
 const TILE = 1500, UNIT = 0.05, WIDE = 2.4, LONG = 4.8, BEND = 24, KERB = 0.13;
@@ -152,9 +155,10 @@ function surface(lots: Lot[]) {
   return g;
 }
 
-/** A low kerb just outside the asphalt, left out where a drive comes in. */
-function edging(lots: Lot[]) {
+/** A low kerb just outside the asphalt, left out where a drive comes in, and the lamp posts, so that both are one mesh. */
+function edging(lots: Lot[], lamps: Post[]) {
   const P: number[] = [];
+  for (const p of lamps) for (const v of pole(p)) P.push(v);
   for (const { rings, mouths } of lots) for (const ring of rings) for (let i = 0; i < ring.length; i += 2) {
     const j = (i + 2) % ring.length, dx = ring[j] - ring[i], dy = ring[j + 1] - ring[i + 1], l = Math.hypot(dx, dy);
     if (l < 0.02) continue;
@@ -229,7 +233,11 @@ const open: Open = (city) => {
       const all = await file, lots = spots.map((s) => all[tile.p_id[s.i]]), g = new THREE.Group();
       // Over the painted streets, under the paint on public roads
       g.add(mesh(surface(lots), ground, -12.3));
-      if (lod === 0) g.add(mesh(edging(lots), kerbs, 0));
+      if (lod < 2) {
+        const lamps = lots.flatMap(({ rows }) => posts(rows));
+        if (lod === 0) { const o = mesh(edging(lots, lamps), kerbs, 0); o.userData.solids = solidsOf(lamps); g.add(o); }
+        if (lamps.length) lit(g, () => lampHeads(headsOf(lamps, flat(city))));
+      }
       if (lod < 2) {
         const full = cars(lots), block = `${key} ${spots[0].i}`;
         if (lod === 0) near.set(block, detailed(full)); else near.delete(block);
