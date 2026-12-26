@@ -478,7 +478,9 @@ def adrift():
     far = np.r_[0, np.cumsum(np.where(own[1:] == own[:-1], np.hypot(*np.diff(corner, axis=0).T), 1.))]
     start = far[np.r_[0, np.flatnonzero(own[1:] != own[:-1]) + 1]]
     room = np.interp(start[e] + s, far, wide)
-    up = surface(xy, way, (flags[e] & BRIDGE) > 0, cls[e] > 6, level[e])
+    # Roads take their height from the deck below them, paths the one that is stored. That is what the app does
+    high = np.concatenate([s["e_up"] / 10 for _, s, _ in where])
+    up = np.where(cls[e] > 6, np.interp(start[e] + s, far, high), surface(xy, way, (flags[e] & BRIDGE) > 0, cls[e] > 6, level[e]))
     side, ok = np.column_stack([-way[:, 1], way[:, 0]]), np.ones(len(xy), bool)
     for part in (0, -1, -.5, .5, 1):
         ok &= under_wheel(xy + side * (np.maximum(room - .3, 0) * part)[:, None], up)
@@ -495,6 +497,27 @@ def adrift():
         if long > DRAIN:
             bad[e[run[0]]] += long
     return line, bad
+
+
+def trips():
+    """(stretches of the preset trips that no deck or ground carries at the height the app gives them, metres of each). A trip is ridden as Path.surface in the app does."""
+    out, metres = [], []
+    for trip in (t for mode in json.loads((OUT / "nav" / "tours.json").read_text()).values() for t in mode):
+        p = np.array(trip["points"]).reshape(-1, 2)
+        keep = np.r_[np.hypot(*np.diff(p, axis=0).T) > .01, True]
+        p, level, high = p[keep], np.array(trip["levels"])[keep], np.array(trip["up"] or [-1] * len(keep), float)[keep]
+        s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+        at = np.arange(0, s[-1], 1)
+        i = np.clip(np.searchsorted(s, at, side="right") - 1, 0, len(p) - 2)
+        xy = np.column_stack([np.interp(at, s, p[:, 0]), np.interp(at, s, p[:, 1])])
+        way = (p[i + 1] - p[i]) / np.maximum(np.hypot(*(p[i + 1] - p[i]).T), 1e-6)[:, None]
+        up = np.where(high[i] >= 0, np.interp(at, s, np.maximum(high, 0)), surface(xy, way, level[i] > 0, np.zeros(len(xy), bool), level[i]))
+        off = np.flatnonzero(~under_wheel(xy, up))
+        for run in np.split(off, np.flatnonzero(np.diff(off) > 1) + 1):
+            if len(run):
+                out.append(shapely.linestrings(np.vstack([xy[run], xy[run[-1:]] + way[run[-1:]]])))
+                metres.append(len(run))
+    return np.array(out, object), np.array(metres, float)
 
 
 def main():
