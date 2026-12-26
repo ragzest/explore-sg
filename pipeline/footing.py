@@ -15,7 +15,6 @@ from functools import cache
 
 import numpy as np
 import shapely
-from PIL import Image, ImageDraw
 from shapely.strtree import STRtree
 
 from config import OUT, TILE_M
@@ -246,6 +245,7 @@ def rings(key):
 
 def kerbed_part(job):
     """Metres of asphalt to the left and right of points in one tile, up to `half`. nan where the point itself is not on asphalt."""
+    from PIL import Image, ImageDraw        # the checks that read this file run without it
     key, xy, way, half = job
     rim = half.max() + 1
     origin, size = np.array(key) * TILE_M - rim, int((TILE_M + 2 * rim) / CELL)
