@@ -107,25 +107,80 @@ function sides(xy: ArrayLike<number>, closed = false) {
   return out;
 }
 
+/** True for each kerb segment that LTA paints black and white: round islands and medians, and in tight bends. Where the paint really is, is not recorded. */
+function painted(lines: { xy: ArrayLike<number>; shut: boolean }[]) {
+  const CELL = 10, STEP = 6, grid = new Map<number, number[]>(), key = (x: number, y: number) => Math.floor(x / CELL) * 4096 + Math.floor(y / CELL);
+  const each = (xy: ArrayLike<number>, go: (x: number, y: number, dx: number, dy: number, l: number, k: number) => void) => {
+    for (let k = 2; k < xy.length; k += 2) {
+      const dx = xy[k] - xy[k - 2], dy = xy[k + 1] - xy[k - 1], l = Math.hypot(dx, dy);
+      if (l) go(xy[k - 2], xy[k - 1], dx / l, dy / l, l, k / 2);
+    }
+  };
+  for (const { xy } of lines) each(xy, (x, y, dx, dy, l) => {
+    for (let n = Math.ceil(l / STEP), i = 0; i < n; i++) {
+      const t = ((i + 0.5) * l) / n, px = x + dx * t, py = y + dy * t, c = key(px, py), at = grid.get(c);
+      if (at) at.push(px, py, dx, dy); else grid.set(c, [px, py, dx, dy]);
+    }
+  });
+  /** The road is on the left of a kerb, so a median has another kerb close by on the right that runs the other way. */
+  const median = (x: number, y: number, dx: number, dy: number) => {
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) {
+      const at = grid.get(key(x + i * CELL, y + j * CELL));
+      if (at) for (let k = 0; k < at.length; k += 4) {
+        const ex = at[k] - x, ey = at[k + 1] - y, right = ex * dy - ey * dx;
+        if (dx * at[k + 2] + dy * at[k + 3] < -0.8 && right > 0.3 && right < 7 && Math.abs(ex * dx + ey * dy) < 4) return true;
+      }
+    }
+    return false;
+  };
+  return lines.map(({ xy, shut }) => {
+    const out = new Uint8Array(xy.length / 2), long: number[] = [0], way: number[] = [0];
+    let round = 0, last = NaN;
+    each(xy, (_x, _y, dx, dy, l, k) => {
+      const a = Math.atan2(dy, dx), turn = Number.isNaN(last) ? 0 : Math.abs(Math.atan2(Math.sin(a - last), Math.cos(a - last)));
+      last = a; round += l; long[k] = l; way[k] = turn;
+    });
+    if (shut && round < 160) return out.fill(1);
+    // A bend is where the line turns by 1 rad in less than 30 m, or both ends of a short piece turn
+    each(xy, (x, y, dx, dy, l, k) => { out[k] = +((l < 8 && ((way[k] || 0) + (way[k + 1] || 0)) / 2 > l / 30) || median(x + (dx * l) / 2, y + (dy * l) / 2, dx, dy)); });
+    // Paint does not stop for a single short piece
+    for (let k = 2; k < out.length - 1; k++) if (!out[k] && out[k - 1] && out[k + 1] && long[k] < 8) out[k] = 1;
+    return out;
+  });
+}
+
 /** A raised kerbstone along the edge of the road: the face towards the traffic, the top, and the back. */
 function kerbs(s: Sections, lay: Lay): Mesh {
-  const P = new Buf(new Float32Array(3 << 15)), N = new Buf(new Int8Array(4 << 15)), X = new Buf(new Uint32Array(6 << 15));
-  const HIGH = 0.13, WIDE = 0.2;
+  const P = new Buf(new Float32Array(3 << 15)), N = new Buf(new Int8Array(4 << 15)), R = new Buf(new Float32Array(1 << 15)), X = new Buf(new Uint32Array(6 << 15));
+  const HIGH = 0.13, WIDE = 0.2, lines: { xy: ArrayLike<number>; shut: boolean }[] = [];
   let c = 0, v = 0;
   for (let i = 0; i < s.k_n.length; i++) {
     const raw: number[] = [];
     for (let k = s.k_n[i] * 2; k > 0; k--) raw.push(s.k_xy[c++] * SCALE);
-    const m = raw.length, xy = dense(raw, 30), n = sides(xy, raw[0] === raw[m - 2] && raw[1] === raw[m - 1]);
-    for (let k = 0; k < xy.length / 2; k++) {
-      const x = xy[k * 2], y = xy[k * 2 + 1], nx = n[k * 2], ny = n[k * 2 + 1], bx = x - nx * WIDE, by = y - ny * WIDE, z = lay(x, y), l = Math.hypot(nx, ny) || 1;
-      P.push(x, z - 0.05, -y, x, z + HIGH, -y, x, z + HIGH, -y, bx, z + HIGH, -by, bx, z + HIGH, -by, bx, z - 0.05, -by);
-      const u = (nx / l) * 120, w = (-ny / l) * 120;
-      N.push(u, 20, w, 0, u, 40, w, 0, 0, 127, 0, 0, 0, 127, 0, 0, -u, 20, -w, 0, -u, 20, -w, 0);
-      if (k) for (const e of [0, 2, 4]) X.push(v + e - 6, v + e, v + e - 5, v + e - 5, v + e, v + e + 1);
-      v += 6;
-    }
+    const m = raw.length;
+    lines.push({ xy: dense(raw, 30), shut: raw[0] === raw[m - 2] && raw[1] === raw[m - 1] });
   }
-  return { position: P.done(), normal: N.done(), index: X.done() };
+  const paint = painted(lines);
+  lines.forEach(({ xy, shut }, i) => {
+    const n = sides(xy, shut), on = paint[i], last = xy.length / 2 - 1;
+    let run = 0;
+    for (let k = 0; k <= last; k++) {
+      const x = xy[k * 2], y = xy[k * 2 + 1], nx = n[k * 2], ny = n[k * 2 + 1], bx = x - nx * WIDE, by = y - ny * WIDE, z = lay(x, y), l = Math.hypot(nx, ny) || 1;
+      const u = (nx / l) * 120, w = (-ny / l) * 120;
+      if (k) run += Math.hypot(x - xy[k * 2 - 2], y - xy[k * 2 - 1]);
+      const ring = (tint: number) => {
+        P.push(x, z - 0.05, -y, x, z + HIGH, -y, x, z + HIGH, -y, bx, z + HIGH, -by, bx, z + HIGH, -by, bx, z - 0.05, -by);
+        N.push(u, 20, w, 0, u, 40, w, 0, 0, 127, 0, 0, 0, 127, 0, 0, -u, 20, -w, 0, -u, 20, -w, 0);
+        const r = tint ? run : -1;
+        R.push(r, r, r, r, r, r);
+        v += 6;
+      };
+      ring(on[k || 1]);
+      if (k) for (const e of [0, 2, 4]) X.push(v + e - 12, v + e - 6, v + e - 11, v + e - 11, v + e - 6, v + e - 5);
+      if (k && k < last && on[k] !== on[k + 1]) ring(on[k + 1]);
+    }
+  });
+  return { position: P.done(), normal: N.done(), aRun: R.done(), index: X.done() };
 }
 
 /** The concrete channel along each kerb, with a grating every so often. Where the gratings really are is not recorded. */

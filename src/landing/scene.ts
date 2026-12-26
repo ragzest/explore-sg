@@ -1,5 +1,6 @@
 import { blend, clamp, css, mix, P, rnd, TAU, type Ctx, type Palette, type RGB, type Sky } from './brush';
 import { bumboat, leaf, otters, palm, RIDES, walker, WALKERS } from './cast';
+import { allows, PLACES, rainTree, type Place, type Stage } from './places';
 import skyline from './skyline.json';
 
 /**
@@ -11,11 +12,13 @@ const CHUNK = 24, MARKS = skyline.marks as unknown as Record<string, [number, nu
 /** Angle, in degrees, of something this many metres tall or wide at a landmark. */
 const deg = (id: string, metres: number) => (Math.atan2(metres, MARKS[id][1]) * 180) / Math.PI;
 
+const ease = (k: number) => (k < 0.5 ? 4 * k ** 3 : 1 - (2 - 2 * k) ** 3 / 2);
+
 export class Scene {
   private back: Ctx;
   private front: Ctx;
   private w = 0; private hgt = 0; private dpr = 1;
-  private horizon = 0; private ppd = 19; private up = 25; private ground = 0; private unit = 20;
+  private roof = 0; private horizon = 0; private ppd = 19; private up = 25; private ground = 0; private unit = 20;
   private pal: Palette; private from: Palette; private to: Sky; private old: Sky; private fade = 1;
   private chunks = new Map<string, HTMLCanvasElement>();
   private puffs: HTMLCanvasElement[] = [];
@@ -23,6 +26,11 @@ export class Scene {
   private dir = 0; private raf = 0; private last = 0; private t = 0;
   /** The ride on screen, the one that should be, and how far off screen it is: 1 has just left, -1 is about to come. */
   private ride = 'bicycle'; private next = 'bicycle'; private off = 0;
+  /** Where the ride is, and while it travels on, the place it comes from. Each place has its own middle. */
+  private place = PLACES[0]; private middle = 0; private trip: { from: Place; middle: number; at: number; dir: number; start: number } | null = null; private lx = 0;
+  private tiles = new Map<string, HTMLCanvasElement>(); private spare = document.createElement('canvas');
+  /** Called when somebody rides on into the next place by themselves. */
+  arrive?: (id: string) => void;
   private look = 0; private gaze = 0; private bursts: { x: number; y: number; at: number; hue: number }[] = []; private soon = 2.5;
   private sun = { x: 0, y: 0, r: 60 };
   private calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -39,22 +47,33 @@ export class Scene {
   resize(w: number, hgt: number, dock: number) {
     this.w = w; this.hgt = hgt; this.dpr = Math.min(devicePixelRatio, 2);
     for (const c of [this.back.canvas, this.front.canvas]) { c.width = Math.round(w * this.dpr); c.height = Math.round(hgt * this.dpr); }
-        this.unit = clamp(hgt * 0.0235, 8, 30);
+    this.unit = clamp(hgt * 0.0235, 8, 30);
     this.ground = Math.round(hgt - dock - this.unit * 1.9); this.horizon = Math.round(this.ground - Math.max(hgt * 0.255, this.unit * 10.5));
     // On a phone held sideways the city makes room for the logo
     this.ppd = Math.min(clamp(Math.min(w / 72, hgt / 40), 11, 46), Math.max(5, (this.horizon - hgt * 0.28) / 11.6)); this.up = this.ppd * 1.25;
-    this.chunks.clear(); this.puffs = [];
+    this.chunks.clear(); this.tiles.clear(); this.puffs = [];
     return { roof: this.horizon - 9.25 * this.up };
   }
+  /** Tells the scene where the logo ends. */
+  setRoof(y: number) { this.roof = y; }
   setSun(x: number, y: number, r: number) { this.sun = { x, y, r }; }
   setSky(s: Sky) {
     if (s === this.to) return;
     this.old = this.to; this.to = s; this.from = this.pal; this.fade = this.calm ? 1 : 0;
     if (this.calm) this.pal = P[s];
     this.puffs = [];
+    // Pictures of the sky before last are no longer needed
+    for (const k of this.tiles.keys()) if (!k.startsWith(this.old) && !k.startsWith(s)) this.tiles.delete(k);
   }
   /** Drives the ride of now out of the picture, and the new one in. */
   choose(id: string) { if (!RIDES[id] || id === this.next) return; this.next = id; if (this.calm) { this.ride = id; this.off = 0; } }
+  /** Travels to another place, forwards or back along the line. */
+  go(id: string) {
+    const to = PLACES.find((q) => q.id === id); if (!to || to === this.place) return;
+    const dir = PLACES.indexOf(to) > PLACES.indexOf(this.place) ? 1 : -1, W = this.w + this.unit * 44;
+    if (this.calm) { this.place = to; this.middle = this.x; return; }
+    this.trip = { from: this.place, middle: this.middle, at: 0, dir, start: 0 }; this.place = to; this.middle = this.x + dir * W; this.trip.start = this.x; this.intro = false; this.facing = dir;
+  }
   /** Where the pointer is, from -1 at the left edge to 1 at the right. The far shore turns a little with it. */
   glance(k: number) { this.look = this.calm ? 0 : k; }
   /** Fireworks where somebody taps the evening sky. */
@@ -76,22 +95,66 @@ export class Scene {
     else if (this.off > 0) this.off = Math.max(0, this.off - dt * 3); // they changed their mind
     this.gaze += (this.look - this.gaze) * (1 - Math.exp(-dt * 3));
     // At night the bay has its show
-    if (this.to === 'night' && !this.calm && (this.soon -= dt) < 0) { this.soon = 1.1 + Math.random() * 3.2; const at = this.toX(MARKS.mbs[0]); this.burst(at + (Math.random() - 0.2) * 22 * this.ppd, this.horizon - (6.5 + Math.random() * 5) * this.up); }
+    if (this.to === 'night' && !this.calm && this.place.id === 'marina' && !this.trip && (this.soon -= dt) < 0) { this.soon = 1.1 + Math.random() * 3.2; this.lx = this.x - this.middle; const at = this.toX(MARKS.mbs[0]); this.burst(at + (Math.random() - 0.2) * 22 * this.ppd, this.horizon - (6.5 + Math.random() * 5) * this.up); }
     if (this.dir) this.facing = this.dir;
     this.x += this.v * dt;
-    if (this.dir || this.intro || this.off) this.crank += ((Math.abs(this.v) + (this.off ? 300 : 0)) * dt) / (this.unit * 2.6);
+    if (this.trip) {
+      const m = this.trip, was = ease(m.at); m.at = Math.min(1, m.at + dt / 2.1); this.x += (ease(m.at) - was) * (this.middle - m.start);
+      if (m.at >= 1) this.trip = null;
+    } else if (this.dir && Math.abs(this.x - this.middle) > Math.max(this.w * 1.6, this.unit * 100)) {
+      // Riding far enough brings the next place
+      const n = PLACES.length, i = PLACES.indexOf(this.place); for (let k = 1; k < n; k++) { const q = PLACES[(i + this.dir * k + n * k) % n]; if (allows(q, this.next)) { const d = this.dir; this.go(q.id); if (this.trip) { const W = Math.abs(this.middle - this.x); this.middle = this.x + d * W; (this.trip as { dir: number }).dir = d; } this.arrive?.(q.id); break; } }
+    }
+    if (this.dir || this.intro || this.off || this.trip) this.crank += ((Math.abs(this.v) + (this.off || this.trip ? 300 : 0)) * dt) / (this.unit * 2.6);
     this.draw();
   }
 
   // ------------------------------------------------------------ picture
-  private get bearing() { return 270 + (this.x * 0.17) / this.ppd + this.gaze * 0.9; }
+  private get bearing() { return 270 + (this.lx * 0.17) / this.ppd + this.gaze * 0.9; }
 
   draw() {
     const { back: b, front: f, w, dpr } = this;
     b.setTransform(dpr, 0, 0, dpr, 0, 0); f.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.lx = this.x - this.middle;
     this.drawSky(b); f.clearRect(0, 0, w, this.hgt);
-    this.drawCity(f); this.drawBoats(f); if (RIDES[this.ride].on !== 'road') this.drawRide(f); this.drawPromenade(f);
+    const m = this.trip, floats = RIDES[this.ride].on !== 'road';
+    if (!m) { this.drawFar(f, this.place, this.middle); if (floats) this.drawRide(f); this.drawNear(f, this.place, this.middle); }
+    else {
+      // The far side of one place melts into the next. What stands by the road slides past, with a tree where they meet
+      const k = clamp(m.at * 1.7 - 0.35, 0, 1), a = k * k * (3 - 2 * k), s = this.spare;
+      this.drawFar(f, a < 1 ? m.from : this.place, a < 1 ? m.middle : this.middle);
+      if (a > 0 && a < 1) {
+        if (s.width !== f.canvas.width || s.height !== f.canvas.height) { s.width = f.canvas.width; s.height = f.canvas.height; }
+        const o = s.getContext('2d')!; o.setTransform(dpr, 0, 0, dpr, 0, 0); o.clearRect(0, 0, w, this.hgt); this.drawFar(o, this.place, this.middle);
+        f.globalAlpha = a; f.drawImage(s, 0, 0, w, this.hgt); f.globalAlpha = 1;
+      }
+      if (floats) this.drawRide(f);
+      const seam = w / 2 + (m.start + this.middle) / 2 - this.x, part = (left: boolean, q: Place, mid: number) => { f.save(); f.beginPath(); if (left) f.rect(0, 0, clamp(seam, 0, w), this.hgt); else f.rect(clamp(seam, 0, w), 0, w, this.hgt); f.clip(); this.drawNear(f, q, mid); f.restore(); };
+      part(m.dir > 0, m.from, m.middle); part(m.dir < 0, this.place, this.middle);
+      const g = this.stage(f, 0); for (const [o, z] of [[-15, 1.02], [-9, 1.2]]) g.put(`seam${z}`, 26, 18, seam + o * g.u, g.walk + 0.4 * g.u, (c, p) => rainTree(c, p, z * 10), z);
+    }
+    this.drawRoad(f);
   }
+
+  private stage(c: Ctx, middle: number, tall = 1): Stage {
+    const { w, hgt, horizon, pal: p, t, dpr } = this, x = this.x - middle, walk = this.ground - this.unit * 1.25, u = Math.min(this.unit, (walk - this.roof) / tall);
+    return {
+      c, w, hgt, horizon, walk, u, p, t, x,
+      put: (key, wide, high, X, y, paint, scale = 1) => {
+        const W = wide * u * scale, H = high * u * scale, pad = u; if (X > w + pad || X + W < -pad) return;
+        const still = (sky: Sky) => {
+          const id = `${sky}|${key}|${scale}|${u}`; let im = this.tiles.get(id);
+          if (!im) { im = document.createElement('canvas'); im.width = Math.ceil((W + 2 * pad) * dpr); im.height = Math.ceil((H + pad) * dpr); const q = im.getContext('2d')!; q.scale(dpr, dpr); q.translate(pad, H); q.scale(u * scale, u * scale); paint(q, P[sky]); this.tiles.set(id, im); }
+          c.drawImage(im, X - pad, y - H, W + 2 * pad, H + pad);
+        };
+        const a = c.globalAlpha; if (this.fade < 1) { still(this.old); c.globalAlpha = a * this.fade; } still(this.to); c.globalAlpha = a;
+      },
+      each: (gap, pad, depth, draw) => { const g = gap * u, o = x * depth - w / 2; for (let n = Math.floor((o - pad * u) / g); n * g < o + w + pad * u; n++) draw(n * g - o, n); },
+      shore: () => { this.lx = x; this.drawShore(c); },
+    };
+  }
+  private drawFar(c: Ctx, q: Place, middle: number) { this.lx = this.x - middle; if (q.far) q.far(this.stage(c, middle, q.tall)); else { this.drawCity(c); this.drawBoats(c); } }
+  private drawNear(c: Ctx, q: Place, middle: number) { this.lx = this.x - middle; if (q.near) q.near(this.stage(c, middle, q.tall)); else this.drawShore(c); }
 
   private drawSky(c: Ctx) {
     const { w, horizon: y, pal: p, sun } = this, g = c.createLinearGradient(0, 0, 0, y);
@@ -133,11 +196,13 @@ export class Scene {
   private show(c: Ctx, k: number) {
     const { t, up } = this, x = this.toX(MARKS.mbs[0]), y = this.horizon - deg('mbs', 200) * up, L = Math.hypot(this.w, this.hgt) * 0.7;
     c.save(); c.globalCompositeOperation = 'lighter';
+    if (this.place.id === 'marina' && !this.trip) {
     [[-4, '120 200 255'], [-1.5, '255 120 200'], [1.5, '120 255 220'], [5, '170 150 255']].forEach(([o, col], i) => {
       const a = -Math.PI / 2 + Math.sin(t * 0.32 + i * 1.9) * 0.62 + (i - 1.5) * 0.16, bx = x + (o as number) * this.ppd, g = c.createRadialGradient(bx, y, 0, bx, y, L);
       g.addColorStop(0, `rgb(${col} / ${0.34 * k})`); g.addColorStop(0.35, `rgb(${col} / ${0.12 * k})`); g.addColorStop(1, `rgb(${col} / 0)`); c.fillStyle = g;
       c.beginPath(); c.moveTo(bx, y); c.lineTo(bx + Math.cos(a - 0.022) * L, y + Math.sin(a - 0.022) * L); c.lineTo(bx + Math.cos(a + 0.022) * L, y + Math.sin(a + 0.022) * L); c.fill();
     });
+    }
     c.lineCap = 'round';
     for (const b of this.bursts) {
       const q = (t - b.at) / 2.1; if (q > 1 || q < 0) continue;
@@ -218,7 +283,7 @@ export class Scene {
     for (let i = 0; i < 70; i++) {
       const d = rnd(i + 400) ** 1.4, yy = y + 5 + d * (this.hgt * 0.24), tw = Math.sin(t * (0.8 + rnd(i)) + i * 7), span = w + 200;
       if (tw < 0) continue;
-      const xx = (((rnd(i + 90) * span - this.x * (0.17 + d * 0.3)) % span) + span) % span - 100;
+      const xx = (((rnd(i + 90) * span - this.lx * (0.17 + d * 0.3)) % span) + span) % span - 100;
       c.globalAlpha = tw * (0.16 + d * 0.22); c.fillRect(xx, yy, 12 + d * 46, 1 + d * 1.4);
     }
     c.globalAlpha = 1;
@@ -350,7 +415,7 @@ export class Scene {
   private drawBoats(c: Ctx) {
     const { w, pal: p, t, unit: u } = this, span = w + 700, wrap = (v: number) => ((v % span) + span) % span - 350;
     // Dragon boat crew, who really do train here
-    const dx = wrap(w * 0.2 + 350 + t * 21 - this.x * 0.24), dy = this.horizon + (this.ground - this.horizon) * 0.13, q = u * 0.055, beat = Math.sin(t * 4.4);
+    const dx = wrap(w * 0.2 + 350 + t * 21 - this.lx * 0.24), dy = this.horizon + (this.ground - this.horizon) * 0.13, q = u * 0.055, beat = Math.sin(t * 4.4);
     c.save(); c.translate(dx, dy); c.scale(q, q); c.fillStyle = css(mix([224, 52, 43], p.deep, p.lit * 0.5)); c.beginPath(); c.moveTo(-76, -5); c.quadraticCurveTo(0, 13, 72, -5); c.lineTo(80, -15); c.lineTo(66, -4); c.lineTo(-70, -2); c.fill();
     for (let i = 0; i < 10; i++) {
       const X = -56 + i * 12; c.fillStyle = css(mix([244, 180, 60], p.deep, p.lit * 0.55)); c.fillRect(X + beat * 1.6, -13, 6, 11); c.fillStyle = css(mix([96, 58, 44], p.deep, p.lit * 0.3)); c.beginPath(); c.arc(X + 4 + beat * 2.6, -16, 3, 0, TAU); c.fill();
@@ -358,17 +423,17 @@ export class Scene {
     }
     c.restore();
     if (this.ride !== 'boat') {
-      c.save(); c.translate(wrap(w * 0.93 + (w < 700 ? 560 : 300) - t * 13 - this.x * 0.3), this.horizon + (this.ground - this.horizon) * 0.36); c.scale(-u * 0.5, u * 0.5); c.lineCap = c.lineJoin = 'round';
+      c.save(); c.translate(wrap(w * 0.93 + (w < 700 ? 560 : 300) - t * 13 - this.lx * 0.3), this.horizon + (this.ground - this.horizon) * 0.36); c.scale(-u * 0.5, u * 0.5); c.lineCap = c.lineJoin = 'round';
       bumboat(c, p, { roll: 0, crank: 0, t, speed: 40, facing: -1 }, false); c.restore();
     }
-    c.save(); c.translate(wrap(w * 0.12 + 350 + t * 17 - this.x * 0.55), this.horizon + (this.ground - this.horizon) * 0.55); c.scale(u * 0.62, u * 0.62); c.lineCap = c.lineJoin = 'round'; otters(c, p, t); c.restore();
+    c.save(); c.translate(wrap(w * 0.12 + 350 + t * 17 - this.lx * 0.55), this.horizon + (this.ground - this.horizon) * 0.55); c.scale(u * 0.62, u * 0.62); c.lineCap = c.lineJoin = 'round'; otters(c, p, t); c.restore();
   }
 
   private drawRide(c: Ctx) {
     const { w, pal: p, t, off } = this, k = RIDES[this.ride], u = Math.min(this.unit, (w * 0.94) / (2 * k.half)), reach = w / 2 + k.half * u + 40, x = w / 2 + clamp(this.v * 0.12, -w * 0.12, w * 0.12) + off * reach * this.facing;
     const roll = (this.x * this.facing + off * reach) / u;
     let y = this.ground;
-    if (k.on === 'water') y = this.ground - u * 3.3;
+    if (k.on === 'water') y = this.ground - u * (this.place.water ?? 3.3);
     if (k.on === 'air') {
       // The cable hangs a little under the cabin
       y = this.horizon - u * 1.2; const show = 1 - Math.abs(off), sag = u * 0.9, up = u * 2.4;
@@ -376,12 +441,13 @@ export class Scene {
     }
     c.save(); c.translate(x, y); c.scale(u * this.facing, u); c.lineCap = c.lineJoin = 'round';
     if (k.on === 'road') { c.fillStyle = 'rgb(0 0 0 / .2)'; c.beginPath(); c.ellipse(0, 0.04, k.half, 0.2, 0, 0, TAU); c.fill(); }
-    k.draw(c, p, { roll, crank: Math.abs(this.v) > 6 || off ? this.crank : 0.5, t, speed: this.v + off * 200, facing: this.facing });
+    k.draw(c, p, { roll, crank: Math.abs(this.v) > 6 || off ? this.crank : 0.5, t, speed: this.v + off * 200, facing: this.facing, sign: this.place.name });
     c.restore();
   }
 
-  private drawPromenade(c: Ctx) {
-    const { w, hgt, ground: g, unit: u, pal: p } = this, top = g - u * 1.5, x0 = this.x - w / 2;
+  /** What stands between the water and the footpath. */
+  private drawShore(c: Ctx) {
+    const { w, hgt, ground: g, unit: u, pal: p } = this, top = g - u * 1.5, x0 = this.lx - w / 2;
     const each = (gap: number, pad: number, draw: (x: number, n: number) => void) => { for (let n = Math.floor((x0 - pad) / gap); n * gap < x0 + w + pad; n++) draw(n * gap - x0, n); };
     c.fillStyle = css(mix(p.deep, p.rail, 0.35)); c.fillRect(0, top - u * 0.55, w, u * 0.7);
     c.fillStyle = css(p.verge); c.fillRect(0, top, w, hgt - top);
@@ -400,8 +466,14 @@ export class Scene {
       if (p.lamp > 0.05) { const lx = X + u * 1.3, ly = top - H - u * 0.5, l = c.createRadialGradient(lx, ly, 0, lx, ly, u * 4); l.addColorStop(0, `rgb(255 226 160 / ${0.6 * p.lamp})`); l.addColorStop(1, 'rgb(255 226 160 / 0)'); c.fillStyle = l; c.fillRect(lx - u * 4, ly - u * 4, u * 8, u * 8); }
       c.fillStyle = p.lamp > 0.4 ? '#fff2cf' : css(p.rail); c.beginPath(); c.ellipse(X + u * 1.3, top - H - u * 0.5, u * 0.5, u * 0.16, 0, 0, TAU); c.fill();
     });
-    // Footpath, kerb and road
+  }
+
+  /** Footpath, people, road, and the plants close to the eye. The same everywhere. */
+  private drawRoad(c: Ctx) {
+    const { w, hgt, ground: g, unit: u, pal: p } = this, x0 = this.x - w / 2;
+    const each = (gap: number, pad: number, draw: (x: number, n: number) => void) => { for (let n = Math.floor((x0 - pad) / gap); n * gap < x0 + w + pad; n++) draw(n * gap - x0, n); };
     const walk = g - u * 1.25, road = g - u * 0.55;
+    c.fillStyle = css(p.verge); c.fillRect(0, walk, w, hgt - walk);
     c.fillStyle = css(p.path); c.fillRect(0, walk, w, u * 0.8); c.fillStyle = css(mix(p.path, p.verge2, 0.2)); each(u * 2, 4, (x) => c.fillRect(x, walk, 1, u * 0.6));
     c.fillStyle = css(mix(p.path, p.white, 0.5)); c.fillRect(0, road - u * 0.1, w, u * 0.16);
     const tar = mix(mix(p.path, p.near, 0.62), p.deep, 0.12); c.fillStyle = css(tar); c.fillRect(0, road + u * 0.06, w, u * 2.2);

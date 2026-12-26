@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { DARK, DO, FRONT, GLASS, PAINT, PLATE, REAR, RIM, TYRE, box, detail, limb, look, pair, pebble, rolls, wheels, type Look } from './shapes';
+import { DARK, DO, FRONT, GLASS, PAINT, PLATE, REAR, RIM, TYRE, box, detail, limb, look, pair, pebble, rolls, solid, wheels, type Look } from './shapes';
 import { CARS, carBody, type Car } from './car';
-import { cab, cityBus, frame, heavyWheels, panelVan } from './heavy';
+import { cityBus } from './coach';
+import { cab, frame, heavyWheels, panelVan } from './heavy';
 export { DO };
 
 const car = (name: Car) => () => [...carBody(name), ...wheels(CARS[name].W - 0.02, CARS[name].r, 0.22, CARS[name].axles, false)];
@@ -61,9 +62,27 @@ function bike() {
     ...sides.flatMap((s) => [limb([s * 0.08, 0.3, 0.66], [s * 0.08, 0.86, 0.46], 0.022, RIM), limb([s * 0.09, 0.3, -0.62], [s * 0.1, 0.66, -0.46], 0.018, DARK), limb([0, 0.98, 0.44], [s * 0.33, 1.02, 0.36], 0.016, DARK), ...(detail.fine ? [limb([s * 0.25, 1.01, 0.38], [s * 0.3, 1.2, 0.42], 0.007, DARK), pebble(0.1, 0.07, 0.03, s * 0.32, 1.22, 0.42, DARK)] : [])]),
     limb([0, 0.42, 0.5], [0, 0.74, -0.1], 0.035, DARK), limb([0.13, 0.36, -0.05], [0.15, 0.42, -0.72], 0.04, RIM), box(0.24, 0.02, 0.3, 0, 0.84, -0.7, DARK), pebble(0.38, 0.3, 0.34, 0, 1.01, -0.72, ['#1d1f21'])];
 }
+/** A body through ellipses: [height, metres back, half width, half depth], from the bottom up. */
+function loft(rings: number[][], k: Look) {
+  const n = detail.fine ? 14 : 7, pos: number[] = [], kind: Look[] = [], at = ([y, z, w, d]: number[], i: number) => { const a = (i / n) * Math.PI * 2; return [w * Math.sin(a), y, z + d * Math.cos(a)]; };
+  for (let r = 1; r < rings.length; r++) for (let i = 0; i < n; i++) {
+    const a = at(rings[r - 1], i), b = at(rings[r - 1], i + 1), c = at(rings[r], i + 1), d = at(rings[r], i);
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d); kind.push(k, k);
+  }
+  return solid(pos, kind);
+}
+/** An arm or a leg that gets thinner towards its end. */
+const taper = (a: number[], b: number[], ra: number, rb: number, k: Look) => { const A = new THREE.Vector3(a[0], a[1], -a[2]), B = new THREE.Vector3(b[0], b[1], -b[2]), d = B.clone().sub(A); return look(new THREE.CylinderGeometry(rb, ra, d.length() + (detail.fine ? 0 : rb), detail.fine ? 10 : 5, 1).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2), k); };
+const ball = (r: number, x: number, y: number, f: number, k: Look) => (detail.fine ? [look(new THREE.SphereGeometry(r, 10, 7).translate(x, y, -f), k)] : []);
+/** Leans slightly forward, knees at the tank, in a full helmet with a dark visor. */
 function rider() {
-  return [look(new THREE.CapsuleGeometry(0.17, 0.36, detail.fine ? 4 : 2, detail.fine ? 12 : 7).scale(1.1, 1, 0.8).rotateX(-0.2).translate(0, 1.16, 0.2), tee), look(new THREE.SphereGeometry(0.15, 10, 7).translate(0, 1.6, -0.0), ['#e8e8e6']), box(0.2, 0.1, 0.08, 0, 1.59, 0.12, GLASS),
-    ...[1, -1].flatMap((s) => [limb([s * 0.12, 0.88, -0.2], [s * 0.2, 0.76, 0.24], 0.085, cloth), limb([s * 0.2, 0.76, 0.24], [s * 0.2, 0.34, 0.02], 0.065, cloth), limb([s * 0.2, 1.36, -0.12], [s * 0.3, 1.14, 0.1], 0.055, tee), limb([s * 0.3, 1.14, 0.1], [s * 0.32, 1.04, 0.38], 0.042, skin)])];
+  const shoe: Look = ['#1d1b1a'], glove: Look = ['#25272a'], shell: Look = ['#e8e8e6'], fine = detail.fine;
+  const helmet = new THREE.SphereGeometry(0.142, fine ? 18 : 9, fine ? 12 : 6).scale(0.94, 1.02, 1.1).translate(0, 1.585, -0.02), visor = new THREE.SphereGeometry(0.147, fine ? 14 : 6, fine ? 5 : 2, Math.PI * 1.13, Math.PI * 0.74, Math.PI * 0.37, Math.PI * 0.24).scale(0.94, 1.02, 1.1).translate(0, 1.585, -0.02);
+  return [loft([[0.84, 0.28, 0.15, 0.13], [0.95, 0.27, 0.165, 0.125], [1.1, 0.22, 0.15, 0.11], [1.28, 0.15, 0.185, 0.12], [1.4, 0.11, 0.2, 0.105], [1.45, 0.08, 0.15, 0.08], [1.48, 0.06, 0.06, 0.06]], tee), look(helmet, shell), look(visor, GLASS),
+    ...(fine ? [pebble(0.17, 0.09, 0.1, 0, 1.51, 0.12, shell), box(0.12, 0.012, 0.01, 0, 1.52, 0.172, DARK), look(new THREE.CylinderGeometry(0.055, 0.06, 0.1, 10).translate(0, 1.49, 0.04), skin), loft([[1.21, 0.182, 0.178, 0.118], [1.25, 0.166, 0.184, 0.122]], ['#d9dfd2']), loft([[0.835, 0.28, 0.156, 0.136], [0.875, 0.278, 0.161, 0.134]], ['#17191b'])] : []),
+    ...[1, -1].flatMap((s) => [taper([s * 0.1, 0.89, -0.22], [s * 0.2, 0.79, 0.2], 0.095, 0.068, cloth), taper([s * 0.2, 0.79, 0.2], [s * 0.19, 0.37, 0.0], 0.066, 0.045, cloth), ...ball(0.069, s * 0.2, 0.79, 0.2, cloth),
+      pebble(0.1, 0.1, 0.27, s * 0.195, 0.325, 0.05, shoe), taper([s * 0.185, 1.38, -0.11], [s * 0.285, 1.16, 0.06], 0.062, 0.05, tee), ...ball(0.066, s * 0.18, 1.385, -0.11, tee), ...ball(0.05, s * 0.285, 1.16, 0.06, tee),
+      taper([s * 0.285, 1.16, 0.06], [s * 0.31, 1.05, 0.31], 0.045, 0.034, skin), pebble(0.085, 0.075, 0.11, s * 0.315, 1.035, 0.36, glove)])];
 }
 
 /** Front at -z, tyres on y = 0, middle of the wheels at the origin. */

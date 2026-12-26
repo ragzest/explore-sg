@@ -46,6 +46,7 @@ export function section(l: number, r: number, lift: number, flag: number): Strip
         [s * w, top - 0.35, s * web, top - 0.55, 0, true], [s * web, top - 0.55, s * (w - (light ? 1.2 : 1.5)), bottom, 0]);
       // A noise barrier that leans in over the track at its top
       if (flag & QUIET) out.push([s * (w - 0.1), wall, s * (w - 0.1), wall + 1.7, FACE.PANEL], [s * (w - 0.1), wall + 1.7, s * (w - 0.55), wall + 2.3, FACE.PANEL, true]);
+      else out.push([s * (w - 0.1), wall, s * (w - 0.1), wall + (light ? 0.4 : 0.5), FACE.RAILING, true]);
     }
     return out;
   }
@@ -97,8 +98,8 @@ export function buildTrack(s: Sections, material: THREE.Material) {
         const shape = section(l, r, !(f & BRIDGE) && own > 0.05 ? (mid < 0.7 ? Math.min(own, 0.7) : mid < 4.5 ? Math.min(Math.max(own, 0.701), 4.49) : Math.max(own, 4.5)) : own, f);
         const side = [f & OPEN_R ? r : 2 * r + 2.9, f & OPEN_L ? l : 2 * l + 2.9, nx, -ny];
         return shape.map(([x0, y0, x1, y1, face, small]) => [
-          build.add(X(q) + nx * x0, lift + y0, Y(q) + ny * x0, [x0, u, face, -lift], side),
-          build.add(X(q) + nx * x1, lift + y1, Y(q) + ny * x1, [x1, u, face, -lift], side), small ? 1 : 0]);
+          build.add(X(q) + nx * x0, lift + y0, Y(q) + ny * x0, [x0, u, face, face === FACE.TROUGH ? -lift : face === FACE.RAILING ? 0 : y0], side),
+          build.add(X(q) + nx * x1, lift + y1, Y(q) + ny * x1, [x1, u, face, face === FACE.TROUGH ? -lift : face === FACE.RAILING ? 1 : y1], side), small ? 1 : 0]);
       };
       const a = rim(i, along), b = rim(j, along + len);
       for (let q = 0; q < Math.min(a.length, b.length); q++) build.quad(a[q][0], a[q][1], b[q][0], b[q][1], a[q][2] ? 'near' : 'both');

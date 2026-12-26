@@ -5,6 +5,13 @@ import { U, lifted, patch } from '../../engine/materials';
 export const solid = patch(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 'station', {
   vertPars: 'attribute float aGlow; varying float vGlow; varying vec3 vAt; varying vec2 vPit;', vert: 'vPit = uv; vAt = transformed; transformed.y *= uLift; vGlow = aGlow;',
   fragPars: /* glsl */ `varying float vGlow; varying vec3 vAt; varying vec2 vPit; uniform float uNight;
+    // Courses of roof tiles, each a little different, that blend into one tone from afar
+    float tiles(vec2 at){
+      vec2 n = at / vec2(.24, .34), soft = clamp(fwidth(n), .02, 1.);
+      float shade = 1. - .34 * smoothstep(.78 - soft.y, .8, fract(n.y)) * (1. - smoothstep(.25, .8, soft.y));
+      shade *= 1. + .13 * sin(n.x * 6.2832) * (1. - smoothstep(.2, .6, soft.x));
+      return shade * (.95 + .16 * (h21(floor(n)) - .5) * (1. - smoothstep(.3, 1., max(soft.x, soft.y))) + .16 * vnoise(at * vec2(.9, .16)));
+    }
     // A flat patch of floor that shows stairs between two escalators going down, because the ground cannot be cut open.
     // 'at' is metres along and across, 'to' the unit vector down the stairs, w half the width, l the length of the opening
     vec3 pit(vec2 at, vec2 to, float w, float l){
@@ -35,7 +42,7 @@ export const solid = patch(new THREE.MeshLambertMaterial({ vertexColors: true, f
       return c * mix(1., .4, clamp(down / 5., 0., 1.));
     }`,
   // Weather: soft patches and streaks that run down
-  frag: 'if (vGlow < -.5) diffuseColor.rgb = pit(vPit, normalize(vColor.xy * 2. - 1.), vColor.z * 4., -vGlow); else diffuseColor.rgb *= 1. + ((vnoise(vec2((vAt.x + vAt.z) * 1.7, vAt.y * .16)) - .5) * .13 + (vnoise(vAt.xz * .4 + vAt.y * .3) - .5) * .09) * (1. - smoothstep(60., 300., distance(cameraPosition.xz, vAt.xz)));', fragEnd: 'outgoingLight += diffuseColor.rgb * (vGlow < -.5 ? .5 : vGlow) * uNight;',
+  frag: 'if (vGlow < -.5) diffuseColor.rgb = pit(vPit, normalize(vColor.xy * 2. - 1.), vColor.z * 4., -vGlow); else { if (vPit.x > 500.) diffuseColor.rgb *= tiles(vPit); diffuseColor.rgb *= 1. + ((vnoise(vec2((vAt.x + vAt.z) * 1.7, vAt.y * .16)) - .5) * .13 + (vnoise(vAt.xz * .4 + vAt.y * .3) - .5) * .09) * (1. - smoothstep(60., 300., distance(cameraPosition.xz, vAt.xz))); }', fragEnd: 'outgoingLight += diffuseColor.rgb * (vGlow < -.5 ? .5 : vGlow) * uNight;',
 });
 export const glass = lifted(new THREE.MeshLambertMaterial({ color: '#a9c4c6', transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, flatShading: true }));
 /** The same shader as the shadows of flyovers: each new kind costs time to compile. Exits use all four materials of this file as well. */
@@ -46,6 +53,8 @@ export const lettering = (map: THREE.Texture) => patch(new THREE.MeshBasicMateri
 /** The ground without the stretch of the map style. Nothing can be built in the first instant, while the land still rises. */
 export const flatGround = (ground: (x: number, y: number) => number) => (x: number, y: number) => ground(x, y) / Math.max(U.uLift.value, 1e-6);
 
+/** Where the first tile coordinate of a tiled roof begins. */
+export const TILES = 1000;
 type P3 = readonly [x: number, h: number, y: number];
 /** Collects faces for one mesh. Points are x east, height, y north. */
 export class Faces {
@@ -64,9 +73,9 @@ export class Faces {
     const at: [number, number][] = [[0, w * s], [0, -w * s], [l, -w * s], [l, w * s]], i = at.map(([a, c], k) => this.put(q[k], a, c))[0];
     this.ix.push(i, i + 1, i + 2, i, i + 2, i + 3); this.glow = 0;
   }
-  /** A sheet of rows of points, each joined to the next. */
-  sheet(rows: P3[][]) {
-    const ids = rows.map((r) => r.map((q) => this.put(q)));
+  /** A sheet of rows of points, each joined to the next. `tiles` gives metres along and down a tiled roof, from TILES on: the shader draws the courses. */
+  sheet(rows: P3[][], tiles?: (row: number, i: number) => [number, number]) {
+    const ids = rows.map((r, k) => r.map((q, i) => this.put(q, ...(tiles?.(k, i) ?? []))));
     for (let r = 0; r + 1 < ids.length; r++) for (let i = 0; i + 1 < ids[r].length; i++) this.ix.push(ids[r][i], ids[r][i + 1], ids[r + 1][i], ids[r + 1][i], ids[r][i + 1], ids[r + 1][i + 1]);
   }
   /** An upright box on a rectangle given by its middle, half sizes and direction. */

@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Crowd, K, mayCross, Paths, readPaths, type Path } from '../city/people/crowd';
+import { Crowd, K, mayCross, Paths, readPaths, rolls, type Path } from '../city/people/crowd';
 import { bake, BONES, CLIPS, SEAT, WIDTH } from '../city/people/gait';
 import { guests } from '../city/people/guests';
+import { party } from '../city/people/residents';
+import { FURNITURE } from '../engine/estate';
 import { Shoppers } from '../city/people/shoppers';
 import { LOOKS } from '../city/people/looks';
 import { jointsOf, slices } from '../city/people/rider';
+import { HANDLE, PUSH } from '../city/people/wheels';
 import { UMBRELLA, withUmbrella } from '../city/people/umbrella';
 import type { City } from '../city/types';
 import { parseContainer } from '../data/container';
@@ -153,6 +156,59 @@ describe('people', () => {
     // Whoever is close by does not vanish
     for (const g of first) if (Math.hypot(g.x - at.x, g.y - at.y) < 38) expect(later).toContain(g);
     shoppers.clear();
+  });
+  it('push prams with their hands on the handle', () => {
+    for (let n = 0; n < LOOKS.length; n++) {
+      if (LOOKS[n].child) continue;
+      const joints = jointsOf(casts[n >> 2], n % 4), { data } = bake(joints), b = BONES.indexOf('hand.R'), p = joints[b];
+      for (const c of [CLIPS.walkPush, CLIPS.push]) for (let row = c.from; row < c.from + c.frames; row++) {
+        // This is the wrist. The fist reaches further, forward and down
+        const o = (row * WIDTH + b * 3) * 4, v = (k: number) => data[o + k * 4] * p.x + data[o + k * 4 + 1] * p.y + data[o + k * 4 + 2] * p.z + data[o + k * 4 + 3];
+        expect(Math.abs(v(1) - HANDLE.y), LOOKS[n].id).toBeLessThan(0.11); expect(Math.abs(v(2) + PUSH - HANDLE.z), LOOKS[n].id).toBeLessThan(0.12);
+      }
+    }
+  });
+  it('take prams and wheelchairs along level ways only, and keep clear of them', () => {
+    const paths = new Paths(async () => [], () => false), roll = dice(), stairs = { ...straight(2, 3, 40, 50, K.PATH, 20), up: new Float32Array([0, 3, 6]) }, ramp = { ...straight(2, 4, 40, 100, K.PATH, 20), up: new Float32Array([0, 2, 4]) };
+    paths.add('0_0', [straight(1, 2, -60, 40, K.PATH, 20), stairs, ramp]);
+    expect(rolls(stairs)).toBe(false); expect(rolls(ramp)).toBe(true);
+    const seen = new Set<object>(), kinds = new Set<string>();
+    let on = 0, close = 0, away = 0, moved = 0;
+    const was = new Map<object, { x: number; y: number }>();
+    // Nobody leaves these few paths, so begin anew now and then
+    let crowd = new Crowd(paths, roll);
+    for (let t = 0; t < 900; t += 0.05) {
+      if (Math.round(t * 20) % 1200 === 0) crowd = new Crowd(paths, roll);
+      crowd.update(0.05, t, 20, 0, 170, 30, 1);
+      for (const w of crowd.all) {
+        if (w.pushes && w.lead) { if (Math.abs(Math.hypot(w.x - w.lead.x, w.y - w.lead.y) - PUSH) > 0.01) away++; }
+        if (!w.wheels) continue;
+        seen.add(w); kinds.add(w.wheels); on++; expect(w.e).not.toBe(stairs);
+        if (crowd.all.some((o) => o !== w && o.lead !== w && Math.abs(o.up - w.up) < 1 && Math.hypot(o.x - w.x, o.y - w.y) < 0.5)) close++;
+        const b = was.get(w); if (b && Math.hypot(b.x - w.x, b.y - w.y) > 0.01) moved++;
+        was.set(w, { x: w.x, y: w.y });
+      }
+    }
+    expect(seen.size).toBeGreaterThan(3); expect(kinds.size).toBe(2); expect(away).toBe(0); expect(close / on).toBeLessThan(0.02); expect(moved / on).toBeGreaterThan(0.6);
+  });
+  it('sit on the stools and benches of a void deck, facing the table', () => {
+    let tables = 0, benches = 0, empty = 0;
+    for (let k = 0; k < 400; k++) {
+      const turned = k * 0.13, r = (k * 0.6180339) % 1, at = party(100, -200, 12, turned, FURNITURE.TABLE, r), on = party(100, -200, 12, turned, FURNITURE.BENCH, r);
+      if (at.length) tables++; else empty++;
+      if (on.length) benches++;
+      expect(at.length === 0 || (at.length >= 2 && at.length <= 4)).toBe(true);
+      for (const g of at) {
+        // As three.js turns the model about the vertical: back to where the stool is in it
+        const x = g.x - 100, z = -(g.y - 200), lx = x * Math.cos(turned) + z * Math.sin(turned), lz = -x * Math.sin(turned) + z * Math.cos(turned);
+        expect(Math.min(...[0, 1, 2, 3].map((i) => Math.hypot(lx - Math.cos((i / 4) * Math.PI * 2 + 0.78) * 0.82, lz - Math.sin((i / 4) * Math.PI * 2 + 0.78) * 0.82)))).toBeLessThan(0.01);
+        expect(Math.hypot(g.x + Math.sin(g.heading) * 0.82 - 100, g.y + Math.cos(g.heading) * 0.82 - 200)).toBeLessThan(0.01);
+        expect(g.up).toBe(12);
+      }
+      for (const g of on) { const x = g.x - 100, z = -(g.y - 200); expect(Math.abs(x * Math.cos(turned) + z * Math.sin(turned))).toBeLessThan(0.7); expect(Math.abs(-x * Math.sin(turned) + z * Math.cos(turned))).toBeLessThan(0.01); }
+      for (const l of [at, on]) l.forEach((a, i) => l.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.8)));
+    }
+    expect(tables).toBeGreaterThan(100); expect(benches).toBeGreaterThan(100); expect(empty).toBeGreaterThan(50);
   });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);

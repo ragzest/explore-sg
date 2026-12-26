@@ -1,7 +1,7 @@
 import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
-import { FLOOR, GROUND, ROOM, bayWidth, lobbySide, opening, room, shift } from './facades-hdb';
+import { FLOOR, GROUND, ROOM, bayWidth, bold, lobbySide, opening, room, shift } from './facades-hdb';
 import { Buf, pointInRing, polygons, type Lay } from './geometry';
-import { boxOf, coresOf, decksOf, footing, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
+import { boxOf, coresOf, deckAt, decksOf, footing, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
 
 /**
  * What hangs on HDB blocks and stands under them, for people on the street: sunshades, air conditioners, pipes, laundry poles,
@@ -38,6 +38,8 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     const spot = spotOf(flat), seed = Math.floor(spot * 255.99), tint = streetTint(meta[s.b_id[i]], spot), type = s.b_flat?.[i] ?? 0, tone = hdbTone(s, i, style, tint);
     const b = boxOf(flat, n), side = liftSide(flat, n, b.angle, seed), slab = b.w > b.d * 2.2, ax = Math.cos(b.angle), ay = Math.sin(b.angle), r = runs(flat, 0, n);
     const pale = tone.map((v) => v + (235 - v) * 0.35), land = level[i], bw = bayWidth(style);
+    // Sunshades: teal on red and yellow blocks, amber on blue and green ones
+    const shade = !bold(style, tint) ? pale : Math.floor(tint * 7.99) % 2 ? [190, 105, 22] : [10, 82, 102];
     blocks.push(b.x + ox, -(b.y + oy), b.w, b.d, b.angle, land, top);
     let salt = seed * 7919 + 17;
     const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
@@ -95,7 +97,7 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
             continue;
           }
           if (kind === ROOM.BATH) continue;
-          if (style < 3) put(true, u, y + head + 0.08, wide + 0.36, 0.08, 0.48, pale, PART.CONCRETE);
+          if (style < 3 || shade !== pale) put(true, u, y + head + 0.08, wide + 0.36, shade === pale ? 0.08 : 0.2, 0.48, shade, PART.CONCRETE);
           if (style === 3 && kind === ROOM.LIVING) put(true, u, y + sill - 0.14, wide + 0.3, 0.14, 0.4, pale, PART.CONCRETE);
           if (style < 4 && kind === ROOM.BED && chance() < 0.72) {
             const at = u + (q % 2 ? 0.25 : -0.25);
@@ -133,12 +135,12 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     let salt = Math.floor(spotOf(flat) * 1e6);
     const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
     // The lots are painted by the shader, in LOTS of facades.ts: 2.5 m wide along all four sides, clear of the corners
-    for (let l = 0; l <= decks.count; l++) for (let j = 0; j < 4; j++) {
+    for (let l = decks.shops ? 1 : 0; l <= decks.count; l++) for (let j = 0; j < 4; j++) {
       const half = j % 2 ? d : w, out = j % 2 ? w : d, [tx, ty] = [[c, e], [-e, c], [-c, -e], [e, -c]][j];
       for (let u = 6.5; u < half * 2 - 6; u += 2.5) {
         const x = b.x + tx * (u - half) + ty * (out - 2.8), y = b.y + ty * (u - half) - tx * (out - 2.8), nose = 2.4;
         if (chance() > (l === decks.count ? 0.3 : 0.68) || ![-1, 1].every((g) => [-1, 1].every((h) => pointInRing(flat, n, x + ty * nose * g + tx * h, y - tx * nose * g + ty * h))) || towers.some(([p, q]) => Math.hypot(p - x, q - y) < 5.5)) continue;
-        stand.push(x + ox, -(y + oy), land + l * decks.pitch + 0.02, Math.atan2(ty, -tx) + (chance() < 0.3 ? Math.PI : 0), FURNITURE.CAR);
+        stand.push(x + ox, -(y + oy), land + deckAt(decks, l) + 0.02, Math.atan2(ty, -tx) + (chance() < 0.3 ? Math.PI : 0), FURNITURE.CAR);
       }
     }
   }

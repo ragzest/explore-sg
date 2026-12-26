@@ -4,25 +4,28 @@ import type { Sections } from '../../data/schema';
 import { Builder } from '../build';
 import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
-import { COOKED, FLOOR, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
+import { COOKED, FLOOR, FRESH, SHUT, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seatingOf, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
 import { skin } from './skin';
+import { levelOf, upper, uppers } from './upper';
 
 /** Hawker centres and wet markets: open halls in place of the mapped buildings. */
 const STEP = 5;                    // milliseconds of work before the next frame may come in between
-const SERVED = 90, COOKS = 24, QUEUES = 10, DINERS = 44;
+const SERVED = 45, COOKS = 24, QUEUES = 10, DINERS = 44, SELLERS = 26, BUYERS = 18;
 const MOVED = 15;                  // metres after which the nearest people are picked again
 
 const open: Open = async (city) => {
-  const [s, material] = await Promise.all([city.load('halls.bin'), skin()]), all = halls(s);
+  const [s, up, material] = await Promise.all([city.load('halls.bin'), city.load('upper.bin'), skin()]), all = halls(s);
   // The hills are stretched evenly, so the highest point stays the highest
   for (const h of all) {
-    let low = Infinity, up = -Infinity;
-    for (const [u, v] of [...h.ring, [0, 0]]) { const p = place(h, u, v), g = city.ground(...p); if (g > up) { up = g; h.foot = p; } low = Math.min(low, g); }
-    h.fall = (up - low) / (U.uLift.value || 1);
+    let low = Infinity, high = -Infinity;
+    for (const [u, v] of [...h.ring, [0, 0]]) { const p = place(h, u, v), g = city.ground(...p); if (g > high) { high = g; h.foot = p; } low = Math.min(low, g); }
+    h.fall = (high - low) / (U.uLift.value || 1);
   }
 
   // ---- the roofs of all halls in one mesh. Where the inside is drawn, the dark core that stands for it folds away
   const far = new Builder(0, 0), ranges = all.map((h) => { far.at(...h.foot); shell(far, h); const from = far.size; core(far, h); return [from * 9, far.size * 9]; });
+  const flat = (x: number, y: number) => city.ground(x, y) / (U.uLift.value || 1);
+  for (const u of uppers(up)) upper(far, u, levelOf(u, flat) - flat(...u.mid));
   const root = far.mesh(material), at = root.geometry.getAttribute('position') as THREE.BufferAttribute, whole = (at.array as Float32Array).slice(), shown = new Map<number, number>();
   root.userData.solids = []; // the old outline already keeps vehicles out
   const inside = (ref: number, by: number) => {
@@ -42,7 +45,7 @@ const open: Open = async (city) => {
   let serving = -1, from = [0, 0];
   const serve = (h: Hall, list: Item[]) => {
     people.length = 0;
-    const { x, y } = city.focus, near = list.map((t) => ({ t, d: Math.hypot(t.x - x, t.y - y) })).sort((a, b) => a.d - b.d).map((o) => o.t), open_ = near.filter((t) => t.kind === COOKED && t.seed >= 0.1);
+    const { x, y } = city.focus, near = list.map((t) => ({ t, d: Math.hypot(t.x - x, t.y - y) })).sort((a, b) => a.d - b.d).map((o) => o.t), open_ = near.filter((t) => t.kind === COOKED && t.seed >= SHUT), fresh = near.filter((t) => t.kind === FRESH);
     from = [x, y];
     const add = (t: Item, right: number, out: number, turn: number, id: number) => {
       const f = [Math.sin(t.face), Math.cos(t.face)];
@@ -51,15 +54,20 @@ const open: Open = async (city) => {
     };
     open_.slice(0, COOKS).forEach((t) => add(t, (t.seed * 13) % 1 - 0.5, 0.15, 0, 7.3));
     open_.filter((t) => (t.seed * 7) % 1 < 0.4).slice(0, QUEUES).forEach((t) => { add(t, 0.1, 1.72, Math.PI, 5.1); if ((t.seed * 17) % 1 < 0.5) add(t, 0.85, 1.75, Math.PI + 0.3, 3.7); });
-    for (const t of near) { if (t.kind === TABLE) people.push(...diners(t, city.ground(t.x, t.y) + FLOOR)); else if (t.kind === YARD) for (const g of diners(t, city.ground(t.x, t.y))) { outside.add(g); people.push(g); } if (people.length >= COOKS + QUEUES + DINERS) break; }
+    // In the market somebody stands behind most slabs, and some have a customer beyond the boxes on the floor
+    fresh.filter((t) => (t.seed * 7) % 1 < 0.6).slice(0, SELLERS).forEach((t) => add(t, (t.seed * 13) % 1 - 0.5, -0.95, 0, 7.3));
+    fresh.filter((t) => (t.seed * 19) % 1 < 0.4).slice(0, BUYERS).forEach((t) => { add(t, 0.45, 1.5, Math.PI - 0.2, 5.1); if ((t.seed * 17) % 1 < 0.3) add(t, -0.35, 1.55, Math.PI + 0.2, 3.7); });
+    const served = people.length;
+    for (const t of near) { if (t.kind === TABLE) people.push(...diners(t, city.ground(t.x, t.y) + FLOOR, seatingOf(h))); else if (t.kind === YARD) for (const g of diners(t, city.ground(t.x, t.y))) { outside.add(g); people.push(g); } if (people.length >= served + DINERS) break; }
   };
   let wait = 0;
+  const reach = all.map((h) => Math.max(...h.ring.map((p) => Math.hypot(...p)))); // from the middle to the farthest corner
   const tick = (dt: number) => {
     if ((wait -= dt) > 0) return;
     wait = 0.5;
     const { x, y } = city.focus;
     let best: Hall | undefined, d = SERVED;
-    if (city.riding) for (const h of all) { const e = Math.hypot(h.mid[0] - x, h.mid[1] - y); if (e < d && kept.has(h.ref) && (shown.get(h.ref) ?? 0) > 0) { d = e; best = h; } }
+    if (city.riding) for (const h of all) { const e = Math.hypot(h.mid[0] - x, h.mid[1] - y) - reach[h.ref]; if (e < d && kept.has(h.ref) && (shown.get(h.ref) ?? 0) > 0) { d = e; best = h; } }
     if ((best?.ref ?? -1) === serving && Math.hypot(x - from[0], y - from[1]) < MOVED) {
       for (const g of people) g.up = city.ground(g.x, g.y) + (outside.has(g) ? 0 : FLOOR); // the land rises when a trip begins
       return;

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Traffic, readLanes, type Kind , STRIDE } from '../city/traffic/drive';
+import { AXLES } from '../city/traffic/coach';
 import { MODELS, model } from '../city/traffic/models';
 import { parseContainer } from '../data/container';
 import { signal } from '../engine/signals';
@@ -20,6 +21,16 @@ function city() {
   for (let x = 0; x <= 2; x++) for (let y = -6; y <= -4; y++) { const k = `${x}_${y}`; net.add(k, x, y, read(`data/nav/${k}.bin`), names); flow.give(k, readLanes(read(`city/traffic/lanes_${k}.bin`))); }
   return { net, flow };
 }
+
+describe('buses', () => {
+  for (const [name, decks, high] of [['single', 1, 3.2], ['bus', 2, 4.4]] as const) it(`${name}: real size, wheels under the arches, light enough for far away`, () => {
+    const g = model(name), n = (g.index?.count ?? g.attributes.position.count) / 3; g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    expect(max.z - min.z).toBeGreaterThan(11.5); expect(max.z - min.z).toBeLessThan(12.6);
+    expect(max.y).toBeGreaterThan(high - 0.3); expect(max.y).toBeLessThan(high + 0.3); expect(Math.abs(min.y)).toBeLessThan(0.05);
+    expect(AXLES[decks].length).toBe(decks + 1); expect(n).toBeLessThan(1400);
+  });
+});
 
 describe('traffic', () => {
   it('has lanes on the left of the centre line in every two-way road', () => {
@@ -78,13 +89,13 @@ describe('traffic', () => {
     // Three streams cross here within 20 m. They used to wait for one another in the middle, for minutes
     const kinds: Kind[] = [{ name: 'car', length: 4.6, width: 1.8, share: 85, top: 25, least: 6 }, { name: 'bus', length: 12, width: 2.5, share: 15, top: 16, least: 4 }];
     // Waiting outside until there is room is right, though not for longer than two turns of the lights.
-    // In the middle it was 25 until the slip road got its second lane: when a light turns red late, its queue still reaches back into the junction
+    // The roads that cross are 11 m wide. Who stands more than 8 m past the middle is through, and waits for the next light
     let longest = 0, outside = 0;
     for (const seed of [7, 11, 222, 3333]) {
       const { flow } = streetWorld(28, -5624, kinds, seed);
-      for (let i = 0; i < 4000; i++) { flow.update(0.05, i * 0.05, 28, -5624, 300, 90); for (const v of flow.all) if (!v.red && Math.hypot(v.x - 29, v.y + 5624) < 14) { if (v.boxes[0]?.from - v.s < 3) outside = Math.max(outside, v.still); else longest = Math.max(longest, v.still); } }
+      for (let i = 0; i < 4000; i++) { flow.update(0.05, i * 0.05, 28, -5624, 300, 90); for (const v of flow.all) if (!v.red && Math.hypot(v.x - 29, v.y + 5624) < 14) { if (v.boxes[0]?.from - v.s < 3) outside = Math.max(outside, v.still); else if (Math.hypot(v.x - 29, v.y + 5624) < 8) longest = Math.max(longest, v.still); } }
     }
-    expect(longest).toBeLessThan(45); expect(outside).toBeLessThan(80);
+    expect(longest).toBeLessThan(25); expect(outside).toBeLessThan(80);
   }, 40000);
   it('goes round a car that stands on the road, without touching it or leaving the asphalt', () => {
     let passed = 0;

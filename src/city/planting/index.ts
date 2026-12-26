@@ -6,6 +6,7 @@ import { CELL, leafSheet, random } from '../trees/leaves';
 import { near, tint } from '../trees/materials';
 import { Builder } from '../trees/species';
 import type { Open, Spot } from '../types';
+import { BED, plantsOf } from './bed';
 
 /** Shapes in the order of pipeline/city/planting.py: tree pit, shrub, hedge, flowering shrub, undergrowth, bougainvillea on a bridge. */
 const BRIDGE = 5;
@@ -28,10 +29,10 @@ function bush(cells: [number, number][], n: number, wide: number, seed: number) 
 /** Two trimmed metres of hedge, one metre high, running along x. */
 function hedge() {
   const b = new Builder(), r = random(7);
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 32; i++) {
     const side = i % 5, x = (r() - 0.5) * 5, z = (r() - 0.5) * 0.8, y = 0.1 + 0.8 * r(), up = side < 2;
     const out = up ? V(0, 1, 0) : V(0, 0.15, side % 2 ? 1 : -1).normalize(), at = up ? V(x, 0.93, z) : V(x, y, side % 2 ? 0.46 : -0.46);
-    b.card(at, out.clone().add(V((r() - 0.5) * 0.6, (r() - 0.5) * 0.4, (r() - 0.5) * 0.6)).normalize(), out.clone().add(V(0, 0.35, 0)).normalize(), 1.05, r() * 6.28, i % 3 ? CELL.BROAD : CELL.GLOSSY, grey(up ? 1.25 : 0.6 + 0.5 * y));
+    b.card(at, out.clone().add(V((r() - 0.5) * 0.6, (r() - 0.5) * 0.4, (r() - 0.5) * 0.6)).normalize(), out.clone().add(V(0, 0.35, 0)).normalize(), 1.15, r() * 6.28, i % 3 ? CELL.BROAD : CELL.GLOSSY, grey(up ? 1.25 : 0.6 + 0.5 * y));
   }
   return b.done();
 }
@@ -68,13 +69,19 @@ function pit() {
     plain.deleteAttribute('uv'); plain.setAttribute('color', new THREE.BufferAttribute(c, 3)); plain.computeVertexNormals(); parts.push(plain);
   };
   const edge = new THREE.Color('#b9b5ab');
-  for (const s of [-1, 1]) { add(new THREE.BoxGeometry(1, 0.05, 0.06).translate(0, 0.005, s * 0.47), () => edge); add(new THREE.BoxGeometry(0.06, 0.05, 0.88).translate(s * 0.47, 0.005, 0), () => edge); }
-  const soil = new THREE.PlaneGeometry(0.88, 0.88, 4, 4).rotateX(-Math.PI / 2), p = soil.getAttribute('position');
+  // Only the faces that somebody can see: the top and both long sides
+  const kerb = (w: number, d: number) => {
+    const g = new THREE.BoxGeometry(w, 0.05, d), long = w > d ? [2, 4, 5] : [2, 0, 1], all = Array.from(g.index!.array);
+    g.setIndex(long.flatMap((f) => all.slice(f * 6, f * 6 + 6)));
+    return g;
+  };
+  for (const s of [-1, 1]) { add(kerb(1, 0.06).translate(0, 0.005, s * 0.47), () => edge); add(kerb(0.06, 0.88).translate(s * 0.47, 0.005, 0), () => edge); }
+  const soil = new THREE.PlaneGeometry(0.88, 0.88, 3, 3).rotateX(-Math.PI / 2), p = soil.getAttribute('position');
   for (let i = 0; i < p.count; i++) p.setY(i, 0.012 + 0.006 * r() + 0.03 * Math.max(0, 1 - Math.hypot(p.getX(i), p.getZ(i)) * 2.4));
   const earth = ['#5b4634', '#4c3a2b', '#6a5440', '#57432f'].map((c) => new THREE.Color(c));
   add(soil, (i) => earth[Math.floor(i / 3) * 7 % 4]);
   const dry = ['#a5793a', '#8a5a2c', '#b8923f', '#6f7a35'].map((c) => new THREE.Color(c));
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 10; i++) {
     const g = new THREE.PlaneGeometry(0.055, 0.03).rotateX(-Math.PI / 2 + (r() - 0.5) * 0.6).rotateY(r() * 6.28).translate((r() - 0.5) * 0.84, 0.03, (r() - 0.5) * 0.84), c = dry[i % 4];
     add(g, () => c);
   }
@@ -102,9 +109,11 @@ const open: Open = async (city) => {
   return {
     rings: [70, 230],
     block(all, tile, lod) {
-      // Across the road every second plant is enough
-      const spots = lod ? all.filter((s) => s.kind === 0 || s.kind === BRIDGE || hash(s) < 0.5) : all;
-      const g = new THREE.Group(), of = (k: number) => spots.filter((s) => s.kind === k), high = (s: Spot) => tile.p_h[s.i] / 10;
+      // Across the road every second plant is enough, and of the beds along walls the hedges
+      const single = all.filter((s) => s.kind < BED && (!lod || s.kind === 0 || s.kind === BRIDGE || hash(s) < 0.5));
+      const spots: (Spot & { high: number })[] = single.map((s) => ({ ...s, high: tile.p_h[s.i] / 10 }));
+      for (const s of all) if (s.kind >= BED) for (const p of plantsOf(s, tile.p_h[s.i] / 10, lod)) spots.push({ ...s, ...p });
+      const g = new THREE.Group(), of = (k: number) => spots.filter((s) => s.kind === k), high = (s: Spot) => (s as Spot & { high: number }).high;
       const pits = of(0);
       if (pits.length) g.add(scatter(square, ground, pits, { shadow: false, scale: high }));
       plants.forEach((model, k) => {

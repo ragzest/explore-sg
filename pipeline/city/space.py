@@ -107,16 +107,16 @@ class Space:
         """True for each point on the asphalt that vehicles use, seen from above: also under a flyover."""
         return self._hits(xy, self._streets, margin)
 
-    def clear(self, xy, most, road=.35, built=.3):
-        """Moves each point that stands on the asphalt or in a building to the nearest free spot, at most `most` metres away.
+    def clear(self, xy, most, road=.35, built=.3, paths=False):
+        """Moves each point that stands on the asphalt or in a building, and with `paths` also on a cycling path, to the nearest free spot, at most `most` metres away.
 
         Returns the points and whether each is free now. Positions are surveyed, but the edge of the asphalt is an estimate
         where no kerb was surveyed, so a small step puts a post back beside the road. `most` is one number or one per point.
         """
         xy = np.array(xy, float).reshape(-1, 2)
         most, out = np.broadcast_to(most, len(xy)), xy.copy()
-        taken = lambda p: self.road(p, road) | self.built(p, built)
-        left = np.flatnonzero(self.road(xy) | self.built(xy))
+        taken = lambda p: self.road(p, road) | self.built(p, built) | (self.cycling(p, .15) if paths else False)
+        left = np.flatnonzero(self.road(xy) | self.built(xy) | (self.cycling(xy, .05) if paths else False))
         ok = np.ones(len(xy), bool)
         ok[left] = False
         a = np.arange(24) * np.pi / 12
@@ -132,9 +132,9 @@ class Space:
         return out, ok
 
 
-    def cycling(self, xy):
-        """True for each point in the way of a bicycle on a path: over 30 cm inside a red cycling path, or within 50 cm of the middle of a mapped cycleway, park connectors included."""
-        return self._hits(xy, self._red, -.3) | self._hits(xy, self._paths, .5)
+    def cycling(self, xy, spare=0.):
+        """True for each point in the way of a bicycle on a path: over 30 cm inside a red cycling path, or within 50 cm of the middle of a mapped cycleway, park connectors included. `spare` asks for so many metres more."""
+        return self._hits(xy, self._red, spare - .3) | self._hits(xy, self._paths, .5 + spare)
 
 
 def items(part):

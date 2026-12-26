@@ -17,6 +17,7 @@ CODE = sorted(p.parent.name for p in (ROOT / "src" / "city").glob("*/index.ts"))
 MB = 1024 * 1024
 LARGE = {"trees": 11, "people": 6}      # parts that may be larger than 5 MB, agreed with the integration thread
 LICENCES = ("Singapore Open Data Licence v1.0", "ODbL 1.0", "CC BY 4.0", "CC BY 3.0", "CC BY 2.0", "CC0 1.0", "MIT", "Public domain", "CDLA-Permissive-2.0", "Apache-2.0")
+RECORDINGS = ("CC BY-SA 3.0", "CC BY-SA 4.0")      # for sound recordings only, each in a file of its own
 
 
 def read(id):
@@ -68,11 +69,23 @@ def test_manifest(id):
     assert m["sources"], "say where the data comes from"
     for s in m["sources"]:
         assert s["url"].startswith("https://") and s["publisher"] and s["date"]
-        assert s["licence"] in LICENCES, f"{s['licence']}: ask the integration thread before using a new licence"
+        assert s["licence"] in LICENCES + (RECORDINGS if id == "sounds" else ()), f"{s['licence']}: ask the integration thread before using a new licence"
     folder = [f for f in (DEST / id).iterdir()]
     assert sum(f.stat().st_size for f in folder) < LARGE.get(id, 5) * MB
     assert max(f.stat().st_size for f in folder) < MB
     assert (DEST / id / "manifest.json").stat().st_size < 60_000
+
+
+def test_recordings_keep_their_credit():
+    """Recordings under a share-alike licence stay apart from everything else, with author, page, licence and changes beside them."""
+    shared = [s for s in json.loads((DEST / "sounds" / "manifest.json").read_text())["sources"] if s["licence"] in RECORDINGS]
+    note = (DEST / "sounds" / "LICENCE.txt").read_text()
+    for s in shared:
+        assert s["url"] in note and s["licence"] in note and "Changed here" in s["credit"] and "same licence" in s["credit"]
+    clips = [line.split(":")[0].split(", ") for line in note.splitlines() if ", Wikimedia Commons, " in line]
+    assert len(clips) == len(shared) > 0
+    for clip in sum(clips, []):
+        assert list(unpack((DEST / "sounds" / f"{clip}.bin").read_bytes())[1]) == [clip]
 
 
 @pytest.mark.parametrize("id", PARTS)

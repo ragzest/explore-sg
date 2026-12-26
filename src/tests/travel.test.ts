@@ -11,7 +11,7 @@ import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, nearest, type Edge } from '../travel/network';
 import { Path } from '../travel/path';
 import { route as toRoute } from '../travel/tours';
-import { TUNNEL, Tunnels } from '../travel/tunnels';
+import { HALL, TUNNEL, Tunnels } from '../travel/tunnels';
 import type { Route } from '../travel/types';
 
 const DATA = 'public/data/';
@@ -160,7 +160,9 @@ describe('guided routes', () => {
     expect(p.pose(50, 1).heading).toBeCloseTo(0, 2);
   });
 
-  const all = json('nav/tours.json');
+  const all = json('nav/tours.json'), below = new Tunnels(parse('public/city/tunnels/roads.bin'));
+  // Some streets run through an opening in the ground floor of a building
+  const open = (x: number, y: number) => below.find(x, y)?.cover === HALL;
   for (const mode of MODES.filter((m) => all[m.id])) for (const tour of all[mode.id]) {
     it(`${mode.name}: ${tour.name} stays outside buildings`, () => {
       const p = new Path(toRoute(tour, 6), mode.body), cells = new Map<string, number[][]>(), at: number[][] = [];
@@ -183,12 +185,33 @@ describe('guided routes', () => {
         cells.set(key, out);
         return out;
       };
-      const inside = at.filter(([x, y]) => near(x, y).some((w) => pointInRing(w, w.length / 2, x, y)));
+      const inside = at.filter(([x, y]) => !open(x, y) && near(x, y).some((w) => pointInRing(w, w.length / 2, x, y)));
       expect(inside).toEqual([]);
       const jump = Math.max(...Array.from({ length: tour.points.length / 2 - 1 }, (_, i) => Math.hypot(tour.points[i * 2 + 2] - tour.points[i * 2], tour.points[i * 2 + 3] - tour.points[i * 2 + 1])));
       expect(jump).toBeLessThan(720);
     }, 60000);
   }
+
+  const bike = MODES.find((m) => m.id === 'bicycle')!;
+  it('rides a bicycle trip on the footbridge, at the height free riding has there', () => {
+    const p = new Path(toRoute(all.bicycle.find((t: { id: string }) => t.id === 'marina'), 6), bike.body), flat = { ground: () => 0, deck: () => 0 };
+    // Jubilee Bridge, over the mouth of the Singapore River
+    const start = p.nearest(2338, -8000).s, { net } = around(2338, -8000, flat), course = new NetworkCourse(net, F.BIKE, { oneWay: false });
+    for (let s = start; s < start + 60; s += 3) {
+      const q = p.pose(s, bike.body.wheelbase), up = p.surface(s, flat);
+      expect(up, `${q.x}, ${q.y}`).toBeGreaterThan(4);
+      expect(course.track(q, q.level), `lost at ${q.x}, ${q.y}`).toBe(true);
+      expect(Math.abs(course.height(q.x, q.y) - up), `${q.x}, ${q.y}`).toBeLessThan(0.3);
+    }
+  });
+
+  // The old railway bridges of the Rail Corridor are drawn without a slope at their ends. Lower this, never raise it
+  const steps: Record<string, number> = { railcorridor: 14 };
+  for (const tour of all.bicycle) it(`${tour.name} has no steps up or down on its way`, () => {
+    const p = new Path(toRoute(tour, 6), bike.body), flat = { ground: () => 0, deck: () => 0 }, found: string[] = [];
+    for (let s = 1; s < p.length; s++) if (!(Math.abs(p.surface(s, flat) - p.surface(s - 1, flat)) < 0.5)) found.push(`${s} m`);
+    expect(found.length, found.join(', ')).toBeLessThanOrEqual(steps[tour.id] ?? 0);
+  });
 
   it('knows which road it is on where one runs above another', () => {
     const tour = all.car.find((t: { id: string }) => t.id === 'airport'), car = MODES.find((m) => m.id === 'car')!;

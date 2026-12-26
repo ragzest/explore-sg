@@ -100,13 +100,20 @@ function paintMaterial(deck: boolean) {
 }
 
 const kerbMaterial = () => patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'street-kerb', {
-  vertPars: 'varying vec3 vAt;',
-  vert: 'transformed.y *= uLift; vAt = (modelMatrix * vec4(transformed, 1.)).xyz;',
+  vertPars: 'attribute float aRun; varying vec3 vAt; varying float vRun;',
+  vert: 'transformed.y *= uLift; vAt = (modelMatrix * vec4(transformed, 1.)).xyz; vRun = aRun;',
   vertEnd: 'if (distance(vAt, cameraPosition) > 420.) gl_Position = vec4(0., 0., 2., 1.);',
-  fragPars: `varying vec3 vAt; uniform vec3 uRoadCol[8]; uniform float uNight; ${SURFACE}`,
+  fragPars: `varying vec3 vAt; varying float vRun; uniform vec3 uRoadCol[8]; uniform float uNight; ${SURFACE}`,
   frag: /* glsl */ `
     float n = texture2D(uPaving, vAt.xz / 1.9 + vAt.y).r;
-    diffuseColor.rgb = mix(uRoadCol[4] * .8, vec3(.56, .55, .52) * (.5 + 1. * n), uStreet);`,
+    vec3 stone = vec3(.56, .55, .52) * (.5 + 1. * n);
+    if (vRun >= 0.) {
+      // Blocks of .6 m, black and white in turn, that blend to grey where they get finer than a pixel
+      float w = max(fwidth(vRun) / 1.2, 1e-4), t = abs(fract(vRun / 1.2) - .5) * 2., white = mix(clamp((t - .5) / (2. * w) + .5, 0., 1.), .5, smoothstep(.3, 1., w));
+      float rub = smoothstep(.62, .9, texture2D(uGrain, vAt.xz / 1.3 + vAt.y).r * .6 + texture2D(uGrain, vAt.zx / 5.1).r * .55);
+      stone = mix(mix(vec3(.035), vec3(.7, .7, .67), white) * (.7 + .6 * n), stone * .8, rub * .6);
+    }
+    diffuseColor.rgb = mix(uRoadCol[4] * .8, stone, uStreet);`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * .6 * uNight * uStreet;',
 });
 

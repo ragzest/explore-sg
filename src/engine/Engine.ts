@@ -47,7 +47,7 @@ const LIFT: Record<Mode, number> = { mini: 1.25, real: 1, data: 1 };
 export const HOME: View = { x: 700, y: 600, dist: 48000, polar: 0.93, azimuth: 0 };
 const geometry = (m: Mesh) => {
   const g = new THREE.BufferGeometry();
-  const size: Record<string, number> = { position: 3, normal: 4, aInfo: 4, aWall: 4, aSpan: 2, aStyle: 4, aTone: 4, aKind: 1, aOff: 2, aRoad: 4, uv: 2 };
+  const size: Record<string, number> = { position: 3, normal: 4, aInfo: 4, aWall: 4, aSpan: 2, aStyle: 4, aTone: 4, aKind: 1, aRun: 1, aOff: 2, aRoad: 4, uv: 2 };
   for (const [k, a] of Object.entries(m)) if (size[k]) g.setAttribute(k, new THREE.BufferAttribute(a, size[k], k === 'normal'));
   g.setIndex(new THREE.BufferAttribute(m.index, 1));
   return g;
