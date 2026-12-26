@@ -352,6 +352,12 @@ export class Traffic {
     const lead = o.afoot ? 0 : Math.max(0, o.speed * same);
     if (gap < v.gap) { v.gap = gap; v.lead = lead; v.after = o; v.polite = false; }
     if (lead < 2.5 && gap < v.full) v.full = gap;
+    // What still rolls towards a red light will stand before it soon, behind whoever is there already
+    else if ((o as Vehicle).red && same > 0.7) {
+      let room = (o as Vehicle).held;
+      for (let p = (o as Vehicle).after as Vehicle | null, k = 0; p?.red && k < 9; p = p.after as Vehicle | null, k++) room -= p.length + 2;
+      v.full = Math.min(v.full, gap + Math.max(0, room));
+    }
     return true;
   }
   /** Where the ways of two vehicles meet, one of them gives way. */
