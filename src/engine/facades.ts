@@ -144,11 +144,13 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     return float(slot + (st == 13 ? 32 : 0));
   }
   /** The same, unless it is on record what the shop there sells: see trades.ts. w is the width of a bay, and u where this pixel is along the wall. */
+  bool gNamed;
   float tradeAt(int st, float x, float w, float u, float seed, float bays, out float own){
     float made = tradeOf(st, x, seed, bays, own);
     vec2 middle = vWp.xz + vec2(vWorldN.z, -vWorldN.x) * ((x + .5) * w - u);
     float real = floor(textureLod(uTrades, middle / 1024., 0.).r * 255. + .5);
-    return real > .5 ? real - 1. : made;
+    gNamed = real > .5;
+    return gNamed ? real - 1. : made;
   }
   /** The sign of a shop without a name on record: the plain word for its trade, in colours of its own. ink is how much of this pixel is letters, up runs from 0 to 1. */
   vec3 signPaint(float ink, float own, float slot, float up){
@@ -250,11 +252,13 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     vec3 q; int face = enter(p, vec4(0., 0., w, high), deep, q);
     float foot = px * (1. + length(q - vec3(p, 0.)) / far);
     vec3 col;
-    if (face > 0 && face < 3 && !stock) { // side walls without goods: tiles to shoulder height, plain paint with a few framed notices above
+    bool stalls = eat && slot != 13. && slot != 27. && slot != 38.;
+    if (face > 0 && face < 3 && !stock && !stalls) { // side walls without goods: tiles to shoulder height, plain paint with a few framed notices above
       vec2 t = abs(fract(vec2(q.z, q.y) / .2) - .5); float near_ = 1. - smoothstep(.02, .08, foot), k = floor(q.z / 1.1), n_ = fract(h * 31. + k * .37);
       vec2 g = vec2(fract(q.z / 1.1) - .5, q.y - 1.95) / vec2(.27 + .1 * n_, .34);
       vec3 low_ = fract(h * 7.3) < .5 ? vec3(.62, .66, .62) : mix(vec3(.62, .58, .48), uAccent[int(h * 7.99)], .35);
-      col = q.y < 1.4 ? low_ * (1. - .28 * near_ * step(.46, max(t.x, t.y))) : vec3(.60, .57, .50) * (.96 + .08 * vnoise(q.zy * 3.));
+      if (eat) low_ = mix(vec3(.26, .14, .07), vec3(.36, .22, .12), vnoise(vec2(q.z * 14. + h * 9., q.y * .8))) * (1. - .4 * near_ * step(.46, abs(fract(q.z / .4) - .5)) ); // boards in a cafe
+      col = q.y < 1.4 ? low_ * (1. - .28 * near_ * step(.46, max(t.x, t.y)) * float(!eat)) : vec3(.60, .57, .50) * (.96 + .08 * vnoise(q.zy * 3.));
       float e_ = max(abs(g.x), abs(g.y));
       if (n_ > .55 && e_ < 1. && !(eat && q.z < 3.3)) col = e_ > .9 ? vec3(.10, .07, .05) : e_ > .66 ? vec3(.66, .63, .56) : mix(vec3(.42, .36, .28), uAccent[int(n_ * 53.) % 8] * .6, .4) * (.7 + .6 * vnoise(g * 3. + n_ * 40.));
       if (eat && abs(q.z - 1.75) < .95 && abs(q.y - 2.15) < .36) { // the menu, lit from behind: a dish and its price in every field
@@ -266,13 +270,14 @@ const FRAG_PARS = /* glsl */ `${TERRA}
         col = mix(col, back_, smoothstep(.1, .3, foot / .38));
       }
     }
-    else if (face < 3) col = q.y > 3.2 ? vec3(.46, .44, .41) : shopArt(slot, 1, vec2(fract(face == 0 ? q.x / run : q.z / 5.), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
+    else if (face < 3) col = q.y > 3.2 ? vec3(.46, .44, .41) : shopArt(slot, 1, vec2(fract((face == 0 ? q.x / run : q.z / 5.) + (slot == 32. || slot == 33. || slot == 37. ? fract(h * 61.) : 0.)), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
     else if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = vec3(.46, .43, .39) * (.85 + .15 * t.x * t.y); }
     else { vec2 t = fract(q.xz / vec2(1.8, 1.5)); col = mix(mix(vec3(.55), vec3(2.2, 2.1, 1.9), step(.35, t.y) * step(t.y, .5) * step(.2, t.x)), vec3(.75), smoothstep(.08, .45, foot / max(abs(rD.y), .05))); }
     col *= mix(1., .4, smoothstep(0., 5.5, q.z));
     // Racks half way in, then what stands near the window: dressed dummies, a film on the glass, or small goods on a low stage.
     // The goods are drawn four times, one behind the other, which gives them sides
     bool models = slot == 32. || slot == 33. || slot == 37., film = slot == 3. || slot == 4. || slot == 11. || slot == 12., bike = slot == 21.;
+    if (face < 3 && (slot == 32. || slot == 33. || slot == 37.)) { float lum = dot(col, vec3(.3, .6, .1)); vec3 own_ = uAccent[int(fract(h * 17.) * 7.99)]; col = mix(mix(vec3(lum), col, .35 + .65 * fract(h * 29.)), (.25 + lum) * (own_ + .15), .45 * fract(h * 43.)); }
     vec2 per = max(rD.xy / max(rD.z, 1e-3), vec2(-60.)), stage = p + per * .22;
     float tall = models ? 1.9 : film ? 1.8 : bike ? 1.05 : .72, lift = models || film || bike ? 0. : .4, reps = models || film ? 1. : 2.;
     if (stock && !models && !film) {
@@ -643,7 +648,9 @@ const FRAG = /* glsl */ `
       float lo = st == 10 ? gh - .72 : gh - 1.05, hi = gh - .12;
       float board = band(p.x, .2, w - .2, px) * band(p.y, lo, hi, px), wide = min(w - .4, (hi - lo) * 5.2);
       vec2 t = vec2(clamp((p.x - w * .5) / wide + .5, .012, .988), (p.y - lo) / (hi - lo));
-      float own, trade_ = tradeAt(st, id.x, w, u, seed, bays, own); vec3 face_ = signPaint(shopArt(trade_, 0, t, px / vec2(wide, hi - lo)).r, own, trade_, t.y);
+      float own, trade_ = tradeAt(st, id.x, w, u, seed, bays, own); float word = shopArt(trade_, 0, t, px / vec2(wide, hi - lo)).r; vec3 face_ = signPaint(word, own, trade_, t.y);
+      // Shops of malls and offices have a name. Where none is on record, a plain board in a quiet colour claims less than the word for a trade
+      if (cityStyle(st) && !gNamed) face_ = mix(vec3(.075, .070, .066), vec3(.56, .53, .48), step(.45, own)) * (.93 + .12 * t.y);
       col = mix(col, face_, board * near); gGlow = mix(gGlow, face_ * (.10 + .75 * uNight), board * near);
       if (board > .5) { gN = vWorldN; gSun = 1.; gAo = 1.; }
       col *= 1. - .45 * near * band(p.y, lo - .18, lo, .02) * (1. - board);
