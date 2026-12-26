@@ -47,7 +47,7 @@ export function loadWater(url: string) {
  * waterBody() is what is seen through the surface, waterTop() adds what the surface reflects.
  */
 export const WATER = /* glsl */ `
-uniform sampler2D uShore, uRipple;
+uniform sampler2D uShore, uRipple; uniform vec3 uZenith; uniform float uCloud, uRain;
 // p is x and z in scene metres. z grows southwards
 vec2 shoreUv(vec2 p){ return vec2((p.x + ${-SHORE[0]}.) / ${SHORE[2]}., 1. - (p.y + ${SHORE[1]}.) / ${SHORE[3]}.); }
 vec3 shoreAt(vec2 p){
@@ -67,6 +67,14 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
   slope = (a * .55 + vec2(-b.y, b.x) * .55 + c * .5 * near) * open * gust;
   slope += (texture2D(uRipple, p / 410. + uTime * .003).rg - .5) * .16 * mid * open;
 
+  // Every drop leaves a ring that widens and fades. One drop at a time falls in each square of 45 cm
+  if (uRain > .01 && away < 45.) {
+    for (int i = 0; i < 2; i++) {
+      vec2 g = p / .45 + float(i) * 17.3, cell = floor(g); float beat = uTime * 1.6 + h21(cell) * 9., life = fract(beat);
+      vec2 at = vec2(h21(cell + floor(beat)), h21(cell + floor(beat) + 5.)) * .4 + .3, o = fract(g) - at; float far = length(o) + 1e-4;
+      slope += o / far * sin((far - life * .32) * 55.) * exp(-abs(far - life * .32) * 22.) * (1. - life) * uRain * 1.1 * (1. - smoothstep(12., 45., away));
+    }
+  }
   // Two palettes: the map's own colours from above, and true ones at street level
   float real = max(uGlass, uStreet) * (1. - uData), big = vnoise(p * .0011 + uTime * .004) * .6 + vnoise(p * .0004) * .4;
   vec3 deep, shoal, mud;
@@ -80,8 +88,8 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
   }
   if (lake) {
     // Wide water is a reservoir: clear and dark green. Narrow water is a river or a canal, and carries silt
-    float wide = smoothstep(18., 130., s.x);
-    vec3 map = uAreaCol[5] * mix(vec3(.94, .97, .88), vec3(.86, .97, 1.), wide), eye = mix(vec3(.062, .068, .046), vec3(.026, .062, .048), wide);
+    float wide = smoothstep(18., 400., s.x);
+    vec3 map = uAreaCol[5] * mix(vec3(.94, .97, .88), vec3(.86, .97, 1.), wide), eye = mix(vec3(.043, .060, .042), vec3(.037, .059, .043), wide);
     return mix(map, eye, real) * (.92 + .16 * big);
   }
   float edge = exp(-s.x / 120.), bed = clamp(max(edge * .75, s.y * .95), 0., 1.);
@@ -103,7 +111,7 @@ vec3 waterTop(vec3 body, vec2 slope, vec3 at, float away, int kind){
   float F = mix(.08 + mix(.98, .62, rough) * pow(1. - up, mix(5., 3.9, rough)), .02 + .98 * pow(1. - clamp(up + lean + dot(slope, V.xz) * -.9, 0., 1.), 5.), real);
   vec3 R = reflect(-V, N); R.y = abs(R.y);
   float rise = R.y / max(length(R.xz), .001) + lean * 1.4;
-  vec3 zenith = uSky * mix(vec3(.40, .60, .86), vec3(.55, .62, .82), uNight), sky = mix(uSky, zenith, mix(smoothstep(.02, .75, R.y), pow(smoothstep(0., .75, rise), .62), real));
+  vec3 zenith = uSky * mix(vec3(.40, .60, .86), vec3(.55, .62, .82), uNight), sky = mix(uSky, mix(zenith, uZenith, real), mix(smoothstep(.02, .75, R.y), pow(smoothstep(0., .75, rise), .62), real));
   // Trees and buildings on the far bank stand upside down in the water. The map of distances to land leads there in a few steps
   if (real > .01 && uData < .5 && away < 6000. && kind != 8) {
     vec2 d = normalize(R.xz + vec2(1e-5, 0.)), hit = at.xz; float tip = dot(slope, d) * 3.5, t = max(shoreAt(at.xz).x, 8.), seen = 0., high = 0., town = 0.;
@@ -128,11 +136,13 @@ vec3 waterTop(vec3 body, vec2 slope, vec3 at, float away, int kind){
   // Sun on the wave tops: a hard sparkle close by, a soft sheen far off
   float h = max(dot(normalize(V + uSunDir), normalize(vec3(N.x, 1., N.z))), 0.);
   float glint = mix(pow(h, 900.) * 5., pow(h, 90.) * .30, smoothstep(150., 3500., away)) + pow(h, 160.) * .16;
-  col += mix(vec3(1., .90, .70), vec3(.55, .65, .9) * .5, uNight) * glint * (1. - uData) * (kind == 8 ? .4 : 1.);
+  col += mix(vec3(1., .90, .70), vec3(.55, .65, .9) * .5, uNight) * glint * (1. - uCloud) * (1. - uData) * (kind == 8 ? .4 : 1.);
   // City lights stand on the water as long shaking streaks, wherever buildings line the far bank
   if (uNight > .05 && uData < .5 && away < 6000. && kind != 8) {
     vec2 d = -normalize(V.xz); float glow = 0.;
     for (int i = 1; i <= 4; i++) { float t = 60. * float(i * i); vec3 s = texture2D(uShore, shoreUv(at.xz + d * t)).rgb; glow = max(glow, s.b * (1. - smoothstep(.02, .12, s.r)) * (1. - t / 1400.)); }
+    // A canal is too narrow for a long streak: its own walls hide the lamps
+    glow *= mix(.12, 1., smoothstep(8., 70., shoreAt(at.xz).x));
     float tilt = dot(slope, d), sway = dot(slope, vec2(-d.y, d.x)) * 9., turn = atan(d.x, d.y); vec3 sum = vec3(0.);
     for (int i = 0; i < 2; i++) {
       float a = turn * (i == 0 ? 47. : 113.) + sway * (i == 0 ? .5 : 1.), c = floor(a) + float(i) * 500., r = h21(vec2(c, 3.)), x = abs(fract(a) - .5);
@@ -141,7 +151,7 @@ vec3 waterTop(vec3 body, vec2 slope, vec3 at, float away, int kind){
     }
     // Only wave faces that lean the right way catch a lamp, which breaks a streak into dashes
     float dash = smoothstep(-.10, .16, tilt + (vnoise(at.xz * vec2(.9, .9)) - .5) * .14 * (1. - rough));
-    col += (sum * mix(dash, .5, rough * .8) * 1.9 + vec3(1., .72, .42) * .07) * glow * uNight * pow(1. - up, 3.6);
+    col += (sum * mix(dash, .5, rough * .8) * (1. - .8 * uRain) * 1.9 + vec3(1., .72, .42) * .07) * glow * uNight * pow(1. - up, 3.6);
   }
   return col;
 }`;
