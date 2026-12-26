@@ -7,6 +7,8 @@ import { near, tint } from '../trees/materials';
 import { Builder } from '../trees/species';
 import type { Open, Spot } from '../types';
 import { BED, RUN, plantsOf, runOf } from './bed';
+import { parts } from './parts';
+import { REACH, SINK, planters, type Potted } from './planters';
 import { turf } from './turf';
 import { PATCH, PLANTS, kindOf, plant } from './plants';
 
@@ -18,6 +20,8 @@ const NEAR = { most: 240, reach: 34 }, FAR = { most: 1700, reach: 165 }, STEP = 
 const N = 6;
 /** The bed in the median of a bridge lies this far above the road, see decks.ts. */
 const SOIL = 0.55;
+/** Which of the plants stand in concrete planters. */
+const BOX = PLANTS.indexOf('hedge'), IXORA = PLANTS.indexOf('ixora');
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const grey = (v: number) => new THREE.Color(v, v, v);
 
@@ -84,9 +88,10 @@ const open: Open = async (city) => {
   }));
   const always = near(await leafSheet(lite), 0, [1.2, 2.6], false); // the same shader without a limit, for the bridge
   always.userData.ring.value.set(1e6, 1e6);
-  const grass = turf(city, always);
+  const part = parts(city), grass = turf(city, always, part), pots = planters(city, part, () => { stale = true; });
   root.add(grass.mesh);
   const bed = bougainvillea(), beds = new Set<{ o: THREE.InstancedMesh; spots: Spot[] }>(), m4 = new THREE.Matrix4();
+  let stale = true;
   // The deck is a few metres above the ground that the shader adds, and rises with the hills
   let lift = NaN;
   const raise = ({ o, spots }: { o: THREE.InstancedMesh; spots: Spot[] }) => {
@@ -102,11 +107,10 @@ const open: Open = async (city) => {
   const blocks = new Set<{ t: Float32Array; x0: number; x1: number; z0: number; z1: number }>();
   const last = new THREE.Vector3(Infinity, 0, 0), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const nothing = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(3, 3));
-  let stale = true;
 
   /** Chooses the plants near the camera. One pool for the whole view takes fewer draw calls than one per block and kind. */
   const choose = () => {
-    const eye = city.eye, share = lite ? 0.5 : 1, far = FAR.reach * (lite ? 0.6 : 1), found: { d: number; t: Float32Array; i: number }[] = [];
+    const eye = city.eye, share = lite ? 0.5 : 1, far = FAR.reach * (lite ? 0.6 : 1), found: { d: number; t?: Float32Array; i: number; pot?: Potted }[] = [];
     for (const b of blocks) {
       if (eye.x < b.x0 - far || eye.x > b.x1 + far || eye.z < b.z0 - far || eye.z > b.z1 + far) continue;
       for (let i = 0; i < b.t.length; i += N) {
@@ -116,11 +120,24 @@ const open: Open = async (city) => {
         if (d < far) found.push({ d, t: b.t, i });
       }
     }
+    for (const pot of pots.near(eye.x, eye.z, eye.y - city.ground(eye.x, -eye.z))) {
+      const d = Math.hypot(pot.x - eye.x, pot.z - eye.z, city.ground(pot.x, -pot.z) - eye.y);
+      if (d < REACH) found.push({ d, i: 0, pot });
+    }
     found.sort((a, b) => a.d - b.d);
     const at = (n: number, reach: number) => Math.max(0, Math.min(reach, found[Math.round(n * share) - 1]?.d ?? Infinity) - STEP), x = at(NEAR.most, NEAR.reach), y = at(FAR.most, far);
     leaf.userData.ring.value.set(x, y); wide.userData.ring.value.set(x, y);
     const count = pools.map(() => [0, 0]);
-    const put = ({ t, i }: (typeof found)[number], d: 0 | 1) => {
+    const put = ({ t, i, pot, d: away }: (typeof found)[number], d: 0 | 1) => {
+      if (pot) {
+        const kind = pot.bloom ? IXORA : BOX, pool = pools[kind][d], n = count[kind][d], full = Math.min(1, (REACH - away) / SINK);
+        if (n >= pool.instanceMatrix.count) return;
+        const thin = 0.8 + 0.2 * full;
+        pool.setMatrixAt(n, m4.compose(p.set(pot.x, pot.lift, pot.z), q.setFromAxisAngle(up, -pot.turn), k.set(pot.wide * thin, pot.high * thin, pot.deep * thin)));
+        pool.setColorAt(n, tint(pot.seed, c)); count[kind][d]++;
+        return;
+      }
+      if (!t) return;
       const kind = t[i + 4], pool = pools[kind][d], n = count[kind][d], high = t[i + 2];
       if (n >= pool.instanceMatrix.count) return;
       // Tall plants are slimmer than low ones. A hedge keeps its length of two metres
