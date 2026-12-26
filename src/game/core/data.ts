@@ -1,4 +1,5 @@
 import file from '../data/places.json';
+import { FLIGHTS } from './air';
 
 /** What there is to find. `waters` are places for boats. */
 export type Kind = 'landmark' | 'estate' | 'park' | 'neighbourhood' | 'hidden' | 'waters';
@@ -23,15 +24,17 @@ export interface Course {
   gates: [number, number][];
   /** x, y pairs in scene metres. */
   line: Float32Array;
+  /** For flights: metres above the sea of the points of the line, and of the gates. */
+  z?: Float32Array; high?: number[];
 }
 
 export const PLACES = file.places as Place[];
 export const place = new Map(PLACES.map((p) => [p.id, p]));
-export const COURSES: Course[] = file.routes.map((r) => {
+export const COURSES: Course[] = [...file.routes.map((r) => {
   const line = new Float32Array(r.line.length);
   for (let i = 0, x = 0, y = 0; i < line.length; i += 2) { line[i] = (x += r.line[i]) / 2; line[i + 1] = (y += r.line[i + 1]) / 2; }
   return { ...r, id: `${r.mode}:${r.id}`, start: r.start as [number, number], gates: r.gates as [number, number][], line };
-});
+}), ...FLIGHTS];
 export const course = new Map(COURSES.map((c) => [c.id, c]));
 
 export const KINDS: Record<Kind, { one: string; many: string; colour: string; xp: number }> = {
@@ -57,4 +60,5 @@ export function around(x: number, y: number, reach: number): { p: Place; d: numb
   return out.sort((a, b) => a.d - b.d);
 }
 /** Whether a craft gets to a place at all. */
-export const suits = (p: Place, mode: string) => p.by.includes(mode === 'boat' ? 'b' : mode === 'car' ? 'c' : 'y');
+/** A helicopter lands beside whatever has a way on land. */
+export const suits = (p: Place, mode: string) => mode === 'helicopter' ? p.by !== 'b' : p.by.includes(mode === 'boat' ? 'b' : mode === 'car' ? 'c' : 'y');

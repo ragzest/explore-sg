@@ -3,9 +3,6 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "redirects": [
-    { "source": "/:path*", "has": [{ "type": "host", "value": "www.explore-sg.app" }], "destination": "https://explore-sg.app/:path*", "permanent": false }
-  ],
   "rewrites": [
     { "source": "/data-:version/:path*", "destination": "/data/:path*" },
     { "source": "/city-:version/:path*", "destination": "/city/:path*" }
