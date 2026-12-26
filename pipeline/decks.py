@@ -310,7 +310,7 @@ def main():
     rows = []
     for p, xy, lift in raised():
         most = p["width"] * 0.75 + 3
-        left, right = widths(xy, every, p["width"] * (0.6 if p["link"] else 1), most) if p["cls"] <= 5 else [np.full(len(xy), p["width"] / 2)] * 2
+        left, right = widths(xy, every, p["usual"], most) if p["cls"] <= 5 else [np.full(len(xy), p["width"] / 2)] * 2
         rows.append((p, xy, lift, steady(xy, np.clip(left, 1.5, 25)), steady(xy, np.clip(right, 1.5, 25))))
     for (p, xy, lift, left, right), (rail, pier, mid_left, mid_right) in zip(rows, fittings(rows)):
         s["d_xy"].append(np.rint(xy * 10).astype(int))

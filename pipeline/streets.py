@@ -20,7 +20,7 @@ from config import OUT, TILE_M
 from container import pack, unpack
 from decks import kerbs, on_ground, raised, stations, steady, widths
 from footing import banked
-from roads import geojson, pieces
+from roads import geojson, medians, pieces
 
 SCALE = 40        # units per metre, so a tile fits 16 bits
 CELL = 250        # surfaces are cut into squares, which keeps the browser's triangulation quick
@@ -94,7 +94,7 @@ class Layers:
         deck = []
         self.deck_way = []
         for p, xy, lift in raised():
-            l, r = widths(xy, every, p["width"], p["width"] * 0.75 + 3) if p["cls"] <= 5 else [np.full(len(xy), p["width"] / 2)] * 2
+            l, r = widths(xy, every, p["usual"], p["width"] * 0.75 + 3) if p["cls"] <= 5 else [np.full(len(xy), p["width"] / 2)] * 2
             quads = strips(xy, steady(xy, np.clip(l, 1.5, 25)), steady(xy, np.clip(r, 1.5, 25)))
             deck.append(quads)
             way = np.diff(xy, axis=0)
@@ -123,7 +123,7 @@ class Layers:
         sign = sign[[str(r["TYP_NAM"]) not in OVERHEAD for r in rows]]
         self.post = STRtree(np.concatenate([geojson("lta_lamp")[1], ground]))
         self.sign = STRtree(np.concatenate([self.post.geometries, sign]))      # a sign may also stand in a road that is newer than it
-        self.island = STRtree(self.islands(low, g))
+        self.island = STRtree(np.concatenate([self.islands(low, g), medians(self.kerb)]))
         self.zigzag = STRtree(g[code == "K"])
         rows, g = geojson("lta_arrow")
         self.arrow = STRtree(g)
@@ -281,7 +281,7 @@ def asphalt(L, box):
     pairs = [(r, xy[a:b]) for (r, xy), o in zip(runs, off) for a, b in kept(o & (L.roads[r][0]["cls"] < 6))]
     for r, xy in pairs:
         p = L.roads[r][0]
-        w = p["width"] * (0.6 if p["link"] else 1)
+        w = p["usual"]
         # Aisles and driveways rarely have kerbs of their own: a ray would find somebody else's
         if p["cls"] == 6:
             left = right = np.full(len(xy), (5.6 if p["sub"] == "parking_aisle" else 4.2) / 2)
