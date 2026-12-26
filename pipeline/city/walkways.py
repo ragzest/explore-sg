@@ -30,6 +30,7 @@ WIDE = {"cycleway": 3.4, "pedestrian": 4.0, "steps": 2.2, "footway": 2.6, "path"
 BROAD = {"Cavenagh Bridge": 7.0, "Henderson Waves Bridge": 6.0}               # old road bridges that only people on foot use now, and one wide footbridge
 STRAIGHT = {"Henderson Waves Bridge"}                  # crosses a valley from bank to bank in one line, and brings its own piers (src/engine/civic.ts)
 SKIP = {"helix": 170}                           # landmarks that are drawn by hand, with metres around them
+ELSEWHERE = {"Fort Siloso Skywalk"}             # bridges that another part draws: city/sentosa.py
 ROOF, STAIRS, GREEN, OPEN = 1, 2, 4, 8          # bits of p_kind. OPEN has no railing
 FLUSH, WET = .1, 4                              # a path that the map runs over water without a bridge: its deck, and the shortest one drawn
 BESIDE = 14                                     # a footway this near to a road bridge, all along it, is part of that bridge
@@ -215,7 +216,7 @@ def main():
             if "jet_bridge" in dict(r["source_tags"] or []).values() for w in way(r)}
     pieces, steps, ground = [], [], []
     for r in rows:
-        if way(r) & jets:
+        if way(r) & jets or (r["names"] or {}).get("primary") in ELSEWHERE:
             continue
         bridge = flags(r, "is_bridge")
         roofed = flags(r, "is_covered")
@@ -343,6 +344,10 @@ def main():
         if p["straight"]:
             # An end without stairs comes in level with its path
             za, zb = (.1 if flag else v for v, flag in ((za, ta), (zb, tb)))
+            # and starts beyond a narrow lane that it would cross on the ground
+            first = max((t + 1 for t in np.arange(0, 20, .5) if space.road(np.array(g.interpolate(t).coords), .5)[0]), default=0)
+            g = substring(g, first, L)
+            L = g.length
             low, far = land(np.array([g.coords[0], g.coords[-1]])) + (za, zb)
             z = lambda t, g=g, L=L: max(.05, low + (far - low) * t / L - land(np.array(g.interpolate(t).coords))[0])
             put(g, z, [], 5, p["wide"], 0)

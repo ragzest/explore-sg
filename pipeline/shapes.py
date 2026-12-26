@@ -21,7 +21,7 @@ TERMINAL = "0d5501ed-70e8-4833-9978-00eb8de2fb1e"   # the Flyer's three-storey t
 LOBBIES = ["w827847308", "w827847309"]              # the hotel's glass halls between its towers
 MEMORIALS = ("06800cfb-5853-4ecf-a208-c37426f168c1", "67b8f41b-936e-42ff-ae17-0f1616ba9a4f")
 # Two bridges of the Southern Ridges as mapped, from end to end, and metres above the ground at both ends, as city/walkways.py has them
-RIDGES = dict(waves=([(-2085, -9197), (-2055, -9227), (-2036, -9245), (-2008, -9265), (-1967, -9284), (-1890, -9310)], .1, 6.1),
+RIDGES = dict(waves=([(-2073.6, -9208.4), (-2055, -9227), (-2036, -9245), (-2008, -9265), (-1967, -9284), (-1890, -9310)], .1, 6.1),
               alexandra=([(-3440.5, -8814.2), (-3428.4, -8822.9), (-3409.4, -8832.1), (-3389.1, -8837.3), (-3362.7, -8839.5)], 6.1, 6.1))
 # Places of worship and a pagoda that are mapped as plain outlines
 WORSHIP = dict(thianhock="42e8ba0a-9696-4623-a8e7-e7ac11116d8f", chijmes="f0b46bbf-4994-4dfa-9507-703287f61ef0",
