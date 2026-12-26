@@ -18,6 +18,7 @@ from shapely import STRtree
 
 import footing
 import obstacles
+from config import OUT
 from container import pack, unpack
 from nav import BACK, BIKE, FWD, GUESS, NAV
 from tours import TILE_M, load
@@ -187,6 +188,14 @@ def main():
         v = np.concatenate(shape)
         new = dict(e_xy=("i2", np.rint((v[:, :2] - o) * 10).astype(int).ravel()), e_n=("u2", [len(g) for g in shape]), e_room=("u1", np.rint(v[:, 2] * 10).astype(int)), e_up=("u1", np.rint(v[:, 3] * 10).astype(int)))
         (NAV / f"{t}.bin").write_bytes(pack({k: new.get(k) or (kind[str(s[k].dtype)], cols.get(k, s[k])) for k in s}))
+        # The lanes are kept in the order of the roads. What is new here has none
+        lanes = OUT.parent / "city" / "traffic" / f"lanes_{t}.bin"
+        if lanes.exists():
+            _, l = unpack(lanes.read_bytes())
+            more = len(shape) - len(l["k"])
+            if 0 < more <= len(shape) - len(s["e_n"]):
+                l = {**l, "n": np.r_[l["n"], np.zeros(2 * more, l["n"].dtype)], "k": np.r_[l["k"], np.zeros(more, l["k"].dtype)]}
+                lanes.write_bytes(pack({q: (kind[str(v.dtype)], v) for q, v in l.items()}))
     print(json.dumps(dict(short_ends=len(ok), blocked=int((~ok).sum()), touching=len(meets), links=sum(map(len, added.values())), metres=round(sum(float(np.hypot(*(v[1] - v[0])[:2])) for l in added.values() for v, *_ in l)))))
 
 

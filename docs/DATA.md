@@ -178,6 +178,7 @@ python pipeline/joins.py              # 30 s, must follow footing.py: short link
 python pipeline/routing.py            # about 50 s, must follow nav.py: the road map for journeys
 python pipeline/addresses.py          # about 5 s, must follow build.py and nav.py: street addresses and places for the search
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
+python pipeline/city/linkways.py      # again, because it leaves out the roofs over the ramps that walkways.py lays
 python -m pytest pipeline
 ```
 

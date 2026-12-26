@@ -13,6 +13,7 @@
 | Links between buildings, and roofed bridges that cross neither road nor water | 5.1 m |
 | Other bridges, such as over canals and in parks | 0.45 m |
 | Way down | Mapped stairs come down to the ground. Without any, the bridge becomes a ramp where there is room before the road, or else ends at a lift tower |
+| Paths that leave a bridge and turn back beside themselves | They are ramps on the map, so a slope goes down along them, 14 m long for each metre up where there is room and at least 6 m. The railing of the bridge is open where they join. If the map has a roof over the path, it rises with the slope, and `linkways.py`, which runs after this one, leaves it out |
 | Bridges for cycling that have no such room | A slope goes on down along the mapped path, 14 m long for each metre up where there is room and at least 6 m. It stays 4.2 m above any road and clear of buildings. Without room, the bridge keeps its lift tower |
 | Stairs whose mapped line ends on a drawn road | No stair or ramp is lower than 4.2 m above asphalt. 173 flights are made shorter and steeper (at least 7.5 m long), 51 move aside by up to 1.2 m, 91 turn on their landing towards the nearest free pavement, and 23 become lift towers because nothing fits |
 | Low decks | End where the drawn asphalt begins |
