@@ -107,6 +107,7 @@ export class Game {
   private note() {
     const t = this.engine.travel;
     if (!t.active || !t.mode) return;
+    if (this.moved) { this.tell({ type: 'moved', mode: t.mode.id, m: this.moved }); this.moved = 0; }
     const { x, y, heading } = t.pose, at = { mode: t.mode.id, x: Math.round(x), y: Math.round(y), heading: +heading.toFixed(2) };
     this.save = { ...this.save, at, active: this.save.active && { ...this.save.active, at } };
   }
