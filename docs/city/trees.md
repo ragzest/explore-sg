@@ -41,4 +41,5 @@ About two million trees, each at a real spot. `pipeline/city/trees.py` finds the
 - Past 1.5 km the base map's scattered trees still show. The `cover` part hides those on open ground, such as the Changi airfield.
 - A few species share one shape: fourteen shapes stand for all of Singapore's trees. Eleven come from `trees.py`. `src/city/trees/index.ts` turns some of the small trees and palms without a species on record into frangipani, traveller's palms and royal palms, which is an estimate.
 - Bird's nest ferns on the limbs of rain trees, angsanas and figs, one crown in sixteen with coppery young leaves, and the taller trees that stand out of closed forest are made up, from what is usual here.
+- The wood round the Supertrees is mapped as broad trees; `trees.py grove` turns it into palms and clears the paths. Run it after the tree map is rebuilt. Running it twice changes nothing more.
 - The paved yards of bus interchanges (`public/city/interchanges`) count as ground to keep clear, so run `trees.py clear` and `verges.py` after a change there. The tree map is older than some of them.
