@@ -50,13 +50,13 @@ export type Happened =
 export interface Gain { kind: 'place' | 'area' | 'level' | 'badge' | 'vehicle' | 'task' | 'mission'; id: string; title: string; text: string; xp: number; /** For missions: best time or medal so far. */ best?: boolean; medal?: number }
 
 /** XP per kilometre. Slower ways of travelling see more, so they earn more. */
-export const PER_KM: Record<string, number> = { bicycle: 10, scooter: 7, car: 4, boat: 8 };
+export const PER_KM: Record<string, number> = { bicycle: 10, scooter: 7, car: 4, boat: 8, helicopter: 2 };
 export const AREA_XP = 200;
 
 export const EMPTY_DAY: Day = { metres: {}, seen: [], found: 0, missions: 0, clean: 0, medals: 0 };
 export const fresh = (now: number, id: string): Save => ({
   v: 1, id, since: now, name: '', avatar: 'otter', colour: '#ffd24a', met: false, xp: 0, found: {}, metres: {}, clean: 0, cleanest: 0, missions: {}, badges: {},
-  vehicles: { city: now, sedan: now, scooter: now, bumboat: now }, ride: { bicycle: 'city', car: 'sedan', scooter: 'scooter', boat: 'bumboat' }, paint: {}, days: {}, tasks: {}, log: [], active: null,
+  vehicles: { city: now, sedan: now, scooter: now, bumboat: now, tourer: now }, ride: { bicycle: 'city', car: 'sedan', scooter: 'scooter', boat: 'bumboat', helicopter: 'tourer' }, paint: {}, days: {}, tasks: {}, log: [], active: null,
   at: { mode: 'bicycle', x: 2319, y: -8180, heading: 0.4 },
 });
 
@@ -79,8 +79,10 @@ export function apply(before: Save, e: Happened, now: number): { save: Save; gai
       const was = s.metres[e.mode] ?? 0, is = was + e.m, rate = PER_KM[e.mode] ?? 0;
       s.metres = { ...s.metres, [e.mode]: is };
       s.xp += (Math.floor(is / 1000) - Math.floor(was / 1000)) * rate;
-      s.clean += e.m; s.cleanest = Math.max(s.cleanest, s.clean);
-      day.metres = { ...day.metres, [e.mode]: (day.metres[e.mode] ?? 0) + e.m }; day.clean = Math.max(day.clean, Math.min(s.clean, ridden(day)));
+      // In the air nothing gets in the way, so those kilometres prove no skill in traffic
+      const down = e.mode !== 'helicopter';
+      if (down) s.clean += e.m; s.cleanest = Math.max(s.cleanest, s.clean);
+      day.metres = { ...day.metres, [e.mode]: (day.metres[e.mode] ?? 0) + e.m }; if (down) day.clean = Math.max(day.clean, Math.min(s.clean, ridden(day)));
       break;
     }
     case 'bump': s.clean = 0; break;
