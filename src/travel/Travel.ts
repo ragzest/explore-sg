@@ -406,9 +406,10 @@ export class Travel {
     const front = g ? g.path.surface(g.s + half, this.host) : this.surface(c.x + s * half, c.y + o * half), back = g ? g.path.surface(g.s - half, this.host) : this.surface(c.x - s * half, c.y - o * half);
     const right = g ? 0 : this.surface(c.x + o * b.width, c.y - s * b.width), left = g ? 0 : this.surface(c.x - o * b.width, c.y + s * b.width);
     const k = 1 - Math.exp(-dt * 9), y = (front + back) / 2;
+    // Standing still it stays on the ground while that settles after the start.
     // A big step means the road under us has just loaded, so the camera goes along with it
     if (Math.abs(y - this.height) > 6 && !this.blend) this.host.camera.position.y += y - this.height;
-    this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (1 - Math.exp(-dt * 16));
+    this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (Math.abs(c.speed) < 0.2 ? 1 : 1 - Math.exp(-dt * 16));
     this.pitch += (Math.atan2(front - back, b.wheelbase) - this.pitch) * k;
     this.roll += (Math.atan2(left - right, b.width * 2) * (b.lean > 0 ? 0 : 1) + THREE.MathUtils.clamp(c.side * b.lean, -0.5, 0.5) - this.roll) * k;
     this.rig.position.set(c.x, this.height + 0.03, -c.y);

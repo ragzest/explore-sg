@@ -123,6 +123,8 @@ describe('calculated trips', () => {
 
   it('knows every car and bicycle', async () => {
     const { travel, tick } = await set();
+    const colours = VEHICLES.map((v) => v.colours.length);
+    expect(Math.min(...colours)).toBeGreaterThan(1);
     expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(11);
     for (const v of VEHICLES.filter((q) => q.mode === 'car')) { travel.choose(v.id); tick(0.2); expect(travel.mode!.body).toBe(v.body); expect(travel.chosen('car')!.vehicle.id).toBe(v.id); }
     for (const v of VEHICLES) expect(v.body.wheelbase, v.id).toBeLessThan(v.body.length);

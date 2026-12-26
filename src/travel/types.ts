@@ -1,3 +1,4 @@
+import type { VehicleId } from './garage';
 import type * as THREE from 'three';
 import type { Index } from '../data/schema';
 
@@ -166,7 +167,7 @@ export interface TravelMode {
   /** What the note says when nothing suitable is near. */
   nowhere: string;
   course(ctx: Context): Course;
-  model(ctx: Context, chosen?: { id: string; colour: string }): Model;
+  model(ctx: Context, chosen?: { id: VehicleId; colour: string }): Model;
   routes?(ctx: Context): Promise<Route[]>;
   /** A route to join at once, from one of its stops, when the mode starts at a place. */
   begin?(ctx: Context, at: Pose): Promise<{ route: Route; stop: number } | null>;

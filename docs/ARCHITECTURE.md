@@ -66,7 +66,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **Calculated trips never jump.** A `Route` with `trip: true` is followed from where the craft stands: it takes up the line with its own place, direction and speed, and drives the difference away. Steering gives the user the wheel, on the same physics as free movement. After 2.5 s without a key the craft takes the line up again if it is within 8 m and points the same way (`travel.auto = false` turns that off). `travel.trip()` gives the distance along the route, what is left, the nearest point, `arrived`, and `off` when a new route is needed.
 
-**Cars and bicycles come in kinds.** `vehicles.ts` lists them for the interface and `handling.ts` has their size, power, grip, lean and eye point. `travel.choose(id, colour)` works standing or on the way.
+**Cars and bicycles come in kinds.** `vehicles.ts` lists them for the interface, `garage.ts` has their models, sizes, paints and the driver's eye, and `handling.ts` their power, grip and lean. `travel.choose(id, colour)` works standing or on the way.
 
 **Four cameras.** From behind, from the seat, from above (it gets steeper rather than closer when a building is in the way, and comes down under a roof), and a free one that stays where the user turns it. Looking around never interrupts a trip.
 
