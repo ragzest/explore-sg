@@ -32,10 +32,10 @@ from obstacles import boundaries, discs, fences as hoardings  # noqa: E402
 from placement import BRIDGE, CAR, asphalt, base, files, footpaths, lines, lots, network, red, stops  # noqa: E402
 from space import CYCLE, items as placed, polygons  # noqa: E402
 
-BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET, SLAB, SORTED, FINGER, WHEELIE, SUMP = range(17)     # p_kind. src/city/everyday/index.ts has the same list
-NAMES = ["benches", "tables with a bench", "round tables", "litter bins", "block boards", "path barriers", "bollards", "hydrants", "covers", "drains", "planters", "cabinets", "granite seats", "recycling stations", "direction signs", "wheeled bins", "drain pits"]
-SIZE = {BENCH: (1.9, .8), SEAT: (1.9, 1.9), TABLE: (2.5, 2.5), BIN: (.6, .6), BOARD: (1.5, .4), HOOP: (1.3, .12), BOLLARD: (.2, .2), HYDRANT: (.5, .4), COVER: (1.3, .8), PLANTER: (1.8, .8), CABINET: (1.7, .6), SLAB: (2.3, .6), SORTED: (2.1, .8), FINGER: (.5, .5), WHEELIE: (1.5, .75)}   # metres across and along the way it faces
-APART = {BENCH: 34., SEAT: 75., TABLE: 60., BIN: 32., PLANTER: 7., CABINET: 95., SLAB: 13., SORTED: 130., FINGER: 110., WHEELIE: 3., BOARD: 90., HOOP: 1.3, BOLLARD: 1.2, HYDRANT: 105., COVER: 34.}         # metres between two of a kind
+BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET, SLAB, SORTED, FINGER, WHEELIE, SUMP, RACK = range(18)     # p_kind. src/city/everyday/index.ts has the same list
+NAMES = ["benches", "tables with a bench", "round tables", "litter bins", "block boards", "path barriers", "bollards", "hydrants", "covers", "drains", "planters", "cabinets", "granite seats", "recycling stations", "direction signs", "wheeled bins", "drain pits", "bicycle racks"]
+SIZE = {BENCH: (1.9, .8), SEAT: (1.9, 1.9), TABLE: (2.5, 2.5), BIN: (.6, .6), BOARD: (1.5, .4), HOOP: (1.3, .12), BOLLARD: (.2, .2), HYDRANT: (.5, .4), COVER: (1.3, .8), PLANTER: (1.8, .8), CABINET: (1.7, .6), SLAB: (2.3, .6), SORTED: (2.1, .8), FINGER: (.5, .5), WHEELIE: (1.5, .75), RACK: (5.4, 1.9)}   # metres across and along the way it faces
+APART = {BENCH: 34., SEAT: 75., TABLE: 60., BIN: 32., PLANTER: 7., CABINET: 95., SLAB: 13., SORTED: 130., FINGER: 110., WHEELIE: 3., RACK: 75., BOARD: 90., HOOP: 1.3, BOLLARD: 1.2, HYDRANT: 105., COVER: 34.}         # metres between two of a kind
 HOMES = (1, 2, 3, 4, 5)                                 # b_style of blocks of flats
 MALL = 13
 PLAZA = 9                                               # a_kind of paved squares
@@ -215,7 +215,7 @@ def main():
         ok = free(shape, kind == COVER, square)
         if busy:
             ok[np.unique(STRtree(np.concatenate(busy)).query(shape, predicate="dwithin", distance=.25)[0])] = False
-        if kind in (SEAT, TABLE, BENCH, BOARD, PLANTER, CABINET, SLAB, SORTED):         # they are level, so the ground has to be too
+        if kind in (SEAT, TABLE, BENCH, BOARD, PLANTER, CABINET, SLAB, SORTED, RACK):         # they are level, so the ground has to be too
             c = shapely.get_coordinates(shape).reshape(-1, 5, 2)
             ok &= np.ptp(np.column_stack([ground.at(c[:, k]) for k in range(4)]), 1) < .16
         i = np.flatnonzero(ok)
@@ -418,6 +418,23 @@ def main():
         add(kind, at[use], turn[use], luck[use], near=old[kind], square=True)
         print(NAMES[kind], len(kept[-1][0]), "on squares")
 
+    # ---- in front of shops under HDB blocks: a bicycle rack, planters, benches and bins in a row off the shops, and flat covers
+    fronts = b["geom"][np.unique(STRtree(b["geom"]).query(shapely.points(shops), predicate="dwithin", distance=1.)[1])]
+    before = lambda v: shapely.get_exterior_ring(shapely.get_parts(shapely.simplify(shapely.buffer(fronts, v, join_style="mitre", mitre_limit=2), .05)))
+    near_shop = cKDTree(shops)
+    p, _, _ = along(before(7.2), 2.5)
+    fit = paved(p) & (near_shop.query(p)[0] < 9)
+    fit[np.unique(STRtree(other).query(shapely.points(p), predicate="within")[0])] = False
+    p = p[fit]
+    n = STRtree(fronts).query_nearest(shapely.points(p), all_matches=False)[1]
+    out = unit(p - shapely.get_coordinates(shapely.shortest_line(shapely.points(p), fronts[n])).reshape(-1, 2, 2)[:, 1])
+    luck, turn, block = chance(p, 21), np.arctan2(*out.T), chance(np.floor(p / 30), 22)
+    old = {k: np.concatenate([a for a, _, kind, _ in kept if len(kind) and kind[0] == k]) for k in (BENCH, PLANTER, BIN, COVER)}
+    old[RACK] = had[kinds == 9]
+    for kind, use in ((RACK, luck < .5), (BIN, luck < .4), (BENCH, luck < .6), (PLANTER, block < .4), (COVER, luck < .5)):
+        add(kind, p[use] + out[use] * (2. if kind == COVER else 0.), turn[use], luck[use], near=old[kind], square=True)
+        print(NAMES[kind], len(kept[-1][0]), "in front of shops")
+
     # ---- landed houses have a blue and a green bin on wheels, outside the wall and away from the gate
     at, turn = [], []
     for mid, s in files(DEST / "gardens"):
@@ -437,12 +454,17 @@ def main():
     g = np.flatnonzero((left < .46) & (shapely.length(own) > 9))
     # Every line runs with the path on its right, so the drawing knows which edge of the concrete reaches to the paving
     side = shapely.offset_curve(np.where(left[g] < .23, own[g], shapely.reverse(own[g])), 1.18, join_style="mitre")
-    side = [q for q in shapely.get_parts(shapely.simplify(side, .06)) if q.geom_type == "LineString" and q.length > 5]
+    # One more along the edge of the paving that shopfronts.py lays 3 m wide in front of the shops
+    edge = before(3.35)
+    edge = np.where(shapely.is_ccw(edge), shapely.reverse(edge), edge)
+    side, edge = ([q for q in shapely.get_parts(shapely.simplify(g, .06)) if q.geom_type in ("LineString", "LinearRing") and q.length > 5] for g in (side, edge))
+    first = len(side)
+    side += [shapely.LineString(q.coords) for q in edge]
     c, k = shapely.get_coordinates(shapely.segmentize(np.array(side, object), 5.), return_index=True)
     e = np.flatnonzero(k[1:] == k[:-1])
     a, z = c[e], c[e + 1]
     size = np.hypot(*(z - a).T)
-    ok = size > .4
+    ok = (size > .4) & ((k[e] < first) | (near_shop.query((a + z) / 2)[0] < 4.5))
     a, z, size = a[ok], z[ok], size[ok]
     shape = shapely.buffer(shapely.linestrings(np.stack([a, z], 1)), .2, cap_style="flat")
     ok = free(shape, True)

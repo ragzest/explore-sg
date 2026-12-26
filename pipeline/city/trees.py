@@ -513,6 +513,9 @@ def clear_tile(name):
     one = kind & CLUMP == 0                                         # a clump unfolds into trees that keep off paths by themselves
     new, lost = step_aside(xy, np.where(one, np.maximum(keepclear.TRUNK[shape] * r, .1) + VERGE, 0), t, solid, A.road, own)
     new[~one], lost[~one] = xy[~one], False
+    yard = np.concatenate([keepclear.yards((t[0] + i, t[1] + j)) for i in (-1, 0, 1) for j in (-1, 0, 1)])
+    if len(yard):                                                   # the wood that was cut for a bus interchange
+        lost |= ~one & np.isin(np.arange(len(xy)), STRtree(yard).query(shapely.points(xy), predicate="dwithin", distance=4)[0])
     blocks = in_the_way(np.column_stack([new, s["p_h"], r, np.zeros(len(xy))]), *t)
     lost |= blocks & one & (kind & KNOWN == 0)
     known = lost & (kind & KNOWN > 0)                               # a tree on record stays where it is recorded
