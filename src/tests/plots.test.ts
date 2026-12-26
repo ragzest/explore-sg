@@ -1,0 +1,21 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { describe, expect, it } from 'vitest';
+import { Builder } from '../city/build';
+import { GATE, WALL, plot } from '../city/plots/wall';
+import { parseContainer } from '../data/container';
+
+const DIR = 'public/city/plots/', m = JSON.parse(readFileSync(`${DIR}manifest.json`, 'utf8')) as { tiles: string[] };
+const span = { x: 100, y: 200, dir: [0.6, 0.8] as [number, number], half: 1.9, za: 0, zb: 0, ja: 0, jb: 0 };
+const draw = (kind: number, lod: number) => { const b = new Builder(100, 200), solid = plot(b, span, kind, 3, lod); return { size: b.size, solid }; };
+
+describe('garden walls of large houses', () => {
+  it('stops a rider at walls and closed gates', () => { for (const k of [WALL, GATE]) { const s = draw(k, 0).solid!; expect(s.l).toBeCloseTo(3.8); expect(s.w).toBeLessThan(1); } });
+  it('gets lighter farther away', () => { for (const k of [WALL, GATE]) { expect(draw(k, 1).size).toBeLessThan(draw(k, 0).size); expect(draw(k, 2).size).toBeLessThan(100); } });
+  it('holds short pieces, and gates wide enough for a car', () => {
+    for (const t of m.tiles) {
+      const raw = gunzipSync(readFileSync(`${DIR}${t}.bin`)), s = parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+      s.p_kind.forEach((k, i) => { const l = Math.hypot(s.p_dx[i], s.p_dy[i]) / 20; expect(k).toBeLessThanOrEqual(GATE); expect(l).toBeLessThan(9.2); if (k === GATE) expect(l).toBeGreaterThan(3.7); });
+    }
+  });
+});

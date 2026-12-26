@@ -8,11 +8,16 @@ import { DARK, DO, box as part, detail, limb, type Look } from '../../city/traff
 import { F, NetworkCourse, network } from '../network';
 import { bar, beam, box, fuse, glow, paint, plate } from '../parts';
 import { engineSound, hiss } from '../sounds';
-import type { Model, Sound, TravelMode } from '../types';
+import type { Model, Motion, Sound, TravelMode } from '../types';
 
 /** What the destination signs show. Set when a trip starts, read by the model. */
-export const signs = { no: 'SG', to: 'Explore Singapore', change: 0 };
-export function showTrip(t: BusTrip | null) { signs.no = t?.no ?? 'SG'; signs.to = t?.to ?? 'Explore Singapore'; signs.change++; }
+export const signs: { no: string; to: string; decks: 1 | 2; change: number } = { no: 'SG', to: 'Explore Singapore', decks: 2, change: 0 };
+/** From the front seats of the upper deck, or of the only one. */
+const SEAT: Record<1 | 2, [number, number, number]> = { 1: [-0.62, 1.97, -3.6], 2: [-0.62, 3.52, -4.55] };
+export function showTrip(t: BusTrip | null) {
+  signs.no = t?.no ?? 'SG'; signs.to = t?.to ?? 'Explore Singapore'; signs.decks = t?.decks ?? 2; signs.change++;
+  bus.eyes.eye = SEAT[signs.decks];
+}
 
 const W = 2.5, L = 12, R = 0.48, FRONT = -3.3, REAR = 2.75, DECK = 2.32;
 const GREEN = '#5fae32';
@@ -36,11 +41,11 @@ function display(w: number, h: number, draw: () => string, px = 512) {
 }
 
 /** The bus of the traffic, up close and without what we make ourselves. What it needs from the shared paint sits in `looks` and `run`. */
-function coachwork() {
+function coachwork(decks: 1 | 2) {
   detail.fine = true;
   const x = W / 2 + 0.07, front = heavyWheels(x, R, 0.3, [-FRONT], 1.2), half = front.length / 2, one = heavyWheels(0.17, R, 0.3, [0]);
   // The front wheels steer, so only their dark wells belong to the body
-  const fixed = [...cityBus(2, true), ...heavyWheels(x, R, 0.3, [-REAR], 1.2), front[half - 1], front[half * 2 - 1], ...saloon()].map((g) => (g.index ? g.toNonIndexed() : g));
+  const fixed = [...cityBus(decks, true), ...heavyWheels(x, R, 0.3, [-REAR], 1.2), front[half - 1], front[half * 2 - 1], ...saloon()].map((g) => (g.index ? g.toNonIndexed() : g));
   const body = mergeGeometries(fixed), sides = [one.slice(0, one.length / 2), one.slice(one.length / 2)].map((g) => mergeGeometries(g.map((q) => (q.index ? q.toNonIndexed() : q))));
   detail.fine = false;
   const colour = new THREE.Color(GREEN), looks = new THREE.InstancedBufferAttribute(new Float32Array([colour.r, colour.g, colour.b, 0]), 4), run = new THREE.InstancedBufferAttribute(new Float32Array(1), 1);
@@ -69,17 +74,18 @@ function saloon() {
 
 interface Door { leaves: [THREE.Object3D, number][] }
 
-function model(): Model {
-  const root = new THREE.Group(), dark = paint('#1d2225', { shininess: 65, specular: '#4a524a' }), shell = coachwork();
+/** Everything outside, for a bus with one deck or two. */
+function outside(decks: 1 | 2) {
+  const root = new THREE.Group(), dark = paint('#1d2225', { shininess: 65, specular: '#4a524a' }), shell = coachwork(decks), high = decks > 1 ? { sign: 2.52, side: 2.45, door: 1.76 } : { sign: 2.63, side: 2.68, door: 1.94 };
   root.add(shell.body, ...shell.wheels);
   // The signs follow the curve of the front
   const face = display(1.72, 0.3, () => `${signs.no}  ${signs.to}`, 768), side = display(1.1, 0.24, () => `${signs.no} ${signs.to}`), rear = display(0.5, 0.26, () => signs.no, 192);
   const bent = new THREE.PlaneGeometry(1.72, 0.3, 10, 1), p = bent.getAttribute('position');
   for (let i = 0; i < p.count; i++) p.setZ(i, -0.12 * (p.getX(i) / (W / 2)) ** 2);
   face.o.geometry = bent;
-  face.o.position.set(0, 2.52, -L / 2 + 0.035); face.o.rotation.y = Math.PI;
-  side.o.position.set(-W / 2 - 0.012, 2.45, -3.3); side.o.rotation.y = -Math.PI / 2;
-  rear.o.position.set(0.45, 2.45, L / 2 - 0.03);
+  face.o.position.set(0, high.sign, -L / 2 + 0.035); face.o.rotation.y = Math.PI;
+  side.o.position.set(-W / 2 - 0.012, high.side, -3.3); side.o.rotation.y = -Math.PI / 2;
+  rear.o.position.set(0.45, high.side, L / 2 - 0.03);
   root.add(face.o, side.o, rear.o);
   const back = plate('SG 1965 B', 0.52, 0.12), front = back.clone();
   back.position.set(0, 0.52, L / 2 - 0.02); front.position.set(0, 0.46, -L / 2 - 0.06); front.rotation.y = Math.PI; root.add(back, front);
@@ -90,52 +96,75 @@ function model(): Model {
     const leaves: [THREE.Object3D, number][] = [];
     for (const s of [1, -1]) {
       const leaf = new THREE.Group();
-      leaf.add(box(0.035, 1.72, wide / 2 - 0.02, pane, 0, 0, 0));
-      for (const e of [1, -1]) leaf.add(box(0.045, 1.76, 0.045, dark, 0, 0, e * (wide / 4 - 0.03)), box(0.045, 0.05, wide / 2, dark, 0, e * 0.86, 0));
-      fuse(leaf); leaf.position.set(-W / 2 - 0.02, 1.26, z + (s * wide) / 4);
+      leaf.add(box(0.035, high.door - 0.04, wide / 2 - 0.02, pane, 0, 0, 0));
+      for (const e of [1, -1]) leaf.add(box(0.045, high.door, 0.045, dark, 0, 0, e * (wide / 4 - 0.03)), box(0.045, 0.05, wide / 2, dark, 0, e * (high.door / 2 - 0.02), 0));
+      fuse(leaf); leaf.position.set(-W / 2 - 0.02, 0.38 + high.door / 2, z + (s * wide) / 4);
       root.add(leaf); leaves.push([leaf, s * wide * 0.46]);
     }
     doors.push({ leaves });
   }
   const home = doors.map((d) => d.leaves.map(([o]) => o.position.z));
-  const light = beam(11, 28), light2 = light.clone();
   // What never moves becomes one mesh per kind of surface
   const loose = new Set<THREE.Object3D>([shell.body, ...shell.wheels, ...doors.flatMap((d) => d.leaves.map(([o]) => o))]), fixed = new THREE.Group();
   fixed.add(...root.children.filter((o) => !loose.has(o)));
   root.add(fuse(fixed, [face, side, rear].map((d) => d.o.material as THREE.Material)));
-  light.position.z -= L / 2; light2.position.z -= L / 2;
-  // The camera looks along the roof, so the pool of light must hide behind the bus
-  (light.material as THREE.Material).depthTest = true;
-  root.add(light);
-
-  // The best seat: upper deck, front row
-  const cockpit = new THREE.Group(), trim = paint('#d9ddd6', { emissive: '#2b2d2a' }), grey = paint('#6d767a', { emissive: '#1c1f20' }), rail = paint('#f2c230', { emissive: '#4a3a08', shininess: 80 }), seatMat = paint('#2f6f4f', { emissive: '#0d2018' });
-  const f = -L / 2 + 0.05, a = W / 2 - 0.05;
-  cockpit.add(box(W, 0.55, 0.12, trim, 0, 2.48, f + 0.1), box(W, 0.06, 0.42, grey, 0, 2.76, f + 0.24), box(W, 0.3, 0.3, trim, 0, 4.06, f + 0.1), box(W, 0.05, L, trim, 0, 4.2, 0), box(W, 0.05, L, grey, 0, DECK, 0));
-  cockpit.add(box(0.07, 1.2, 0.07, trim, 0, 3.4, f));
-  for (const s of [1, -1]) {
-    cockpit.add(bar({ x: s * (a - 0.02), y: 2.7, z: f + 0.05 }, { x: s * (a - 0.02), y: 4, z: f + 0.05 }, 0.07, trim), box(0.06, 0.5, L, trim, s * a, 2.55, 0), box(0.06, 0.34, L, trim, s * a, 4.0, 0));
-    for (let z = -4.3; z < 5.5; z += 1.42) cockpit.add(box(0.05, 1.2, 0.08, trim, s * a, 3.3, z));
-    cockpit.add(box(0.2, 0.03, L - 1, glow('#fff4d8', 0.85), s * 0.62, 4.16, 0.3));
-  }
-  cockpit.add(bar({ x: -a, y: 2.98, z: f + 0.2 }, { x: a, y: 2.98, z: f + 0.2 }, 0.022, rail));
-  const parts: THREE.BufferGeometry[] = [];
-  for (const x of [-0.92, -0.47, 0.47, 0.92]) for (let z = -3.55; z < 5; z += 0.86) parts.push(new THREE.BoxGeometry(0.41, 0.09, 0.42).translate(x, DECK + 0.44, z), new THREE.BoxGeometry(0.41, 0.66, 0.07).rotateX(0.13).translate(x, DECK + 0.78, z + 0.25));
-  cockpit.add(new THREE.Mesh(mergeGeometries(parts), seatMat));
-  fuse(cockpit);
-  cockpit.add(light2);
-
-  let open = 0, seen = -1;
+  let open = 0;
   return {
-    root, cockpit,
-    update(m, dt) {
-      if (seen !== signs.change) { seen = signs.change; face.paint(); side.paint(); rear.paint(); }
+    root,
+    paint() { face.paint(); side.paint(); rear.paint(); },
+    update(m: Motion, dt: number) {
       shell.run.setX(0, m.distance); shell.run.needsUpdate = true;
       for (const w of shell.wheels) w.rotation.y = -m.steer;
       open += Math.max(-dt * 0.9, Math.min(dt * 0.9, (m.waiting ? 1 : 0) - open));
       const e = open * open * (3 - 2 * open);
       doors.forEach((d, i) => d.leaves.forEach(([o, by], k) => { o.position.z = home[i][k] + by * e; o.position.x = -W / 2 - 0.02 - 0.05 * Math.min(1, e * 6); }));
       shell.looks.setW(0, m.braking || m.waiting ? 1 : 0); shell.looks.needsUpdate = true;
+    },
+  };
+}
+
+function model(): Model {
+  // The second kind is built when a service needs it
+  const root = new THREE.Group(), made: Partial<Record<1 | 2, ReturnType<typeof outside>>> = {}, light = beam(11, 28), light2 = light.clone();
+  const show = (decks: 1 | 2) => {
+    let o = made[decks];
+    if (!o) {
+      o = made[decks] = outside(decks);
+      o.root.traverse((q) => { q.renderOrder += root.renderOrder; });        // Travel lifts what is there when a trip begins
+      root.add(o.root);
+    }
+    for (const k of [1, 2] as const) if (made[k]) made[k].root.visible = k === decks;
+    return o;
+  };
+  let now = show(signs.decks);
+  light.position.z -= L / 2; light2.position.z -= L / 2;
+  // The camera looks along the roof, so the pool of light must hide behind the bus
+  (light.material as THREE.Material).depthTest = true;
+  root.add(light);
+
+  // The best seat: upper deck, front row
+  const cockpit = new THREE.Group(), deck = new THREE.Group(), trim = paint('#d9ddd6', { emissive: '#2b2d2a' }), grey = paint('#6d767a', { emissive: '#1c1f20' }), rail = paint('#f2c230', { emissive: '#4a3a08', shininess: 80 }), seatMat = paint('#2f6f4f', { emissive: '#0d2018' });
+  const f = -L / 2 + 0.05, a = W / 2 - 0.05;
+  deck.add(box(W, 0.55, 0.12, trim, 0, 2.48, f + 0.1), box(W, 0.06, 0.42, grey, 0, 2.76, f + 0.24), box(W, 0.3, 0.3, trim, 0, 4.06, f + 0.1), box(W, 0.05, L, trim, 0, 4.2, 0), box(W, 0.05, L, grey, 0, DECK, 0));
+  deck.add(box(0.07, 1.2, 0.07, trim, 0, 3.4, f));
+  for (const s of [1, -1]) {
+    deck.add(bar({ x: s * (a - 0.02), y: 2.7, z: f + 0.05 }, { x: s * (a - 0.02), y: 4, z: f + 0.05 }, 0.07, trim), box(0.06, 0.5, L, trim, s * a, 2.55, 0), box(0.06, 0.34, L, trim, s * a, 4.0, 0));
+    for (let z = -4.3; z < 5.5; z += 1.42) deck.add(box(0.05, 1.2, 0.08, trim, s * a, 3.3, z));
+    deck.add(box(0.2, 0.03, L - 1, glow('#fff4d8', 0.85), s * 0.62, 4.16, 0.3));
+  }
+  deck.add(bar({ x: -a, y: 2.98, z: f + 0.2 }, { x: a, y: 2.98, z: f + 0.2 }, 0.022, rail));
+  const parts: THREE.BufferGeometry[] = [];
+  for (const x of [-0.92, -0.47, 0.47, 0.92]) for (let z = -3.55; z < 5; z += 0.86) parts.push(new THREE.BoxGeometry(0.41, 0.09, 0.42).translate(x, DECK + 0.44, z), new THREE.BoxGeometry(0.41, 0.66, 0.07).rotateX(0.13).translate(x, DECK + 0.78, z + 0.25));
+  deck.add(new THREE.Mesh(mergeGeometries(parts), seatMat));
+  fuse(deck);
+  cockpit.add(deck, light2);
+
+  let seen = -1;
+  return {
+    root, cockpit,
+    update(m, dt) {
+      if (seen !== signs.change) { seen = signs.change; now = show(signs.decks); now.paint(); deck.position.y = signs.decks > 1 ? 0 : -1.55; }
+      now.update(m, dt);
       for (const l of [light, light2]) (l.material as THREE.MeshBasicMaterial).opacity = 0.55 * m.night;
     },
   };
@@ -167,7 +196,7 @@ function sound(a: AudioContext, out: AudioNode): Sound {
 export const bus: TravelMode = {
   id: 'bus', name: 'Bus', icon: 'bus', nowhere: 'No bus road near there, so you start at Marina Bay',
   body: { length: L, width: W, tall: 3.2, wheelbase: REAR - FRONT, maxSpeed: 60 / 3.6, maxReverse: 2.5, accel: 1.5, brake: 4.5, coast: 0.7, grip: 3.2, steer: 0.62, steerTime: 0.8, lean: -0.012 },
-  eyes: { back: 15, up: 5.6, ahead: 9, eye: [-0.62, 3.52, -4.55], tilt: 0.1 },
+  eyes: { back: 15, up: 5.6, ahead: 9, eye: SEAT[2], tilt: 0.1 },
   home: { x: 2560, y: -8170, heading: 1 },
   // Without a service the bus is free to drive on any main road
   course: (ctx) => new NetworkCourse(network(ctx), F.CAR, { oneWay: true, prefer: (e) => (e.cls > 5 ? 90 : e.cls > 4 ? 25 : 0) }),

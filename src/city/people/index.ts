@@ -33,6 +33,9 @@ const wayDown = (e: Path): Way | undefined => {
   const n = e.p.length, [i, j] = e.well === e.a ? [2, 0] : [n - 4, n - 2], x = e.p[i], y = e.p[i + 1], dx = e.p[j] - x, dy = e.p[j + 1] - y, l = Math.hypot(dx, dy), pit = pitAt(x, y);
   return pit && { x, y, dx: dx / l, dy: dy / l, pit };
 };
+/** Who keeps the sun off with an umbrella: about one in twelve, more often women and the elderly. Made up. */
+const PARASOL: Record<string, number> = { executive: 0.2, kakak: 0.14, commuter: 0.18, auntie: 0.3, casual: 0.1, elder: 0.12, weekend: 0.1 };
+const shaded = (w: Seen) => !w.phone && !w.runs && !w.rides && !w.pose && part(w.skin, 211) < (PARASOL[LOOKS[w.look].id] ?? 0);
 const poseOf = (clip: Clip, share: number, out: Pose) => {
   const c = CLIPS[clip], v = (share - Math.floor(share)) * c.frames, i = Math.floor(v) % c.frames;
   out.a = c.from + i; out.b = c.from + ((i + 1) % c.frames); out.f = v - Math.floor(v);
@@ -101,14 +104,16 @@ const open: Open = (city) => {
     sat = order.length - own;
     order.sort((a, b) => a.d - b.d);
     let full = 0, shadows = 0;
+    const sunny = city.night < 0.3;
     order.forEach(({ w, d, up, well }, n) => {
       const look = COLOURS[w.look], moves = w.rides ? 0 : Math.min(1, w.speed / 0.55), step = (w.runs ? bodies!.running : bodies!.stride)[w.look] * w.tall;
       if (!w.still && !w.rides) w.phase += (w.speed * Math.min(dt, 0.1)) / step;
       const level = d < NEAR[0] && full < (city.lite ? FULL / 2 : FULL) ? (full++, 0) : d < NEAR[1] ? 1 : d < NEAR[2] ? 2 : 3;
       if (d < SHADED && n < 40) shadows = n + 1;
-      const still: Clip = w.pose === 'eat' ? 'eat' : w.pose ? (w.phone ? 'sitPhone' : 'sit') : w.phone ? 'phone' : 'stand', phone = w.phone && still !== 'eat', seconds = CLIPS[still].seconds;
-      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.runs ? 'run' : w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), w.pose ? 1 : 1 - moves,
-        phone, w.bag, well !== undefined && well.x === open!.x && well.y === open!.y, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
+      const umbrella = sunny && 'up' in w && !(w as Walker).close && shaded(w) && !(up !== undefined && (w as Walker).up < 1);
+      const still: Clip = umbrella ? 'hold' : w.pose === 'eat' ? 'eat' : w.pose ? (w.phone ? 'sitPhone' : 'sit') : w.phone ? 'phone' : 'stand', phone = w.phone && still !== 'eat', seconds = CLIPS[still].seconds;
+      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.runs ? 'run' : umbrella ? 'walkHold' : w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), w.pose ? 1 : 1 - moves,
+        phone, w.bag && !umbrella, well !== undefined && well.x === open!.x && well.y === open!.y, umbrella, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
     });
     bodies.finish(order.length, shadows);
   };

@@ -1,19 +1,31 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { BusNetwork, type BusFile } from '../data/bus';
+import { BusNetwork, type BusDecks, type BusFile } from '../data/bus';
 import { parseContainer } from '../data/container';
 import { laneLine } from '../travel/busroute';
 
 const read = (p: string) => { const raw = gunzipSync(readFileSync(p)); return parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer); };
 const roads = read('public/bus/bus.bin'), lanes = read('public/bus/lanes.bin');
 const file: BusFile = JSON.parse(readFileSync('public/bus/bus.json', 'utf8'));
-const net = new BusNetwork(file, roads, lanes);
+const decks: BusDecks = JSON.parse(readFileSync('public/bus/decks.json', 'utf8'));
+const net = new BusNetwork(file, roads, lanes, decks);
 
 describe('bus routes', () => {
   it('covers the public network', () => {
     expect(new Set(net.trips.map((t) => t.no)).size).toBeGreaterThan(550);
     expect(net.stops.length).toBeGreaterThan(5000);
+  });
+
+  it('sends single deckers on as many main services as the Ministry of Transport counted', () => {
+    const single = new Set(net.trips.filter((t) => t.decks === 1).map((t) => t.no)), main = new Set(net.trips.filter((t) => t.kind === 'TRUNK').map((t) => t.no));
+    for (const no of decks.reported) expect(single.has(no), no).toBe(true);
+    expect(decks.likely.filter((no) => decks.reported.includes(no))).toEqual([]);
+    const guessed = decks.likely.filter((no) => /^\d+$/.test(no) && main.has(no)).length;
+    expect(guessed + decks.reported.length).toBe(176);
+    // Long trunk services keep their double deckers
+    expect(net.trips.find((t) => t.no === '190')!.decks).toBe(2);
+    expect(new BusNetwork(file, roads).trips.every((t) => t.decks === 2)).toBe(true);
   });
 
   it('gives every trip an unbroken road that passes its stops in order', () => {

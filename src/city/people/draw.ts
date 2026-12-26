@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Sections } from '../../data/schema';
 import { patch, U } from '../../engine/materials';
 import { bake, ROWS, WIDTH } from './gait';
+import { UMBRELLA, withUmbrella } from './umbrella';
 import { corners, jointsOf, metres, picture, slices, smooth } from './rider';
 
 const LEVELS = 4, TEXELS = 4;
@@ -20,23 +21,27 @@ vec4 who(int k){ return texelFetch(uWho, ivec2(k, int(getIndirectIndex(gl_DrawID
 mat4 posed(vec4 a, vec4 b){
   mat4 m = skin(a.x) * (1. - a.z) + skin(a.y) * a.z;
   return a.w > .001 ? m * (1. - a.w) + (skin(b.x) * (1. - b.z) + skin(b.y) * b.z) * a.w : m;
-}`;
+}
+// Not everybody has an umbrella
+bool folded(float some){ return aPart > ${UMBRELLA - 0.5} && some < 3.5; }`;
 
 /** Where getIndirectIndex() is known. */
 const AFTER = '#include <batching_pars_vertex>';
 
 function body(uniforms: Record<string, THREE.IUniform>) {
   const m = patch(new THREE.MeshLambertMaterial(), 'people', {
-    vertPars: `varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin; varying vec4 vWell; uniform vec4 uPit;`,
+    vertPars: `// Mostly dark ones, and some that keep out more of the sun
+      vec3 canopy(float k){ return k < .34 ? vec3(.012, .013, .016) : k < .52 ? vec3(.02, .035, .09) : k < .64 ? vec3(.33, .05, .07) : k < .76 ? vec3(.42, .5, .58) : k < .88 ? vec3(.55, .38, .42) : vec3(.05, .16, .13); }
+      varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin; varying vec4 vWell; uniform vec4 uPit;`,
     vert: /* glsl */ `transformed = (pose * vec4(position, 1.)).xyz;
       vec4 up = who(2), down = who(3);
-      if (aPart > 5.5 ? mod(down.w, 2.) < .5 : aPart > 4.5 && wB.w < .5) transformed = vec3(0., .9, 0.);
-      vTint = vec4(aPart > .5 && aPart < 1.5 ? up.rgb : aPart > 1.5 && aPart < 2.5 ? down.rgb : aPart > 2.5 && aPart < 3.5 ? vec3(up.w) : vec3(1.), aNear);
+      if (aPart > ${UMBRELLA - 0.5} ? down.w < 3.5 : aPart > 5.5 ? mod(down.w, 2.) < .5 : aPart > 4.5 && wB.w < .5) transformed = vec3(0., .9, 0.);
+      vTint = vec4(aPart > .5 && aPart < 1.5 ? up.rgb : aPart > 1.5 && aPart < 2.5 ? down.rgb : aPart > 2.5 && aPart < 3.5 ? vec3(up.w) : aPart > ${UMBRELLA - 0.5} ? canopy(fract(up.w * 71.3)) : vec3(1.), aNear);
       vSkin = aPart > 2.5 && aPart < 3.5 ? 1. : 0.;
       vRgb = pow(aRgb, vec3(2.2)); vAt = uv;`,
     // The ground cannot be cut open, so whoever is on the way down into a station is drawn over the opening in the floor
     // as if they lay in it, a little in front of it and still in the right order. pit() cuts off what is not in the opening
-    vertEnd: /* glsl */ `vWell = vec4((modelMatrix * batchingMatrix * vec4(transformed, 1.)).xyz, who(3).w > 1.5 ? 1. : 0.);
+    vertEnd: /* glsl */ `vWell = vec4((modelMatrix * batchingMatrix * vec4(transformed, 1.)).xyz, mod(who(3).w, 4.) > 1.5 ? 1. : 0.);
       float eye = cameraPosition.y - uPit.y;
       if (vWell.w > .5 && vWell.y < uPit.y && eye > .3) gl_Position.z += projectionMatrix[3][2] * .98 * ((cameraPosition.y - vWell.y) / (eye - .15) - 1.);`,
     fragPars: /* glsl */ `uniform sampler2D uPicture; varying vec4 vTint; varying vec3 vRgb; varying vec2 vAt; varying float vSkin; uniform vec3 uSunDir; uniform float uNight;
@@ -68,6 +73,7 @@ function shade(uniforms: Record<string, THREE.IUniform>) {
     vertPars: 'attribute float aOrder; uniform vec3 uSunDir; varying float vFar;',
     vert: /* glsl */ `vec4 wA = who(0), wB = who(1);
       vec3 foot = batchingMatrix[3].xyz, land = terra(foot.xz), rel = mat3(batchingMatrix) * (posed(wA, wB) * vec4(position, 1.)).xyz;
+      if (folded(who(3).w)) rel = vec3(0.);
       float high = max(0., rel.y);
       rel.xz -= uSunDir.xz / max(uSunDir.y, .22) * high;
       // Paler away from the feet, by place and not by height, so parts of the body that fall on the same spot agree
@@ -118,8 +124,8 @@ export class Bodies {
       for (let i = 0; i < q.length / LEVELS; i++) {
         const levels = q.slice(i * LEVELS, i * LEVELS + LEVELS), made: THREE.BufferGeometry[] = [];
         await rest();
-        const { data, stride, running } = bake(jointsOf(s, i));
-        for (const [level, l] of levels.entries()) { await rest(); made.push(geometry(s, l, all.length, level)); }
+        const joints = jointsOf(s, i), { data, stride, running } = bake(joints);
+        for (const [level, l] of levels.entries()) { await rest(); made.push(withUmbrella(geometry(s, l, all.length, level), data, joints)); }
         all.push({ q: levels, made, low: ordered(made[3]), data, stride, running });
       }
     }
@@ -128,7 +134,7 @@ export class Bodies {
   }
   constructor(all: Made[], map: THREE.Texture, most: number) {
     let v = 0, t = 0, v3 = 0, t3 = 0;
-    for (const { q } of all) { for (const l of q) { v += l.corners; t += l.indices; } v3 += q[3].indices; t3 += q[3].indices; }
+    for (const { made, low } of all) { for (const g of made) { v += g.getAttribute('position').count; t += g.index!.count; } v3 += low.index!.count; t3 += low.index!.count; }
     const pose = new Float32Array(all.length * ROWS * WIDTH * 4);
     all.forEach((b, n) => { pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); this.running.push(b.running); });
     const data = (a: Float32Array, w: number, h: number) => { const x = new THREE.DataTexture(a, w, h, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; return x; };
@@ -142,14 +148,16 @@ export class Bodies {
     this.flat.perObjectFrustumCulled = false;
     this.main.receiveShadow = this.flat.receiveShadow = true;
     this.spots.frustumCulled = false; this.spots.count = 0; this.spots.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // After the halls of the interchanges (15), which wipe what was drawn behind their doorways, and before the rider's vehicle (20)
+    this.main.renderOrder = 16;
     this.spots.renderOrder = 1; this.flat.renderOrder = 2;
     this.root.add(this.main, this.flat, this.spots);
   }
 
   /** Puts person `n` somewhere. `mix` goes from pose `one` (0) to `two` (1). */
-  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, bag: boolean, well: boolean, top: THREE.Color, bottom: THREE.Color, skin: number) {
+  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, bag: boolean, well: boolean, umbrella: boolean, top: THREE.Color, bottom: THREE.Color, skin: number) {
     const o = n * TEXELS * 4, r = model * ROWS;
-    this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, (bag ? 1 : 0) + (well ? 2 : 0)], o);
+    this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, (bag ? 1 : 0) + (well ? 2 : 0) + (umbrella ? 4 : 0)], o);
     this.m4.compose(this.p.set(x, up, -y), this.q.setFromAxisAngle(this.up, -heading), this.k.setScalar(tall));
     if (this.main.getGeometryIdAt(n) !== this.ids[model][level]) this.main.setGeometryIdAt(n, this.ids[model][level]);
     if (this.flat.getGeometryIdAt(n) !== this.low[model]) this.flat.setGeometryIdAt(n, this.low[model]);
