@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadContainer } from '../../data/container';
 import { own, patch, U } from '../../engine/materials';
 import { network } from '../../travel/network';
 import type { Open } from '../types';
@@ -84,6 +85,7 @@ const open: Open = (city) => {
     below: (x, y, dx, dy) => { const b = holes?.find(x, y, dx, dy, 1.2); return b ? { down: b.down, covered: b.cover !== RAMP } : null; },
   };
   const flow = new Traffic(net, land, KINDS, (key) => city.load(`lanes_${key}.bin`));
+  void loadContainer(city.roads.url('nav/turns.bin')).then((s) => flow.forbid(s.ban)).catch(() => {}); // without them somebody turns where a sign forbids it
   net.stops = (e) => flow.lanesOf(e)?.stops;
   const batch = (g: THREE.BufferGeometry, material: THREE.Material, most: number, casts = true) => {
     const looks = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage), run = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage), m = new THREE.InstancedMesh(g, material, most);

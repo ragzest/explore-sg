@@ -32,6 +32,7 @@ STYLES = {"F": 1, "J": 2, "M": 3, "B": 4, "C": 5, "B1": 6, "A": 7, "A2": 8, "A5"
 # Signs that hang over the road: height limits, lane names and lights on tunnel roofs
 OVERHEAD = {"1007", "2031", "3411", "3312"}
 LANES = ("B", "C", "M", "B2", "C1", "F", "I", "A")     # drawn along a carriageway
+ALONG = set("BCFMHDEIGKLO") | {"B1", "B2", "A1", "D1", "C1", "P", "Q", "Q1", "Q2", "N", "Y", "A6", "A"}     # every line that runs along a lane, as in city/traffic.py
 ARROWS = {c: i for i, c in enumerate("ABCDEFGHIJKL")}
 BICYCLE = 12       # the mark on a cycling path, numbered on from the arrows
 LOGO_EVERY = 50    # metres, as in LTA's Standard Details of Road Elements
@@ -113,6 +114,7 @@ class Layers:
         code = np.array([r["TYP_CD"] for r in rows])[row]
         self.lane, self.lane_style = STRtree(g), np.array([STYLES.get(c, 0) for c in code])
         self.lane_road = np.isin(code, list(LANES))
+        self.lane_along = np.isin(code, list(ALONG))
         self.painted = STRtree(g[self.lane_road])
         # Posts stand beside a road, never on it. Lights on an arm hang over it, so those don't count
         rows, light = geojson("lta_signal")
@@ -514,8 +516,127 @@ def markings(L, box, whole, units, s):
                 s["m_up"].append(up)
 
 
+def missing():
+    """Ground for the public streets that vehicles drive but that have no surface: roads that are newer than the kerb survey, whose old kerbs
+    hold the asphalt back. A strip along the line of the road network, as wide as the road or a slip lane, and clear of buildings."""
+    from placement import BRIDGE, CAR, buried, carried, network, walls
+    from nav import LINK
+    line, flags, cls, level, half = network()
+    pick = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()
+    line, flags, half = line[pick], flags[pick], half[pick]
+    ground, built = STRtree(carried()), STRtree(walls())
+    i, j = ground.query(line, predicate="intersects")
+    on = np.bincount(i, shapely.length(shapely.intersection(line[i], ground.geometries[j])), len(line))
+    out = []
+    for k in np.flatnonzero(shapely.length(line) - on > 3):
+        under = ground.geometries[ground.query(line[k], predicate="intersects")]
+        bare = shapely.get_parts(shapely.difference(line[k], shapely.union_all(under)))
+        for g in bare[shapely.length(bare) > 3]:
+            strip = shapely.buffer(g, min(max(half[k] * (.6 if flags[k] & LINK else 1), 1.75), 5), quad_segs=3)
+            out.append(shapely.difference(strip, shapely.buffer(shapely.union_all(built.geometries[built.query(strip, predicate="intersects")]), .3)))
+    return np.array(out, object)
+
+
+def guessed(L):
+    """Lane lines for main roads where LTA has mapped none, because they are private, as at the airport, or newer than the survey.
+    [(line, style)], midway between the lanes that traffic.py found. An estimate. Small streets stay bare: many of them have no lines."""
+    from placement import BRIDGE, CAR, buried, network
+    line, flags, cls, level, half = network()
+    folder = OUT.parent / "city" / "traffic"
+    keys = [f.stem for f in sorted((OUT / "nav").glob("*_*.bin"))]       # in the order of network()
+    sets = [unpack((folder / f"lanes_{k}.bin").read_bytes())[1] for k in keys]
+    many = np.concatenate([q["n"].astype(int).reshape(-1, 2) for q in sets])
+    if len(many) != len(line):
+        print("lanes are older than the network: no lane lines guessed. Run city/traffic.py and this again")
+        return []
+    steps = np.concatenate([q["k"].astype(int) for q in sets])
+    off = np.concatenate([q["off"] for q in sets]) / 10 - 12.8
+    first = np.cumsum(many.sum(1) * steps) - many.sum(1) * steps
+    street = ((flags & CAR) > 0) & (cls <= 5)
+    out, style, edge = [], [], []
+    for e in np.flatnonzero(street & (cls <= 4) & ((flags & BRIDGE) == 0) & (level == 0) & ~buried() & (many.sum(1) > 1) & (shapely.length(line) > 8)):
+        k, (ahead, back) = steps[e], many[e]
+        rows = off[first[e]:first[e] + (ahead + back) * k].reshape(-1, k)
+        order = np.argsort(-np.median(rows, axis=1))
+        n = max(k, 2)
+        at = np.linspace(0, line[e].length, n)
+        xy, to = (shapely.get_coordinates(shapely.line_interpolate_point(line[e], np.clip(at + d, 0, line[e].length))) for d in (0, .5))
+        back_to = shapely.get_coordinates(shapely.line_interpolate_point(line[e], np.clip(at - .5, 0, line[e].length)))
+        way = (to - back_to) / np.maximum(np.hypot(*(to - back_to).T), 1e-6)[:, None]
+        left = np.column_stack([-way[:, 1], way[:, 0]])
+        for a, b in zip(order, order[1:]):
+            if np.median(rows[a] - rows[b]) < 2.2:
+                continue
+            middle = np.broadcast_to((rows[a] + rows[b]) / 2, n)
+            out.append(shapely.LineString(xy + left * middle[:, None]))
+            style.append(10 if (a < ahead) != (b < ahead) else 6 if cls[e] == 0 else 4)
+            edge.append(e)
+    out, style = np.array(out, object), np.array(style)
+    # Not on a road that LTA has surveyed: there a missing line is missing in the street too
+    paint = STRtree(L.lane.geometries[L.lane_along])
+    i, j = paint.query(out, predicate="dwithin", distance=1.7)
+    done = np.zeros(len(out))
+    for k in np.unique(i):
+        done[k] = shapely.length(shapely.intersection(out[k], shapely.union_all(shapely.buffer(paint.geometries[j[i == k]], 1.7, quad_segs=2))))
+    share = np.bincount(edge, done, len(line)) / np.maximum(np.bincount(edge, shapely.length(out), len(line)), 1e-6)
+    fresh = share[edge] < .25
+    out, style = out[fresh], style[fresh]
+    # Nor across a junction
+    roads = np.flatnonzero(street & (level == 0))
+    cross = STRtree(line[roads])
+    result = []
+    for g, st in zip(out, style):
+        away = [shapely.buffer(paint.geometries[paint.query(g, predicate="dwithin", distance=1.7)], 1.7, quad_segs=2)]
+        for r in roads[cross.query(g, predicate="dwithin", distance=8)]:
+            p = shapely.get_coordinates(shapely.shortest_line(g, line[r]))[0]
+            if abs(heading(g, p) @ heading(line[r], p)) < .87:
+                away.append([shapely.buffer(line[r], half[r] + 1.5, quad_segs=2)])
+        for q in shapely.get_parts(shapely.difference(g, shapely.union_all(np.concatenate(away)))):
+            if q.length > 8:
+                result.append((q, st))
+    return result
+
+
+def mended(old, kerb, box, mid, polygons):
+    """The surfaces and kerbs of a tile with the strips of missing() laid in. None where there is nothing to lay."""
+    near = repaint.strips.geometries[repaint.strips.query(box, predicate="intersects")]
+    if not len(near):
+        return None
+    strip = shapely.intersection(shapely.union_all(near), box)
+    s = {}
+    road = polygons(old["a_xy"].reshape(-1, 2) / SCALE, old["a_n"], old["a_rings"], mid)
+    before = shapely.union_all(road[shapely.intersects(road, strip)])
+    new = solid(shapely.difference(strip, before))
+    new = new[shapely.area(new) > .3]
+    rest = polygons(old["p_xy"].reshape(-1, 2) / SCALE, old["p_n"], old["p_rings"], mid)
+    kinds = old["p_kind"]
+    touch = np.flatnonzero(shapely.intersects(rest, strip))
+    whole = np.setdiff1d(np.arange(len(rest)), touch)
+    left = [(q, kinds[k]) for k in touch for q in solid(shapely.difference(rest[k], strip)) if q.area > .1]
+    for name, parts in (("a", [(q, 0) for q in [*road, *new]]), ("p", [(rest[k], kinds[k]) for k in whole] + left)):
+        rings = [[q.exterior, *q.interiors] for g, _ in parts for q in solid(g)]
+        s[f"{name}_rings"] = [len(r) for r in rings]
+        s[f"{name}_n"] = [len(r.coords) - 1 for q in rings for r in q]
+        s[f"{name}_xy"] = np.rint((np.concatenate([np.array(r.coords)[:-1] for q in rings for r in q]) - mid) * SCALE).astype(int).ravel()
+        if name == "p":
+            s["p_kind"] = [k for g, k in parts for _ in solid(g)]
+    # Old kerbs across the strip go, and it gets kerbs of its own where it does not run into the road
+    kerb = shapely.get_parts(shapely.difference(kerb, shapely.buffer(strip, -.05)))
+    edge = shapely.difference(shapely.boundary(shapely.orient_polygons(strip)), shapely.union_all([shapely.buffer(before, .25), shapely.boundary(box).buffer(.05)]))
+    edge = lines(edge)
+    edge = edge[shapely.length(edge) > 1]
+    ahead = shapely.get_coordinates(shapely.line_interpolate_point(edge, shapely.length(edge) / 2 + .05))
+    at = shapely.get_coordinates(shapely.line_interpolate_point(edge, shapely.length(edge) / 2))
+    way = (ahead - at) / .05
+    probe = at + np.column_stack([-way[:, 1], way[:, 0]]) * .15
+    good = shapely.contains_xy(strip, *probe.T)
+    edge = np.array([g if ok else shapely.reverse(g) for g, ok in zip(edge, good)], object)
+    return s, np.concatenate([kerb, edge])
+
+
 def repaint(tile):
-    """Only the lane markings of a tile, on the surface that it has. Kerbs of driveways under a building go, as they would show through its walls."""
+    """Only the lane markings of a tile, on the surface that it has, and asphalt where a driven street has none.
+    Kerbs of driveways under a building go, as they would show through its walls."""
     from space import polygons      # in city/
     L, (tx, ty) = cut.layers, tile
     f = OUT / "streets" / f"{tx}_{ty}.bin"
@@ -523,11 +644,21 @@ def repaint(tile):
     mid = np.array([tx + .5, ty + .5]) * TILE_M
     box = shapely.box(*(mid - TILE_M / 2), *(mid + TILE_M / 2))
     s = {}
-    whole = shapely.union_all(polygons(old["a_xy"].reshape(-1, 2) / SCALE, old["a_n"], old["a_rings"], mid))
-    markings(L, box, whole, lambda xy: np.rint((xy - mid) * SCALE).astype(int), s)
-    s["m_xy"] = np.concatenate(s["m_xy"]).ravel() if s["m_xy"] else []
     n = old["k_n"].astype(int)
     kerb = shapely.linestrings(old["k_xy"].reshape(-1, 2) / SCALE + mid, indices=np.repeat(np.arange(len(n)), n))
+    laid = mended(old, kerb, box, mid, polygons)
+    if laid:
+        s, kerb = laid
+    get = lambda k: np.asarray(s.get(k, old[k]))
+    whole = shapely.union_all(polygons(get("a_xy").reshape(-1, 2) / SCALE, get("a_n"), get("a_rings"), mid))
+    markings(L, box, whole, lambda xy: np.rint((xy - mid) * SCALE).astype(int), s)
+    room = shapely.buffer(whole, -0.3, quad_segs=1)
+    for k in repaint.guess.query(box, predicate="intersects"):
+        for g in lines(shapely.intersection(repaint.guess.geometries[k], shapely.intersection(room, box))):
+            if g.length > 4:
+                c = np.rint((np.array(shapely.simplify(g, .05).coords) - mid) * SCALE).astype(int)
+                s["m_xy"].append(c), s["m_n"].append(len(c)), s["m_style"].append(repaint.guess_style[k]), s["m_up"].append(0)
+    s["m_xy"] = np.concatenate(s["m_xy"]).ravel() if s["m_xy"] else []
     i, j = repaint.walls.query(kerb, predicate="intersects")
     for k in np.unique(i):
         kerb[k] = shapely.difference(kerb[k], shapely.union_all(repaint.walls.geometries[j[i == k]]))
@@ -636,11 +767,15 @@ def main():
     tiles = sorted({(int(a), int(b)) for a, b in np.floor(xy / TILE_M)})
     work, named = cut, sys.argv[1:]
     if named[:1] == ["paint"]:
-        # Only the lane markings, and kerbs cut off at buildings: five minutes, after kerbs.py. The surface stays, so nothing that is built on it has to run again
+        # The finish, five minutes, after nav.py and kerbs.py: lane markings, kerbs cut off at buildings, and asphalt where a driven street has none
         work, named = repaint, named[1:]
         sys.path.append(str(Path(__file__).parent / "city"))
         from placement import walls
         repaint.walls = STRtree(shapely.buffer(walls(), -0.1, join_style="mitre"))
+        repaint.strips = STRtree(missing())
+        guess = guessed(L)
+        repaint.guess, repaint.guess_style = STRtree(np.array([g for g, _ in guess], object)), [int(k) for _, k in guess]
+        print(f"{len(guess)} lane lines guessed, {sum(g.length for g, _ in guess) / 1000:.0f} km", flush=True)
         tiles = [t for t in tiles if (OUT / "streets" / f"{t[0]}_{t[1]}.bin").exists()]
     if named:
         tiles = [tuple(map(int, a.split(","))) for a in named]   # just these

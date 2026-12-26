@@ -150,9 +150,17 @@ vec3 asphalt(vec2 p, float away){
 vec3 paving(vec2 p, float away, bool plain){
   vec4 t = plain ? texture2D(uGrain, p / 2.7) : texture2D(uPaving, p / 1.8);
   gGrain = lean(t) * (plain ? .5 : 1.) * (1. - smoothstep(12., 45., away));
-  float n = plain ? .5 + (t.r - .5) * .6 : t.r, w = texture2D(uWear, p / 31.).r - .5;
+  float n = plain ? .5 + (t.r - .5) * .6 : t.r, w = texture2D(uWear, p / 31.).r - .5, seam = 0., slab = 0.;
+  if (plain && away < 130.) {
+    // Concrete is cast in bays: joints every 3 m, no two bays quite alike, with the stains that rain leaves along the joints
+    vec2 bay = p / 3., q = abs(fract(bay) - .5) * 3., px = fwidth(p) + .001;
+    vec2 cut = (1. - smoothstep(vec2(.009), .009 + px, 1.5 - q)) * min(vec2(1.), .02 / px);
+    float keep = 1. - smoothstep(60., 130., away);
+    seam = max(cut.x, cut.y) * .5 * keep;
+    slab = (h21(floor(bay)) - .5) * .13 * keep - .1 * keep * smoothstep(1.15, 1.5, max(q.x, q.y)) * texture2D(uWear, p.yx / 5.).r;
+  }
   vec3 tone = mix(vec3(.36, .335, .30), vec3(.40, .385, .36), smoothstep(.35, .65, vnoise(p * .012)));
-  return tone * (.42 + 1.16 * n) * (1. + .4 * w);
+  return tone * (.42 + 1.16 * n) * (1. + (plain ? .6 : .4) * w + slab) * (1. - seam);
 }
 // Cow grass, as on most verges and lawns here: broad short blades, yellow where it is dry, worn to the soil in places, with fallen leaves on it
 vec3 lawn(vec2 p, float away){

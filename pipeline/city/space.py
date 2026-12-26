@@ -115,10 +115,10 @@ class Space:
         """
         xy = np.array(xy, float).reshape(-1, 2)
         most, out = np.broadcast_to(most, len(xy)), xy.copy()
-        taken = lambda p: self.road(p, road) | self.built(p, built) | (self.cycling(p, .15) if paths else False)
-        left = np.flatnonzero(self.road(xy) | self.built(xy) | (self.cycling(xy, .05) if paths else False))
-        ok = np.ones(len(xy), bool)
-        ok[left] = False
+        taken = lambda p: self.road(p, road) | self.built(p, built) | (self.cycling(p, .5) if paths else False)      # with room for the post itself
+        bad = self.road(xy) | self.built(xy) | (self.cycling(xy, .05) if paths else False)
+        left = np.flatnonzero(bad | (self.cycling(xy, .4) if paths else False))
+        ok = ~bad               # one that only touches the edge of a path stays if there is no room beside it
         a = np.arange(24) * np.pi / 12
         star = np.column_stack([np.sin(a), np.cos(a)])
         r = .4
