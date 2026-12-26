@@ -31,7 +31,7 @@ Where the project is going. This is a hobby project: the order shows what matter
 
 ## Not planned
 
-- Directions for real journeys, live traffic or live bus times. The map is not made for navigation.
+- Live traffic or live bus times. Journeys in the app are for looking at the city, not for finding the way on a real road.
 - Real logos and advertisements.
 - Data that can't be shared, however good it is.
 - Accounts, tracking or a server.

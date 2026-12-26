@@ -5,9 +5,8 @@
   </picture>
 </p>
 
-Explore Singapore in 3D: fly over the whole island, or travel through it by bicycle, scooter, car, bus, boat or cable car. Built from open data.
+Explore Singapore in 3D: fly over the whole island, travel through it by bicycle, scooter, car, bus, boat or cable car, or play missions in it. Built from open data.
 
-[![CI](https://github.com/ragzest/explore-sg/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ragzest/explore-sg/actions/workflows/ci.yml)
 [![Code: MIT](https://img.shields.io/badge/code-MIT-e0342b)](LICENSE)
 [![Map data: ODbL and others](https://img.shields.io/badge/map%20data-ODbL%20and%20others-0f2f38)](THIRD_PARTY_NOTICES.md)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-2f7d5b)](CONTRIBUTING.md)
@@ -18,14 +17,23 @@ Explore Singapore in 3D: fly over the whole island, or travel through it by bicy
 
 ![Driving down Esplanade Drive](docs/images/street.jpg)
 
+## Three ways to enjoy it
+
+- **Explore.** Pick a place and a ride on the title screen and go through the streets at your own pace. Traffic, trains, people and birds are about.
+- **Map.** Look over the whole island from above, search it, and click a building to see what is on record.
+- **Game.** The same city with missions, places to find and vehicles to win. Explore and Map show nothing of it.
+
+You can change between them at any time.
+
 ## Features
 
-- **Fly over the island.** 245,000 buildings stand on their real footprints, with hills, reservoirs, parks, the MRT and LRT lines and more than thirty hand-made landmarks. HDB blocks carry their real numbers.
-- **Go anywhere.** Type an address, postal code, block or landmark, choose one of seven cars or four bicycles, and it drives there on real roads, with directions. Or take the wheel yourself.
-- **Look things up.** Search for a block, street or MRT station, or click a building to see what is on record, including whether its height is recorded or estimated.
-- **Travel through it.** Six ways to get around on real roads, paths, bus routes and waters, freely or on a guided route.
-- **Play, if you like.** Game Mode is a third way to use the city, beside the map and free exploring, which carry nothing of it. It has missions on real routes, more than 300 places to find, daily and weekly challenges, a passport that fills up, a garage of vehicles to win, and links that let a friend race your ride. Progress stays in your browser, without an account.
-- **Change the view.** Miniature, realistic or coloured by data such as year built and storeys, by day, at dusk or at night.
+- **The whole island.** 245,000 buildings stand on their mapped outlines, with hills, reservoirs, parks, the MRT and LRT lines and more than thirty hand-made landmarks. HDB blocks carry their real numbers, and many shops their real names.
+- **Go to any address.** Type an address, postal code, block or place. The app plans the way by car or bicycle on the mapped roads and paths, shows the turns, and drives you there, or lets you do the driving. Leave the route and it plans a new one. All of this runs in your browser.
+- **Choose your vehicle.** Seven cars, two of them taxis, and four bicycles, in several colours. They are our own designs, without badges.
+- **Weather and light.** Any hour of the day on a slider. Rain brings wet, mirroring roads, and a thunderstorm brings lightning, with thunder that arrives later from further away. You choose the weather: it is not the real weather of the moment.
+- **Sound.** Traffic, trains, planes, hawker centres, playgrounds, birds, rain and thunder, each from where it is. Only while you travel, not on the map.
+- **Game Mode.** Missions on real routes, more than 300 places to find, daily and weekly challenges, a passport that fills up, a garage, and links that let a friend race your ride. Progress stays in your browser, without an account.
+- **Looks for the map.** Miniature, realistic, or coloured by data such as year built and storeys.
 
 | Travel by | Where it goes |
 | --- | --- |
@@ -37,26 +45,26 @@ Explore Singapore in 3D: fly over the whole island, or travel through it by bicy
 
 ## Controls
 
-**On the map:** drag to move, scroll to zoom, right-drag to turn, double-click to go closer, `/` to search. On a phone, drag, pinch and twist.
+**On the map:** drag to move, scroll to zoom, right-drag to turn, double-click to go closer. `/` or `Ctrl`/`Cmd` + `K` opens the search. On a phone, drag, pinch and twist.
 
-**While travelling:**
+**While travelling:** on a phone, use the buttons on the screen.
 
 | Key | Action |
 | --- | --- |
 | Arrow keys or `W` `A` `S` `D` | Move and steer |
-| `Space` | Brake |
-| `Shift` | Go faster on the bicycle |
+| `Space`, `S` or down arrow | Brake, then back up |
+| `Shift` | Go faster on a bicycle, or past a red light |
 | Drag, scroll | Look around, zoom |
-| `C` | Next camera: from behind, from the seat, from above, free |
-| `G` | Guided routes, or cable car lines |
+| `C` or `V` | Next camera: from behind, from the seat, from above, free |
+| `B` or `H` | Bell or horn |
 | `P` | Wait, or continue, on a route |
 | `T` | Turn round |
 | `R` | Go back onto the road, path or water |
-| `B` | Bell or horn |
+| `G` | Guided routes, or cable car lines |
 | `N` | Sound on or off |
 | `F` | Save a photo |
-| `1` to `6` | Change how you travel |
-| `Esc` | Menu, with the time of day |
+| `1` to `6` | Bicycle, scooter, car, bus, boat, cable car |
+| `Esc` | Menu, with the time of day, the weather and all keys |
 | `M` | Back to the map |
 
 ## Quick start
@@ -72,12 +80,12 @@ npm run dev
 
 Open the address it prints. The processed map data is in the repository, so there is nothing else to download, no account and no key.
 
-`--depth 1` leaves out the history. With it the download is about 150 MB, without it about 850 MB, because old versions of the map files are in there. `git fetch --unshallow` gets the rest later.
+`--depth 1` leaves out the history. With it the download is about 150 MB, without it about 1.1 GB, because old versions of the map files are in there. `git fetch --unshallow` gets the rest later.
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Local server that follows your changes |
-| `npm test` | Checks the app and its data, about a minute |
+| `npm test` | Checks the app and its data, one to two minutes |
 | `npm run lint` | Looks for likely mistakes |
 | `npm run typecheck` | Type check only |
 | `npm run build` | Type check and production build into `dist` |
@@ -85,7 +93,7 @@ Open the address it prints. The processed map data is in the repository, so ther
 
 ## Host your own
 
-The build is a folder of static files, about 170 MB, that any web server can serve.
+The build is a folder of static files, about 180 MB, that any web server can serve.
 
 - **Vercel:** import your fork at [vercel.com/new](https://vercel.com/new) and accept the defaults. `vercel.json` has the settings. This project's own site is deployed that way from `main`.
 - **Elsewhere:** run `npm run build` and upload `dist` to the root of a domain. The app asks for files from `/`, so it does not work in a subfolder such as `example.com/map/`. Folders named `data-<hash>` and `city-<hash>` never change, so let browsers cache them for a year, but not `index.html`.
@@ -94,7 +102,7 @@ Keep the credits in the app when you host it: see [Licences](#licences).
 
 ## Rebuild the map data
 
-Only needed when you change how the data is made, or want newer data. It takes Python 3.12 or newer, about 800 MB of downloads and about an hour.
+Only needed when you change how the data is made, or want newer data. It takes Python 3.12 or newer, about 800 MB of downloads and at least an hour. The steps have been run one by one, never all in one go.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate
@@ -129,6 +137,7 @@ There is no server and no database. Python scripts turn open datasets into small
 | `src/engine` | The 3D map |
 | `src/travel` | Ways to travel |
 | `src/search`, `src/nav` | Finding places, and planning journeys to them |
+| `src/game` | Game Mode, loaded only when somebody plays |
 | `src/city`, `pipeline/city` | City parts, such as petrol stations, building names and traffic |
 | `src/ui`, `src/landing` | Panels and the title screen |
 | `pipeline` | Scripts that make the map data, and their tests |
@@ -140,21 +149,33 @@ More to read:
 - [Architecture and performance](docs/ARCHITECTURE.md)
 - [Data sources, method and refresh](docs/DATA.md)
 - [Building standards, and how to add a part of the city](docs/STANDARDS.md)
+- [Journeys](docs/NAVIGATION.md): search, planning, directions, and what they get wrong
+- [Light and weather](docs/LIGHT.md), and [sounds](docs/city/sounds.md)
 - [Checks](docs/CHECKS.md): against official registers, and that everything stands and moves where it can
 - [Streets](docs/STREETS.md), [landmarks](docs/LANDMARKS.md), and a note for each [city part](docs/city)
 - [Logo and title screen](docs/BRAND.md)
 
 ## What is real and what is not
 
-Positions, outlines and routes come from published data. Many heights are estimates, and so are the heights of flyovers. Wall designs, vehicles, ships and most small details are made up to fit. The app says which is which under **About the data**, and [docs/DATA.md](docs/DATA.md) explains how each was worked out.
+| | From published data | Estimated or made up |
+| --- | --- | --- |
+| Buildings | Position and outline, HDB block numbers and storeys | Many other heights, most wall designs and small details |
+| Roads and rails | Course, names, one-way streets, forbidden turns, bus routes and stops | Heights of flyovers. Traffic and people are simulated |
+| Shops | Many names, from Overture Maps. Some shops may have closed since | Which exact shop front, the lettering and colours, and the plain trade signs in old quarters |
+| Journeys | Roads, paths and addresses | Travel times. They know nothing of jams, closures or ERP charges |
+| Sounds | Recordings of koels, hornbills and cicadas | Everything else is made by the computer |
+| Vehicles and ships | | Our own designs |
 
-This is a hobby project, not an official map, and not for navigation.
+The app says more under **About the data**, and [docs/DATA.md](docs/DATA.md) explains how each thing was worked out.
+
+This is a hobby project, not an official map. Do not use its directions on a real road.
 
 ## Known limitations
 
 - **It needs a fairly good graphics chip.** It is measured on one fast laptop. Ordinary laptops and phones get less detail, but nobody has measured them.
 - **Browsers.** Built and tested in Chrome. Safari and Firefox are not tested.
 - **Accessibility** has not been audited. The 3D scene has no text alternative.
+- **Addresses.** 18,000 street addresses are known, and the HDB blocks. Many private houses are found only by their street. Directions are not spoken.
 - **Heights.** Most low-rise, industrial and private buildings have no published height.
 - **Around Singapore.** Johor and Batam are drawn flat.
 - **The data is a snapshot** of December 2026. It does not update by itself, and nothing in it is live.
@@ -163,7 +184,7 @@ What we would like to do about these is in the [roadmap](docs/ROADMAP.md).
 
 ## Contribute
 
-Corrections from people who know a place are as welcome as code. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a wrong place, set up the project, and get a change merged. Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md). Report security problems [in private](SECURITY.md).
+Corrections from people who know a place are as welcome as code. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a wrong place, set up the project, and get a change merged. The automatic checks on GitHub are paused while the city is still being built, so please run `npm test` and `npm run build` yourself. Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md). Report security problems [in private](SECURITY.md).
 
 ## Licences
 
