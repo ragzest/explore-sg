@@ -1,8 +1,10 @@
+# PAUSED on 2026-12-26: starts by hand only. To switch it back on, see "Paused checks" in docs/MAINTAINING.md.
 # Extra checks for pull requests from anybody but the owner. ci.yml runs the tests and the build for everyone.
 # Runs a contributor's code, so: no secrets, read only, and never pull_request_target.
 name: Contributions
 on:
-  pull_request:
+  workflow_dispatch:
+  # pull_request:
 permissions:
   contents: read
 concurrency:

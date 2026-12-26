@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BED, plantsOf } from '../city/planting/bed';
+import { BED, RUN, plantsOf, runOf } from '../city/planting/bed';
 import { PATCH, PLANTS, kindOf, plant } from '../city/planting/plants';
 
 const at = (kind: number) => ({ x: 100, y: 50, heading: Math.PI / 2, kind });   // the wall lies to the west
@@ -14,6 +14,15 @@ describe('beds along the walls of condominiums', () => {
   it('has no soil in a lawn, and only the row at the wall from afar', () => {
     expect(plantsOf(at(BED), 1, 0).map((p) => p.kind)).toEqual([1]);
     expect(plantsOf(at(BED + 2 + 3 + 9), 1, 1).map((p) => p.kind)).toEqual([3]);
+  });
+});
+
+describe('runs along verges and footpaths', () => {
+  it('fill six metres, in line, with the flowers on the side of the road', () => {
+    const hedge = runOf(at(RUN), 0.8), both = runOf(at(RUN + 2), 0.8), low = runOf(at(RUN + 3), 0.5);
+    expect(hedge.map((p) => p.kind)).toEqual([2, 2, 2]); expect(Math.abs(hedge[0].y - hedge[1].y)).toBeCloseTo(2); expect(hedge[0].x).toBeCloseTo(100);
+    expect(both.filter((p) => p.kind === 3).every((p) => p.x > 100)).toBe(true);
+    expect(low.length).toBe(6); expect(Math.max(...low.map((p) => p.high))).toBeLessThanOrEqual(0.5);
   });
 });
 

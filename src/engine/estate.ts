@@ -135,10 +135,10 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
         if (room_(u + bx * side, v + by * side, 1)) stand.push(u + ox, -(v + oy), land + 0.14, Math.atan2(-bx * side, -by * side), kind);
       }
       for (let q = 0; q < cores * 2; q++) {
-        const p = ((q + 0.5) / (cores * 2) - 0.5) * 2 * b.w, mid = ((Math.floor(q / 2) + 0.5) / cores - 0.5) * 2 * b.w;
+        const p = ((q + 0.5) / (cores * 2) - 0.5) * 2 * b.w;
         for (const e of [-1, 1]) {
           const c = chance(), away = (chance() - 0.5) * 2 + e * Math.max(b.d * 0.45, 1.5), x = b.x + ax * p - ay * away, y = b.y + ay * p + ax * away;
-          if (c > 0.84 || !room_(x, y, 1.5) || (Math.abs(p - mid) < cw + 1.4 && Math.abs(away) < cd + 1.4)) continue;
+          if (c > 0.84 || !room_(x, y, 1.5) || at.some(([u, v]) => Math.abs((x - u) * ax + (y - v) * ay) < cw + 1.4 && Math.abs((y - v) * ax - (x - u) * ay) < cd + 1.4)) continue;
           const kind = c < 0.24 ? FURNITURE.TABLE : c < 0.38 ? FURNITURE.BENCH : c < 0.51 ? FURNITURE.BICYCLES : c < 0.59 ? FURNITURE.BOARD : c < 0.73 ? FURNITURE.PLANTS : FURNITURE.CHAIRS;
           stand.push(x + ox, -(y + oy), land + 0.14, Math.PI / 2 - b.angle + (e > 0 ? 0 : Math.PI) + (kind === FURNITURE.TABLE ? chance() : 0), kind);
         }

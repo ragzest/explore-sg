@@ -58,7 +58,7 @@ The complete processed database is in this repository, and `pipeline` holds the 
 
 ## Scans, models and sounds
 
-- **[Poly Haven](https://polyhaven.com), CC0 1.0:** Asphalt 01, Concrete Pavement, Painted Plaster Wall, Factory Brick, Bark Brown 02, Palm Tree Bark, Forest Leaves 03.
+- **[Poly Haven](https://polyhaven.com), CC0 1.0:** Asphalt 01, Concrete Pavement, Painted Plaster Wall, Factory Brick, Bark Brown 02, Palm Tree Bark, Leafy Grass.
 - **MakeHuman base assets, CC0 1.0:** bodies, skin, hair and clothes, MakeHuman team, from the npm package [ara3d-data](https://www.npmjs.com/package/ara3d-data).
 - **Recordings, CC BY-SA:** Asian koel by Jappalang (3.0), oriental pied hornbill by Rushenb (4.0), cicadas by Amada44 (3.0), all from Wikimedia Commons. Links and changes are in [LICENCE.txt](pipeline/city/recordings/LICENCE.txt).
 
@@ -67,7 +67,7 @@ Photographs that the notes in `docs` link to were only looked at. They are not i
 ## Font and packages
 
 - [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), © 2022 The Bricolage Grotesque Project Authors, [SIL Open Font License 1.1](public/licences/OFL-1.1.txt).
-- `public/textures/letters.webp` holds the shapes of letters from Inter, Liberation Serif and Carlito (all SIL Open Font License 1.1) and WenQuanYi Zen Hei (GPL 2 with font exception), drawn by `pipeline/city/shopnames.py`. No font file is in the repository.
+- `public/textures/letters.webp` holds the shapes of letters from Inter, Liberation Serif and Carlito (all SIL Open Font License 1.1) and from WenQuanYi Zen Hei and FreeSerif (GPL with font exception), drawn by `pipeline/city/shopnames.py`. No font file is in the repository.
 - three.js, React and earcut, and what they bring along. The build writes their notices to `dist/licences/packages.txt`, which goes out with the site.
 
 ## Names, brands and symbols

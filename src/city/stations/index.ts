@@ -3,7 +3,7 @@ import type { Sections } from '../../data/schema';
 import type { Open } from '../types';
 import { hall } from './hall';
 import { lookOf, type Look } from './looks';
-import { ROOF, ROOF_COLOUR, across, roofAt, tiled } from './roofs';
+import { ARCH, ROOF, ROOF_COLOUR, across, roofAt, tiled } from './roofs';
 import { Faces, TILES, depth, flatGround, glass, lettering, solid } from './shapes';
 import { Boards } from './sign';
 
@@ -85,6 +85,14 @@ function raise(t: Station, kind: number, look: Look, ground: (x: number, y: numb
     }
   }
 
+  /** The room at each end of an island platform. */
+  const rooms = () => {
+    for (const [i, to] of [[0, -1], [n - 1, 1]]) for (const p of t.plats) {
+      const d: P = [t.across[i][1] * to, -t.across[i][0] * to], w = (p.hi[i] - p.lo[i]) / 2 - 1.7, [x, , y] = at(i, (p.lo[i] + p.hi[i]) / 2, 0);
+      if (w < 1) continue;
+      f.paint(look.room ?? '#d9d6cd', 0.05).box(x - d[0] * 3.2, y - d[1] * 3.2, d[0], d[1], 3, w, top, top + 3); f.paint(look.door ?? '#7a2f28', 0.05).box(x - d[0] * 0.18, y - d[1] * 0.18, d[0], d[1], 0.04, 0.95, top, top + 2.3);
+    }
+  };
   const tone = look.roof ?? (t.light && kind === ROOF.VAULT ? '#6fa39b' : ROOF_COLOUR[kind]);
   /** What belongs to a gable: a dark ceiling, columns on the platform, boards along the gables, and a room at each end of the platform. */
   type V = [number, number, number];
@@ -113,11 +121,6 @@ function raise(t: Station, kind: number, look: Look, ground: (x: number, y: numb
           f.quad(p(-0.02, 0), p(0.02, 0), p(0.02, 0.84), p(-0.02, 0.84));
         }
       }
-      for (const p of t.plats) {
-        const w = (p.hi[i] - p.lo[i]) / 2 - 1.7, [x, , y] = at(i, (p.lo[i] + p.hi[i]) / 2, 0), c: P = [x - d[0] * 3.2, y - d[1] * 3.2];
-        if (w < 1) continue;
-        f.paint(look.room ?? '#d9d6cd', 0.05).box(c[0], c[1], d[0], d[1], 3, w, top, top + 3); f.paint(look.door ?? '#7a2f28', 0.05).box(x - d[0] * 0.18, y - d[1] * 0.18, d[0], d[1], 0.04, 0.95, top, top + 2.3);
-      }
     }
     // The capping along the ridge, dark at Eunos
     f.paint(malay ? edge : tone, 0.02); f.sheet([-0.3, 0, 0.3].map((o) => rows.map((r): V => { const d = Math.hypot(r[A][0] - r[0][0], r[A][2] - r[0][2]); return [r[ridge][0] + ((r[A][0] - r[0][0]) / d) * o, r[ridge][1] + (o ? -0.1 : 0.22), r[ridge][2] + ((r[A][2] - r[0][2]) / d) * o]; })));
@@ -130,8 +133,31 @@ function raise(t: Station, kind: number, look: Look, ground: (x: number, y: numb
     }
   };
 
+  /** A white rib that springs from below the deck and goes over the station. */
+  const rib = (i: number) => {
+    const c = (t.lo[i] + t.hi[i]) / 2, w = (t.hi[i] - t.lo[i]) / 2 + 0.9 * 1.03, d: P = [t.across[i][1], -t.across[i][0]], path: P[] = [[w - 1.9, under - top - 0.5], [w - 0.35, under - top + 0.6], [w, 0]], steps = near ? 16 : 8;
+    for (let k = 0; k <= steps; k++) { const a = (Math.PI * k) / steps; path.push([w * Math.cos(a), ARCH[0] + ARCH[1] * Math.sin(a)]); }
+    path.push([-w, 0], [0.35 - w, under - top + 0.6], [1.9 - w, under - top - 0.5]);
+    const half = 0.75, thick = 0.5, line = (s: number, inner: boolean) => path.map(([o, h], k): V => {
+      const a = path[Math.max(0, k - 1)], b = path[Math.min(path.length - 1, k + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), m = inner ? thick : -0.18, q = at(i, c + o - ((b[1] - a[1]) / l) * m, top + h + ((b[0] - a[0]) / l) * m);
+      return [q[0] + d[0] * half * s, q[1], q[2] + d[1] * half * s];
+    });
+    f.paint('#e9e8e1', 0.1); f.sheet([line(-1, true), line(-1, false), line(1, false), line(1, true)]);
+  };
+  /** Awnings beside a concrete roof, struts under them, and the boxes with louvres that let the heat out. */
+  const slab = (rows: V[][]) => {
+    f.paint(look.awning ?? '#a9b4b6', 0.08); for (const [a, b] of [[0, 1], [3, 2]]) f.sheet(rows.map((r): V[] => [[r[a][0], r[a][1] + 0.05, r[a][2]], [r[b][0], r[b][1] + 0.05, r[b][2]]]));
+    f.paint('#8f8c84', 0.25); f.sheet(rows.map((r) => [r[1], r[2]].map((q): V => [q[0], q[1] - 0.7, q[2]]))); for (const j of [1, 2]) f.sheet([rows.map((r) => r[j]), rows.map((r): V => [r[j][0], r[j][1] - 0.7, r[j][2]])]);
+    for (const k of [0, rows.length - 1]) { const [a, b] = [rows[k][1], rows[k][2]]; f.quad([a[0], a[1] - 0.7, a[2]], [b[0], b[1] - 0.7, b[2]], b, a); }
+    for (let i = 2; i < n - 1; i += 3) {
+      const r = rows[i * S], m: P = [(r[1][0] + r[2][0]) / 2, (r[1][2] + r[2][2]) / 2], d: P = [t.across[i][1], -t.across[i][0]], w = Math.hypot(r[1][0] - r[2][0], r[1][2] - r[2][2]) * 0.27, h = r[1][1];
+      f.paint(look.awning ?? '#a9b4b6', 0.03).box(m[0], m[1], d[0], d[1], 7, w, h, h + 2.3); f.paint(tone, 0.02).box(m[0], m[1], d[0], d[1], 6.5, w - 0.4, h + 2.3, h + 2.35);
+      if (near) { f.paint('#46565f', 0.02); for (const u of [0.7, 1.1, 1.5]) f.box(m[0], m[1], d[0], d[1], 6.4, w + 0.03, h + u, h + u + 0.14, false); }
+    }
+  };
+
   // Roof
-  const wings = 0.9, S = kind === ROOF.DOMES ? 4 : 2, U = across(kind), A = U.length - 1, own = tiled(kind), rows: [number, number, number][][] = [], eave: [number, number, number][][] = [[], []];
+  const wings = 0.9, S = 2, U = across(kind), A = U.length - 1, own = tiled(kind), rows: [number, number, number][][] = [], eave: [number, number, number][][] = [[], []];
   for (let k = 0; k <= (n - 1) * S; k++) {
     const i = Math.min(n - 2, Math.floor(k / S)), v = k / S - i, mix = (a: number[]) => a[i] + (a[i + 1] - a[i]) * v, lo = mix(t.lo) - wings, hi = mix(t.hi) + wings, c = (lo + hi) / 2, w = (hi - lo) / 2, l: [number, number, number][] = [];
     for (let j = 0; j <= A; j++) {
@@ -144,7 +170,10 @@ function raise(t: Station, kind: number, look: Look, ground: (x: number, y: numb
   f.paint(tone, own ? 0.02 : 0.1);
   f.sheet(rows, own && kind !== ROOF.GABLE ? (k, i) => [TILES + (k * STEP) / S, 50 + Math.abs(U[i]) * 11] : undefined);
   if (own) timber(rows);
-  f.paint(look.edge ?? (own ? BARGE : '#eef0ee'), own ? 0.02 : 0.25); for (const e of eave) f.sheet([e, e.map((q) => [q[0], q[1] - (kind === ROOF.WAVES ? 1.1 : 0.45), q[2]] as [number, number, number])]);
+  if (own || kind === ROOF.DOMES || kind === ROOF.CONCRETE) rooms();
+  if (kind === ROOF.DOMES) for (let i = 0; i < n; i++) rib(i);
+  if (kind === ROOF.CONCRETE) slab(rows);
+  f.paint(look.edge ?? (own ? BARGE : '#eef0ee'), own ? 0.02 : 0.25); for (const e of eave) f.sheet([e, e.map((q) => [q[0], q[1] - (look.deep ?? (kind === ROOF.WAVES ? 1.1 : 0.45)), q[2]] as [number, number, number])]);
   /** A pair of steel legs in a V, that lean outwards from the deck to the edge of the roof. */
   const lean = (i: number, o: number, s: number) => {
     const d: P = [t.across[i][1], -t.across[i][0]], e = eave[s > 0 ? 0 : 1][i * S];
@@ -159,7 +188,7 @@ function raise(t: Station, kind: number, look: Look, ground: (x: number, y: numb
   for (let i = 1; i < n - 1; i += near ? 2 : 4) for (const [o, s] of [[t.lo[i], 1], [t.hi[i], -1]]) {
     const [x, , y] = at(i, o + s * 0.15, 0);
     if (kind === ROOF.WAVES) { f.paint('#dfe3e2', 0.12); lean(i, o - s * 0.35, s); }
-    else if (kind !== ROOF.EXPO && !own) f.box(x, y, t.across[i][1], -t.across[i][0], 0.2, 0.2, top, top + (t.light ? 3.3 : 3.9), false);
+    else if (kind !== ROOF.EXPO && kind !== ROOF.DOMES && !own) f.box(x, y, t.across[i][1], -t.across[i][0], 0.2, 0.2, top, top + (t.light ? 3.3 : 3.9), false);
   }
   if (kind === ROOF.WAVES) {
     // Closed below, with tall glass between thin posts and a smooth white band along the deck
@@ -194,9 +223,13 @@ function raise(t: Station, kind: number, look: Look, ground: (x: number, y: numb
     for (const [o] of sides) for (let i = a; i < b; i++) face((h) => at(i, o(i), h), (h) => at(i + 1, o(i + 1), h));
     for (const e of [a, b]) for (let k = 0; k < 2; k++) { const lo = sides[0][0](e), w = sides[1][0](e) - lo; face((h) => at(e, lo + (w * k) / 2, h), (h) => at(e, lo + (w * (k + 1)) / 2, h)); }
   }
-  if (board) for (const [o, s] of [[t.lo[m], 1], [t.hi[m], -1]]) {
-    const [x, , y] = at(m, o - s * 0.4, 0), h = rail - (t.light ? 1.4 : 1.9);
-    name(text, [x, y], [t.across[m][1] * s, -t.across[m][0] * s], t.light ? 5 : 8, h, h + (t.light ? 1.25 : 2), board);
+  const floorAt = ground(...t.axis[m]);
+  // The name on both sides, in the middle and towards both ends. Between two ribs where there are any
+  if (board) for (const j of t.light || !near ? [m] : [m - 5, m, m + 5]) for (const [o, s] of [[t.lo, 1], [t.hi, -1]] as const) {
+    const ribs = kind === ROOF.DOMES, a = at(j, o[j] - s * (ribs ? 0.75 : 0.4), 0), b = at(j + 1, o[j + 1] - s * (ribs ? 0.75 : 0.4), 0), k = ribs ? 0.5 : 0, h = rail - (t.light ? 1.4 : 1.9);
+    name(text, [a[0] + (b[0] - a[0]) * k, a[2] + (b[2] - a[2]) * k], [t.across[j][1] * s, -t.across[j][0] * s], t.light ? 5 : ribs ? 3.2 : 8, h, h + (t.light ? 1.25 : ribs ? 0.8 : 2), board);
+    // A large one below the ribs, on the wall of the hall
+    if (ribs && j === m && t.hall === 1 && under - floorAt > 7) { const q = at(m, o[m] + s * 1.35, 0); name(text, [q[0], q[2]], [t.across[m][1] * s, -t.across[m][0] * s], 8, under - 2.5, under - 0.5, board); }
   }
 
   // The rest of a larger building, under its mapped outline
