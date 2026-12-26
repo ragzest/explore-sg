@@ -1,12 +1,13 @@
-"""Garden walls and gates of the houses that gardens.py gives no front yard: large plots, mostly bungalows far from the street.
+"""Walls and gates of the houses that gardens.py gives no front yard, and of apartment blocks and condominiums without a mapped fence.
 
     python pipeline/city/plots.py
 
-Nobody publishes where the wall of a private house stands. URA's land use plan does draw where land for landed houses ends and
+Nobody publishes where the wall of a private house stands. URA's land use plan does draw where land for homes ends and
 the street begins, and the wall follows that edge. Run it again after gardens.py, and after all that has gardens.py run again.
 See docs/city/plots.md.
 """
 import json
+import multiprocessing
 import sys
 from pathlib import Path
 
@@ -25,7 +26,8 @@ from spans import items, spans  # noqa: E402
 
 LANDUSE = "d_a8c3546b26712e35021f3a681d0353ae"
 WALL, GATE = 0, 1                                      # p_kind
-HOUSE, ROW = 8, 9                                      # b_style
+TOWER, FLATS, HOUSE, ROW = 6, 7, 8, 9                  # b_style
+INSIDE = 40.                                           # metres from the edge to the building it belongs to, at the most
 YARD_WALL = 1                                          # a bit of p_kind in gardens.py
 STEP, SHORT = 9., 2.                                   # longest piece, and the shortest that is worth drawing
 FAR = 45.                                              # metres from a house to its own wall, at the most
@@ -33,14 +35,26 @@ OPEN = 3.8                                             # metres a gate is wide
 ASIDE = (0, -.8, .8, -1.6, 1.6, 2.4)                   # metres the wall may stand off the edge, to come off a pavement. Minus is into the plot
 
 
-def landed():
-    """Land for landed houses, one shape for each block of plots between streets."""
+def homes():
+    """Land for homes, one shape for each block of plots between streets."""
     path, on = data_gov(LANDUSE, "ura_landuse.geojson")
-    zone = [shapely.geometry.shape(f["geometry"]) for f in json.loads(path.read_text())["features"]
-            if f["geometry"] and f["properties"]["GPR"] == "LND" and f["properties"]["LU_DESC"].startswith("RESIDENTIAL")]
+    zone = [shapely.geometry.shape(f["geometry"]) for f in json.loads(path.read_text())["features"] if f["geometry"] and f["properties"]["LU_DESC"] == "RESIDENTIAL"]
     zone = shapely.make_valid(shapely.transform(np.array(zone, object), lambda p: scene(p[:, 0], p[:, 1])))
     whole = shapely.buffer(shapely.union_all(shapely.buffer(zone, .3, join_style="mitre")), -.3, join_style="mitre")
     return np.array([p for p in shapely.get_parts(whole) if p.area > 200], object), on
+
+
+def private(edge, of, block, b):
+    """Which edges have a house or an apartment block that is not HDB's as their nearest building on the same land."""
+    tree = STRtree(b["geom"])
+    where = STRtree(block).query(b["geom"], predicate="intersects")[::-1]
+    lies = {(int(z), int(i)) for z, i in where.T}
+    i, j = tree.query(edge, predicate="dwithin", distance=INSIDE)
+    ok = np.array([(int(of[k]), int(m)) in lies for k, m in zip(i, j)], bool)
+    i, j = i[ok], j[ok]
+    order = np.lexsort((shapely.distance(edge[i], b["geom"][j]), i))
+    i, first = np.unique(i[order], return_index=True)
+    return i[np.isin(b["style"][j[order[first]]], (HOUSE, ROW, FLATS, TOWER))]
 
 
 def yards():
@@ -55,15 +69,29 @@ def yards():
     return np.concatenate(out)
 
 
+def share(*things):
+    global SHARED
+    SHARED = things
+
+
+def moved(aside):
+    """What is free of each edge when it is moved aside this far."""
+    edge, trees = SHARED
+    t = np.array([shapely.offset_curve(q, aside, join_style="mitre") for q in edge], object) if aside else edge
+    for tree, gap in trees:
+        t = clear(t, tree, gap)
+    return t
+
+
 def main():
-    block, on = landed()
+    block, on = homes()
     b, water = base()
     low = b["base"] < 3.5
     solid = b["geom"][low]
-    home = b["geom"][low & np.isin(b["style"], (HOUSE, ROW)) & (b["top"] > 4) & (shapely.area(b["geom"]) > 60)]
+    home = b["geom"][low & np.isin(b["style"], (FLATS, HOUSE, ROW)) & (b["top"] > 4) & (shapely.area(b["geom"]) > 60)]
     yard = yards()
     bare = home[np.setdiff1d(np.arange(len(home)), STRtree(yard).query(home, predicate="dwithin", distance=.6)[0])]
-    print(len(block), "blocks of plots,", len(home), "houses,", len(bare), "of them without a front wall")
+    print(len(block), "blocks of plots,", len(home), "houses and low apartment blocks,", len(bare), "of them without a front wall")
 
     line, flags, _, level, half = network()
     flat = level == 0
@@ -73,17 +101,14 @@ def main():
     tar = STRtree(asphalt())
     trees = [(STRtree(solid), .9), (tar, .35), (STRtree(np.concatenate([ride, lots()])), .3), (STRtree(walk), .6), (STRtree(water), .2),
              (STRtree(shapely.points(spot[~soft])), .4), (STRtree(np.concatenate([hoardings(), boundaries()])), .8), (STRtree(yard), .8)]
-    # Only the edges beside a house that has no wall yet, and that a street or a path runs along
-    edge = np.concatenate([shapely.get_parts(shapely.boundary(p)) for p in block])
-    edge = np.array([q for g in edge for q in cut(shapely.simplify(g, .15), 24.)], object)
-    near = lambda tree, m: np.unique(tree.query(edge, predicate="dwithin", distance=m)[0])
-    edge = edge[np.intersect1d(near(STRtree(bare), 30.), near(tar, 9.))]
-    left = []
-    for d in ASIDE:
-        t = np.array([shapely.offset_curve(q, d, join_style="mitre") for q in edge], object) if d else edge
-        for tree, gap in trees:
-            t = clear(t, tree, gap)
-        left.append(t)
+    # Only the edges that a street runs along, beside a private home. Those with a front yard or a mapped fence drop out below
+    found = [(q, k) for k, p in enumerate(block) for g in shapely.get_parts(shapely.boundary(p)) for q in cut(shapely.simplify(g, .15), 24.)]
+    edge, of = np.array([q for q, _ in found], object), np.array([k for _, k in found])
+    beside = np.unique(tar.query(edge, predicate="dwithin", distance=9.)[0])
+    edge, of = edge[beside], of[beside]
+    edge = edge[private(edge, of, block, {k: b[k][low] for k in ("geom", "style")})]
+    with multiprocessing.get_context("fork").Pool(3, share, (edge, trees)) as pool:
+        left = pool.map(moved, ASIDE, chunksize=1)
     long = np.array([shapely.length(t) for t in left])
     long -= np.abs(np.array(ASIDE))[:, None] * .04 * shapely.length(edge)
     best = long.argmax(0)
@@ -130,9 +155,9 @@ def main():
     print(round(half[kind == WALL].sum() * 2 / 1000), "km of wall in", int((kind == WALL).sum()), "pieces,", len(where), "gates")
     s = items(rows)
     del s["p_za"], s["p_zb"]
-    publish("plots", "Garden walls of large houses", np.array([r[0] for r in rows]), kind=kind, items={**s, "p_own": ("u1", own)},
+    publish("plots", "Garden walls", np.array([r[0] for r in rows]), kind=kind, items={**s, "p_own": ("u1", own)},
             sources=[open_data("URA Master Plan Land Use", "Urban Redevelopment Authority", LANDUSE, on), OSM],
-            measured="where land for landed houses ends at the street, and where the houses stand",
+            measured="where land for homes ends at the street, and where the houses and apartment blocks stand",
             estimated="that a wall stands on that edge, its height and look, and where each gate is. Walls between neighbours are not drawn, because the edges of single plots are not in open data",
             checks=[dict(name=n, lat=la, lon=lo, within=m, url=u) for n, la, lo, m, u in CHECKS])
 

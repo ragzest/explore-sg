@@ -46,6 +46,8 @@ Best source first. The app shows which one applies to each building.
 5. Estimate: median storeys of up to 8 buildings of the same type within 250 m.
 6. Estimate: a default for the building type.
 
+Where 5 or 6 applies, a building under 60 m² that stands alone gets one storey, 2.7 to 3.3 m (an estimate, `hut_height`): mostly guard posts, stores and pump houses. Half of the buildings of 15 to 30 m² with recorded storeys have one. `pipeline/huts.py` does the same for tiles that are already built.
+
 The satellite heights were checked against HDB storey counts. Up to 40 m the typical block reads about 2 m high, and a single block can easily be 10 m out. Between 40 and 60 m HDB blocks read more than 10 m high. The data tops out near 95 m, so towers still depend on records.
 
 All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
