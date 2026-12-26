@@ -58,7 +58,8 @@ export class Terrain {
       });
     }
     for (const { c, r, n, area: a, pieces } of open.values()) {
-      if (a > n * n * (1 - 1e-6)) out([c * n, (r + 1) * n, (c + 1) * n, (r + 1) * n, (c + 1) * n, r * n, c * n, r * n]);
+      // More than the whole cell means that the parts overlap, so they may well leave a corner free
+      if (Math.abs(a - n * n) < n * n * 1e-6) out([c * n, (r + 1) * n, (c + 1) * n, (r + 1) * n, (c + 1) * n, r * n, c * n, r * n]);
       else pieces.forEach(out);
     }
   }
