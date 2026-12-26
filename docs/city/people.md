@@ -12,7 +12,7 @@ Sixteen different people walk on Singapore's mapped footpaths, wait for the gree
 | Who sits on a bench | The benches of the furniture part. Four in ten places are taken by day | Where a bench stands is mapped, who sits there is invented |
 | Runners | About one in five of those who wear shorts and are on a quiet path, at about 2.6 m a second | Invented |
 | Which crossings have lights | LTA Traffic Signal Aspect: a pedestrian light within 7 m that faces along the crossing | Measured. The timing is the made-up one of `signals.ts` |
-| How busy a street is | Shops, food places and sights in Overture, MRT exits, bus stops and hawker centres, blurred over 45 m and 130 m | **Estimate.** From 1 person per 100 m on an ordinary path up to 50. Checked by eye only: there is no open count of people on foot |
+| How busy a street is | Shops, food places and sights in Overture, MRT exits, bus stops and hawker centres, blurred over 45 m and 130 m | **Estimate.** From 2.5 people per 100 m on a quiet path up to 50. Checked by eye only: there is no open count of people on foot |
 | Bodies, faces, hair, clothes | MakeHuman's base assets, CC0 | A mix of ages, builds and of Chinese, Malay, Indian and other looks, dressed for the heat. The shares and colours in `looks.ts` are a guess and not census figures |
 | How they walk | Typical hip, knee and ankle angles of adults over a stride, as gait textbooks show them | Approximate: a few points on each curve, set by hand. No motion capture |
 
@@ -49,7 +49,7 @@ Footpaths that lie in the way of a bus line are left out (6 km), and so are thos
 
 People use the drawn bridges, park connectors and boardwalks that a path leads to within 25 m, with no wall, road or water between. On a deck longer than 60 m they stroll even where no path is mapped near its end.
 
-Residents sit at the stone tables and on the benches in the void decks of HDB blocks (`residents.ts`), up to 28 within 75 m. **Made up:** where that furniture stands, that 60% of the tables and half of the benches are taken by day, and who sits there, mostly older people. `src/engine/stands.ts` lists the furniture as it is drawn.
+Residents sit at the stone tables and on the benches in the void decks of HDB blocks, wait for the lift and look for post (`residents.ts`), up to 34 within 75 m. **Made up:** where the furniture and the lifts are, that 60% of the tables, half of the benches and 55% of the lifts are in use by day, and who is there. `src/engine/stands.ts` lists the furniture as it is drawn.
 
 Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
 

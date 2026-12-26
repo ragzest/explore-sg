@@ -218,7 +218,7 @@ export class Estates {
     const count = this.things.map(() => 0), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     if (low < UNDER) for (const { stand } of this.tiles.values()) for (let i = 0; i < stand.length; i += 5) {
       const x = stand[i], z = stand[i + 1], kind = stand[i + 4];
-      if (Math.hypot(x - eye.x, z - eye.z) > AWAY[kind] * k || count[kind] >= SEATS[kind]) continue;
+      if (!this.things[kind] || Math.hypot(x - eye.x, z - eye.z) > AWAY[kind] * k || count[kind] >= SEATS[kind]) continue;
       const m = this.things[kind], c = count[kind]++;
       m.setMatrixAt(c, m4.compose(p.set(x, 0, z), q.setFromAxisAngle(up, -stand[i + 3]), one));
       if (kind === FURNITURE.CAR) m.setColorAt(c, PAINT[Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233 + stand[i + 2]) * 43758.5) % PAINT.length)]);

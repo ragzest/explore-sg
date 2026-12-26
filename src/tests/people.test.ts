@@ -158,6 +158,22 @@ describe('people', () => {
     for (const g of first) if (Math.hypot(g.x - at.x, g.y - at.y) < 38) expect(later).toContain(g);
     shoppers.clear();
   });
+  it('wait in front of the lift doors, facing them', () => {
+    let waits = 0, letters = 0;
+    for (let k = 0; k < 400; k++) {
+      const turned = k * 0.13, r = (k * 0.6180339) % 1;
+      for (const kind of [FURNITURE.LIFT, FURNITURE.LETTERS]) {
+        const who = party(100, -200, 12, turned, kind, r);
+        if (who.length) { if (kind === FURNITURE.LIFT) waits++; else letters++; }
+        for (const g of who) {
+          const x = g.x - 100, y = g.y - 200, ahead = x * Math.sin(turned) + y * Math.cos(turned), side = x * Math.cos(turned) - y * Math.sin(turned);
+          expect(ahead).toBeLessThan(-0.6); expect(ahead).toBeGreaterThan(-2); expect(Math.abs(side)).toBeLessThan(1.3); expect(Math.cos(g.heading - turned)).toBeGreaterThan(0.9);
+        }
+        who.forEach((a, i) => who.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.6)));
+      }
+    }
+    expect(waits).toBeGreaterThan(150); expect(letters).toBeGreaterThan(40);
+  });
   it('push prams with their hands on the handle', () => {
     for (let n = 0; n < LOOKS.length; n++) {
       if (LOOKS[n].child) continue;

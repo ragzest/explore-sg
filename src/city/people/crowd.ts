@@ -196,6 +196,8 @@ const RIDE = 0.65, STEP = 0.85;
 const WITH_PRAM = 0.022, IN_CHAIR = 0.01, looks = (...ids: string[]) => ids.map((id) => LOOKS.findIndex((l) => l.id === id)), PARENTS = looks('casual', 'weekend', 'kakak', 'abang', 'engineer', 'commuter', 'auntie'), SEATED = looks('uncle', 'elder', 'auntie', 'engineer');
 const index = new Map(LOOKS.map((l, i) => [l.id, i])), total = LOOKS.reduce((n, l) => n + l.share, 0);
 
+/** People on every 100 m of even the quietest path, by day. A guess: Singapore's estates and park connectors are seldom empty. */
+const QUIET = 2.5;
 /** How far apart two people stand who talk, metres. */
 const TALK = 0.85;
 /** People who keep to the paths, choose their way at each corner and wait for the green man. */
@@ -224,7 +226,7 @@ export class Crowd {
       if (Math.abs((i + 0.5) * 1500 - x) > h || Math.abs((j + 0.5) * 1500 - y) > h) continue;
       for (const e of ps) {
         const m = (e.p.length >> 2) * 2, d = Math.hypot(e.p[m] - x, e.p[m + 1] - y);
-        if (d < reach && e.kind === K.PATH && e.long > 1.5) found.push({ e, d, weight: (e.busy * e.long * share * (e.well === undefined ? 1 : 3)) / 100 });
+        if (d < reach && e.kind === K.PATH && e.long > 1.5) found.push({ e, d, weight: (Math.max(QUIET, e.busy) * e.long * share * (e.well === undefined ? 1 : 3)) / 100 });
       }
     }
     found.sort((a, b) => a.d - b.d);
