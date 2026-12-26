@@ -29,3 +29,11 @@ Cars, taxis, vans, box lorries, tippers, cement mixers, container lorries, lorri
 - **On bridges and ramps** the lanes keep between the parapets of the deck that the app draws (`onto()` in `traffic.py`), so rerun it after `pipeline/decks.py` too. Bus lanes are lanes like the others: cars also use them, at any hour.
 - **Files:** `lanes_x_y.bin` has one row for each edge of `public/data/nav/x_y.bin`, in the same order. Run `python pipeline/city/traffic.py` again after `pipeline/nav.py`, `pipeline/build.py` or `pipeline/streets.py`, and then `python pipeline/city/parked.py` and `python pipeline/buslanes.py`.
 - **Gaps:** no overtaking or lane changes away from junctions, no filter arrows, and buses do not call at stops. Long vehicles can brush a kerb in tight turns. Some lanes still touch pavements where the mapped road lies on one. You can ride through a vehicle.
+
+## Vehicles to travel in
+
+`src/travel/garage.ts` has seven cars and `src/travel/cycles.ts` four bicycles that a user can choose. `GARAGE[id]` gives their size, axles, eye point and colours, `vehicleModel(id, colour)` one to show on a card, and `rideModel(id, colour)` one to travel in, with its driver's view. The designs are made up: proportions follow common classes of vehicle, and none carries a maker's badge.
+
+- A car is a `Spec` like those in traffic, with a picture of its own (`skin()` in `car.ts`), so a new one costs nobody anything until it is chosen. It shares the shader of the traffic.
+- Guesses: the premium taxi is a tall people carrier, and the electric bicycle's number plate is white, as no official picture was found.
+- Boats are in `src/travel/modes/boats.ts`. The bumboat follows photos of the boats on the Singapore River: black hull, yellow band, green bow with eyes, varnished cabin, pale roof. `HULLS` decides where a boat fits, so keep a model within it.
