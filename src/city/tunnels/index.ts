@@ -34,7 +34,7 @@ const concrete = (cover: number) => patch(new THREE.MeshBasicMaterial({ side: TH
     #define LINE(d, w) (1. - smoothstep(w, w + max(fwidth(d), .01), abs(d)))
     if (kind == 0) {
       col = vec3(.115, .118, .122) * (.75 + .5 * grain);
-      ${cover === HALL ? 'col = vec3(.2, .2, .195) * (.85 + .3 * grain);' : `
+      ${cover === HALL ? 'if (vAt.z > 5.2) col = vec3(.2, .2, .195) * (.85 + .3 * grain); else col *= 1.5; // concrete in an interchange, asphalt where a street passes through' : `
       float edge = vAt.z - .5;
       col = mix(col, vec3(.72), LINE(abs(x) - edge, .07));
       if (vAt.z > 5.) { float n = floor(edge * 2. / 3.5), lane = edge * 2. / n, g = (x + edge) / lane, d = (fract(g + .5) - .5) * lane;

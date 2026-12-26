@@ -30,3 +30,7 @@ Only squares of 500 m within 750 m of the rider are built, one at a time. The ma
 - Interchanges other than Woodlands stand at street level. Some, such as Pasir Ris, may not.
 - Halls are passages as wide as their lanes. Berths, waiting areas and signs are left out.
 - Traffic does not go down with the road yet: other vehicles still drive on the ground above.
+
+## Streets that run under a building
+
+The map tags some ordinary streets as tunnels though they lie at street level, such as Ang Mo Kio Avenue 12, Kirk Terrace and Hillview Connect. `pipeline/roads.py` treats a street of class 5 or bigger at level 0 as a street, so it keeps its asphalt. Where a building stands over it, the passage gets a doorway and asphalt inside, like the halls of the bus interchanges. The height of these passages, 5.4 m, is an estimate.

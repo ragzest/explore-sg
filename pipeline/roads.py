@@ -65,8 +65,9 @@ def pieces():
             # A street tagged as a tunnel but mapped at street level runs under a building or a bridge, or the tag is
             # wrong, as at Hillview Connect. Either way its surface is part of the street
             under = "is_tunnel" in on and (level != 0 or cls[0] > 5)
+            through = cls[0] <= 5 and level == 0 and bool(on & {"is_tunnel", "is_covered"}) and "is_bridge" not in on
             part = g if (a, b) == (0, 1) else substring(g, a, b, normalized=True)
             out.append(dict(id=r["id"], cls=cls[0], width=cls[1], kind=r["class"], sub=r["subclass"], geom=part, oneway=oneway,
                             name=(r["names"] or {}).get("primary"), level=level, bridge="is_bridge" in on,
-                            tunnel=under, covered="is_covered" in on, link="is_link" in on))
+                            tunnel=under, through=through, covered="is_covered" in on, link="is_link" in on))
     return out

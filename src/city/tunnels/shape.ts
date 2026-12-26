@@ -53,6 +53,12 @@ export function squares(map: Tunnels, doors: Door[]) {
     // The doorway stands a hand's width outside the walls, facing out
     const ox = Math.sin(d.heading), oy = Math.cos(d.heading), w = d.half + 0.1, x = d.x + ox * 0.06, y = d.y + oy * 0.06, l = [x + oy * w, y - ox * w], r = [x - oy * w, y + ox * w];
     const z = [-d.down, HIGH - d.down], top = Math.max(HIGH - d.down + 0.7, PARAPET), hole = made.now!.hole[d.hall ? 1 : 0], b = made.now!.solid[d.hall ? 2 : 1];
+    // The ground is stored half a metre low, so the buried part of the wall would cross the doorway: open that too, and bring the floor out
+    if (d.hall) {
+      const far = (p: number[]) => [p[0] + ox * 3, p[1] + oy * 3, z[0]], at = (u: number, v: number) => [u, v, w, FLOOR];
+      quad(b, [[l[0], l[1], z[0]], [r[0], r[1], z[0]], far(r), far(l)], [at(-w, 0), at(w, 0), at(w, 3), at(-w, 3)]);
+      z[0] -= 0.7;
+    }
     for (const [p, h] of [[l, 0], [r, 0], [r, 1], [l, 0], [r, 1], [l, 1]] as [number[], number][]) hole.push(p[0], z[h], -p[1]);
     quad(b, [[l[0], l[1], z[1]], [r[0], r[1], z[1]], [r[0], r[1], top], [l[0], l[1], top]], [[0, 0, top - z[1], LINTEL], [0, 2 * w, top - z[1], LINTEL], [top - z[1], 2 * w, top - z[1], LINTEL], [top - z[1], 0, top - z[1], LINTEL]]);
   });
