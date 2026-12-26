@@ -2,9 +2,9 @@
  "services": 605,
  "directions": 802,
  "stops": 5200,
- "legs": 8267,
+ "legs": 8265,
  "median_length_error_pct": 1.7,
- "within_5_pct": 89.9,
+ "within_5_pct": 89.8,
  "within_30m_of_lta_line_pct": 98.2,
  "without_lta_line": [
   "118A/1",

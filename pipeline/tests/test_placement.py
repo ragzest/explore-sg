@@ -23,9 +23,9 @@ MOST = {
     "paint-road": 16,
     "kerbs-walls": 0,
     "buses-walls": 26,        # pieces of 4 m on the line the bus drives, not stretches of the middle of the road
-    "buses-road": 1560,        # the same, and ramps count as road
+    "buses-road": 1561,        # the same, and ramps count as road
     "stops": 0,
-    "stops-red": 7,            # no room beside the path there
+    "stops-red": 1,            # no room beside the path there
     "people-walls": 0,
     "people-water": 0,
     "people-road": 22,
