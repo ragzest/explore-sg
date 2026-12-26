@@ -62,7 +62,7 @@ function route(l: Line, i: number): Route {
 
 function model(): Model {
   const root = new THREE.Group(), hung = new THREE.Group(), red = paint('#d8433b', { shininess: 80, specular: '#806060' }), dark = paint('#2b3338', { shininess: 60 });
-  const glass = paint('#86a7b3', { shininess: 150, specular: '#d5e6ee', transparent: true, opacity: 0.42, emissive: '#ffdf9e', emissiveIntensity: 0, side: THREE.DoubleSide });
+  const glass = paint('#86a7b3', { shininess: 150, specular: '#d5e6ee', transparent: true, opacity: 0.42, emissive: '#ffdf9e', emissiveIntensity: 0, side: THREE.DoubleSide, forceSinglePass: true });
   const W = 1, L = 1.08, posts: THREE.BufferGeometry[] = [];
   for (const a of [-1, 1]) for (const b of [-1, 0, 1]) { posts.push(new THREE.BoxGeometry(0.09, 1.2, 0.09).translate(a * (W - 0.05), 1.35, b * (L - 0.05))); if (b) posts.push(new THREE.BoxGeometry(0.09, 1.2, 0.09).translate(0, 1.35, b * (L - 0.05))); }
   const seats = [-1, 1].flatMap((b) => [new THREE.BoxGeometry(1.7, 0.08, 0.45).translate(0, 0.48, b * 0.72), new THREE.BoxGeometry(1.7, 0.45, 0.07).translate(0, 0.76, b * 0.97)]);

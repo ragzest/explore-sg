@@ -738,6 +738,16 @@ const FRAG = /* glsl */ `
     }
     else if (role == 17) { col = mix(col, vec3(.66, .69, .70), .5 * ink) * (.93 + .1 * grain); if (vWorldN.y > .5) { float k = dot(xz, vec2(.92, .39)) / .9; gN = normalize(vWorldN + vec3(.92, 0., .39) * cos(k * 6.283) * .22 * (1. - smoothstep(.12, .5, w2))); col = mix(col, vec3(.80, .86, .88), .5 * step(.93, fract(k / 9.)) * ink); } }
     else if (role == 18) { col = vec3(.40, .395, .38) * (.88 + .2 * grain); if (placed) col = mix(col, vec3(.9), .8 * lots(in_, room_, w2)); }
+    else if (role == 19) { // the garden on a car park of a precinct: lawn, beds, winding paths and round play floors. Where they lie is made up
+      vec2 q = in_ + seed * 40., bend = vec2(7. * sin(q.y * .07 + seed * 9.), 6. * sin(q.x * .09 + seed * 5.)), g = abs(fract((q.yx + bend.yx) / vec2(27., 41.)) - .5) * vec2(27., 41.);
+      float n = vnoise(q * .8), bed = smoothstep(.58, .62, vnoise(q * .13 + 7.)), way = 1. - smoothstep(1.1, 1.1 + max(w2, .05), min(g.x, g.y));
+      vec2 c = floor(q / 44.), o = (fract(q / 44.) - .5) * 44.; float h = h21(c + seed * 31.), play = step(.62, h) * (1. - smoothstep(6., 6. + max(w2, .05), length(o)));
+      col = mix(vec3(.150, .225, .060), vec3(.200, .275, .085), n) * (.9 + .2 * grain);
+      float fine = 1. - smoothstep(.03, .12, w2); col *= 1. + fine * (vnoise(q * 9.) * .22 + vnoise(q * vec2(41., 37.)) * .34 - .28);
+      col = mix(col, vec3(.060, .125, .035) * (.6 + .9 * n) * (1. + fine * (vnoise(q * 14.) - .5)), bed);
+      col = mix(col, vec3(.52, .49, .44) * (.9 + .2 * grain), way);
+      col = mix(col, mix(vec3(.50, .16, .09), vec3(.08, .26, .36), step(.8, h)) * (.92 + .16 * grain), play);
+    }
     if (role > 12 && role < 17) gAo *= mix(.8, 1., smoothstep(0., 2., y));
   }
   // The data view keeps the shapes but lets the colour speak
