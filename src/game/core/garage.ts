@@ -1,8 +1,8 @@
 import { mission } from './missions';
 import { levelOf, type Save } from './progress';
 
-export type Shelf = 'car' | 'taxi' | 'suv' | 'bicycle' | 'boat';
-export const SHELVES: Record<Shelf, string> = { car: 'Cars', taxi: 'Taxis', suv: 'SUVs', bicycle: 'Bicycles', boat: 'Boats' };
+export type Shelf = 'car' | 'taxi' | 'suv' | 'bicycle' | 'boat' | 'helicopter';
+export const SHELVES: Record<Shelf, string> = { car: 'Cars', taxi: 'Taxis', suv: 'SUVs', bicycle: 'Bicycles', boat: 'Boats', helicopter: 'Helicopters' };
 /** 1 for every day, 2 fine, 3 special. */
 export const TIERS = ['', 'Everyday', 'Fine', 'Special'];
 
@@ -24,10 +24,13 @@ export const ITEMS: Item[] = [
   { id: 'bumboat', name: 'Bumboat', note: 'For the river, the bay and the way to Ubin', shelf: 'boat', mode: 'boat', tier: 1 },
   { id: 'launch', name: 'Harbour launch', note: 'For the open sea around the islands', shelf: 'boat', mode: 'boat', tier: 2, need: { sail: 'Go out to sea in one, for example on the mission Southern Islands' } },
   { id: 'electric', name: 'Electric boat', note: 'Quiet, for the reservoirs', shelf: 'boat', mode: 'boat', tier: 2, need: { sail: 'Take one out on a reservoir, for example on the mission Sweet water' } },
+  { id: 'tourer', name: 'Sightseeing single', note: 'A glass nose, and good at everything', shelf: 'helicopter', mode: 'helicopter', tier: 1 },
+  { id: 'bubble', name: 'Classic bubble', note: 'Slow, nimble, and all of it view', shelf: 'helicopter', mode: 'helicopter', tier: 2, need: { mission: 'landings' } },
+  { id: 'twin', name: 'Twin engine', note: 'Large, fast and steady', shelf: 'helicopter', mode: 'helicopter', tier: 3, need: { mission: 'coastrun' } },
 ];
 export const item = new Map(ITEMS.map((i) => [i.id, i]));
 
-/** Special paint, for every car and bicycle. */
+/** Special paint, for everything but boats. */
 export interface Coat { id: string; name: string; hex: string; need: Need }
 export const COATS: Coat[] = [
   { id: 'kaya', name: 'Kaya green', hex: '#5f8f4a', need: { level: 4 } },

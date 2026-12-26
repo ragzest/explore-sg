@@ -243,7 +243,7 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 @media (max-width: 720px) { .switcher button { padding: 0 11px 0 8px; font-size: 14px; gap: 4px; } }
 
 /* In the air */
-.compass { position: absolute; left: 50%; top: 14px; width: min(560px, 44vw); height: 58px; transform: translateX(-50%); z-index: 2; pointer-events: none; }
+.compass { opacity: 1; position: absolute; left: 50%; top: 14px; width: min(560px, 44vw); height: 58px; transform: translateX(-50%); z-index: 2; pointer-events: none; }
 .dials { position: absolute; right: 28px; bottom: 20px; z-index: 2; display: grid; grid-template-columns: auto auto; column-gap: 26px; color: #fff; text-align: right; text-shadow: 0 1px 2px rgb(10 25 35 / 0.75), 0 0 14px rgb(10 25 35 / 0.55); pointer-events: none; }
 .dials b { display: block; font-size: 50px; font-weight: 600; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; line-height: 0.95; } .dials span { font-size: 14.5px; font-weight: 600; } .dials small { grid-column: 1 / -1; margin-top: 4px; font-size: 13.5px; font-weight: 560; }
 .dials .up b::before, .dials .down b::before { content: ''; display: inline-block; margin-right: 9px; border: 7px solid transparent; vertical-align: 14px; } .dials .up b::before { border-bottom: 12px solid #a5f0b0; border-top: 0; } .dials .down b::before { border-top: 12px solid #ffc48a; border-bottom: 0; }
@@ -257,11 +257,11 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 .hangar .paint { display: flex; align-items: center; gap: 9px; margin-top: 12px; font-size: 14px; } .hangar .paint button { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line); } .hangar .paint [aria-checked='true'] { box-shadow: 0 0 0 2.5px var(--ink); }
 .sticks { position: absolute; inset: auto 14px 78px; display: flex; justify-content: space-between; pointer-events: none; z-index: 2; }
 .stick { position: relative; width: 138px; height: 138px; border-radius: 50%; background: rgb(16 32 42 / 0.34); border: 1.5px solid rgb(255 255 255 / 0.45); pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
-.stick i { position: absolute; left: 39px; top: 39px; width: 58px; height: 58px; border-radius: 50%; background: rgb(255 253 248 / 0.92); box-shadow: 0 3px 12px rgb(10 25 35 / 0.4); } .stick small { position: absolute; font-size: 11.5px; font-weight: 650; color: #fff; } .stick .m0 { top: 7px; inset-inline: 0; text-align: center; } .stick .m2 { bottom: 7px; inset-inline: 0; text-align: center; } .stick .m1 { right: 7px; top: 60px; }
+.stick i { position: absolute; left: 39px; top: 39px; width: 58px; height: 58px; border-radius: 50%; background: rgb(255 253 248 / 0.92); box-shadow: 0 3px 12px rgb(10 25 35 / 0.4); } .stick small { position: absolute; font-size: 11.5px; font-weight: 650; color: #fff; } .stick .way0 { top: 7px; inset-inline: 0; text-align: center; } .stick .way2 { bottom: 7px; inset-inline: 0; text-align: center; } .stick .way1 { right: 7px; top: 60px; }
 @media (max-width: 1700px) { .trip:has(.dials) .keys-hint { bottom: 92px; } }
 @media (max-width: 720px) {
   .compass { top: 112px; width: calc(100vw - 24px); height: 58px; } .dials { right: 14px; bottom: 226px; column-gap: 16px; } .dials b { font-size: 32px; } .dials span { font-size: 12px; } .dials small { display: none; }
   .heights { display: none; } .sight { left: 14px; top: 176px; width: min(300px, 74vw); } .sight strong { font-size: 18px; } .sight p { font-size: 14px; } .trip:has(.dials) .say { bottom: 280px; }
 }
-@media (max-height: 520px) { .sight { top: 150px; } .stick { width: 112px; height: 112px; } .stick i { left: 26px; top: 26px; } .stick .m1 { top: 47px; } .heights { display: none; } }
+@media (max-height: 520px) { .sight { top: 150px; } .stick { width: 112px; height: 112px; } .stick i { left: 26px; top: 26px; } .stick .way1 { top: 47px; } .heights { display: none; } }
 .trip:has(.dials) .label-mrt { display: none; }

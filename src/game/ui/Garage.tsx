@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GARAGE, type VehicleId } from '../../travel/garage';
 import { HULLS } from '../../travel/modes/boats';
+import { AIR_RIDE } from '../../travel/handling';
 import { vehicle } from '../../travel/vehicles';
 import { COATS, how, item, ITEMS, met, SHELVES, TIERS, type Shelf } from '../core/garage';
 import { Stage } from '../stage';
@@ -11,6 +12,7 @@ import { Glyph } from './parts';
 function stats(id: string): [string, number, string][] {
   const v = vehicle(id);
   if (!v) { const top = { bumboat: 6, launch: 13, electric: 3.2 }[id] ?? 6; return [['Top speed', top / 13, `${Math.round(top * 3.6)} km/h`], ['Length', (HULLS[id as keyof typeof HULLS].length * 2) / 19, `${(HULLS[id as keyof typeof HULLS].length * 2).toFixed(1)} m`]]; }
+  if (v.mode === 'helicopter') { const b = v.body, top = AIR_RIDE.twin.body; return [['Top speed', b.maxSpeed / top.maxSpeed, `${Math.round(b.maxSpeed * 3.6)} km/h`], ['Length', b.length / top.length, `${b.length.toFixed(1)} m`]]; }
   const all = ITEMS.filter((i) => i.mode === v.mode).map((i) => vehicle(i.id)!.body), b = v.body, most = (f: (q: typeof b) => number) => f(b) / Math.max(...all.map(f));
   return [['Top speed', most((q) => q.maxSpeed), `${Math.round(b.maxSpeed * 3.6)} km/h`], ['Pull', most((q) => q.accel), `${b.accel.toFixed(1)} m/s²`], ['Brakes', most((q) => q.brake), `${b.brake.toFixed(1)} m/s²`], ['Grip', most((q) => q.grip), `${b.grip.toFixed(1)} m/s²`]];
 }
@@ -44,7 +46,7 @@ export function Garage({ game }: { game: Game }) {
         </>}
         <footer>{!own ? <p className="why"><Glyph name="lock" size={18} />{how(it.need!)}</p>
           : it.mode === 'boat' ? <p className="why">The water decides which boat waits for you.</p>
-            : rides ? <button className="g-go" onClick={() => void game.ride(it.mode)}>{it.mode === 'car' ? 'Drive it' : 'Ride it'}</button>
+            : rides ? <button className="g-go" onClick={() => void game.ride(it.mode)}>{{ car: 'Drive it', helicopter: 'Fly it' }[it.mode] ?? 'Ride it'}</button>
               : <button className="g-go" onClick={() => game.prefer(it.id)}>Use this {way.name.toLowerCase()}</button>}
         {!own && 'mission' in it.need! && <button className="g-go" onClick={() => { game.pick = (it.need as { mission: string }).mission; game.set('missions'); }}>See the mission</button>}</footer>
       </aside>
