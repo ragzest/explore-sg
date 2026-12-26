@@ -32,12 +32,13 @@ function bougainvillea() {
   return b.done();
 }
 /** A square of soil level with the pavement, in a thin concrete edge, one metre wide, with fallen leaves on it. Nothing reaches far below the ground, because the ground would not hide it. */
-function pit() {
+function pit(fine: boolean) {
   const parts: THREE.BufferGeometry[] = [], r = random(3);
   const add = (g: THREE.BufferGeometry, colour: (i: number) => THREE.Color) => {
     const plain = g.index ? g.toNonIndexed() : g, n = plain.getAttribute('position').count, c = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colour(i).toArray(c, i * 3);
-    plain.deleteAttribute('uv'); plain.setAttribute('color', new THREE.BufferAttribute(c, 3)); plain.computeVertexNormals(); parts.push(plain);
+    if (plain.getAttribute('uv')) plain.deleteAttribute('uv');
+    plain.setAttribute('color', new THREE.BufferAttribute(c, 3)); plain.computeVertexNormals(); parts.push(plain);
   };
   const edge = new THREE.Color('#b9b5ab');
   // Only the faces that somebody can see: the top and both long sides
@@ -47,14 +48,26 @@ function pit() {
     return g;
   };
   for (const s of [-1, 1]) { add(kerb(1, 0.06).translate(0, 0.005, s * 0.47), () => edge); add(kerb(0.06, 0.88).translate(s * 0.47, 0.005, 0), () => edge); }
-  const soil = new THREE.PlaneGeometry(0.88, 0.88, 3, 3).rotateX(-Math.PI / 2), p = soil.getAttribute('position');
-  for (let i = 0; i < p.count; i++) p.setY(i, 0.012 + 0.006 * r() + 0.03 * Math.max(0, 1 - Math.hypot(p.getX(i), p.getZ(i)) * 2.4));
-  const earth = ['#5b4634', '#4c3a2b', '#6a5440', '#57432f'].map((c) => new THREE.Color(c));
-  add(soil, (i) => earth[Math.floor(i / 3) * 7 % 4]);
-  const dry = ['#a5793a', '#8a5a2c', '#b8923f', '#6f7a35'].map((c) => new THREE.Color(c));
-  for (let i = 0; i < 10; i++) {
-    const g = new THREE.PlaneGeometry(0.055, 0.03).rotateX(-Math.PI / 2 + (r() - 0.5) * 0.6).rotateY(r() * 6.28).translate((r() - 0.5) * 0.84, 0.03, (r() - 0.5) * 0.84), c = dry[i % 4];
-    add(g, () => c);
+  // Packed earth that rises to the trunk over a few roots, darker at the edge where leaves rot
+  const cells = fine ? 8 : 2, soil = new THREE.PlaneGeometry(0.88, 0.88, cells, cells).rotateX(-Math.PI / 2), p = soil.getAttribute('position');
+  const shade = (x: number, z: number) => 0.8 + 0.22 * Math.sin(x * 17 + z * 9) * Math.sin(z * 21 - x * 6) - 0.5 * Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - 0.32);
+  const root = (x: number, z: number) => Math.max(0, Math.cos(Math.atan2(z, x) * 5 + 0.8)) ** 3 * Math.max(0, 1 - Math.hypot(x, z) * 2.4);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, 0.012 + 0.006 * r() + 0.035 * Math.max(0, 1 - Math.hypot(x, z) * 2.4) + 0.05 * root(x, z)); }
+  const earth = new THREE.Color('#5a4635'), bark = new THREE.Color('#7d6c58'), plain = soil.toNonIndexed().getAttribute('position');
+  add(soil, (i) => { const x = plain.getX(i), z = plain.getZ(i); return earth.clone().lerp(bark, Math.min(0.8, root(x, z) * 1.6)).multiplyScalar(shade(x, z)); });
+  if (fine) {
+    const dry = ['#7d5a30', '#6b4524', '#8a6c3a', '#5c6330'].map((c) => new THREE.Color(c)), blade = ['#5d7a2c', '#48651f', '#74903a'].map((c) => new THREE.Color(c));
+    // Pointed leaves lie about, and a little grass comes up along the edge
+    for (let i = 0; i < 12; i++) {
+      const g = new THREE.CircleGeometry(0.032, 4).scale(1, 0.45, 1).rotateX(-Math.PI / 2 + (r() - 0.5) * 0.5).rotateY(r() * 6.28).translate((r() - 0.5) * 0.8, 0.034, (r() - 0.5) * 0.8), c = dry[i % 4];
+      add(g, () => c);
+    }
+    for (let i = 0; i < 42; i++) {
+      const side = i % 4, t = Math.floor(i / 7) * 0.31 % 0.8 - 0.4 + r() * 0.1, d = 0.36 + 0.07 * r(), x = side < 2 ? t : side === 2 ? d : -d, z = side < 2 ? (side ? d : -d) : t, a = r() * 6.28, h = 0.05 + 0.07 * r();
+      const g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-0.006, 0, 0, 0.006, 0, 0, 0, h, 0.35 * h], 3)).rotateY(a).translate(x, 0.01, z), c = blade[i % 3];
+      g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+      add(g, () => c);
+    }
   }
   return mergeGeometries(parts)!;
 }
@@ -84,7 +97,7 @@ const open: Open = async (city) => {
     });
     o.instanceMatrix.needsUpdate = true;
   };
-  const square = pit(), ground = grounded(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const square = pit(true), rough = pit(false), ground = grounded(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const hash = (s: Spot) => { const v = Math.sin(s.x * 12.9898 + s.y * 78.233) * 43758.5453; return v - Math.floor(v); }, c = new THREE.Color();
   const blocks = new Set<{ t: Float32Array; x0: number; x1: number; z0: number; z1: number }>();
   const last = new THREE.Vector3(Infinity, 0, 0), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -126,7 +139,7 @@ const open: Open = async (city) => {
       const spots: (Spot & { high: number })[] = [];
       for (const s of all) { const high = tile.p_h[s.i] / 10; if (s.kind >= RUN) for (const p of runOf(s, high)) spots.push({ ...s, ...p }); else if (s.kind >= BED) for (const p of plantsOf(s, high, lod)) spots.push({ ...s, ...p }); else spots.push({ ...s, high }); }
       const g = new THREE.Group(), pits = spots.filter((s) => s.kind === PIT), raised = spots.filter((s) => s.kind === BRIDGE), green = spots.filter((s) => s.kind !== PIT && s.kind !== BRIDGE);
-      if (pits.length) g.add(scatter(square, ground, pits, { shadow: false, scale: (s) => (s as Spot & { high: number }).high }));
+      if (pits.length) g.add(scatter(lod ? rough : square, ground, pits, { shadow: false, scale: (s) => (s as Spot & { high: number }).high }));
       if (raised.length) {
         const o = scatter(bed, always, raised, { shadow: false, colour: (s) => tint(hash(s), c) }), entry = { o, spots: raised };
         raise(entry); beds.add(entry); o.addEventListener('dispose', () => beds.delete(entry)); g.add(o);

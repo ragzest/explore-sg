@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { loadContainer } from '../../data/container';
 import { AREA, AREA_ORDER, type Sections } from '../../data/schema';
 import { TILE } from '../blocks';
-import type { City } from '../types';
+import { get } from '../../data/version';
+import type { City, Manifest } from '../types';
 import { CELL, random } from '../trees/leaves';
 import { tint } from '../trees/materials';
 import { Builder } from '../trees/species';
@@ -65,12 +66,19 @@ export function turf(city: City, material: THREE.Material) {
   const pen = canvas.getContext('2d', { willReadFrequently: true })!;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   let at = { x: Infinity, y: Infinity }, fresh = false;
+  // The files of two other parts. Their manifests tell which tiles have one
+  const lists = new Map<string, Promise<Set<string>>>();
+  const part = async (id: string, key: string) => {
+    const base = new URL(`../${id}/`, city.url('x')).href;
+    if (!lists.has(id)) lists.set(id, get(`${base}manifest.json`).then((r) => r.json()).then((m: Manifest) => new Set(m.tiles)).catch(() => new Set<string>()));
+    return (await lists.get(id)!).has(key) ? loadContainer(`${base}${key}.bin`).catch(() => null) : null;
+  };
   let wide: Promise<Sections | null> | undefined, land: Shape[] = [];
 
   const load = (tx: number, ty: number) => {
     const key = `${tx}_${ty}`, i = city.index.tiles.findIndex((t) => t[0] === tx && t[1] === ty), none = () => null;
     tiles.set(key, null);
-    void Promise.all([loadContainer(city.roads.url(`streets/${key}.bin`)).catch(none), i < 0 ? null : loadContainer(city.roads.url(`tiles/${i}.bin`)).catch(none), loadContainer(new URL(`../pcn/${key}.bin`, city.url('x')).href).catch(none), loadContainer(new URL(`../play/${key}.bin`, city.url('x')).href).catch(none), (wide ??= loadContainer(city.roads.url('overview.bin')).then((s) => { land = areas(s, 1, 0, 0); return s; }).catch(none))])
+    void Promise.all([loadContainer(city.roads.url(`streets/${key}.bin`)).catch(none), i < 0 ? null : loadContainer(city.roads.url(`tiles/${i}.bin`)).catch(none), part('pcn', key), part('play', key), (wide ??= loadContainer(city.roads.url('overview.bin')).then((s) => { land = areas(s, 1, 0, 0); return s; }).catch(none))])
       .then(([street, base, pcn, play, far]) => {
         const ox = (tx + 0.5) * TILE, oy = (ty + 0.5) * TILE, all = cover(street, base, far, i, ox, oy);
         const bare = (ring: number[]) => { const r = Float32Array.from(ring), xs = ring.filter((_, j) => j % 2 === 0), ys = ring.filter((_, j) => j % 2); all.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), rings: [r], grown: false, rank: TOP }); };

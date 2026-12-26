@@ -98,7 +98,7 @@ export function plant(kind: Plant, detail: 0 | 1): THREE.BufferGeometry {
     case 'hedge': {
       // Two trimmed metres, a metre high, running along x: flat faces of small leaves over a dark core
       const n = many(110, 32), card = many(0.42, 0.85), w = 0.38;
-      core(b, 0.99, 0.74, w - 0.14);
+      core(b, 0.92, 0.74, w - 0.16);
       for (let i = 0; i < n; i++) {
         const face = i % 5, x = (r() - 0.5) * 2, up = face < 2, y = up ? 0.96 : card * 0.3 + (0.92 - card * 0.3) * r(), side = face % 2 ? 1 : -1;
         const out = up ? V(0, 1, 0) : V(0, 0.12, side).normalize(), at = up ? V(x, y, (r() - 0.5) * 2 * w) : V(x, y, side * w);
