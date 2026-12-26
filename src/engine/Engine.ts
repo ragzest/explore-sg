@@ -17,7 +17,8 @@ import { loadWater } from './water';
 import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
-import { buildSky } from './sky';
+import { AIR } from './air';
+import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
 import { Gate } from './gate';
 import { hitWall } from './walls-hit';
@@ -33,7 +34,20 @@ import type { Job, OverviewData, StreetTile, TileData } from './worker';
 
 /** Colour of a street lit by lamps, on what they do not shine at directly. */
 const LAMPS = new THREE.Color('#938d8b');
-const SHADE = new THREE.Color('#edeef0');
+const SHADE = new THREE.Color('#e9edf3');
+/** Sunlight in the open is white. The map warms it, which suits a model on a table. */
+const NOON = new THREE.Color('#fff6ea');
+/** What the renderer turns a colour into (NeutralToneMapping). Fog is mixed in after that step, so it has to be told. */
+const shown = (c: THREE.Color, exposure: number) => {
+  c.multiplyScalar(exposure);
+  const low = Math.min(c.r, c.g, c.b), off = low < 0.08 ? low - 6.25 * low * low : 0.04;
+  c.r -= off; c.g -= off; c.b -= off;
+  const peak = Math.max(c.r, c.g, c.b);
+  if (peak < 0.76) return c;
+  const next = 1 - 0.0576 / (peak - 0.52), k = 1 - 1 / (0.15 * (peak - next) + 1);
+  c.multiplyScalar(next / peak);
+  return c.setRGB(c.r + (next - c.r) * k, c.g + (next - c.g) * k, c.b + (next - c.b) * k);
+};
 // Clouds over a city at night glow a dim, slightly warm grey
 const MOON = new THREE.Color('#c3c2c4');
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
@@ -64,6 +78,7 @@ export class Engine {
   private sun = new THREE.DirectionalLight();
   private hemi = new THREE.HemisphereLight();
   private shade = new THREE.Color();
+  private tint = new THREE.Color();
   /** Set when the worker never came, for example because its file went with an update. Whatever is asked of it would wait for ever. */
   private broken: Error | null = null;
   private answered = false;
@@ -100,8 +115,9 @@ export class Engine {
   private railLine?: THREE.Mesh;
   private viaducts: THREE.Object3D[] = [];
   private dome!: THREE.Mesh;
+  private air: Dome = { zenith: SKIES.day.zenith.clone(), haze: SKIES.day.haze.clone(), glow: SKIES.day.glow.clone(), sun: SKIES.day.sun.clone() };
   private mirrored = false; // the reflected sky matches the time of day
-  private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone() };
+  private sky: Sky = { ...SKIES.day, sun: SKIES.day.sun.clone(), dir: SKIES.day.dir.clone(), top: SKIES.day.top.clone(), horizon: SKIES.day.horizon.clone(), ground: SKIES.day.ground.clone(), zenith: SKIES.day.zenith.clone(), haze: SKIES.day.haze.clone(), glow: SKIES.day.glow.clone() };
   private skyTo: Sky = SKIES.day;
   private dataTo = 0;
   private settle = 1;
@@ -157,7 +173,7 @@ export class Engine {
     this.sun.shadow.radius = 2.5;
     this.scene.add(this.sun, this.sun.target, this.hemi, this.rail, this.borders);
     this.scene.fog = new THREE.Fog('#fff', 1, 2);
-    this.scene.add((this.dome = buildSky(this.sky.top, this.sky.horizon, this.sky.sun)));
+    this.scene.add((this.dome = buildSky(this.air)));
     this.borders.visible = false;
 
     this.controls = new MapControls(this.camera, canvas);
@@ -720,13 +736,13 @@ export class Engine {
       U.uData.value += (this.dataTo - U.uData.value) * k;
       U.uGlass.value += ((mode === 'real' ? 1 : 0) - U.uGlass.value) * k;
       this.lift += ((this.travel.active ? 1 : LIFT[this.mode]) - this.lift) * k; // true proportions at street level
-      s.sun.lerp(to.sun, k); s.top.lerp(to.top, k); s.horizon.lerp(to.horizon, k); s.ground.lerp(to.ground, k); s.dir.lerp(to.dir, k).normalize();
+      s.sun.lerp(to.sun, k); s.top.lerp(to.top, k); s.horizon.lerp(to.horizon, k); s.ground.lerp(to.ground, k); s.zenith.lerp(to.zenith, k); s.haze.lerp(to.haze, k); s.glow.lerp(to.glow, k); s.dir.lerp(to.dir, k).normalize();
       s.sunPower += (to.sunPower - s.sunPower) * k; s.ambient += (to.ambient - s.ambient) * k; s.night += (to.night - s.night) * k; s.exposure += (to.exposure - s.exposure) * k;
       this.sun.color.copy(s.sun); this.sun.intensity = s.sunPower;
       this.hemi.color.copy(s.top).lerp(new THREE.Color('#ffffff'), 0.45 * (1 - s.night)); this.shade.copy(this.hemi.color); this.hemi.groundColor.copy(s.ground); this.hemi.intensity = s.ambient;
       this.renderer.toneMappingExposure = s.exposure;
-      this.scene.background = s.horizon; (this.scene.fog as THREE.Fog).color.copy(s.horizon);
-      U.uNight.value = s.night; U.uSky.value.copy(s.horizon); U.uSunDir.value.copy(s.dir);
+      this.scene.background = s.horizon;
+      U.uNight.value = s.night; U.uSunDir.value.copy(s.dir);
       lightLandmarks(s.night);
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -856,9 +872,16 @@ export class Engine {
     const lit = U.uStreet.value * this.sky.night;
     // Up on the realistic map the night stays blue
     const near = lit * (trip ? 1 : 1 - THREE.MathUtils.smoothstep(dist, 500, 1500));
-    this.sun.intensity = this.sky.sunPower * (1 + street); this.hemi.intensity = this.sky.ambient * (1 - 0.48 * street + 0.5 * lit);
+    // The sky of the street, and the same air between here and there
+    const a = this.air, s = this.sky, on = U.uStreet.value;
+    a.zenith.copy(s.zenith); a.haze.copy(s.haze); a.glow.copy(s.glow); a.sun.copy(s.sun).lerp(NOON, 0.8 * street * THREE.MathUtils.smoothstep(s.dir.y, 0.35, 0.68));
+    U.uSky.value.copy(s.horizon).lerp(a.haze, on); U.uZenith.value.copy(s.top).lerp(a.zenith, on);
+    fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
+    // Humid air: a building a kilometre away has already paled a little
+    AIR.x = trip ? 1 / (13000 - 4000 * s.night) : 0;
+    this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
-    this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(this.sky.sun).lerp(MOON, 0.9 * near);
+    this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);
     this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
