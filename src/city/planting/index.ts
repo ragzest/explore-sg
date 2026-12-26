@@ -85,7 +85,7 @@ const open: Open = async (city) => {
   const hash = (s: Spot) => { const v = Math.sin(s.x * 12.9898 + s.y * 78.233) * 43758.5453; return v - Math.floor(v); }, c = new THREE.Color();
   const blocks = new Set<{ t: Float32Array; x0: number; x1: number; z0: number; z1: number }>();
   const last = new THREE.Vector3(Infinity, 0, 0), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const nothing = new THREE.BufferGeometry();
+  const nothing = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(3, 3));
   let stale = true;
 
   /** Chooses the plants near the camera. One pool for the whole view takes fewer draw calls than one per block and kind. */
