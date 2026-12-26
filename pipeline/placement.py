@@ -76,6 +76,28 @@ def asphalt():
 
 
 @cache
+def carried():
+    """Asphalt, and what other parts draw for traffic to drive on: the ramps to bridges, and covered streets."""
+    s = unpack((OUT / "decks.bin").read_bytes())[1]
+    xy, n = s["d_xy"].reshape(-1, 2) / 10, s["d_n"].astype(int)
+    i = np.setdiff1d(np.arange(len(xy)), np.cumsum(n) - 1)          # stations with a next one on the same deck
+    i = i[np.repeat(s["d_open"], n)[i] == 0]                        # a bridge itself has nothing to do with the street below
+    way = xy[i + 1] - xy[i]
+    side = np.column_stack([-way[:, 1], way[:, 0]]) / np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+    left, right = s["d_left"] / 10, s["d_right"] / 10
+    deck = shapely.polygons(np.stack([xy[i] + side * left[i, None], xy[i + 1] + side * left[i + 1, None], xy[i + 1] - side * right[i + 1, None], xy[i] - side * right[i, None]], 1))
+    s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
+    under = shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, s["l_n"].astype(int)), s["l_half"] / 10, cap_style="square")
+    # Closes the hairlines between one quad and the next
+    more = shapely.get_parts(shapely.union_all(np.concatenate([shapely.buffer(deck, .05, quad_segs=1), under])))
+    # No ground counts twice
+    i, j = STRtree(asphalt()).query(more, predicate="intersects")
+    for k in np.unique(i):
+        more[k] = shapely.difference(more[k], shapely.union_all(asphalt()[j[i == k]]))
+    return np.concatenate([asphalt(), more])
+
+
+@cache
 def red():
     """Cycling paths with LTA's red coating."""
     from streets import RED
@@ -412,9 +434,9 @@ CHECKS = {
     "riders-road": ("points, one every 5 m, where a bicycle at the edge of the road is off the asphalt", 0, lambda: uncovered(riding(), np.concatenate([asphalt(), openings()]))),
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
-    "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),
+    "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), carried()))),
     "buses-walls": ("bus routes where a bus would scrape a building, over .5 m", .5, lambda: (buses(), metres_in(buses(), walls(), BUS_HALF - SLACK))),
-    "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), asphalt()))),
+    "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), carried()))),
     "stops": ("bus shelters that stand on a road or in a building, over .1 m²", .1, lambda: (stops(), np.maximum(overlap(stops(), asphalt()), overlap(stops(), walls())))),
     "stops-red": ("bus shelters that stand on a red cycling path, over 1 m²", 1, lambda: (stops(), overlap(stops(), red()))),
     "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
