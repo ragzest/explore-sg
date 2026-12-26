@@ -17,6 +17,8 @@ from nav import BACK, BIKE, BRIDGE, CAR, CYCLE, FWD, LINK, NAV
 from placement import below
 
 
+STEP = .8                                         # metres up or down that no wheel takes at once
+
 def load():
     ix = json.loads((NAV / "index.json").read_text())
     out = []
@@ -33,7 +35,26 @@ def load():
     deep = below(shapely.linestrings(np.concatenate([e["p"] for e in out]), indices=np.repeat(np.arange(len(out)), [len(e["p"]) for e in out])), np.array([e["flags"] for e in out]))
     for e, d in zip(out, deep):
         e["deep"] = bool(d) and e["level"] < 0
-    return out
+    return storeys(out)
+
+
+def storeys(edges):
+    """Paths that meet at different heights, such as a bridge and the ground beside its end, get a place of their own each, so that no trip jumps from one to the other."""
+    meet = collections.defaultdict(list)
+    for e in edges:
+        path = e["cls"] > 6
+        rise, run = np.abs(np.diff(e["up"])), np.hypot(*np.diff(e["p"], axis=0).T)
+        e["leap"] = path and bool((rise > run * .4 + STEP).any())
+        for end, k in (("a", 0), ("b", -1)):
+            # The height of a road is that of its deck, which is not stored: a road on a bridge meets the highest path
+            meet[e[end]].append((e["up"][k] if path else 0 if e["level"] <= 0 else np.inf, id(e), end, e))
+    place = 0
+    for at in meet.values():
+        at.sort(key=lambda v: v[:3])
+        for (h, _, end, e), before in zip(at, [None, *at]):
+            place += before is None or STEP < h - before[0] < np.inf
+            e[end] = place
+    return edges
 
 
 def cost(e, bike):
@@ -56,7 +77,7 @@ def lane(e, bike):
 def graph(edges, bit):
     g = collections.defaultdict(list)
     for i, e in enumerate(edges):
-        if not e["flags"] & bit or e["deep"]:       # a route has no depth, so it stays out of tunnels
+        if not e["flags"] & bit or e["deep"] or e["leap"]:       # a route has no depth, so it stays out of tunnels
             continue
         w = cost(e, bit == BIKE)
         if bit == BIKE or e["flags"] & FWD:

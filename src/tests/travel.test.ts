@@ -203,12 +203,10 @@ describe('guided routes', () => {
     }
   });
 
-  // The old railway bridges of the Rail Corridor are drawn without a slope at their ends. Lower this, never raise it
-  const steps: Record<string, number> = { railcorridor: 14 };
   for (const tour of all.bicycle) it(`${tour.name} has no steps up or down on its way`, () => {
     const p = new Path(toRoute(tour, 6), bike.body), flat = { ground: () => 0, deck: () => 0 }, found: string[] = [];
     for (let s = 1; s < p.length; s++) if (!(Math.abs(p.surface(s, flat) - p.surface(s - 1, flat)) < 0.5)) found.push(`${s} m`);
-    expect(found.length, found.join(', ')).toBeLessThanOrEqual(steps[tour.id] ?? 0);
+    expect(found).toEqual([]);
   });
 
   it('knows which road it is on where one runs above another', () => {
