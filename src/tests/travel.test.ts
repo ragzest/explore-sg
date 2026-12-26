@@ -5,6 +5,7 @@ import { parseContainer } from '../data/container';
 import type { Index } from '../data/schema';
 import { Decks } from '../engine/decks';
 import { pointInRing, polygons } from '../engine/geometry';
+import { offset, readLanes } from '../city/traffic/lanes';
 import { skyAt } from '../engine/hours';
 import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
@@ -62,6 +63,42 @@ describe('riding and driving', () => {
       expect(far).toBeGreaterThan(600);
     }, 60000);
   }
+
+  it('keeps a car in the lanes of the road, straight on and after a turn', async () => {
+    const car = MODES.find((m) => m.id === 'car')!;
+    let all = 0, off = 0;
+    for (const [x, y] of [[2290, -8135], [1500, 2100], [13400, 500]]) {
+      const { net } = around(x, y);
+      net.lanes = (key) => Promise.resolve(readLanes(parse(`public/city/traffic/lanes_${key}.bin`)));
+      const course = new NetworkCourse(net, F.CAR, { oneWay: true });
+      let seed = 3;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let trip = 0; trip < 8; trip++) {
+        const p = await course.place(x + (rnd() - 0.5) * 900, y + (rnd() - 0.5) * 900, rnd() * 6);
+        await Promise.all([...net.edges.keys()].map((k) => net.mark(k.split(':')[0])));
+        const c: Craft = { ...p!, speed: 0, steer: 0, side: 0 };
+        for (let i = 0; i < 1500; i++) {
+          // Moves over now and then, and lets go again
+          const steer = i % 300 < 12 ? (trip % 2 ? -1 : 1) : 0;
+          const m = step(c, { throttle: 1, brake: 0, steer }, car.body, course, 0.033);
+          // Steered to the wrong side, where it has no lane
+          if (m.warning || i % 10 || i % 300 < 120 || Math.abs(c.speed) < 3) continue;
+          let miss = Infinity;
+          for (const e of net.edges.values()) {
+            if (Math.hypot(e.p[0] - c.x, e.p[1] - c.y) > e.d[e.d.length - 1] + 14) continue;
+            const n = nearest(e, c.x, c.y), way = n.dx * Math.sin(c.heading) + n.dy * Math.cos(c.heading), set = net.lanesOf(e), long = e.d[e.d.length - 1];
+            if (n.dist > 14 || Math.abs(way) < 0.97 || !set || e.cls > 5 || long < 16 || !(e.flags & (way > 0 ? F.FWD : F.BACK))) continue;
+            const w = Math.sign(way), left = ((c.y - n.y) * n.dx - (c.x - n.x) * n.dy) * w, most = Math.max(0, n.half - 1.1);
+            (w > 0 ? set.ahead : set.back).forEach((_, l) => { const o = offset(set, w, l, w > 0 ? n.at : long - n.at, long); miss = Math.min(miss, Math.abs(Math.max(-most, Math.min(most, o)) - left)); });
+          }
+          if (miss < Infinity) { all++; if (miss > 0.6) off++; }
+        }
+      }
+    }
+    expect(all).toBeGreaterThan(500);
+    // The rest is on its way from one lane to another. Without the real lanes it is 70%
+    expect(off / all).toBeLessThan(0.1);
+  }, 60000);
 
   it('never lifts a bicycle onto a bridge that only has stairs or a lift', async () => {
     const bike = MODES.find((m) => m.id === 'bicycle')!, jumps: string[] = [];

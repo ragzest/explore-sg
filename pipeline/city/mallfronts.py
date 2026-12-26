@@ -14,7 +14,7 @@ import shapely
 from shapely.strtree import STRtree
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
-from common import publish  # noqa: E402
+from common import publish, scene  # noqa: E402
 from decks import Ground  # noqa: E402
 from gardens import chance, floors, fronts, nearest, rectangle, turn_rest  # noqa: E402
 from mapped import OSM  # noqa: E402
@@ -28,6 +28,10 @@ APART = 55.                             # metres between two entrances of one ma
 SIGN = 6.4                              # metres under the roof that stay free for the name of the mall
 MOST = 28.                              # metres above the street that glass fronts and screens stay under, where a mall is part of a tower
 SCREEN = 9.                             # metres a screen and its rim take up along the wall
+
+
+ION, TANGS, TOWER = 10, 11, 12           # p_kind of what src/city/mallfronts/known.ts draws
+KNOWN = [(ION, (1.3040, 103.8319), 13), (TANGS, (1.30508, 103.83290), 12), (TOWER, (1.30512, 103.83286), 11)]     # kind, latitude and longitude, b_style
 
 
 def main():
@@ -107,11 +111,28 @@ def main():
     side = np.where(room[0], 1, np.where(room[1], 2, 0))[kept] * main_
     design = (chance(at[kept], 7) * 4).astype(int)
     print(len(np.unique(b["id"][use])), "malls,", len(np.unique(b["id"][own[kept]])), "with an entrance,", len(kept), "entrances,", int((deep[kept] > 0).sum()), "with a canopy,", int((tall > 0).sum()), "with a glass front to the roof,", int((side > 0).sum()), "screens")
-    publish("mallfronts", "Mall entrances", at[kept] + way[kept] * .5, heading=np.arctan2(way[kept, 0], way[kept, 1]) % (2 * np.pi), kind=design,
-            items={"p_wide": ("u1", np.rint(wide[kept] * 10)), "p_deep": ("u1", np.rint(deep[kept] * 10)), "p_tall": ("u2", np.rint(tall * 10)), "p_top": ("u2", np.rint(top[kept] * 10)),
-                   "p_side": ("u1", side), "p_lift": ("i2", np.rint(lift[kept] * 20)), "p_turn": ("i2", turn_rest(way[kept]))},
+
+    # ---- malls that everybody knows by their shape. Their own code draws them from the outlines on the map
+    known, outline = [], []
+    for kind, near, style in KNOWN:
+        near = scene(near[1], near[0])[0]
+        i = np.flatnonzero(shapely.dwithin(b["geom"], shapely.Point(near), 30) & (b["base"] < 1) & (area > 1500) & (b["style"] == style))
+        i = i[np.argmin(shapely.distance(b["geom"][i], shapely.Point(near)))]
+        g = shapely.geometry.polygon.orient(b["geom"][i].simplify(.4))
+        c = np.array(g.centroid.coords[0])
+        known.append((c, kind, b["top"][i], level[i] - ground.at(c[None])[0]))
+        outline.append(shapely.get_coordinates(g.exterior)[:-1] - c)
+
+    def add(v, more):
+        return np.concatenate([v, more])
+    zero = np.zeros(len(known))
+    publish("mallfronts", "Mall entrances", add(at[kept] + way[kept] * .5, [k[0] for k in known]), heading=add(np.arctan2(way[kept, 0], way[kept, 1]) % (2 * np.pi), zero), kind=add(design, [k[1] for k in known]),
+            items={"p_wide": ("u1", np.rint(add(wide[kept] * 10, zero))), "p_deep": ("u1", np.rint(add(deep[kept] * 10, zero))), "p_tall": ("u2", np.rint(add(tall * 10, zero))),
+                   "p_top": ("u2", np.rint(add(top[kept] * 10, [k[2] * 10 for k in known]))), "p_side": ("u1", add(side, zero)), "p_lift": ("i2", np.rint(add(lift[kept] * 20, [k[3] * 20 for k in known]))),
+                   "p_turn": ("i2", add(turn_rest(way[kept]), zero))},
+            extra={"known.bin": {"k_kind": ("u1", np.array([k[1] for k in known])), "k_n": ("u2", np.array([len(o) for o in outline])), "k_xy": ("i2", np.rint(np.concatenate(outline) * 40).ravel())}},
             sources=[OSM], measured="where the walls of each mall, the streets, the footpaths and the station exits are",
-            estimated="where the doors are, and everything about them: the glass front, the canopy and the screens with their made-up pictures",
+            estimated="where the doors are, and everything about them: the glass front, the canopy and the screens with their made-up pictures; the sizes of ION's canopy and of Tangs' roofs, judged from photographs",
             checks=[dict(name=n, lat=la, lon=lo, within=80, url="https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view") for n, la, lo in CHECKS])
 
 
