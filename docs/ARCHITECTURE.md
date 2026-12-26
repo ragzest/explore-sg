@@ -1,5 +1,17 @@
 # Architecture
 
+How the map gets from open data to the screen, and why it is built this way. Rules for adding to it are in [STANDARDS.md](STANDARDS.md).
+
+**New here? Read in this order:**
+
+1. `src/App.tsx`: the panels, and where the engine starts.
+2. `src/engine/Engine.ts`: camera, streaming of tiles, the draw loop.
+3. `src/engine/worker.ts` with `src/data/container.ts`: from a file to shapes.
+4. `src/city/exits`, `pipeline/city/exits.py` and [city/exits.md](city/exits.md): one part of the city from start to end.
+5. `src/travel/Travel.ts`: how a trip takes over the camera.
+
+What happens when somebody opens the site: the page loads the index, the overview of the island and the terrain. The worker turns them into shapes, and the engine draws the first view. Only then do the city parts load, each with its `manifest.json`. From there on everything follows the camera: what comes near is fetched, what is left behind is freed.
+
 ```
 data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (three.js)  <-->  React UI
 (downloads)              (static files)            (geometry)

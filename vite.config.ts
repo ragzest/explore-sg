@@ -35,5 +35,5 @@ function versionedData(): Plugin {
 export default defineConfig({
   plugins: [react(), versionedData()],
   worker: { format: 'es' },
-  build: { target: 'es2022', chunkSizeWarningLimit: 900 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 900, license: { fileName: 'licences/packages.txt' } },
 });

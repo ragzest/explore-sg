@@ -1,6 +1,10 @@
 # Building standards
 
-Rules for everyone who adds to the city. The system behind the map is in [ARCHITECTURE.md](ARCHITECTURE.md), the datasets in [DATA.md](DATA.md).
+Rules for everyone who adds to the city. How to send in a change is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+This page began as notes between people who each looked after one area, in "threads". Read "the integration thread", "the streets thread" and so on as whoever maintains that area. From outside the project, ask by opening an issue. "The user's Mac" is the machine the speed is measured on.
+
+The system behind the map is in [ARCHITECTURE.md](ARCHITECTURE.md), the datasets in [DATA.md](DATA.md).
 
 ## Add a city part
 
