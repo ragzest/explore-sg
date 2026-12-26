@@ -16,7 +16,13 @@ export const CELL = {
   shop: cell(0, 384, 1024, 640), map: cell(0, 640, 256, 832), notices: cell(256, 640, 512, 832), lift: cell(512, 640, 640, 896),
   leaves: cell(640, 640, 896, 768), blooms: cell(640, 768, 896, 896), roof: cell(896, 640, 1024, 896),
   floor: cell(0, 832, 512, 960), timber: cell(512, 896, 1024, 960),
+  grating: cell(736, 960, 800, 1024), plate: cell(800, 960, 864, 1024), tiles: cell(864, 960, 928, 1024), pebbles: cell(928, 960, 1024, 1024),
+  /** White letters and figures on the dark blue of HDB's block boards. Figures are twice as large. */
+  letter: (i: number) => cell(16 + (i % 14) * 24, 960 + Math.floor(i / 14) * 32, 40 + (i % 14) * 24, 992 + Math.floor(i / 14) * 32),
+  figure: (i: number) => cell(352 + i * 36, 960, 388 + i * 36, 1024),
 };
+/** What CELL.letter() knows, in order. */
+export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ&-', BOARD_BLUE = '#1d2c5e';
 /** Name, fascia, stripe, lettering, pump. In the order of BRANDS in pipeline/city/petrol.py. Plain names, no logos. */
 export const BRANDS = [
   ['Shell', '#f6c800', '#d8201c', '#d8201c', '#f6c800'],
@@ -110,6 +116,15 @@ function draw() {
     for (let k = 0; k < 5; k++) { x.fillStyle = 'rgba(62,48,34,.2)'; x.fillRect(l + 2 + rnd() * 5, 896 + rnd() * 44, 1, 8 + rnd() * 26); }
     for (const t of [900, 954]) box('#6d675d', l + 4, t, 1, 2);
   }
+  // Letters of block boards. Each fills its cell, so that a row of cells reads as a word
+  box(BOARD_BLUE, 16, 960, 720, 64);
+  [...LETTERS].forEach((t, i) => say(t, '#fff', 25, 28 + (i % 14) * 24, 978 + Math.floor(i / 14) * 32, 20));
+  for (let i = 0; i < 10; i++) say(String(i), '#fff', 58, 370 + i * 36, 996, 32);
+  // Steel grating in a concrete frame, chequered plate, glazed tiles, washed pebbles
+  box('#b9b5ab', 736, 960, 64, 64); box('#1b1d1d', 746, 960, 44, 64); for (let i = 0; i < 8; i++) box('#8c9294', 746, 961 + i * 8, 44, 4); box('#767d80', 766, 960, 4, 64);
+  box('#8e938f', 800, 960, 64, 64); for (let i = 0; i < 64; i++) { const l = 803 + (i % 8) * 8, t = 964 + Math.floor(i / 8) * 8; box('#a9aea9', l, t, (i + Math.floor(i / 8)) % 2 ? 5 : 2, (i + Math.floor(i / 8)) % 2 ? 2 : 5); } x.strokeStyle = '#5d625f'; x.lineWidth = 3; x.strokeRect(801.5, 961.5, 61, 61); box('#4b504d', 829, 960, 3, 64); for (const l of [812, 848]) box('#3c403e', l, 989, 7, 5);
+  box('#d8d4cc', 864, 960, 64, 64); for (let i = 0; i < 16; i++) { const v = 232 + Math.floor(rnd() * 22); box(`rgb(${v},${v},${v})`, 865 + (i % 4) * 16, 961 + Math.floor(i / 4) * 16, 14, 14); }
+  box('#a79c8a', 928, 960, 96, 64); for (let i = 0; i < 1500; i++) { x.fillStyle = pick(['#bdb5a6', '#a1968a', '#b5aa98', '#cbc5b8', '#978c7d', '#aea89f']); x.beginPath(); x.arc(928 + rnd() * 96, 960 + rnd() * 64, 0.8 + rnd() * 0.9, 0, 7); x.fill(); }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
