@@ -11,6 +11,7 @@ import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, nearest, type Edge } from '../travel/network';
 import { Path } from '../travel/path';
+import { solids } from '../travel/solids';
 import { route as toRoute } from '../travel/tours';
 import { HALL, TUNNEL, Tunnels } from '../travel/tunnels';
 import type { Route } from '../travel/types';
@@ -208,7 +209,31 @@ describe('riding and driving', () => {
     const n = nearest(road, -1811, -8380), out = Math.atan2(n.dx, n.dy) + (road.flags & F.FWD ? 0 : Math.PI);
     const c: Craft = { ...(await course.place(n.x, n.y, out + Math.PI))!, speed: 0, steer: 0, side: 0 };
     expect(Math.cos(c.heading - out)).toBeGreaterThan(0.8);
-    for (let i = 0; i < 900; i++) expect(step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033).warning, `at ${c.x}, ${c.y}`).not.toBe('Wrong way');
+    for (let i = 0; i < 900; i++) expect(step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033).warning, `at ${c.x}, ${c.y}`).toBeUndefined();
+  });
+
+  it('never leaves a bicycle standing where the way on is a one-way road against it', async () => {
+    // Five places found by riding all over the island, where riders used to be stopped for good
+    for (const [x, y, h] of [[-338.8, 11029.2, -2.77], [-1336.7, 9226.2, -1.93], [2203.2, -6376.6, 0.55], [-2089.4, -3931.8, 1.81], [10526.3, -3571.5, 1.38]]) {
+      const { net } = around(x, y), bike = MODES.find((m) => m.id === 'bicycle')!, course = new NetworkCourse(net, F.BIKE, { oneWay: true }), c: Craft = { x, y, heading: h, speed: 0, steer: 0, side: 0 };
+      expect(course.track(c)).toBe(true);
+      let far = 0, end = false;
+      for (let i = 0; i < 400 && !end; i++) { end = !!step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033).end && c.speed < 0.3; far += c.speed * 0.033; }
+      expect(end || far > 25, `${x}, ${y}: ${far} m`).toBe(true);
+    }
+  });
+
+  it('pushes the bicycle past a bench on the path, waits behind a car at a queue, and turns round at a wall', async () => {
+    const { net } = around(-1811, -8380), bike = MODES.find((m) => m.id === 'bicycle')!, course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+    const path = [...net.edges.values()].find((e) => e.flags & F.CYCLE && e.p.length === 4 && e.d[1] > 40 && e.level === 0)!, p = path.p, h = Math.atan2(p[2] - p[0], p[3] - p[1]), at = (m: number) => ({ x: p[0] + Math.sin(h) * m, y: p[1] + Math.cos(h) * m, heading: h });
+    course.track(at(15));
+    const past = (w: number, l: number) => { const off = solids.add([{ ...at(17), w, l, z0: 0, z1: 1 }]), to = course.round(at(15), bike.body, 3); off(); return to; };
+    const to = past(3, 0.5)!, ahead = (to.x - p[0]) * Math.sin(h) + (to.y - p[1]) * Math.cos(h);
+    expect(ahead).toBeGreaterThan(17); expect(ahead).toBeLessThan(24);
+    expect(past(6, 4)).toBeNull();
+    solids.movers.push({ ...at(18), w: 1.8, l: 4, z0: 0, z1: 1.5, id: 1, kind: 'car', speed: 0 });
+    expect(course.round(at(15), bike.body, 3)).toBeUndefined(); expect(course.round(at(15), bike.body, 12)).toBeTruthy();
+    solids.movers.length = 0;
   });
 
   it('takes a car through every long road tunnel, between its walls', async () => {

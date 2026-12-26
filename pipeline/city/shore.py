@@ -120,11 +120,15 @@ def walled(rows, g):
     return out
 
 
+# The river of Universal Studios' rapids ride, mapped as canals. Its banks are rocks, drawn by the part sentosa
+RAPIDS = shapely.box(-1075, -11925, -925, -11775)
+
+
 def concrete(water):
     """Every open canal and drain: (wide ones, small drains). Most small ones are mapped only as a line, and the map draws
     them 9 m or 3.5 m wide."""
     t, g = load("water", ["class", "names", "source_tags", "geometry"])
-    rows = t.to_pylist()
+    rows, g = t.filter(ours := ~shapely.within(g, RAPIDS)).to_pylist(), g[ours]
     # Mapped as canals, but a tidal strait, a reservoir, and Punggol Waterway with its planted banks
     soft = shapely.box(6860, 4100, 9930, 5760)
     wild = lambda r: (name_of(r["names"]) or "").startswith("Selat") or "Reservoir" in (name_of(r["names"]) or "")
