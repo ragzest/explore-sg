@@ -15,14 +15,16 @@ A few follow published descriptions:
 | Stations | Roof | Source |
 | --- | --- | --- |
 | Kallang to Pasir Ris | A row of shallow domes | [Art and architecture on the MRT](https://en.wikipedia.org/wiki/Art_and_architecture_on_the_Mass_Rapid_Transit_(Singapore)) |
-| Eunos | Tiers that rise to points, after Malay houses | same |
+| Eunos | One long gable in two tiers, after Malay houses, with timber struts at its open ends | same, and [photo of September 2026](https://commons.wikimedia.org/wiki/File:(SGP-Singapore)_Eunos_MRT_Station_Exterior_2026-09-25_-_1.jpg) by S5A-0043 |
+| Bukit Batok, Boon Lay | A gable of orange tiles with two short raised roofs on its ridge | Photos of [Bukit Batok, 2024](https://commons.wikimedia.org/wiki/File:Bukit_Batok_MRT_Station_Exterior_202411.jpg) by Fanz226 and [Boon Lay, 2021](https://commons.wikimedia.org/wiki/File:EW27_Boon_Lay_MRT_station_exterior_20210120_171717.jpg) by ZKang123 |
+| Riviera | Curved and blue-green. Other rounded LRT roofs take this colour too, which is a guess | [Photo of 2022](https://commons.wikimedia.org/wiki/File:PE4_Riviera_LRT_exterior_20221015_093406.jpg) by ZKang123 |
 | Chinese Garden, Lakeside | Curved, with raised eaves | same |
 | Jurong East | Flat space frame | same |
 | Expo | A long ellipse, and a disc 38 m wide over the hall | same, and [State of Buildings](https://stateofbuildings.sg/places/expo-mrt-station) |
 | Ang Mo Kio | Flat, with dark panels | [Photo of November 2024](https://commons.wikimedia.org/wiki/File:View_of_Ang_Mo_Kio_MRT_Station_202411_2.jpg) |
 | Canberra | Waves | [Indesign Live](https://www.indesignlive.com/singapore/project-news/canberra-mrt-station-goes-nautical) |
 
-All other roofs are estimates: a low pitched roof, or a rounded one for Tuas, Sengkang and Punggol.
+The photos were looked at and are not part of the app. Sizes read from them are by eye. All other roofs are estimates: a low pitched roof, or a rounded one for Tuas, Sengkang and Punggol.
 
 ## What is worked out
 
@@ -30,7 +32,7 @@ All other roofs are estimates: a low pitched roof, or a rounded one for Tuas, Se
 - **Heights:** those of the part `rail`. Nobody publishes them.
 - **Ticket halls:** on the ground under the platforms, or hung above the road where one runs below. In that case bridges reach the exits across the road, unless a building is in the way.
 - **Inside a ticket hall:** gates, ticket machines, escalators, shops, doors and louvres show from up to 450 m. Their layout is the same everywhere and is an estimate: nobody publishes floor plans. Where the ground slopes, steps lead up to the floor. The shops carry no names, because they are not real ones.
-- **Signs:** the station's name and codes in a plain typeface. They carry no logos.
+- **Signs:** the station's name and codes in a plain typeface. The dark blue-green follows a [photo of Hougang, 2024](https://commons.wikimedia.org/wiki/File:Hougang_Station_Exit_A_03-12-2024(1).jpg) by LN9267. They carry no logos.
 
 ## Gaps
 
