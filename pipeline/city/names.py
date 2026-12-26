@@ -1,6 +1,7 @@
 """Names on the walls of malls, hotels, offices, factories, schools and condominiums. Usage: python pipeline/city/names.py
 
-Follows the buildings in public/data/tiles, so run it again whenever build.py or terrain.py has run.
+Follows the buildings in public/data/tiles and the entrances of mallfronts.py, so run it again whenever build.py, terrain.py or
+mallfronts.py has run.
 """
 import collections
 import json
@@ -16,10 +17,14 @@ from shapely.geometry import Polygon
 from common import DEST, publish, scene
 from config import ROOT, TILE_M
 from container import unpack
+from obstacles import UNIT, tiles
 
 DATA = ROOT / "public" / "data"
 CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL = 4, 6, 7, 8, 9, 10, 13
+WAY_IN = 200             # p_kind of a name over the doors of a mall
+DOORS, CANOPY = 6.6, 4.1  # metres, as in src/city/mallfronts/front.ts
 HIGH, DOOR = 0, 1        # where the letters go: under the roof, or over the entrance
+DECKED, STREET = {1, 2, 3, 4, 5}, {10, 19, 20}     # b_style: HDB blocks and car parks, and what follows the street or has no floor
 LETTERS = 36             # longest sign
 WIDTH = .88              # average width of a capital letter, as a share of its height
 BIG = {RETAIL: .15, HOTEL: .08}     # letter height as a share of the building's, where names are meant to be seen from afar
@@ -76,12 +81,13 @@ def main():
         meta = json.loads((DATA / "tiles" / f"{i}.json").read_text())
         groups = collections.defaultdict(list)
         for k, ring in enumerate(rings(s, "b", .1, ((tx + .5) * TILE_M, (ty + .5) * TILE_M))):
-            groups[int(s["b_id"][k])].append((ring, s["b_base"][k] / 10, s["b_top"][k] / 10, int(s["b_cat"][k])))
+            groups[int(s["b_id"][k])].append((ring, s["b_base"][k] / 10, s["b_top"][k] / 10, int(s["b_cat"][k]), int(s["b_style"][k])))
         for b, parts in groups.items():
             heights = [at(r) for r, *_ in parts]
             # The same rule as footing() in src/engine/solids.ts
-            land = max(np.concatenate(heights).mean(), max(h.max() for h in heights) + 1.5 - max(p[2] for p in parts))
-            solids += [(Polygon(r), base, top + land) for r, base, top, _ in parts]
+            mean, high, style = np.concatenate(heights).mean(), max(h.max() for h in heights), {p[4] for p in parts}
+            land = max(mean, high + 1.5 - max(p[2] for p in parts), high - .3 if style & DECKED else -np.inf if style & STREET else min(high - .3, mean + 3))
+            solids += [(Polygon(r), base, top + land) for r, base, top, *_ in parts]
             name = clean(meta[b].get("n"))
             if any(len(gone.query(Polygon(r), predicate="intersects")) for r, *_ in parts):
                 continue
@@ -99,7 +105,7 @@ def main():
     # Biggest building first: an estate with one name on forty sheds gets it once per 150 m
     for name, parts, land in sorted(found, key=lambda f: -max(Polygon(p[0]).area * p[2] for p in f[1])):
         cat, best = parts[0][3], None
-        for ring, base, top, _ in parts:
+        for ring, base, top, *_ in parts:
             if top < 5 or (cat == CONDO and base > 1):
                 continue
             ccw = np.roll(ring, -1, 0)
@@ -135,6 +141,22 @@ def main():
             continue
         seen[name].append(p)
         signs.append((name, p, heading, size, up, land, DOOR if cat == CONDO else HIGH, cat))
+
+    # Once more over the doors of each mall: on the edge of the canopy, or on the frame where there is none
+    named = [(name, land, Polygon(p[0])) for name, parts, land in found if parts[0][3] == RETAIL for p in parts if p[1] < 6]
+    malls = STRtree([m[2] for m in named])
+    for mid, s in tiles(DEST / "mallfronts"):
+        for i, p in enumerate(s["p_xy"].reshape(-1, 2) * UNIT + mid):
+            heading, wide, deep, lift, top = (s["p_dir"][i] + s["p_turn"][i] / 100) / 256 * 2 * np.pi, *(s[f"p_{k}"][i] / d for k, d in (("wide", 10), ("deep", 10), ("lift", 20), ("top", 10)))
+            out = np.array([np.sin(heading), np.cos(heading)])
+            j = malls.query(shapely.points(p - out * 2), predicate="within")
+            if not len(j):
+                continue
+            name, land, _ = named[j[0]]
+            doors, hung = min(DOORS, top + lift - .6), deep > 0
+            size = min(.95 if hung else .6, wide * .86 / (len(name) * WIDTH))
+            if size > .3 and doors > CANOPY + 1.2:
+                signs.append((name, p + out * ((deep if hung else .93) - .5 + .04), heading % (2 * np.pi), size, (CANOPY + .5 + size / 2 if hung else doors - .45) - lift, land, DOOR, WAY_IN))
 
     xy = np.array([s[1] for s in signs])
     for name, lat, lon, station in BESIDE:

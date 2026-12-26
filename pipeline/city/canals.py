@@ -9,11 +9,13 @@ import shapely
 
 from common import data_gov, publish, scene
 from shore import HABITAT, concrete, drawn
+from space import Space
 
 from config import OVERTURE_RELEASE
 from waters import published
 
 DEPTH = 2.6                   # metres from the street to the water. An estimate: real canals differ
+DRAIN = 1.3                   # the same for drains
 FADE = 70                     # metres over which a canal climbs to meet a river or a lake
 STEP = 12
 # Middles of the same canals on the National Map of the Singapore Land Authority
@@ -34,12 +36,14 @@ def sailed():
 
 def main():
     water = drawn()[5]
-    own = concrete(water)
+    wide, small = concrete(water)
+    own = shapely.union(wide, small)
+    shapely.prepare(small)
     path, date = data_gov(HABITAT, "coastal_habitat.geojson")
     wild = [shapely.geometry.shape(f["geometry"]) for f in json.loads(path.read_text())["features"] if f["geometry"] and f["properties"]["HABITAT_TYPE"] == "Mangrove"]
     wild = shapely.transform(shapely.force_2d(np.array(wild)), lambda c: scene(c[:, 0], c[:, 1]))
     boats, creeks = sailed(), shapely.STRtree(shapely.make_valid(wild))
-    parts = [p for p in shapely.get_parts(own) if p.geom_type == "Polygon" and p.area > 60]
+    parts = [p for q in (wide, small) for p in shapely.get_parts(q) if p.geom_type == "Polygon" and p.area > 60]
     parts = [p for p in parts if not len(boats.query(p, predicate="intersects")) and not len(creeks.query(p, predicate="dwithin", distance=20))]
     other = water.difference(own.buffer(.2))
     other = shapely.union_all([p for p in shapely.get_parts(other) if p.area > 40])
@@ -49,19 +53,23 @@ def main():
         p = shapely.geometry.polygon.orient(p.simplify(.4)).segmentize(STEP)
         loops = [shapely.get_coordinates(q)[:-1] for q in (p.exterior, *p.interiors)]
         rings.append(len(loops))
+        most = DRAIN if small.intersection(p).area > .5 * p.area else DEPTH
         for c in loops:
             t = np.clip(shapely.distance(other, shapely.points(c)) / FADE, 0, 1)
-            sink.append(DEPTH * t * t * (3 - 2 * t))
+            sink.append(most * t * t * (3 - 2 * t))
             xy.append(c)
             n.append(len(c))
     print(f"{len(parts)} canals, {sum(p.length for p in parts) / 2000:.0f} km, {sum(n)} corners")
     # Items only mark which tiles have canals and where they run: a point on the bank every 100 m
     at = np.concatenate([shapely.get_coordinates(shapely.line_interpolate_point(p.exterior, np.arange(0, p.exterior.length, 100))) for p in parts])
+    # Not where a road or a building stands over the canal like a bridge
+    space = Space()
+    at = at[~(space.built(at) | space.road(at))]
     publish(
         "canals", "Concrete canals", at,
         extra={"outlines.bin": {"c_xy": ("i4", np.rint(np.concatenate(xy) * 10).ravel()), "c_n": ("u2", n), "c_rings": ("u1", rings), "c_sink": ("u1", np.rint(np.concatenate(sink) * 20))}},
         sources=[dict(name="Canals and drains", publisher="OpenStreetMap contributors, through Overture Maps", url="https://overturemaps.org", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])],
-        measured="where each canal runs and how wide it is", estimated="how deep it lies below the street, and its concrete sides", stands="any",
+        measured="where each canal and drain runs, and how wide the large ones are", estimated="how deep it lies below the street, its concrete sides, and the width of canals and drains that are mapped only as a line", stands="any",
         checks=[dict(name=k, lat=a, lon=o, within=100, url=SLA) for k, a, o in CHECKS])
 
 

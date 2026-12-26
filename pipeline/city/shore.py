@@ -11,6 +11,7 @@ import shapely.geometry
 
 from common import OUT_LAND, data_gov, open_data, publish, scene
 from space import Space
+from buried import WIDTH, buried, small_water
 from build import load, name_of
 from container import unpack
 
@@ -18,7 +19,7 @@ HABITAT = "d_18bcfe0a1b8c77f9b4493cef72ffd717"
 STEP = 9
 REACH = 22                    # how far a survey polygon may lie from the drawn edge
 # Keep in step with src/city/shore/index.ts
-BUND, ROCKS, BEACH, WALL, BANK, PROMENADE, CANAL, GATE = range(1, 9)
+BUND, ROCKS, BEACH, WALL, BANK, PROMENADE, CANAL, GATE, DRAIN = range(1, 10)
 SOFT = 0                      # mangrove and mud: no edge at all
 KIND = {"Rock Bund": BUND, "Coral on Rock Bund": BUND, "Rocky Shore": ROCKS, "Sandy Beach": BEACH, "Mangrove": SOFT}
 # Lie in front of or behind an edge, so they only count where nothing above is near
@@ -81,24 +82,32 @@ def under_road(at, water):
 
 
 def concrete(water):
-    """Every canal and drain that is mapped with its width."""
-    t, g = load("water", ["class", "names", "geometry"])
+    """Every open canal and drain: (wide ones, small drains). Most small ones are mapped only as a line, and the map draws
+    them 9 m or 3.5 m wide."""
+    t, g = load("water", ["class", "names", "source_tags", "geometry"])
+    rows = t.to_pylist()
     # Mapped as canals, but a tidal strait, a reservoir, and Punggol Waterway with its planted banks
     soft = shapely.box(6860, 4100, 9930, 5760)
-    own = shapely.union_all([q for r, q in zip(t.to_pylist(), g) if r["class"] in ("canal", "drain") and q.geom_type.endswith("Polygon")
-                             and not (name_of(r["names"]) or "").startswith("Selat") and "Reservoir" not in (name_of(r["names"]) or "")
-                             and not (q.area > 5e4 and soft.contains(q))])
-    return shapely.intersection(own.buffer(.5), water)
+    wild = lambda r: (name_of(r["names"]) or "").startswith("Selat") or "Reservoir" in (name_of(r["names"]) or "")
+    wide = shapely.union_all([q for r, q in zip(rows, g) if r["class"] in ("canal", "drain") and q.geom_type.endswith("Polygon")
+                              and not wild(r) and not (q.area > 5e4 and soft.contains(q))])
+    natural = shapely.union_all([q for r, q in zip(rows, g) if q.geom_type.endswith("Polygon") and r["class"] not in ("canal", "drain", "ocean", "strait", "bay")]
+                                + [q for r, q in zip(rows, g) if q.geom_type.endswith("Polygon") and (wild(r) or (q.area > 5e4 and soft.contains(q)))])
+    line = {k: shapely.union_all([q.buffer(WIDTH[k] / 2, cap_style="flat") for r, q in zip(rows, g) if r["class"] == k and q.geom_type.endswith("LineString")
+                                  and not buried(r) and not wild(r)]).difference(natural.buffer(1)) for k in ("canal", "drain")}
+    everything = shapely.union_all([water, *small_water()])
+    wide = shapely.intersection(shapely.union(wide.buffer(.5), line["canal"]), everything)
+    return wide, shapely.intersection(line["drain"], everything).difference(wide.buffer(.5))
 
 
-def canals(water, lakes, mangrove):
-    """Steps along both sides of the mapped concrete canals and wide drains, without the places where a road or path crosses."""
-    own = concrete(water)
+def canals(own, water, lakes, mangrove):
+    """Steps along both sides of canals or drains, without the places where a road or path crosses."""
     rows = walk(own, -1)
     at = shapely.points(rows[:, :2])
-    out = shapely.points(rows[:, 0] - 3 * np.sin(rows[:, 2]), rows[:, 1] - 3 * np.cos(rows[:, 2]))
-    shapely.prepare(water)
-    return rows[~under_road(at, own) & ~shapely.contains(water, out) & ~shapely.dwithin(lakes, at, 3) & ~shapely.dwithin(mangrove, at, 25)]
+    out = shapely.points(rows[:, 0] - 1.5 * np.sin(rows[:, 2]), rows[:, 1] - 1.5 * np.cos(rows[:, 2]))
+    everything = shapely.union(water, own)
+    shapely.prepare(everything)
+    return rows[~under_road(at, own) & ~shapely.contains(everything, out) & ~shapely.dwithin(lakes, at, 3) & ~shapely.dwithin(mangrove, at, 25)]
 
 # Kranji Dam: the sea side of the opening under the road, beside the round towers that are mapped there
 KRANJI = shapely.box(-10765, 8710, -10713, 8716)
@@ -176,11 +185,13 @@ def main():
     dry = shapely.contains(ground[0], out) & ~shapely.contains(ground[5], out) & ~under_road(b, lakes)
     bank_kind = np.where(shapely.contains(MARINA, b), PROMENADE, BANK)
 
-    sides = canals(ground[5], lakes, shapely.union_all(shapely.make_valid(shapes[np.array(names) == "Mangrove"])))
+    creeks = shapely.union_all(shapely.make_valid(shapes[np.array(names) == "Mangrove"]))
+    wide, small = concrete(ground[5])
+    sides, drains = canals(wide, ground[5], lakes, creeks), canals(small, shapely.union(ground[5], wide), lakes, creeks)
     houses = gate_houses()
     built, built_kind = works(ground[0], houses)
-    rows = np.concatenate([coast, bank[dry], sides, built])
-    kind = np.concatenate([kind, bank_kind[dry], np.full(len(sides), CANAL), built_kind])
+    rows = np.concatenate([coast, bank[dry], sides, drains, built])
+    kind = np.concatenate([kind, bank_kind[dry], np.full(len(sides), CANAL), np.full(len(drains), DRAIN), built_kind])
     keep = kind != SOFT
     rows, kind = rows[keep], kind[keep]
     # Where a building or a road reaches the water there is no wall, bank or railing in front of it
@@ -188,7 +199,7 @@ def main():
     free = (kind == GATE) | ~(space.built(rows[:, :2]) | space.road(rows[:, :2]))
     print(f"  left out in buildings and on roads: {(~free).sum()}")
     rows, kind = rows[free], kind[free]
-    for k, n in zip("bund rocks beach wall bank promenade canal gate".split(), np.bincount(kind, minlength=9)[1:]):
+    for k, n in zip("bund rocks beach wall bank promenade canal gate drain".split(), np.bincount(kind, minlength=10)[1:]):
         print(f"  {k}: {n * STEP / 1000:.1f} km")
     lat, lon = zip(*[(c[1], c[2]) for c in CHECKS])
     publish(

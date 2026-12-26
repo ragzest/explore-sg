@@ -1,10 +1,11 @@
 import earcut from 'earcut';
-import { Builder, built } from '../build';
+import { Builder } from '../build';
+import { CELL, sheet } from '../sheet';
 import type { Open } from '../types';
 
 /** Electricity substations on their mapped outlines, telecom masts, and floodlight towers. Kinds are set in utilities.py. */
 const MAST = 1, LIGHTS = 2, WALL = 4.1, UNIT = 0.025, NONE = [0.001, 0.001, 0.001, 0.001] as const;
-const WALLS = ['#d8d3c4', '#cfd1cb', '#dccfb8', '#c9cdc4'];
+const WALLS = ['#fff8e6', '#fbfdf6', '#ffefd2', '#eef3ea'];
 type V3 = [number, number, number];
 
 /** A steel bar between two points, as two crossed strips seen from every side. */
@@ -16,7 +17,7 @@ function bar(b: Builder, p: V3, q: V3, t: number) {
 }
 
 const open: Open = async (city) => {
-  const s = await city.load('sites.bin'), material = built(), from = [0];
+  const s = await city.load('sites.bin'), material = await sheet(), from = [0];
   for (const n of s.c_n) from.push(from[from.length - 1] + n);
   return {
     rings: [220, 1500],
@@ -51,17 +52,21 @@ const open: Open = async (city) => {
           const q = ring[(k + 1) % ring.length], o = ring[(k + ring.length - 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, m = Math.hypot(p[0] - o[0], p[1] - o[1]) || 1;
           const n = [(q[1] - p[1]) / l, (p[0] - q[0]) / l], u = [(p[1] - o[1]) / m, (o[0] - p[0]) / m], c = Math.max(0.4, 1 + n[0] * u[0] + n[1] * u[1]);
           roof.push([p[0] + ((n[0] + u[0]) / c) * 0.45, p[1] + ((n[1] + u[1]) / c) * 0.45]);
-          b.paint(tone); b.quad([...p, 0], [...q, 0], [...q, WALL], [...p, WALL], [n[0], n[1], 0]);
+          b.paint(tone);
+          // Painted concrete with rain streaks, 16 m of wall for each width of the picture
+          const g = CELL.girder, parts = lod ? 1 : Math.max(1, Math.ceil(l / 16)), at = (t: number): [number, number] => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], right = g[0] + (g[2] - g[0]) * Math.min(1, l / parts / 16);
+          for (let j = 0; j < parts; j++) { const c0 = at(j / parts), c1 = at((j + 1) / parts); b.quad([...c0, 0], [...c1, 0], [...c1, WALL], [...c0, WALL], [n[0], n[1], 0], [g[0], g[1], right, g[3]]); }
+          if (!lod) { const [u, v] = at(Math.min(0.5, 0.35 / l)), w = Math.atan2(n[0], n[1]); b.paint('#8d948f'); b.box(u + n[0] * 0.06, v + n[1] * 0.06, w, 0.1, 0.1, 0, WALL); b.paint('#77756d'); b.panel(...at(0.5), w, 0.02, l, 0, 0.3, NONE); }
           if (lod || l < 2.2) return;
           const face = Math.atan2(n[0], n[1]), front = Math.cos(face - heading) > 0.97, count = Math.min(6, Math.floor(l / 2.7)) || 1, mid = (t: number): [number, number] => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
           for (let d = 0; d < count; d++) {
             const [cx, cy] = mid((d + 0.5) / count);
             if (front) {
-              b.paint('#5d7468'); b.panel(cx, cy, face, 0.03, 1.9, 0.05, 2.75, NONE);
-              b.paint('#475a50'); for (let z = 0.35; z < 2.6; z += 0.24) b.panel(cx, cy, face, 0.05, 1.7, z, z + 0.08, NONE);
-              b.paint('#2f3b35'); b.panel(cx, cy, face, 0.055, 0.04, 0.05, 2.75, NONE);
-              b.paint('#f2c21b', 0.15); b.panel(cx - r[0] * 0.48, cy - r[1] * 0.48, face, 0.06, 0.34, 1.6, 1.95, NONE);
-            } else { b.paint('#8d9288'); b.panel(cx, cy, face, 0.03, 1.2, 2.9, 3.5, NONE); }
+              b.paint('#c3c0b5'); b.box(cx + n[0] * 0.14, cy + n[1] * 0.14, face, 2.3, 0.28, 2.86, 2.98, true);
+              b.paint('#ffffff'); b.panel(cx, cy, face, 0.04, 1.9, 0.05, 2.8, CELL.door);
+              b.panel(cx - r[0] * 0.47, cy - r[1] * 0.47, face, 0.05, 0.42, 1.5, 1.92, CELL.danger);
+              if (d === 0) { b.paint('#ffffff', 0.2); b.panel(cx, cy, face, 0.05, 1.1, 3.15, 3.7, CELL.plate); }
+            } else { b.paint('#ffffff'); b.panel(cx, cy, face, 0.05, 1.3, 2.8, 3.45, CELL.vent); }
           }
         });
         const caps = earcut(roof.flat());
