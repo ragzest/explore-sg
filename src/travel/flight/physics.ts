@@ -45,7 +45,7 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export const parked = (x: number, y: number, z: number, heading: number): Craft3 => ({ x, y, z, vx: 0, vy: 0, vz: 0, heading, spin: 0, pitch: 0, roll: 0, dp: 0, dr: 0, hold: z, rotor: 1, landed: false, rested: 0, time: 0 });
 /** Climbing is slow and careful near the ground, and fast with nothing around. */
-export const pace = (above: number) => 1 + clamp((above - 60) / 400, 0, 1);
+export const pace = (above: number) => 1 + clamp((above - 60) / 300, 0, 1.4);
 
 export interface Flown { /** It had to climb over something by itself. */ over: boolean; /** Metres a second lost by touching something. */ knock: number }
 
@@ -104,7 +104,8 @@ export function fly(c: Craft3, s: Stick, f: Airframe, floor: Floor, dt: number):
   const quick = pace(above);
   let want: number;
   if (Math.abs(s.lift) > 0.05) { want = s.lift > 0 ? s.lift * f.climb * quick : s.lift * f.sink * quick; c.hold = clamp(c.z + c.vz * 0.55, under, CEILING); }
-  else want = clamp((c.hold - c.z) * 0.85, -f.sink * quick, f.climb * quick);
+  // A long way to a chosen height goes faster still
+  else { const rush = quick * (1 + 0.5 * clamp((Math.abs(c.hold - c.z) - 60) / 120, 0, 1)); want = clamp((c.hold - c.z) * 0.6, -f.sink * rush, f.climb * rush); }
   // The last metres are gentle, unless it only passes low over a roof on its way
   if (v < 4) want = Math.max(want, -Math.max(0.7, above * 0.55)); else want = Math.max(want, -Math.max(0, above - CLEAR) * 0.9);
   if (c.z > CEILING - 40) want = Math.min(want, (CEILING - c.z) * 0.4);

@@ -31,8 +31,8 @@ for (const [name, v] of views) {
     hold(); r.render = (s, cam) => { if (s !== sg.scene) draw.call(r, s, cam); };
     let calm = 0;
     for (let i = 0; i < 260 && calm < 4; i++) { sg.tick(0.1); hold(); await wait(35); calm = i > 30 && !sg.loading.size && !sg.city?.pending ? calm + (i % 4 === 0) : 0; }
-    if (pose) { new Function('sg', 't', 'c', pose)(sg, t, c); }
-    r.render = draw; sg.tick(0.01); sg.tick(0.01);
+    r.render = draw; if (pose) await new Function('sg', 't', 'c', `return (async () => { ${pose} })()`)(sg, t, c);
+    sg.tick(0.01); sg.tick(0.01);
     r.info.autoReset = false; r.info.reset(); r.shadowMap.needsUpdate = false;
     const drawn = {}, tri = {}, owner = (o) => { for (let p = o; p; p = p.parent) if (p.userData.part ?? p.name) return p.userData.part ?? p.name; let p = o; while (p.parent && p.parent !== sg.scene) p = p.parent; return p === t.rig ? 'craft' : `${p.type} ${o.material?.customProgramCacheKey?.().slice(0, 24) ?? ''}`; };
     const plain = r.renderBufferDirect;

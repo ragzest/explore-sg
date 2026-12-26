@@ -1,11 +1,13 @@
+import { spot } from './air';
 import { COURSES, course, PLACES, type Course, type Kind } from './data';
 
-export type Category = 'explore' | 'drive' | 'cycle' | 'water' | 'special';
+export type Category = 'explore' | 'drive' | 'cycle' | 'water' | 'air' | 'special';
 export const CATEGORIES: Record<Category, { name: string; note: string }> = {
   explore: { name: 'Exploration', note: 'Landmarks, neighbourhoods, parks and hidden places' },
   drive: { name: 'Driving', note: 'Complete routes and arrive in good time' },
   cycle: { name: 'Cycling', note: 'Park connectors and quiet paths' },
   water: { name: 'Water', note: 'The river, the bay and the islands' },
+  air: { name: 'From the air', note: 'By helicopter: sights, rings, landings and photographs' },
   special: { name: 'Special', note: 'Singapore themes, some only at their time of year' },
 };
 
@@ -16,6 +18,8 @@ export type Goal =
   | { type: 'find'; kind?: Kind; n: number }
   /** Pass every gate of a route in order. `timed` gives medals, `clean` allows no bumps. */
   | { type: 'route'; course: string; timed?: boolean; clean?: boolean }
+  /** By helicopter: fly up to these, land on them, or take their picture. `secret` ones have to be found by their clues. */
+  | { type: 'air'; how: 'see' | 'land' | 'photo'; places: string[]; n?: number; secret?: boolean }
   /** Travel so many metres. */
   | { type: 'ride'; m: number; clean?: boolean };
 
@@ -42,6 +46,8 @@ const route = (id: string, extra: { timed?: boolean; clean?: boolean } = {}): Pi
   if (!c) throw new Error(`No route ${id}`);
   return { goal: { type: 'route', course: id, ...extra }, start: { x: c.start[0], y: c.start[1], heading: c.heading } };
 };
+/** In the air, where the bay lies ahead. */
+const ALOFT = { x: 4300, y: -7250, heading: -2 };
 const BAY = { x: 2319, y: -8180, heading: 0.4 };
 
 export const MISSIONS: Mission[] = [
@@ -77,6 +83,16 @@ export const MISSIONS: Mission[] = [
   { id: 'southern', cat: 'water', name: 'Southern Islands', level: 3, modes: ['boat'], xp: 520, brief: 'St John’s, Kusu and the Sisters’ Islands in one round trip.', ...route('boat:southern', { timed: true }) },
   { id: 'reservoirs', cat: 'water', name: 'Sweet water', level: 2, modes: ['boat'], start: { x: 10200, y: -2090, heading: 0 }, xp: 360, brief: 'Singapore drinks from its reservoirs. Sail on two of them. Change waters from the island map.', goal: { type: 'visit', n: 2, places: ['w-macritchie', 'w-bedok', 'w-seletar', 'w-jurong', 'w-pandan'] } },
 
+  { id: 'wings', cat: 'air', name: 'First flight', level: 1, modes: ['helicopter'], start: ALOFT, xp: 220, brief: 'The bay from above. Fly past the Flyer, Marina Bay Sands, the Supertrees and the Merlion, in any order.', goal: { type: 'air', how: 'see', places: ['a-flyer', 'a-mbs', 'a-trees', 'a-merlion'] } },
+  { id: 'rings', cat: 'air', name: 'Rings over the bay', level: 1, modes: ['helicopter'], xp: 260, brief: 'Golden rings hang over the water, around the Flyer and behind the three towers. Fly through all of them.', ...route('helicopter:bay', { timed: true }) },
+  { id: 'heartair', cat: 'air', name: 'Heartlands from above', level: 2, modes: ['helicopter'], start: { x: 2900, y: -4300, heading: -0.4 }, xp: 360, brief: 'Slab blocks, playgrounds and parks, laid out like a game of blocks. See six towns the way their planners drew them.', goal: { type: 'air', how: 'see', places: ['a-slope', 'a-toapayoh', 'a-bishan', 'a-rainbow', 'a-waterway', 'a-tampines'] } },
+  { id: 'postcards', cat: 'air', name: 'Aerial photographer', level: 2, modes: ['helicopter'], start: ALOFT, hour: 18.6, xp: 360, brief: 'The light is golden, and a magazine wants postcards. Bring each of four landmarks into the frame and take its picture.', goal: { type: 'air', how: 'photo', n: 4, places: ['a-mbs', 'a-flyer', 'a-stadium', 'a-durian', 'a-cbd', 'a-pinnacle', 'a-sultan'] } },
+  { id: 'riverrun', cat: 'air', name: 'Up the river', level: 3, modes: ['helicopter'], after: 'rings', xp: 420, brief: 'From the bay between the towers to Robertson Quay, low over the water and against the clock.', ...route('helicopter:river', { timed: true }) },
+  { id: 'landings', cat: 'air', name: 'Soft landings', level: 2, modes: ['helicopter'], start: ALOFT, xp: 380, brief: 'Three green places have room for a helicopter. Hover, come down gently, and touch the grass.', goal: { type: 'air', how: 'land', places: ['l-east', 'l-padang', 'l-bishan'] } },
+  { id: 'lookouts', cat: 'air', name: 'Seen only from above', level: 3, modes: ['helicopter'], xp: 520, brief: 'Some places show their shape only to birds. Read the clues, look down, and find three of them.', goal: { type: 'air', how: 'see', secret: true, n: 3, places: ['s-clover', 's-guilin', 's-pagoda', 's-barrage', 's-seletar'] } },
+  { id: 'coastrun', cat: 'air', name: 'Coast run to Changi', level: 2, modes: ['helicopter'], xp: 420, brief: 'Twenty-two kilometres along the beach, past the ships at anchor and round the end of the runways.', ...route('helicopter:coast', { timed: true }) },
+  { id: 'nightflight', cat: 'air', name: 'City lights', level: 2, modes: ['helicopter'], hour: 20.5, start: { x: 5100, y: -6900, heading: -1.9 }, xp: 320, brief: 'After dark the city turns into a map of lights. Fly past five of its brightest places.', goal: { type: 'air', how: 'see', places: ['a-stadium', 'a-flyer', 'a-mbs', 'a-cbd', 'a-pinnacle'] } },
+
   { id: 'night', cat: 'special', name: 'City of lights', level: 1, modes: ['bicycle', 'scooter', 'car'], hour: 20.5, start: BAY, xp: 260, brief: 'After dark the bay puts on its jewels. Visit five of them by night.', goal: { type: 'visit', places: landmarks('mbs', 'artscience', 'helix', 'flyer', 'esplanade') } },
   { id: 'railways', cat: 'special', name: 'The last train', level: 2, modes: ['bicycle', 'scooter', 'car'], start: { x: 640, y: -9700, heading: 0 }, xp: 380, brief: 'Trains to Malaysia left the city until 2011. Visit the two stations they left behind.', goal: { type: 'visit', places: ['tprail', 'btrail'] } },
   { id: 'christmas', cat: 'special', name: 'Lights on Orchard Road', level: 1, modes: ['bicycle', 'scooter', 'car'], hour: 20, season: ['12-01', '01-06'], start: { x: -500, y: -6060, heading: 2 }, xp: 300, brief: 'The year ends under a canopy of lights. Ride from ION to the cathedral.', goal: { type: 'visit', places: ['ion', 'n-somerset', 'museum', 'goodshepherd'] } },
@@ -90,6 +106,7 @@ export const mission = new Map(MISSIONS.map((m) => [m.id, m]));
 /** Seconds for bronze, silver and gold. Gold wants a clean line, not a broken speed limit. */
 export function medals(c: Course): [number, number, number] {
   if (c.mode === 'car') return [2.3, 1.8, 1.45].map((k) => Math.round((c.free * k) / 5) * 5) as [number, number, number];
+  if (c.mode === 'helicopter') return [22, 30, 38].map((v) => Math.round(c.m / v / 5) * 5) as [number, number, number];
   const top = c.mode === 'boat' ? { bumboat: 6, launch: 13, electric: 3.2 }[c.boat ?? 'bumboat']! : 7.5;
   return [0.5, 0.66, 0.8].map((k) => Math.round(c.m / (top * k) / 5) * 5) as [number, number, number];
 }
@@ -105,6 +122,8 @@ export function inSeason(m: Mission, now = Date.now()) {
   return a <= b ? d >= a && d <= b : d >= a || d <= b;
 }
 /** Things a mission counts up to. */
-export const steps = (m: Mission) => (m.goal.type === 'visit' ? m.goal.n ?? m.goal.places.length : m.goal.type === 'find' ? m.goal.n : m.goal.type === 'route' ? course.get(m.goal.course)!.gates.length : m.goal.m);
+export const steps = (m: Mission) => (m.goal.type === 'visit' || m.goal.type === 'air' ? m.goal.n ?? m.goal.places.length : m.goal.type === 'find' ? m.goal.n : m.goal.type === 'route' ? course.get(m.goal.course)!.gates.length : m.goal.m);
 export const courseOf = (m: Mission) => (m.goal.type === 'route' ? course.get(m.goal.course) : undefined);
 export { COURSES };
+/** What still has to be found by its clue. */
+export const clues = (m: Mission, got: string[]) => (m.goal.type === 'air' && m.goal.secret ? m.goal.places.filter((id) => !got.includes(id)).map((id) => spot.get(id)!) : []);

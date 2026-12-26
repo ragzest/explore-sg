@@ -22,6 +22,11 @@ describe('flight of a helicopter', () => {
     const c = run(parked(0, 0, 150, 0.7), {}, 30);
     expect(Math.hypot(c.x, c.y)).toBeLessThan(4); expect(Math.abs(c.z - 150)).toBeLessThan(0.5); expect(Math.abs(c.pitch)).toBeLessThan(0.03);
   });
+  it('climbs to a far height without a long wait, and stops there', () => {
+    const c = parked(0, 0, 185, 0); c.hold = 1205;
+    let t = 0; for (; c.z < 1195 && t < 200; t += 0.02) fly(c, still, f, flat, 0.02);
+    expect(t).toBeLessThan(80); run(c, {}, 20); expect(Math.abs(c.z - 1205)).toBeLessThan(3);
+  });
   it('tilts to set off, reaches its speed smoothly, and tilts back to stop', () => {
     const c = parked(0, 0, 200, 0);
     let low = 0, most = 0, was = 0; run(c, { ahead: 1 }, 40, flat, (q) => { low = Math.min(low, q.pitch); most = Math.max(most, Math.abs(speed(q) - was) / 0.02); was = speed(q); });
@@ -55,8 +60,8 @@ describe('flight of a helicopter', () => {
 
 describe('roofs under a flight', () => {
   it('knows the top of a building and the street beside it', () => {
-    const r = new Roofs(1500), g = new THREE.BoxGeometry(60, 100, 40); r.open(2, -3);
-    r.add(2, -3, g, new THREE.Matrix4().makeTranslation(3500, 50, 3800));
+    const r = new Roofs(1500), g = new THREE.BoxGeometry(60, 100, 40);
+    r.add(g, new THREE.Matrix4().makeTranslation(3500, 50, 3800)); r.work();
     expect(r.top(3500, -3800, 4)).toBeCloseTo(100); expect(r.top(3525, -3785, 2)).toBeCloseTo(100); expect(r.top(3560, -3800, 4)).toBe(0); expect(r.top(3500, -3840, 4)).toBe(0);
   });
 });
