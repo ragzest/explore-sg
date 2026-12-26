@@ -18,7 +18,7 @@ import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
 import { AIR } from './air';
-import { Halos } from './halos';
+import { Halos, spills } from './halos';
 import { sunLeft, Weather } from './weather';
 import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
@@ -76,7 +76,7 @@ const geometry = (m: Mesh) => {
 };
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
-interface Tile { group: THREE.Group; solids: THREE.Mesh; trees?: THREE.Mesh; data: TileData; used: number }
+interface Tile { group: THREE.Group; solids: THREE.Mesh; trees?: THREE.Mesh; data: TileData; used: number; /** Puts out the light from its ground floors. */ dim: () => void }
 
 export class Engine {
   readonly renderer: THREE.WebGLRenderer;
@@ -525,7 +525,7 @@ export class Engine {
       group.add(trees);
     }
     this.scene.add(group);
-    const tile = { group, solids, trees, data: d, used: this.frame };
+    const tile = { group, solids, trees, data: d, used: this.frame, dim: spills(d.spill) };
     this.tiles.set(i, tile);
     this.estates?.add(i, d.estate);
     this.showFar();
@@ -538,7 +538,7 @@ export class Engine {
     if (!t) return;
     this.scene.remove(t.group);
     t.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
-    this.tiles.delete(i);
+    this.tiles.delete(i); t.dim();
     this.estates?.drop(i);
     this.showFar();
     this.renderer.shadowMap.needsUpdate = true;
