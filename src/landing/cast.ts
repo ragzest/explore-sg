@@ -7,6 +7,8 @@ import { css, disc, fill, joint, line, mix, rnd, TAU, type Ctx, type Palette, ty
 export interface Ride {
   /** Rolled distance, turn of the pedals, clock. */
   roll: number; crank: number; t: number; speed: number; facing: number;
+  /** Where the bus says it goes. */
+  sign?: string;
 }
 interface Kind { /** Half its length. */ half: number; /** Top speed in pixels a second. */ speed: number; on: 'road' | 'water' | 'air'; draw(c: Ctx, p: Palette, r: Ride): void }
 const RED: RGB = [224, 60, 38], CREAM: RGB = [250, 248, 240], DARK: RGB = [24, 34, 42], NAVY: RGB = [28, 48, 74], TEAL: RGB = [22, 138, 134];
@@ -112,7 +114,7 @@ function bus(c: Ctx, p: Palette, r: Ride) {
   // The side with the doors shows when it goes left, because it keeps left
   if (r.facing < 0) for (const x of [8.4, 0.2]) { c.fillStyle = trim; c.fillRect(x, -4.8, 2, 4.1); c.fillStyle = pane; c.fillRect(x + 0.12, -4.65, 0.8, 3.7); c.fillRect(x + 1.08, -4.65, 0.8, 3.7); }
   c.fillStyle = trim; c.beginPath(); c.roundRect(-3.7, -5.85, 7.4, 0.95, 0.15); c.fill();
-  c.save(); c.scale(r.facing, 1); c.fillStyle = '#ffb52e'; c.font = '700 .74px "Bricolage Grotesque Variable", sans-serif'; c.textAlign = 'center'; c.fillText('MARINA BAY', 0, -5.12); c.restore();
+  c.save(); c.scale(r.facing, 1); c.fillStyle = '#ffb52e'; c.font = '700 .74px "Bricolage Grotesque Variable", sans-serif'; c.textAlign = 'center'; c.fillText((r.sign ?? 'Marina Bay').toUpperCase(), 0, -5.12); c.restore();
   fill(c, p.lamp > 0.3 ? '#fff3cf' : dim(p, CREAM), 'M10.500-2.200 11.400-2.200 11.400-1.500 10.700-1.500Z'); c.fillStyle = '#ff5a48'; c.fillRect(-11.4, -2.6, 0.35, 0.9);
   line(c, 0.14, trim, 11.2, -5, 11.9, -4.9, 11.9, -4.2); line(c, 0.16, trim, -11.2, -0.65, 11.3, -0.65);
   for (const x of [-6.6, 7]) disc(c, trim, x, -1.15, 1.4);

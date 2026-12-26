@@ -175,7 +175,7 @@ const FRAG = /* glsl */ `
     // ---------------- how this wall is divided: bay width, floor height, ground floor height
     float bw = 3., fh = 3.3, gh = 0.;
     if (hdb) { bw = st == 1 ? 3.3 : 3.; fh = 2.8; gh = 3.6; }
-    else if (st == 5) { bw = 7.5; fh = 2.9; }
+    else if (st == 5) { bw = 7.5; fh = 2.9; if (below > .5) gh = 3.6; }
     else if (st == 8 || st == 9) { bw = 3.2; fh = 3.2; }
     else if (st == 10) { bw = 5.; fh = 3.6; gh = 3.8; }
     else if (st == 14) { bw = 6.; fh = 5.2; }
@@ -193,7 +193,7 @@ const FRAG = /* glsl */ `
     int way = terraceKind(seed); bool upstairs = st == 10 && top - gh > 2.5;
     if (upstairs) fh = (top - gh) / max(1., floor((top - gh) / 3.7 + .5));
     bool ground_ = y < gh;
-    bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || (hdb && below > .5) || (st == 12 && cat != 13 && top < 32. && seed > .35) || (st == 6 && cat != 4) || (st == 11 && cat == 7));
+    bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || ((hdb || st == 5) && below > .5) || (st == 12 && cat != 13 && top < 32. && seed > .35) || (st == 6 && cat != 4) || (st == 11 && cat == 7));
     if (shops) bw = st == 13 ? 8. : 5.;
     float bays = max(1., floor(L / bw + .5)), w = L / bays;
     // On a slope the way in follows the pavement: the ground floor of each bay begins at the ground before it, up to 2.2 m under the building's own floor
