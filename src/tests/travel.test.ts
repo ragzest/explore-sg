@@ -63,6 +63,35 @@ describe('riding and driving', () => {
     }, 60000);
   }
 
+  it('never lifts a bicycle onto a bridge that only has stairs or a lift', async () => {
+    const bike = MODES.find((m) => m.id === 'bicycle')!, jumps: string[] = [];
+    let far = 0, rises = 0;
+    // Ends of footbridges in the air, and Jubilee Bridge, which has a slope
+    for (const [x, y] of [[11498, 34], [12699, -2083], [1957, -1827], [12610, 894], [-9098, -4092], [2338, -8000]]) {
+      const { net } = around(x, y, { ground: () => 0, deck: () => 0 }), course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+      let seed = 7;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let trip = 0; trip < 12; trip++) {
+        const at = await course.place(x + (rnd() - 0.5) * 80, y + (rnd() - 0.5) * 80, rnd() * 6);
+        if (!at) continue;
+        const c: Craft = { ...at, speed: 0, steer: 0, side: 0 };
+        let steer = 0, up = course.height(c.x, c.y);
+        for (let i = 0; i < 1200; i++) {
+          if (i % 40 === 0) steer = rnd() < 0.6 ? 0 : rnd() < 0.5 ? -1 : 1;
+          step(c, { throttle: 1, brake: 0, steer }, bike.body, course, 0.033);
+          if (Math.abs(c.speed) < 0.2 && i % 100 === 99) { Object.assign(c, course.turn(c), { speed: 0 }); up = course.height(c.x, c.y); }
+          const now = course.height(c.x, c.y);
+          if (Math.abs(now - up) > 0.5) jumps.push(`${c.x.toFixed(0)}, ${c.y.toFixed(0)}: ${up.toFixed(1)} to ${now.toFixed(1)}`);
+          rises += Math.abs(now - up); up = now; far += Math.abs(c.speed) * 0.033;
+        }
+      }
+    }
+    expect(jumps).toEqual([]);
+    expect(far).toBeGreaterThan(2000);
+    // Bridges with a slope can still be ridden
+    expect(rises).toBeGreaterThan(20);
+  }, 60000);
+
   it('keeps all four wheels of a car on the asphalt, however it is steered', async () => {
     const x = 1500, y = 2100, { net } = around(x, y), course = new NetworkCourse(net, F.CAR, { oneWay: true }), car = MODES.find((m) => m.id === 'car')!.body;
     const asphalt = [0, 1, 2].flatMap((i) => [0, 1, 2].flatMap((j) => [...polygons(read(`streets/${i}_${j}.bin`), 'a', 1 / 40)].map(({ flat, ends }) => {
