@@ -103,7 +103,7 @@ def drawn(part):
     for at, s in files(OUT / "streets"):
         if len(s[f"{part}_n"]):
             g = lines(s[f"{part}_xy"].reshape(-1, 2) / 40 + at, s[f"{part}_n"].astype(int))
-            out.append(g[s["m_up"] == 0] if part == "m" else g)
+            out.append(g[(s["m_up"] == 0) & (s["m_style"] != 29)] if part == "m" else g)     # 29 is the tactile tiles on the pavement
     return np.concatenate(out)
 
 

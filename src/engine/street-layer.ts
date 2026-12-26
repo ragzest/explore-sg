@@ -94,6 +94,8 @@ function paintMaterial(deck: boolean) {
       float rub = texture2D(uWear, p / 9.).r * .9 + texture2D(uGrain, p / 2.2).r * .8;
       float worn = mix(1., smoothstep(.56, .9, rub), .72 * (1. - smoothstep(60., 200., vM.w)));
       vec3 col = vTint < .5 ? vec3(.72, .72, .69) : vTint < 1.5 ? vec3(.76, .47, .06) : vTint < 2.5 ? vec3(.55, .08, .06) : vTint < 3.5 ? vec3(.012) : vTint < 4.5 ? vec3(.29, .285, .27) * (.55 + .9 * texture2D(uGrain, p / 2.).r) : vec3(.12, .118, .115);
+      // Tactile tiles, the only paint in steps of 30 cm: rows of domes, dull and dirty in between
+      if (vM.z > .29 && vM.z < .31) { float dome = length(fract(vec2(vM.x, vSide) / .06) - .5); col = vec3(.62, .43, .1) * (.6 + .6 * texture2D(uGrain, p / 1.7).r) * mix(1., 1.25 - .5 * smoothstep(.2, .42, dome), 1. - smoothstep(5., 14., vM.w)); worn = max(worn, .92); }
       // The channel, 4, and its gratings, 3 and 5, only show from close by and do not wear off
       float solid = vTint > 2.5 ? uStreet * (1. - smoothstep(60., 125., vM.w)) * (vTint > 3.5 && vTint < 4.5 ? .75 : 1.) : worn * mix(.8, .95, uStreet);
       diffuseColor = vec4(col, on * vFade * solid);

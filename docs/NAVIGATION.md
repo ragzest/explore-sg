@@ -24,7 +24,7 @@ Type a place, press Start, and a car or bicycle drives there along real roads. N
 
 ## The way
 
-`routing.py` joins the pieces of `public/data/nav` between two junctions into links and keeps the part of the network in which every place can reach every other: 8,204 km for cars and 13,877 km for bicycles. A link knows its direction, length and cost. Cars also get 12,926 forbidden turns from OpenStreetMap. Another 707, over three roads or more, are left out.
+`routing.py` joins the pieces of `public/data/nav` between two junctions into links and keeps the part of the network in which every place can reach every other: 8,204 km for cars and 13,877 km for bicycles. A link knows its direction, length and cost. Cars also get 12,926 forbidden turns from OpenStreetMap. Another 707, over three roads or more, are left out. The same turns go to the traffic as `turns.bin`.
 
 - **Cost** is time at the usual speed of a road, plus time for turns, more for a right turn across traffic. Cars avoid car parks and service roads. Bicycles prefer paths and never use an expressway.
 - **Start and end** are looked for around the place, not on expressways, bridges or in tunnels. A vehicle that is moving starts in the direction in which it points.

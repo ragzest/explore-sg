@@ -7,6 +7,9 @@
 | Edge of the road, traffic islands | LTA Road Kerb Line | Measured. Where no kerb was surveyed, a usual width for that class of road |
 | Which ground between kerbs is road | Nothing inside a station entrance, unless a mapped road runs through. A closed kerb without lane paint inside is an island or a median. Ground behind a kerb is road only if a centreline or lane paint runs there. OpenStreetMap's lines are often a few metres off, so a line on the wrong side of a kerb is left out where the painted road next to it has no line of its own | Worked out |
 | Lane lines, yellow boxes, stop lines, bus lanes, crossing lines | LTA Lane Marking | Measured, drawn in the widths and dashes LTA lists for each type |
+| Lane lines on main roads that LTA has not surveyed, such as Tengah, Jurong Island, the airport roads and the new Rochor Road: about 400 km | Midway between the lanes that traffic drives in (`guessed()` in `streets.py`), in LTA's usual pattern for that kind of road. Only where less than a quarter of the road has lines on record. Small streets stay bare | **Estimate** |
+| Asphalt under newer roads, 6 km in short pieces, mostly slip roads | A strip along OpenStreetMap's line where it leaves the surveyed road (`missing()` and `mended()` in `streets.py`) | The line is mapped, the width is an **estimate** |
+| Yellow tactile tiles and lowered kerbs where people cross | At lights and zebras (`pipeline/crossings.py`) | The places are mapped. Tiles, their size and the lowered kerb are an **estimate** |
 | Lane arrows | LTA Arrow Marking | Position, direction and type are measured. The outline is ours |
 | Zebra crossings | OpenStreetMap crossings that have LTA zigzag lines and no traffic light | Position is mapped. The bars are ours |
 | Footpaths, park connectors | OpenStreetMap | Mapped, also under roofs and viaducts. Widths are estimates: 1.7 m, or 2.2 m for cycling paths |
@@ -30,7 +33,11 @@ Contains information from LTA datasets accessed on 25 December 2026 from data.go
 
 Where LTA has lane markings but OpenStreetMap has no road yet, such as the second carriageway of Punggol Central, the surface is grown from the markings (`unmapped()` in `streets.py`). Where a mapped road is narrower than its paint, the surface is widened to the paint. LTA also maps what is inside road tunnels: markings, arrows, words and signs that lie in a tunnel and on no surface road are left out (`buried()` in `streets.py`, `below()` in `roadside.py`). Kerbs and guessed verges are left out inside HDB car parks.
 
-Markings are cut at the edge of the tile and end with the asphalt. An edge line that the two surveys put up to a metre outside the kerb moves just inside it. `python pipeline/streets.py paint` rebuilds only the markings on the stored surface, in about five minutes, and cuts kerbs off where a building stands over a driveway. Run it after `streets.py` and again after `kerbs.py`.
+Markings are cut at the edge of the tile and end with the asphalt. An edge line that the two surveys put up to a metre outside the kerb moves just inside it. `python pipeline/streets.py paint` rebuilds only the markings on the stored surface, in about five minutes, and cuts kerbs off where a building stands over a driveway. Run it after `streets.py` and again after `kerbs.py` and `city/traffic.py`. `python pipeline/crossings.py` comes last of all, after `city/people.py`, because `paint` takes its tiles away.
+
+`python pipeline/piers.py`, after `nav.py`, `footing.py` and `city/people.py`, takes the piers of flyovers off the roads and paths below. Where the real ones stand is not recorded. A pier in the way moves along its deck, or goes if there is no clear place near. `roadside.py` puts a lamp or sign that stood in the middle of a footpath at its side, 1 m from the line people walk, because the maps often give only a rough middle of the path.
+
+Where the two maps disagree, `settle()` in `nav.py` moves a road line sideways onto the asphalt. It spreads a shift over six times its length, so nobody swerves, and leaves an expressway alone that would have to move more than 3 m. `past_tips()` lets a slip road join just past the kerbed tip of an island when OpenStreetMap joins it before the tip.
 
 Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at 300 m, signs at 450 m, markings at 900 m and posts at 1 km. Surfaces are cut into 500 m squares so that what is out of view is skipped.
 
