@@ -57,6 +57,8 @@ BY_KIND = {"restaurant": 24, "casual_eatery": 38, "coffee_shop": 38, "cafe": 38,
            "preschool": 12, "place_of_learning": 12, "bank_or_credit_union": 3, "travel_service": 15, "gym": 37, "fitness_studio": 37, "art_gallery": 45, "shipping_or_delivery_service": 15, "musical_instrument_and_pro_audio_store": 43,
            "warehouse_club_store": 42, "gaming_venue": 43, "vehicle_parts_store": 5, "shopping": 25, "food_service": 0}
 DINING = (24, 38, 22, 0, 27)
+FOOD = {"restaurant", "casual_eatery", "coffee_shop", "cafe", "food_court", "fast_food_restaurant", "smoothie_juice_bar", "non_alcoholic_beverage_venue", "food_and_drink", "bar", "lounge", "brewery", "alcoholic_beverage_venue", "food_service"}
+COOKED = {0, 1, 8, 13, 17, 18, 22, 24, 27, 38}            # what those can be, whatever their name says: Soi Thai Kitchen sells no kitchens
 KIND = [("bakery", 1), ("hardware", 5), ("furniture", 30), ("home", 45), ("mobile", 20), ("jewel", 36), ("shoe", 34), ("eyewear", 10), ("watch", 41), ("seafood", 22), ("indian", 18), ("halal", 17), ("malay", 17), ("indonesian", 17),
         ("barber", 4), ("hair", 4), ("grocery", 42), ("supermarket", 42), ("fruit", 23), ("butcher", 23), ("florist", 7), ("gift", 25), ("tea", 13), ("dessert", 13), ("bicycle", 21), ("veterinar", 14), ("fabric", 28), ("children", 46), ("tailor", 19)]
 HOMELY = {"personal_or_beauty_service", "wellness_service", "tutoring_service", "specialty_school", "place_of_learning", "shopping", "flowers_and_gifts_store", "printing_service", "arts_crafts_and_hobby_store", "specialty_store"}
@@ -91,10 +93,10 @@ def tidy(name):
 
 def sells(name, han, kind, fine):
     for pattern, slot in BY_NAME:
-        if re.search(pattern, name, re.I):
+        if (kind not in FOOD or slot in COOKED) and re.search(pattern, name, re.I):
             return slot
     for word, slot in KIND:
-        if word in fine:
+        if word in fine and (kind not in FOOD or slot in COOKED):
             return slot
     if kind == "restaurant":                             # nothing says what they cook: one of four rooms, always the same for a name
         return DINING[sum(map(ord, name + han)) % len(DINING)]

@@ -178,6 +178,50 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     }
     return got.w < depth ? vec4(got.rgb * mix(1., .55, clamp(got.w / 5.5, 0., 1.)), got.w) : vec4(0.);
   }
+  /**
+   * What stands along the side walls of shops without shelves: chairs to wait on, hairdressers' places, washing machines, glass cases, fish tanks
+   * or sofas. Each is one box to a wall, and what it is made of is painted by where the ray meets it. Arguments and result as for tables().
+   */
+  vec4 fittings(float x, float y, float depth, float w, float slot, float h, float px){
+    bool chairs = slot == 3. || slot == 11. || slot == 12., hair = slot == 4., wash = slot == 6., tank = slot == 14., sofa = slot == 30. || slot == 45., glass = slot == 10. || slot == 36. || slot == 41. || slot == 47., desk = slot == 43.;
+    vec4 got = vec4(0., 0., 0., depth); if (!(chairs || hair || wash || tank || sofa || glass || desk)) return vec4(0.);
+    vec2 per = rD.xy / max(rD.z, 1e-3); float unit = chairs ? .56 : hair ? 1.3 : wash ? .7 : tank ? 1. : sofa ? 1.9 : 1.2;
+    vec3 tone = uAccent[int(fract(h * 11.) * 7.99)];
+    for (int k = 0; k < 4; k++) {                      // the low part along either wall, then what rises behind it
+      bool back_ = k > 1; if (back_ && !(chairs || hair || sofa)) break;
+      float thick = back_ ? (sofa ? .28 : .07) : chairs ? .5 : hair ? .36 : wash ? .66 : sofa ? .85 : desk ? .75 : .5, high_ = back_ ? (hair ? 1.95 : .84) : chairs ? .46 : hair ? .8 : wash ? 1.8 : tank ? 1.9 : sofa ? .44 : glass ? 1.02 : .88;
+      bool left = k % 2 == 0; vec3 lo = vec3(left ? .02 : w - .02 - thick, 0., .85), hi = vec3(lo.x + thick, high_, max(1.4, min(depth, 4.) - .5));
+      vec2 a = (lo.xy - vec2(x, y)) / per, b = (hi.xy - vec2(x, y)) / per, near_ = min(a, b), far_ = max(a, b);
+      float z = max(max(near_.x, near_.y), lo.z), out_ = min(min(far_.x, far_.y), hi.z); if (z >= out_ || z >= got.w) continue;
+      vec3 at = vec3(vec2(x, y) + per * z, z); bool end = z == lo.z, top = !end && z == near_.y; float run_ = end ? (at.x - lo.x) / thick : (z - lo.z) / unit, i = floor(run_), f = fract(run_), n = h21(vec2(i + h * 31., float(k)));
+      float line_ = 1. - smoothstep(.03, .1, px / unit); vec3 c;
+      if (chairs) {
+        if (!back_ && !top && at.y < .36) { if (!end && min(f, 1. - f) > .1 || end && min(f, 1. - f) > .1) continue; c = vec3(.30); } // legs, and room between them
+        else if (min(f, 1. - f) < .06 * line_ && !end) continue;
+        else c = tone * .75 + .04;
+      } else if (hair) {
+        if (!back_) c = top ? vec3(.60, .58, .54) : vec3(.40, .28, .19);
+        else { if (at.y < .95) continue; bool rim = min(f, 1. - f) < .14 || at.y > 1.86 || at.y < 1.02; if (min(f, 1. - f) < .07) continue; c = rim ? vec3(1.1, 1.02, .85) : mix(vec3(.42, .48, .50), vec3(.62, .66, .66), smoothstep(-.1, .1, at.y - 1.4 + (f - .5) * .6)); }
+      } else if (wash) {
+        float up = at.y > .9 ? at.y - .9 : at.y; vec2 o = vec2((f - .5) * unit, up - .42); float d = length(o);
+        c = vec3(.62, .64, .65); if (!top && !end) c = d < .19 ? mix(vec3(.05, .07, .09), tone * .6, step(o.y, -.02 + .08 * sin(o.x * 20. + n * 9.))) : d < .24 ? vec3(.30, .32, .34) : up > .74 ? (abs(o.x) < .1 ? vec3(.08, .22, .30) : vec3(.42)) : c;
+        if (min(f, 1. - f) < .02 || abs(at.y - .9) < .015) c *= .5;
+      } else if (tank) {
+        float row = fract(at.y / .62), frame_ = min(min(f, 1. - f) * unit, min(row, 1. - row) * .62);
+        c = mix(vec3(.03, .22, .30), vec3(.10, .48, .55), row); if (row < .22) c = mix(vec3(.45, .36, .24), vec3(.08, .30, .10), step(.55, vnoise(vec2(run_ * 9., row * 14.))));
+        vec2 fish = fract(vec2(run_ * 5., row * 4. + n)) - .5; if (row > .3 && h21(floor(vec2(run_ * 5., row * 4. + n)) + i) < .4 && length(fish * vec2(1., 1.7)) < .2) c = vec3(.95, .34, .06);
+        if (frame_ < .03 || top || end) c = vec3(.07);
+      } else if (sofa) c = tone * (min(f, 1. - f) < .03 ? .3 : .6) + .05;
+      else if (glass) {                                // rows of small shining things on pale cloth, lit from above
+        vec2 g_ = vec2((end ? run_ * thick : z - lo.z) / .13, at.y / .16); bool pane = at.y > .48 && !top; if (top) g_ = vec2(z / .13, at.x / .14);
+        c = pane || top ? vec3(.80, .74, .60) * 1.15 : mix(vec3(.16, .09, .06), vec3(.55, .54, .52), step(.5, fract(h * 13.)));
+        if ((pane || top) && length(fract(g_) - .5) < .22 && h21(floor(g_) + h) < .75) c = mix(slot == 36. ? vec3(.75, .48, .10) : vec3(.10), c, smoothstep(.15, .5, px / .13));
+        if (abs(at.y - .48) < .015 || abs(at.y - high_) < .02) c = vec3(.30, .29, .27);
+      } else c = top ? (abs(f - .5) < .22 && fract(at.x / .28) < .6 ? vec3(.04, .05, .07) : vec3(.62, .52, .40)) : at.y > .8 ? vec3(.55, .45, .34) : vec3(.22, .19, .16);
+      got = vec4(c * (top ? 1. : end ? .8 : .68), z);
+    }
+    return got.w < depth ? vec4(got.rgb * mix(1., .5, clamp(got.w / 5.5, 0., 1.)), got.w) : vec4(0.);
+  }
   /** What a shop window mirrors: the sky, over a dark row of houses and trees. */
   vec3 street(vec3 r){
     float far = atan(r.z, r.x) * 5., roofs = .10 + .30 * vnoise(vec2(far, 3.)) + .10 * vnoise(vec2(far * 7., 9.));
@@ -219,6 +263,7 @@ const FRAG_PARS = /* glsl */ `${TERRA}
       vec2 at = p + per * 2.1, t = vec2(at.x / run + .37, at.y / 1.4);
       if (q.z > 2.1 && t.y > 0. && t.y < 1. && abs(at.x - door) > 1.3) { vec4 goods = shopArt(slot, 2, vec2(fract(t.x), t.y), px * (1. + 2.1 / far) / vec2(run, 1.4)); col = mix(col, goods.rgb * .55, goods.a); }
     }
+    if (!stock && !eat) { vec4 seat = fittings(p.x, p.y, q.z, w, slot, h, foot); if (seat.w > 0.) col = seat.rgb; }
     if (eat) { vec4 seat = tables(p.x, p.y, q.z, w, door, slot, h, foot); if (seat.w > 0.) col = seat.rgb; }
     if (stock && lift > 0. && shopArt(slot, 2, vec2(.03, .06), vec2(.05)).a > .3) {
       vec3 wood = mix(vec3(.62, .58, .50), vec3(.30, .20, .13), step(.5, fract(h * 13.))); float z = (lift - p.y) / min(rD.y, -1e-3) * rD.z, x = p.x + per.x * z;
@@ -611,10 +656,13 @@ const FRAG = /* glsl */ `
       vec2 cells = abs(fract(vec2(in_.x, q) / .158) - .5);
       col = vec3(.018, .032, .07) * (.8 + .4 * h21(floor(vec2(in_.x / 1.7, q / .95 + 7.)))); col += .035 * fine_ * step(.47, max(cells.x, cells.y));
       col = mix(col, vec3(.42, .45, .48), frame_ * mix(.35, .9, close)); col = mix(col, skyIn(reflect(V, vWorldN)), .16);
-    } else if (role == 11 && hdb && abs(vWorldN.y) < .5) { // under the panels: legs in front of deep shade
+    } else if (role == 11 && st != 13 && abs(vWorldN.y) < .5) { // under the panels: legs in front of deep shade
       col = mix(vec3(.05, .05, .048), vec3(.42, .43, .43), step(abs(fract(u / 1.7) - .5), .03) * close); gAo *= .6;
     } else if (role == 11) { vec2 g = abs(fract(vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8)))) - .5); col = mix(vec3(.030, .055, .11), vec3(.35, .40, .46), close * step(.47, max(g.x, g.y))); col = mix(col, skyIn(reflect(V, vWorldN)), .22); }
-    else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
+    else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.));
+      else if (placed) { // the fans of machines, one in each square, see machine() in solids.ts
+        vec2 at = vec2(mod(in_.x + 1., 2.) - 1., in_.y); float far = length(at), blade = fract(atan(at.y, at.x) * .796);
+        col = mix(col, vec3(.09) + .16 * step(.55, blade) + .3 * step(far, .16), (1. - smoothstep(.76, .82, far)) * ink); } }
     else if (role == 13) {
       col *= .92 + .12 * grain;
       if (st == 5) { // car park decks: painted concrete with rain marks under the top edge
