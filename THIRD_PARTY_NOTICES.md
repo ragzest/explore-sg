@@ -58,7 +58,7 @@ The complete processed database is in this repository, and `pipeline` holds the 
 
 ## Scans, models and sounds
 
-- **[Poly Haven](https://polyhaven.com), CC0 1.0:** Asphalt 01, Concrete Pavement, Painted Plaster Wall, Factory Brick, Bark Brown 02, Palm Tree Bark, Forest Leaves 03.
+- **[Poly Haven](https://polyhaven.com), CC0 1.0:** Asphalt 01, Concrete Pavement, Painted Plaster Wall, Factory Brick, Bark Brown 02, Palm Tree Bark, Leafy Grass.
 - **MakeHuman base assets, CC0 1.0:** bodies, skin, hair and clothes, MakeHuman team, from the npm package [ara3d-data](https://www.npmjs.com/package/ara3d-data).
 - **Recordings, CC BY-SA:** Asian koel by Jappalang (3.0), oriental pied hornbill by Rushenb (4.0), cicadas by Amada44 (3.0), all from Wikimedia Commons. Links and changes are in [LICENCE.txt](pipeline/city/recordings/LICENCE.txt).
 
