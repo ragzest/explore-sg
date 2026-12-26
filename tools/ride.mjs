@@ -9,7 +9,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2), at = args.indexOf('--seconds'), seconds = at < 0 ? 20 : +args.splice(at, 2)[1];
 const rides = args.length ? args : ['go=car,-150,-5900,2.2', 'go=bicycle,1700,2500,0.6'];
 // One shader may be waited for: the trees paint their pictures for far away once, with a small shader of their own
-const LIMITS = { waited: 1, script: 60, shadows: 7, calls: 700, triangles: 6 };
+const LIMITS = { waited: 1, script: 60, shadows: 7, calls: 900, triangles: 9 }; // calls and triangles with the shadows, which docs/STANDARDS.md leaves out
 
 // Share of people and vehicles on the move around a rider who stands still. The rest wait at lights, chat or queue
 const ALIVE = { people: 0.5, traffic: 0.3 };

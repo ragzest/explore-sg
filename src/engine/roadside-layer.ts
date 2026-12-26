@@ -4,7 +4,8 @@ import { CLOSER, NEARER, patch } from './materials';
 import type { RoadsideData, Spots } from './roadside';
 import { SIGNAL } from './signals';
 import { CELL_ASPECT, cellBox, cellOf, iconAtlas, textAtlas } from './sign-atlas';
-import type { Chunk, Mesh } from './geometry';
+import { batched } from './batch';
+import type { Piece } from './geometry';
 
 /** Instances stand at a height above the sea, which is stretched with the land when drawn. */
 const STAND = /* glsl */ `transformed.y += instanceMatrix[3].y * (uLift - 1.) / instanceMatrix[1].y;`;
@@ -112,7 +113,7 @@ export class RoadsideKit {
   private shape = shapes();
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private p = new THREE.Vector3(); private s = new THREE.Vector3();
 
-  build(d: Omit<RoadsideData, 'rails'> & { rails: { mesh: Mesh; parts: Chunk[] } }, group: THREE.Group, lay: (m: { mesh: Mesh; parts: Chunk[] }, material: THREE.Material, order: number, far: number) => void, size: number) {
+  build(d: Omit<RoadsideData, 'rails'> & { rails: Piece[] }, group: THREE.Group, lay: (m: Piece[], material: THREE.Material, order: number, far: number) => void, size: number) {
     const { mat, shape } = this, none: (i: number) => [number, number, number] = () => [1, 1, 1];
     const put = (g: THREE.BufferGeometry, m: THREE.Material, spots: Spots, order: number, scale = none, shadow = false, pick?: (i: number) => boolean, extra?: [string, number, (i: number) => ArrayLike<number>]) => {
       const list: number[] = [];
@@ -158,5 +159,5 @@ export class RoadsideKit {
     put(shape.lie, mat.pool, d.pools, -11.5, wide(d.pools)); put(shape.lie, mat.deckPool, d.deckPools, -7.3, wide(d.deckPools));
     lay(d.rails, this.rail, -1, 350);
   }
-  private rail = patch(new THREE.MeshLambertMaterial({ color: '#a9aeb0', side: THREE.DoubleSide }), 'roadside-rail', { vert: 'transformed.y *= uLift;' });
+  private rail = batched(patch(new THREE.MeshLambertMaterial({ color: '#a9aeb0', side: THREE.DoubleSide }), 'roadside-rail', { vert: 'transformed.y *= uLift;' }));
 }
