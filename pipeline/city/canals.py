@@ -9,6 +9,7 @@ import shapely
 
 from common import data_gov, publish, scene
 from shore import HABITAT, concrete, drawn
+from space import Space
 
 from config import OVERTURE_RELEASE
 from waters import published
@@ -61,11 +62,14 @@ def main():
     print(f"{len(parts)} canals, {sum(p.length for p in parts) / 2000:.0f} km, {sum(n)} corners")
     # Items only mark which tiles have canals and where they run: a point on the bank every 100 m
     at = np.concatenate([shapely.get_coordinates(shapely.line_interpolate_point(p.exterior, np.arange(0, p.exterior.length, 100))) for p in parts])
+    # Not where a road or a building stands over the canal like a bridge
+    space = Space()
+    at = at[~(space.built(at) | space.road(at))]
     publish(
         "canals", "Concrete canals", at,
         extra={"outlines.bin": {"c_xy": ("i4", np.rint(np.concatenate(xy) * 10).ravel()), "c_n": ("u2", n), "c_rings": ("u1", rings), "c_sink": ("u1", np.rint(np.concatenate(sink) * 20))}},
         sources=[dict(name="Canals and drains", publisher="OpenStreetMap contributors, through Overture Maps", url="https://overturemaps.org", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])],
-        measured="where each canal runs and how wide it is", estimated="how deep it lies below the street, and its concrete sides", stands="any",
+        measured="where each canal and drain runs, and how wide the large ones are", estimated="how deep it lies below the street, its concrete sides, and the width of canals and drains that are mapped only as a line", stands="any",
         checks=[dict(name=k, lat=a, lon=o, within=100, url=SLA) for k, a, o in CHECKS])
 
 
