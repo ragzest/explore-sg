@@ -441,8 +441,8 @@ def write(trips, shapes, bad):
     at = {c: i for i, c in enumerate(used)}
     seen, (packed, names) = collections.defaultdict(list), pack_shapes(shapes)
     for t in trips:
-        for c, b in t["bays"]:
-            seen[c].append(b)
+        for k, (c, b) in enumerate(t["bays"]):
+            seen[c] += [b] * (3 if k == 0 else 1)      # people wait where a service starts, more than where it ends
     bays = {c: beside(c, b) for c, b in seen.items()}
     data = {
         "updated": json.loads((SRC / "last-updated.txt").read_text())[:10],
