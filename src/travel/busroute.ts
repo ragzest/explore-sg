@@ -1,4 +1,4 @@
-import { BusNetwork, type BusDecks, type BusFile, type BusPath, type BusTrip } from '../data/bus';
+import { BusNetwork, type BusBerths, type BusDecks, type BusFile, type BusPath, type BusTrip } from '../data/bus';
 import { loadContainer } from '../data/container';
 import { tunnels, type Tunnels } from './tunnels';
 import type { Context, Pose, Route } from './types';
@@ -6,6 +6,9 @@ import type { Context, Pose, Route } from './types';
 /** Half a bus, from its middle to the front door, which stops level with the pole. */
 const DOOR = 4.4;
 const HALF = 1.28;
+
+/** Without them the halls of the interchanges are bare, and buses stop where the map has the stop. */
+export const busBerths = (ctx: Pick<Context, 'url'>) => fetch(ctx.url('../bus/berths.json')).then((r) => (r.ok ? (r.json() as Promise<BusBerths>) : {})).catch((): BusBerths => ({}));
 
 const nets = new WeakMap<object, Promise<BusNetwork>>();
 /** Services and stops. Loaded once, on the first trip. */
@@ -18,7 +21,8 @@ export function busNetwork(ctx: Pick<Context, 'index' | 'url'>) {
       loadContainer(ctx.url('../bus/lanes.bin')),
       // Without it every service has a double decker
       fetch(ctx.url('../bus/decks.json')).then((r) => (r.ok ? (r.json() as Promise<BusDecks>) : undefined)).catch(() => undefined),
-    ]).then(([file, s, lanes, decks]) => new BusNetwork(file, s, lanes, decks));
+      busBerths(ctx),
+    ]).then(([file, s, lanes, decks, berths]) => Object.assign(new BusNetwork(file, s, lanes, decks), { berths }));
     p.catch(() => nets.delete(ctx.index));
     nets.set(ctx.index, p);
   }
@@ -119,13 +123,38 @@ function below(map: Tunnels, { x, y }: { x: Float64Array; y: Float64Array }) {
 /** Tunnels for `tripRoute`. A trip still runs without them, on the surface. */
 export const busTunnels = (ctx: Pick<Context, 'index' | 'url'>) => tunnels(ctx).catch(() => undefined);
 
+/** How far along its line, between `from` and `to`, the middle of a bus stands at one of these berths. Services share them out by their id. */
+export function berthOn(points: Float64Array, list: BusBerths[string], from: number, to: number, id: number): number | undefined {
+  const fits: number[] = [];
+  for (const [x, y, heading] of list) {
+    let best = 0.7, at: number | undefined;
+    for (let i = 2, d = 0; i < points.length && d < to; i += 2) {
+      const dx = points[i] - points[i - 2], dy = points[i + 1] - points[i - 1], l = Math.hypot(dx, dy);
+      if (l && d + l > from) {
+        const t = Math.max(0, Math.min(1, ((x - points[i - 2]) * dx + (y - points[i - 1]) * dy) / (l * l))), far = Math.hypot(points[i - 2] + dx * t - x, points[i - 1] + dy * t - y), s = d + l * t;
+        if (far < best && s >= from && s <= to && (dx * Math.sin(heading) + dy * Math.cos(heading)) / l > 0.99) { best = far; at = s; }
+      }
+      d += l;
+    }
+    if (at !== undefined) fits.push(at);
+  }
+  return fits.sort((a, b) => a - b)[id % (fits.length || 1)];
+}
+/** Metres of a trip at either end within which a bus looks for its berth. */
+const YARD = 260;
+
 export function tripRoute(net: BusNetwork, trip: BusTrip, map?: Tunnels): Route {
   const path = net.path(trip.id), line = laneLine(path), names: [number, string][] = [];
   for (let i = 0, k = 0; k < path.names.length && i < line.src.length; i++) while (k < path.names.length && path.names[k][0] <= line.src[i]) names.push([i, path.names[k++][1]]);
+  const calls = trip.stops.map((_, i) => Math.max(0.1, Math.min(line.length - 0.1, line.stops[i] - DOOR))), last = calls.length - 1;
+  trip.stops.forEach((s, i) => {
+    const list = net.berths[net.stops[s].code];
+    if (list) calls[i] = berthOn(line.points, list, i ? Math.max(calls[i - 1] + 20, calls[i] - YARD) : 0.1, i < last ? Math.min(calls[i + 1] - 20, calls[i] + (i ? 60 : YARD)) : line.length - 0.1, trip.id) ?? calls[i];
+  });
   return {
     id: tripRouteId(trip), name: `${trip.no} to ${trip.to}`, note: `From ${trip.from}`, points: line.points, speed: 50 / 3.6,
     limits: Float32Array.from(line.width, typical), limitGuess: true, names, side: line.side, levels: Uint8Array.from(line.src, (k) => path.level[k + 1]), ...(map && below(map, line.middle)),
-    stops: trip.stops.map((s, i) => ({ at: Math.max(0.1, Math.min(line.length - 0.1, line.stops[i] - DOOR)), name: net.stops[s].name, code: net.stops[s].code, wait: i && i < trip.stops.length - 1 ? 8 : 10 })),
+    stops: trip.stops.map((s, i) => ({ at: calls[i], name: net.stops[s].name, code: net.stops[s].code, wait: i && i < trip.stops.length - 1 ? 8 : 10 })),
   };
 }
 

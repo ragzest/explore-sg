@@ -148,6 +148,8 @@ export class Bodies {
     this.flat.perObjectFrustumCulled = false;
     this.main.receiveShadow = this.flat.receiveShadow = true;
     this.spots.frustumCulled = false; this.spots.count = 0; this.spots.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // After the halls of the interchanges (15), which wipe what was drawn behind their doorways, and before the rider's vehicle (20)
+    this.main.renderOrder = 16;
     this.spots.renderOrder = 1; this.flat.renderOrder = 2;
     this.root.add(this.main, this.flat, this.spots);
   }

@@ -14,6 +14,8 @@ export interface BusStop { id: number; code: string; name: string; road: string;
   bay: { x: number; y: number; heading: number; half: number } }
 /** Written by pipeline/busdecks.py: services that run single deckers only, as reported and as guessed. */
 export interface BusDecks { reported: string[]; likely: string[] }
+/** Written by pipeline/berths.py, by stop code: the middle of a waiting bus, its heading and the depth of the platform on its left. */
+export type BusBerths = Record<string, [x: number, y: number, heading: number, deep: number][]>;
 export interface BusTrip { id: number; no: string; way: number; kind: string; /** The kind of bus we show for it. */ decks: 1 | 2; operator: string; first: string; last: string; km: number; from: string; to: string; stops: number[] }
 /** A trip as one line: scene metres (x east, y north), road width at each point, and metres along at which each stop lies. */
 export interface BusPath { xy: Float64Array; width: Float32Array; at: number[]; /** Storeys above the ground at each point. */ level: Uint8Array; /** Street names from each point on. */ names: [number, string][]; /** Metres to the left of the line where the bus's lane is, and how far along. NaN where it is not known. */ lane?: { at: number[]; left: number[] } }
@@ -31,6 +33,9 @@ export class BusNetwork {
   private first: number[] = [0];   // where each trip starts in trip_stops
   private leg: { at: number }[] = [];
   private laneAt: number[] = [];
+
+  /** Berths of the interchanges inside a building. */
+  berths: BusBerths = {};
 
   constructor(private file: BusFile, private s: Sections, private lanes?: Sections, decks: BusDecks = { reported: [], likely: [] }) {
     const single = new Set([...decks.reported, ...decks.likely]);
