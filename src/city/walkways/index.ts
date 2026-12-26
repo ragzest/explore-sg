@@ -94,7 +94,8 @@ const open: Open = async () => {
           for (const o of [Math.PI / 2, -Math.PI / 2]) { b.paint('#54707b', 0.7); b.panel(x, y, heading + o, 1.36, 1.7, 0.6, z + 2.6, [0.001, 0.001, 0.001, 0.001]); if (near) { b.paint('#c3c8c7'); for (let v = 0.6; v <= z + 2.6; v += 1) b.panel(x, y, heading + o, 1.38, 1.74, v - 0.03, v + 0.03, [0.001, 0.001, 0.001, 0.001]); b.panel(x, y, heading + o, 1.38, 0.06, 0.6, z + 2.6, [0.001, 0.001, 0.001, 0.001]); } }
           continue;
         }
-        const s = spanOf(spot, tile), w = tile.p_w[spot.i] / 10, h = w / 2, high = Math.max(s.za, s.zb) > 2;
+        // Only Henderson Waves is 6 m wide, and floored with timber
+        const s = spanOf(spot, tile), w = tile.p_w[spot.i] / 10, wood = w === 6, h = w / 2, high = Math.max(s.za, s.zb) > 2;
         if (kind & STAIRS) {
           const rise = Math.abs(s.zb - s.za), n = near ? Math.max(1, Math.round(rise / 0.165)) : 1;
           b.paint(CONCRETE);
@@ -113,8 +114,8 @@ const open: Open = async () => {
           if (n === 1) beam(b, s, -h, h, 0, 0.08, { under: false, walls: false });
         } else {
           const low = Math.max(s.za, s.zb) < 1, thick = low ? 0.25 : 0.5, girder = near && Math.min(s.za, s.zb) > 1;
-          b.paint(low ? '#cfc8bc' : '#c3bbad');
-          if (near) strip(b, s, -h, h, 0, low ? CELL.timber : CELL.floor, 8); else { b.paint(low ? TIMBER : DECK); beam(b, s, -h, h, -0.02, 0, { under: false, walls: false }); }
+          b.paint(low || wood ? '#cfc8bc' : '#c3bbad');
+          if (near) strip(b, s, -h, h, 0, low || wood ? CELL.timber : CELL.floor, 8); else { b.paint(low || wood ? TIMBER : DECK); beam(b, s, -h, h, -0.02, 0, { under: false, walls: false }); }
           b.paint(CONCRETE);
           const under = (t: number, o: number) => { const q = on(s, t, o, -thick); return [q[0], q[1], Math.max(0.01, q[2])] as [number, number, number]; };
           if (girder) { b.paint('#ffffff'); for (const o of [-1, 1] as const) wall(b, s, o * h, -thick, 0.1, o, CELL.girder, 8); b.paint(CONCRETE); }

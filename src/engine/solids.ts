@@ -503,20 +503,25 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     if (domed) { bulb(hint, top, land + Math.max(EAVES + (hint === SPIRE ? Math.min(3.2, Math.max(1.2, b.d * 0.3)) : 1.5), b_top[i] / 10)); continue; }
     const wantsPitch = tiled ? b.d < 14 : hint >= 2 && hint <= 4 ? b.area < 2600 && b.d < 16 : hint !== 1 && homely && b.area < 700 && b.d < 14;
     if (wantsPitch && ends.length === 1 && b.fill > 0.72) {
-      ink = tiled ? TERRACOTTA : tiles; face = FACE.TILES;
       const row = style === H.SHOPHOUSE || style === H.HOUSE_ROW, narrow = row && (rows[i] ? rows[i] > 0 : b.d < 4.6 && b.w > b.d * 1.5);
       // The ridge follows the street: across a narrow unit, along anything else
       const ang = narrow ? b.angle + Math.PI / 2 : b.angle, w = narrow ? b.d : b.w, d = narrow ? b.w : b.d;
       const hip = tiled || hint === 3 || hint === 4 || (!hint && !row), slope = d > 9 ? 0.36 : 0.48, over = 0.5, side = row ? 0.02 : over;
-      const h = Math.min(tiled ? 2.8 : 6.5, d * slope), drop = over * h / d, c = Math.cos(ang), e = Math.sin(ang), at = (p: number, q: number, z: number) => [b.x + p * c - q * e, b.y + p * e + q * c, z];
+      // A deep house in a row has a roof over the front, an air well and a roof over each block behind it, not one great gable
+      const parts = row && !hip ? Math.max(1, Math.round(d / 5.5)) : 1, part = d / parts;
+      const h = Math.min(tiled ? 2.8 : 6.5, part * (parts > 1 ? 0.48 : slope)), drop = over * h / part, c = Math.cos(ang), e = Math.sin(ang), at = (p: number, q: number, z: number) => [b.x + p * c - q * e, b.y + p * e + q * c, z];
       const r = hip ? Math.max(0, w - d) : w + side, ew = w + (hip ? over : side), ed = d + over, lo = top - drop, hi = top + h;
       const l = 2 * ew;
-      span = l;
-      quad([at(-ew, -ed, lo), at(ew, -ed, lo), at(r, 0, hi), at(-r, 0, hi)], [0, l, l, 0]);
-      quad([at(ew, ed, lo), at(-ew, ed, lo), at(-r, 0, hi), at(r, 0, hi)], [0, l, l, 0]);
-      const gable = (g: number) => { quad(g > 0 ? [at(ew, -ed, lo), at(ew, ed, lo), at(r, 0, hi), at(r, 0, hi)] : [at(-ew, ed, lo), at(-ew, -ed, lo), at(-r, 0, hi), at(-r, 0, hi)], [0, 2 * ed, ed, ed]); };
-      if (!hip) { ink = tone; face = FACE.CONCRETE; }
-      gable(1); gable(-1);
+      for (let k = 0; k < parts; k++) {
+        const mid = -d + part * (2 * k + 1), q0 = k ? mid - part : -ed, q1 = k < parts - 1 ? mid + part : ed, z0 = k ? top : lo, z1 = k < parts - 1 ? top : lo;
+        ink = tiled ? TERRACOTTA : tiles; face = FACE.TILES; span = l;
+        quad([at(-ew, q0, z0), at(ew, q0, z0), at(r, mid, hi), at(-r, mid, hi)], [0, l, l, 0]);
+        quad([at(ew, q1, z1), at(-ew, q1, z1), at(-r, mid, hi), at(r, mid, hi)], [0, l, l, 0]);
+        if (!hip) { ink = tone; face = FACE.CONCRETE; }
+        const run = q1 - q0;
+        quad([at(ew, q0, z0), at(ew, q1, z1), at(r, mid, hi), at(r, mid, hi)], [0, run, mid - q0, mid - q0]);
+        quad([at(-ew, q1, z1), at(-ew, q0, z0), at(-r, mid, hi), at(-r, mid, hi)], [0, run, q1 - mid, q1 - mid]);
+      }
       ink = tone; face = FACE.SOFFIT;
       quad([at(-ew, ed, lo), at(ew, ed, lo), at(ew, -ed, lo), at(-ew, -ed, lo)]);
       continue;

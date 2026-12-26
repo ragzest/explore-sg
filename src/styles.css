@@ -240,6 +240,9 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 .pause .switcher { position: static; width: max-content; margin-top: 24px; background: rgb(255 255 255 / 0.12); box-shadow: none; } .pause .switcher button { color: #fffdf8; } .pause .switcher button:hover { background: rgb(255 255 255 / 0.14); }
 .gaming .labels { display: none; }
 @media (max-width: 860px) { .switcher { left: 12px; top: 118px; } }
+/* Low windows, as on a small laptop: the ways to travel lose their names, so that they fit under the switch */
+@media (min-width: 721px) and (max-height: 720px) { main:not(.trip) .ways { top: 136px; transform: none; } main:not(.trip) .ways span { display: none; } main:not(.trip) .ways button { width: 44px; padding: 8px 0; } }
+@media (min-width: 721px) and (max-width: 860px) and (max-height: 720px) { main:not(.trip) .ways { top: 172px; } }
 @media (max-width: 720px) { .switcher button { padding: 0 11px 0 8px; font-size: 14px; gap: 4px; } }
 
 /* In the air */
