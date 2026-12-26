@@ -12,7 +12,7 @@ const APART = 6.5, OUT = 1;
 export function shine(s: Sections, i: number, area: number): number {
   const style = styleOf(s, i), high = s.b_top[i] / 10, shops = !!s.b_ground?.[i];
   if (s.b_base[i]) return 0;
-  if (isHDB(style)) return shops ? 0.75 : high > 12 ? 0.22 : 0;
+  if (isHDB(style)) return shops ? 0.75 : high > 12 ? 0.6 : 0;
   if (style === STYLE.CARPARK) return decksOf(s, i, area)?.shops ? 0.75 : 0;
   if (style === STYLE.SHOPHOUSE) return 0.5;
   if (style === STYLE.MALL || style === STYLE.HDB_SHOPS) return 0.85;
