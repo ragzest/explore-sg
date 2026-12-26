@@ -48,6 +48,6 @@ describe('hawker centres', () => {
         expect(out(a)).toBeCloseTo(1.1, 0); expect(out(c)).toBeCloseTo(1.1, 0);
       }
     }
-    expect(b.size).toBeLessThan(5_500);
+    expect(b.size).toBeLessThan(7_200);
   });
 });

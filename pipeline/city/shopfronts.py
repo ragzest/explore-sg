@@ -26,7 +26,7 @@ from space import polygons  # noqa: E402
 
 OUTLINES, REGISTER = "d_16b157c52ed637edd6ba1232e026258d", "d_17f5382f26140b1fdae0ba2ef6239d2f"
 BAY, TURN = 5., .3                          # metres between shops, and how much a wall bends before it counts as a new one
-HDB, SHOPS, SHOPHOUSE = (1, 2, 3, 4), 18, 10     # b_style
+HDB, CARPARK, SHOPS, SHOPHOUSE = (1, 2, 3, 4), 5, 18, 10     # b_style
 AWNING, GOODS, TABLES, MORE, STEP, PAVED, BLADE, BLIND = 1, 2, 4, 8, 16, 32, 64, 128     # p_kind, added up
 EAT = (0, 8, 17, 18, 22, 24)                # trades with tables, in the order of pipeline/shopart.py
 SELL = (2, 5, 7, 9, 14, 15, 16, 21, 23, 25, 26, 28, 30, 31)
@@ -74,7 +74,7 @@ def bays():
         xy = s["b_xy"].reshape(-1, 2) * .1
         ring = lambda k: xy[ends[first[k]] - s["b_n"][first[k]]:ends[first[k]]]
         style, known = s["b_style"], {}
-        for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | (style == SHOPS) | (style == SHOPHOUSE))):
+        for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | ((style == CARPARK) & (s["b_ground"] > 0) & (s["b_top"] > 64)) | (style == SHOPS) | (style == SHOPHOUSE))):
             r = ring(k)
             seed = int(np.floor(np.abs(r[0, 0] * 12.9898 + r[0, 1] * 78.233) * 43.7585 % 1 * 255.99))
             size, u, span, head = runs(r)

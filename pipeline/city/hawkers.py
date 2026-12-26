@@ -22,6 +22,7 @@ from placement import asphalt, base, footpaths
 from space import Space, polygons
 
 REGISTER, COUNTS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_68a42f09f350881996d83f9cd73ab02f"
+STALLS = "d_227473e811b09731e64725f140b77697"          # has stall numbers such as 02-71, read by hand for FLOORS and UPPER
 STANDALONE = ("Existing", "Interim")
 AREA, TOP = (380, 6500), 9.2           # square metres and metres of a building that can be one open hall
 LOW = {"Maxwell Food Centre (Kim Hua Market)": 7.5}      # one floor under a tall roof, whatever the height on the map says
@@ -271,7 +272,14 @@ def lay(h, road):
                     break
             found.append(got)
         best = max(found, key=lambda g: min(len(g), h["fresh"]))
-        items += sorted(best, key=lambda s: abs(s[1] - (a0 + a1) / 2) + abs(s[2] - (b0 + b1) / 2))[:h["fresh"]]
+        # Too much room leaves gaps to walk through all over the market, not one bare end. Stalls that stand back to back stay together
+        for spare in (2, 1):
+            left = len(best) - h["fresh"]
+            if left >= spare:
+                n = len(best) // 2
+                drop = {2 * int(i) + k for i in np.linspace(0, n - 1, left // 2 + 2)[1:-1].round() for k in (0, 1)} if spare == 2 else {len(best) - 1 - k for k in range(left)}
+                best = [b for i, b in enumerate(best) if i not in drop]
+        items += best
     items += [(POST, *p, 0) for p in posts]
     count = {k: sum(i[0] == k for i in items) for k in range(5)}
 
@@ -338,7 +346,7 @@ def uppers():
         parts = [k for k in tree.query(G[i].buffer(200)) if (A[k, :2] == A[i, :2]).all()]
         mid, z0 = np.array(G[i].centroid.coords[0]), first + rest * (below - 1)
         other = shapely.STRtree(solid["geom"][(solid["top"] > z0) & ~shapely.equals(solid["geom"], G[i])])
-        ring = np.array(shapely.geometry.polygon.orient(shapely.simplify(G[i], .08)).exterior.coords)[:-1]
+        ring = np.array(shapely.segmentize(shapely.geometry.polygon.orient(shapely.simplify(G[i], .08)), 6).exterior.coords)[:-1]
         n, step = len(ring), np.roll(ring, -1, 0) - ring
         size = np.hypot(*step.T)
         way = np.column_stack([step[:, 1], -step[:, 0]]) / size[:, None]
@@ -355,7 +363,11 @@ def uppers():
                 turn = both @ way[j]
                 ends.append(ring[corner] + (both / turn if free[a] and turn > .35 else way[j]) * REACH)
                 caps.append(not (free[a] and turn > .35))
-            walls.append([ring[j], ring[(j + 1) % n], *ends])
+            if walls and free[j - 1] and way[j] @ way[j - 1] > .9999:           # the same wall goes on
+                walls[-1][1::2] = ring[(j + 1) % n], ends[1]
+                caps[-3:] = [caps[-1]]
+            else:
+                walls.append([ring[j], ring[(j + 1) % n], *ends])
         flat = np.concatenate([shapely.get_coordinates(G[k].exterior)[:-1] for k in parts])
         name = c["sign"].encode("ascii", "ignore")
         print(f"{c['sign']}: {size[free].sum():.0f} of {size.sum():.0f} m of wall open on floor {below + 1}")
@@ -419,9 +431,10 @@ def main():
                 checks.append((dict(name=title(b), lat=round(lat, 5), lon=round(lon, 5), within=60, url=f"https://www.openstreetmap.org/#map=19/{lat:.5f}/{lon:.5f}"), at[k]))
     publish("hawkers", "Hawker centres", xy, heading=heading, items={"p_ref": ("u2", np.arange(len(xy)))}, extra=extra,
             sources=[open_data("Hawker Centres", "National Environment Agency", REGISTER, date),
-                     open_data("List of Government Markets Hawker Centres", "National Environment Agency", COUNTS, older), OSM],
+                     open_data("List of Government Markets Hawker Centres", "National Environment Agency", COUNTS, older),
+                     open_data("List of NEA Licensed Eating Establishments", "National Environment Agency", STALLS, data_gov(STALLS, "eating_places.csv")[1]), OSM],
             measured="where each centre is, its name, its outline, and how many cooked food and market stalls it has",
-            estimated="where the stalls, tables and columns stand, what each stall sells and its sign, roof shapes and colours. Upper floors are open galleries without single stalls, and centres inside larger buildings are not opened up yet",
+            estimated="where the stalls, tables and columns stand, what each stall sells and its sign, roof shapes and colours. Upper floors are open galleries without single stalls, and some centres inside larger buildings are not opened up yet",
             checks=[c for c, _ in checks][:14], replaces=replaces)
 
 

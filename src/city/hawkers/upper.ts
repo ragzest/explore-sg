@@ -13,7 +13,7 @@ export interface Upper {
   walls: { p: P; q: P; a: P; c: P; caps: [boolean, boolean] }[];
 }
 type V3 = [number, number, number];
-const UNIT = 0.025, SLAB = 0.28, PARAPET = 1.05, BEAM = 0.75;
+const UNIT = 0.025, SLAB = 0.1, PARAPET = 1.05, BEAM = 0.75;
 
 export function uppers(s: Sections): Upper[] {
   let k = 0, w = 0, t = 0;

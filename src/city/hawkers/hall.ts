@@ -144,8 +144,9 @@ export function shell(b: Builder, h: Hall) {
       b.paint(wall, 0.04); side(z0, z1);
       // Windows of a closed floor
       for (let k = 0, m = Math.floor(l / 5.5); k < m; k++) {
-        b.paint('#33434a', 0.5); b.quad(at(0.14, z0 + 0.9, m, k), at(0.86, z0 + 0.9, m, k), at(0.86, z1 - 0.8, m, k), at(0.14, z1 - 0.8, m, k), n);
-        b.paint('#e9ebe8', 0.1); b.quad(at(0.49, z0 + 0.9, m, k), at(0.51, z0 + 0.9, m, k), at(0.51, z1 - 0.8, m, k), at(0.49, z1 - 0.8, m, k), n);
+        // Two panes with a strip of wall between them
+        b.paint('#33434a', 0.5);
+        for (const [f, g] of [[0.14, 0.49], [0.51, 0.86]]) b.quad(at(f, z0 + 0.9, m, k), at(g, z0 + 0.9, m, k), at(g, z1 - 0.8, m, k), at(f, z1 - 0.8, m, k), n);
       }
     }
   });
