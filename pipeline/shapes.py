@@ -37,6 +37,9 @@ BRIDGES = dict(cavenagh=[2103.1, -8085, 2133.1, -8139], anderson=[2165, -8009, 2
 QUAY = dict(foundry=("9609cf3e",), cannery=("c7b0ee86",), merchants=("78454363",), blockd=("27e81ff3",), east=("7bf5887b",), small=("0ef08ba4",), traders=("f56e9dbe", "20991f31"))
 OPEN = ("5eeede99", "e9d2adf6", "a1542ada", "5d764df1", "fa3931d2", "f7309d10")
 STREETS = [(1354, -7698), [(1396, -7594), (1280, -7667), (1316, -7783), (1415, -7728)]]      # the crossing with its fountain, and the ends of the four streets
+# Reflections at Keppel Bay: each tall tower with the low one beside it, and the bridges between them. The Hive
+PAIRS = (("0e45ed24", "ac13812d", "ebf098c7"), ("2e5673b8", "055eceb6", "0e8c756c"), ("aaad1433", "deec2e9d", "9bf4e1e9"))
+STOREYS, HIVE = (41, 24), "4cadfc20"
 KIOSKS = ("069660fb-34ad-4cbb-898c-44cde294378a", "67436c5b-c6c0-4d9e-ab2d-a846343f74b8")
 
 
@@ -80,6 +83,20 @@ def quay(by, river):
     streets = [level(shapely.get_coordinates(shapely.LineString([(x, y), e]).interpolate(np.linspace(0, 1, 13), normalized=True))) for e in STREETS[1]]
     ride = by["5d764df1"].centroid
     return dict(x=x, y=y, blocks=blocks, streets=streets, edge=[level(q) for q in edge], ride=level([(ride.x, ride.y)]))
+
+
+def towers(by):
+    """Outlines round a middle, metres east and north: six towers with the direction to their partner, and The Hive."""
+    x, y = -2545, -10285
+    loop = lambda g, c: np.round(shapely.get_coordinates(shapely.orient_polygons(shapely.simplify(g, .4)))[:-1] - c, 1).ravel().tolist()
+    out = []
+    for *two, _ in PAIRS:
+        mid = [np.array(by[k].centroid.coords[0]) for k in two]
+        for i in (0, 1):
+            way = mid[1 - i] - mid[i]
+            out.append(dict(x=round(mid[i][0] - x, 1), y=round(mid[i][1] - y, 1), floors=STOREYS[i], ring=loop(by[two[i]], mid[i]), to=np.round(way / np.hypot(*way), 3).tolist()))
+    c = np.round(by[HIVE].centroid.coords[0], 1)
+    return dict(reflections=dict(x=x, y=y, towers=out), hive=dict(x=float(c[0]), y=float(c[1]), ring=loop(by[HIVE], c)))
 
 
 def main():
@@ -146,14 +163,14 @@ def main():
         parts = [q for r, q in zip(pieces, areas) if r["building_id"] == k]
         rest = g.difference(shapely.union_all(parts))
         stood += parts + ([rest] if rest.area > 1 else [])
-    keys = {*OPEN, *(k for q in QUAY.values() for k in q)}
+    keys = {*OPEN, HIVE, *(k for q in PAIRS for k in q), *(k for q in QUAY.values() for k in q)}
     by_id = {r["id"][:8]: g for r, g in zip(owners, outlines) if r["id"][:8] in keys}
     assert len(by_id) == len(keys)
     stood += by_id.values()                         # and what the tiles draw of the roof beyond the buildings under it
     stood += [q for q in shapely.get_parts(by_id["5eeede99"].difference(shapely.union_all([g for k, g in by_id.items() if k != "5eeede99"]))) if q.area > 1]
     names, waters = load("water", ["names"])
     river = [g for r, g in zip(names, waters) if (r["names"] or {}).get("primary") == "Singapore River"]
-    civic = dict(quay=quay(by_id, river), ridges={k: ridge(*v) for k, v in RIDGES.items()}, worship={k: axis(ids[v]) for k, v in WORSHIP.items()}, memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
+    civic = dict(towers=towers(by_id), quay=quay(by_id, river), ridges={k: ridge(*v) for k, v in RIDGES.items()}, worship={k: axis(ids[v]) for k, v in WORSHIP.items()}, memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
 
     gone = np.round([[t[0], t[1]] for t in sorted(trees)] + [[t[0], t[1]] for t in SILVER] + [[p.x, p.y] for p in inside + [shapely.Point(2196.6, -8149.6)] + [g.representative_point() for g in stood]], 1).ravel().tolist()
     out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], sisters=[*SILVER, *GOLDEN], skyway=sky, civic=civic, terminal=sorted(tiers, key=lambda t: t["base"]))

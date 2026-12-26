@@ -4,6 +4,7 @@ import { bar, M, mesh, Pile, v } from './landmark-kit';
 import { WORSHIP } from './worship';
 import { alexandra, waves } from './ridges';
 import { quay } from './quay';
+import { hive, keppel } from './towers';
 import shapes from './shapes.json';
 
 /**
@@ -188,5 +189,6 @@ export function civic(): Place[] {
   }
   const { x, y, groups } = quay();
   for (const [id, group] of Object.entries(groups)) out.push({ id, x, y, group });
+  out.push({ id: 'keppel', ...keppel() }, { id: 'hive', ...hive() });
   return out;
 }
