@@ -20,8 +20,10 @@ export class Markers {
   private hoop = picture(128, 128, (c) => { c.strokeStyle = '#fff'; c.lineWidth = 9; c.beginPath(); c.arc(64, 64, 56, 0, 7); c.stroke(); c.lineWidth = 3; c.globalAlpha = 0.6; c.beginPath(); c.arc(64, 64, 42, 0, 7); c.stroke(); });
   private arrow = picture(64, 64, (c) => { c.fillStyle = '#fff'; c.beginPath(); c.moveTo(32, 6); c.lineTo(58, 40); c.lineTo(58, 58); c.lineTo(32, 32); c.lineTo(6, 58); c.lineTo(6, 40); c.closePath(); c.fill(); });
   private tube = new THREE.CylinderGeometry(1, 1, 1, 20, 1, true).translate(0, 0.5, 0);
+  private card = new THREE.PlaneGeometry(1, 1);
   private flat = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
   private marks: { column: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> }[] = [];
+  private bubble: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; private foot: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private arrows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private time = 0;
 
@@ -29,6 +31,7 @@ export class Markers {
     const paint = (map: THREE.Texture) => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
     const add = <G extends THREE.BufferGeometry>(g: G, map: THREE.Texture) => { const m = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(g, paint(map)); m.visible = false; m.renderOrder = 30; this.root.add(m); return m; };
     for (let i = 0; i < COLUMNS; i++) this.marks.push({ column: add(this.tube, this.light), ring: add(this.flat, this.hoop) });
+    this.bubble = add(this.card, this.hoop); this.foot = add(this.flat, this.hoop); this.foot.scale.setScalar(1.1);
     const g = new THREE.BufferGeometry(), uv = [0, 0, 1, 0, 1, 1, 0, 1];
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ARROWS * 12), 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(ARROWS * 12).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
@@ -58,6 +61,21 @@ export class Markers {
     });
   }
 
+  /** The picture of whoever one races against. */
+  face(picture: THREE.Texture | null, colour: string) {
+    if (this.bubble.material.map !== this.hoop) this.bubble.material.map?.dispose();
+    this.bubble.material.map = picture ?? this.hoop; this.foot.material.color.set(colour);
+  }
+  /** Somebody's earlier ride: a ring on the road and a face above it. */
+  ghost(at: { x: number; y: number; d: number } | null, camera: THREE.Camera, raise: number, size: number) {
+    this.bubble.visible = this.foot.visible = !!at;
+    if (!at) return;
+    const y = this.at(at.x, at.y) + (at.d < 250 ? raise * Math.max(0, 1 - at.d / 250) : 0), k = Math.max(1.1, Math.min(9, at.d * 0.045)) * size;
+    this.foot.position.set(at.x, y + 0.2, -at.y); this.foot.scale.set(1.1 * size, 1, 1.1 * size);
+    this.bubble.position.set(at.x, y + 1.9 * size + k / 2, -at.y); this.bubble.scale.set(k, k, k); this.bubble.quaternion.copy(camera.quaternion);
+    this.bubble.material.opacity = Math.min(0.95, at.d / 9);
+  }
+
   /** Arrows on the way, from `s` metres along a line on. */
   lead(line: Float32Array | null, along: Float32Array | null, s: number, raise: number) {
     this.arrows.visible = !!line;
@@ -76,6 +94,7 @@ export class Markers {
   }
 
   dispose() {
+    this.face(null, '#fff'); this.card.dispose();
     for (const m of this.root.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]) m.material.dispose();
     this.arrows.geometry.dispose(); this.tube.dispose(); this.flat.dispose(); this.light.dispose(); this.hoop.dispose(); this.arrow.dispose();
   }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { live } from '../city/live';
 import { U } from './materials';
 
-const COUNT = 9000, BOX = new THREE.Vector3(26, 15, 26);
+const COUNT = 18000, BOX = new THREE.Vector3(32, 17, 32);
 const { smoothstep, clamp } = THREE.MathUtils;
 /** Moves a value towards another by at most `by`. */
 const near = (v: number, to: number, by: number) => v + clamp(to - v, -by, by);
@@ -54,11 +54,11 @@ export class Weather {
           vec3 box = vec3(${BOX.x.toFixed(1)}, ${BOX.y.toFixed(1)}, ${BOX.z.toFixed(1)}); float fall = 8. + 2.5 * aSeed.w;
           vec3 way = vec3(.9, -fall, .35), p = aSeed.xyz * box + way * uTime;
           p = mod(p - cameraPosition, box) - box * vec3(.5, .4, .5) + cameraPosition;
-          float d = max(distance(p, cameraPosition), .3), thin = .003, wide = max(thin, uPx * d * .55);
+          float d = max(distance(p, cameraPosition), .3), thin = .0018 + .0012 * aSeed.w, wide = max(thin, uPx * d * .55);
           vec3 along = normalize(way), side = normalize(cross(along, p - cameraPosition));
           vAt = position.xy;
           // A drop smears over a sixtieth of a second and a bit. Far ones are thinner than a pixel, so they fade instead
-          vPower = min(1., thin / wide * 1.6) * smoothstep(.5, 1.6, d) * (1. - smoothstep(9., 13., d));
+          vPower = min(1., thin / wide * 2.4) * smoothstep(1.2, 3.4, d) * (1. - smoothstep(11., 16., d));
           // Under cover, or inside the vehicle that you travel in
           vec4 r = uRoofAt * vec4(p, 1.); float open = all(lessThan(abs(r.xyz - .5), vec3(.5))) ? texture(uRoof, r.xyz) : 1.;
           bool inside = distance(p.xz, uOwn.xz) < uOwn.w && p.y < uOwn.y;
