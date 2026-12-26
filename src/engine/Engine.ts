@@ -18,6 +18,7 @@ import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
 import { skyAt } from './hours';
 import { AIR } from './air';
+import { Halos } from './halos';
 import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
 import { Gate } from './gate';
@@ -98,6 +99,7 @@ export class Engine {
   /** Parts of the island-wide layers, with how far off they are still worth drawing on a road trip */
   private pieces: { o: THREE.Mesh; x: number; z: number; reach: number }[] = [];
   private streets?: StreetLayer;
+  private halos?: Halos;
   private estates?: Estates;
   private rail = new THREE.Group();
   private borders = new THREE.Group();
@@ -267,6 +269,7 @@ export class Engine {
     this.streets.show(this.layers.roads);
     this.scene.add(this.streets.root);
     this.scene.add((this.estates = new Estates(this.lite)).root);
+    this.scene.add((this.halos = new Halos(this.renderer)).points);
     this.buildRail(o);
     this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
@@ -527,6 +530,7 @@ export class Engine {
   }
 
   private stream() {
+    this.halos?.gather(this.camera.position, U.uStreet.value > 0.5 && this.layers.roads);
     if (this.estates?.update(this.camera)) this.renderer.shadowMap.needsUpdate = true;
     this.showFar();
     const s = this.index.tileSize, dist = this.controls.getDistance(), wanted: number[] = [];
@@ -884,11 +888,12 @@ export class Engine {
     fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
     // Humid air: a building a kilometre away has already paled a little
     AIR.x = trip ? 1 / (13000 - 4000 * s.night) : 0;
-    this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit);
+    this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.6 * near);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
     this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);
     this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
+    this.halos?.tick(this.renderer.getPixelRatio());
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);
