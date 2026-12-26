@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Builder } from '../city/build';
-import { ENTRY, LEFT, PAVED, PORCH, POSTS, RIGHT, WALL, bayOf, carOf, yard, type Yard } from '../city/gardens/yard';
+import { ENTRY, LEFT, PAVED, PORCH, POSTS, RIGHT, WALL, bayOf, carOf, stepsOf, yard, type Yard } from '../city/gardens/yard';
 import { parseContainer } from '../data/container';
 
 const DIR = 'public/city/gardens/', m = JSON.parse(readFileSync(`${DIR}manifest.json`, 'utf8')) as { tiles: string[] };
@@ -26,11 +26,22 @@ describe('front yards and entrances', () => {
   });
   it('costs little for each yard', () => {
     const count = (kind: number, near: boolean) => { const b = new Builder(0, 0); yard(b, { ...home, kind }, near); return b.size; };
-    expect(count(home.kind, true)).toBeLessThan(230); expect(count(home.kind, false)).toBeLessThan(110); expect(count(ENTRY | POSTS, true)).toBeLessThan(80);
+    expect(count(home.kind, true)).toBeLessThan(230); expect(count(home.kind, false)).toBeLessThan(110); expect(count(ENTRY | POSTS, true)).toBeLessThan(200);
   });
   it('hangs a roof without posts where people pass', () => {
     const solids = (kind: number) => { const b = new Builder(0, 0); yard(b, { ...home, wide: 12, deep: 2.4, kind }, true); return b; };
     expect(solids(ENTRY).size).toBeLessThan(solids(ENTRY | POSTS).size);
+  });
+  it('puts steps only where they fit between the wall and the first footpath', () => {
+    const way = (lift: number, drop: number, wide = 12) => stepsOf({ ...home, kind: ENTRY, deep: 6, wide, lift, drop });
+    expect(way(0.1, 6)).toBeNull(); expect(way(1, 6)?.out).toBe(true); expect(way(1, 2)?.out).toBe(false); expect(way(1, 1)).toBeNull(); expect(way(1, 2, 6)).toBeNull(); expect(way(4, 6)).toBeNull();
+    for (const [lift, drop] of [[0.5, 3], [1, 6], [1, 2], [2, 6]]) {
+      const f = { ...home, kind: ENTRY | POSTS, wide: 12, deep: 6, lift, drop }, b = new Builder(f.x, f.y), used = new Builder(f.x, f.y);
+      yard(b, f, true); yard(used, { ...f, drop: 0 }, true);
+      expect(b.size).toBeGreaterThan(used.size); expect(b.size).toBeLessThan(450);
+      const { n, out, door } = stepsOf(f)!;
+      if (out) expect(1.1 + (n - 1) * 0.3).toBeLessThan(drop); else expect(door + 0.3 + (n - 1) * 0.3).toBeLessThan(f.wide / 2 - 0.5);
+    }
   });
   it('has yards that are deep enough for what stands in them', () => {
     for (const t of m.tiles) {

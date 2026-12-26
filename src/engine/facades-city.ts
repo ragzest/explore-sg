@@ -29,35 +29,57 @@ export const CITY = /* glsl */ `
     float rows = step(.35, fract(g.y * 22.)) * step(.08, g.y) * step(g.y, .21) * step(.1, g.x) * step(g.x, .55 + .35 * h21(vec2(floor(g.y * 22.), h)));
     return mix(c, vec3(.96), rows);
   }
-  /** Stone floor, panelled wall with lift doors and rows of downlights, behind clear glass. */
+  /**
+   * The lobby behind clear glass. h is the building's own number: it picks one of six walls, three ceilings, the floor, the metal of the
+   * lift doors, the desk, the plants, and whether there are gates and a painting. All of it is made up.
+   */
   vec3 lobby(vec2 p, vec4 box, float h, float along){
     vec3 q; int face = enter(p, box, 7., q);
-    vec3 panel = h < .35 ? vec3(.42, .27, .15) : h < .7 ? vec3(.66, .62, .55) : vec3(.20, .21, .22), col;
+    float kind = floor(h * 6.), h2 = fract(h * 23.7), h3 = fract(h * 57.1), h4 = fract(h * 91.3);
+    vec3 panel = kind < 1. ? vec3(.42, .27, .15) : kind < 2. ? vec3(.66, .62, .55) : kind < 3. ? vec3(.20, .21, .22) : kind < 4. ? vec3(.80, .79, .77) : kind < 5. ? vec3(.17, .27, .13) : vec3(.46, .33, .25);
+    vec3 metal = h3 < .5 ? vec3(.62, .63, .62) : h3 < .8 ? vec3(.50, .38, .22) : vec3(.12, .12, .13), col;
     if (face == 0) {
-      col = panel * (.85 + .15 * step(.02, fract(q.x / 1.2)));
+      if (kind < 1.) col = panel * (.62 + .5 * smoothstep(.02, .05, abs(fract(q.x / .16) - .5) * .16));                              // timber battens
+      else if (kind == 3.) col = panel * (1. - .16 * smoothstep(.07, .0, abs(fract(q.x * .33 + q.y * .27 + .13 * sin(q.y * 2.9 + floor(q.x / 2.4) * 4.) + .05 * sin(q.x * 9.)) - .5))) * (.9 + .1 * step(.008, fract(q.x / 2.4))); // veined marble
+      else if (kind == 4.) { vec2 g = q.xy * 4.; col = panel * (.55 + .9 * h21(floor(g + .35 * sin(g.yx * 2.3)))); }                 // a wall of plants
+      else if (kind == 5.) col = panel * (.85 + .15 * step(.03, fract(q.y / .6)));                                                    // level bands
+      else col = panel * (.85 + .15 * step(.02, fract(q.x / 1.2)));
       col *= 1.1 + .9 * smoothstep(3., .0, abs(q.y - 3.4)) * smoothstep(.5, .1, abs(fract(q.x / 1.8) - .5)); // washed by the downlights
       float d = abs(fract(q.x / 5.) - .5) * 5.;
-      if (d < .75 && q.y < 2.5) col = vec3(.62, .63, .62) * (d < .02 ? .3 : 1.); else if (d < .95 && q.y < 2.7) col = vec3(.12);
-    } else if (face == 3) { vec2 t = step(.02, fract(q.xz / 1.2)); col = vec3(.58, .55, .50) * (.85 + .15 * t.x * t.y); }
-    else if (face == 4) { vec2 c = fract(q.xz / vec2(1.8, 1.6)) - .5; col = mix(vec3(.72, .70, .66), vec3(3., 2.7, 2.2), smoothstep(.09, .06, length(c))); }
-    else col = panel * .8;
+      if (d < .75 && q.y < 2.5) col = metal * (d < .02 ? .3 : 1.); else if (d < .95 && q.y < 2.7) col = vec3(.12);
+      vec2 art = vec2(fract((q.x + 2.5) / 10.) * 10. - 5., q.y - 2.1);  // between two pairs of lift doors
+      if (h4 < .55 && kind != 4. && abs(art.x) < 1.15 && abs(art.y) < .85) { col = poster(art / vec2(2.3, 5.) + .5, fract(h4 * 5.3 + floor((q.x + 2.5) / 10.) * .31)); col = max(abs(art.x) - 1.09, abs(art.y) - .79) > 0. ? vec3(.10) : mix(vec3(dot(col, vec3(.33))), col, .35) * .8 + .06; }
+    } else if (face == 3) {
+      vec2 t = step(.02, fract(q.xz / 1.2)); col = (h2 < .4 ? vec3(.58, .55, .50) : h2 < .7 ? vec3(.34, .33, .33) : vec3(.72, .70, .67)) * (.85 + .15 * t.x * t.y);
+      vec2 rug = vec2(mod(q.x + along + h * 40. + 7., 12.) - 6., q.z - 1.9); if (h4 > .4 && abs(rug.x) < 1.7 && abs(rug.y) < 1.1) col = mix(vec3(.30, .20, .17), vec3(.22, .28, .34), step(.7, h4)) * (max(abs(rug.x) - 1.55, abs(rug.y) - .95) > 0. ? 1.5 : 1.);
+    } else if (face == 4) {
+      vec2 c = fract(q.xz / vec2(1.8, 1.6)) - .5; vec3 lamp_ = vec3(3., 2.7, 2.2), sheet = h2 < .75 ? vec3(.72, .70, .66) : panel * .9 + .05;
+      if (h2 < .4) col = mix(sheet, lamp_, smoothstep(.09, .06, length(c)));                                                          // downlights
+      else if (h2 < .75) col = mix(sheet, lamp_, smoothstep(.045, .03, abs(fract(q.z / 1.7) - .5)));                                  // long strips
+      else { vec2 k = abs(fract(q.xz / vec2(3.6, 3.)) - .5); col = mix(sheet, lamp_ * .55, smoothstep(.36, .35, max(k.x, k.y))); }     // glowing squares
+    } else col = panel * .8;
     col *= mix(1., .55, clamp(q.z / 7., 0., 1.));
     // What stands on the floor, from back to front, as flat shapes 12 m apart: a reception desk with someone behind it, gates, armchairs, a plant
     vec2 a = mix(p, q.xy, min(1., 5. / max(q.z, .01))); float x = mod(a.x + along + h * 40., 12.) - 6., n = h21(vec2(floor((a.x + along + h * 40.) / 12.), floor(h * 60.)));
     if (q.z > 5.) {
       if (length(vec2(x + .4, (a.y - 1.58) * .85)) < .12) col = mix(vec3(.45, .28, .19), vec3(.66, .47, .36), n);
       else if (abs(x + .4) < .23 - .12 * smoothstep(1.3, 1.46, a.y) && a.y < 1.46) col = n < .5 ? vec3(.07, .08, .12) : vec3(.72, .74, .78);
-      if (abs(x) < 1.7 && a.y < 1.12) col = a.y > 1.05 ? vec3(.80, .79, .76) : panel * (.55 + .2 * step(.03, fract(x / .85)));
+      vec3 desk = h3 < .35 ? vec3(.34, .21, .12) : h3 < .65 ? vec3(.70, .69, .66) : vec3(.13, .14, .15);
+      if (abs(x) < 1.3 + 1.2 * h2 && a.y < 1.12) col = a.y > 1.05 ? vec3(.80, .79, .76) : a.y < .1 && h4 > .5 ? vec3(1.6, 1.4, 1.) : desk * (h2 < .5 ? .75 + .25 * step(.03, fract(x / .85)) : .7 + .3 * step(.3, fract(x / .11)));
     }
     a = mix(p, q.xy, min(1., 3.4 / max(q.z, .01))); x = mod(a.x + along + h * 40. + 3.4, 12.) - 6.;
-    if (q.z > 3.4 && abs(x) < 2.2 && a.y < 1.02) { float g = abs(fract(x / .88) - .5) * .88; if (g > .33) col = vec3(.60, .62, .63) * (.7 + .4 * step(.9, a.y)); else if (a.y > .3 && a.y < .95) col = mix(col, vec3(.62, .74, .76), .45); }
+    if (h4 < .65 && q.z > 3.4 && abs(x) < 2.2 && a.y < 1.02) { float g = abs(fract(x / .88) - .5) * .88; if (g > .33) col = metal * (.7 + .4 * step(.9, a.y)); else if (a.y > .3 && a.y < .95) col = mix(col, vec3(.62, .74, .76), .45); }
     a = mix(p, q.xy, min(1., 1.6 / max(q.z, .01))); x = mod(a.x + along + h * 40. + 7., 12.) - 6.;
     if (q.z > 1.6) {
-      float s = abs(abs(x) - .75); vec3 cloth = n < .3 ? vec3(.36, .18, .10) : n < .65 ? vec3(.16, .22, .28) : vec3(.55, .52, .46);
-      if (s < .45 && a.y > .1 && a.y < (s > .33 ? .62 : .42)) col = cloth * (s > .33 ? .8 : 1.);
+      float s = abs(abs(x) - .75); vec3 cloth = h3 < .2 ? vec3(.36, .18, .10) : h3 < .4 ? vec3(.16, .22, .28) : h3 < .6 ? vec3(.55, .52, .46) : h3 < .8 ? vec3(.17, .29, .22) : vec3(.50, .33, .12);
+      if (h2 < .3) { if (abs(x) < 1.1 && a.y > .1 && a.y < (abs(x) > .98 ? .6 : .44)) col = cloth * (abs(x) > .98 ? .8 : 1.); }         // one sofa
+      else if (s < .45 && a.y > .1 && a.y < (s > .33 ? .62 : .42)) col = cloth * (s > .33 ? .8 : 1.);
       vec2 leaf = vec2(x - 2.3, a.y - 1.35); float r = length(leaf * vec2(1.3, .85)), way = atan(leaf.y, leaf.x);
-      if (r < .34 + .22 * abs(sin(way * 4.5 + n * 6.))) col = mix(vec3(.05, .13, .05), vec3(.16, .32, .11), fract(way * 2.9));
-      if (abs(leaf.x) < .2 + .06 * a.y && a.y < .55) col = vec3(.74, .72, .68);
+      vec3 green = mix(vec3(.05, .13, .05), vec3(.16, .32, .11), fract(way * 2.9));
+      if (h4 < .35) { if (r < .34 + .22 * abs(sin(way * 4.5 + n * 6.))) col = green; }                                                 // a palm
+      else if (h4 < .6) { leaf.y -= .55; if (abs(leaf.x) < .025 && leaf.y < 0. && leaf.y > -1.4) col = vec3(.25, .17, .10); if (length(leaf * vec2(1., 1.2)) < .5 + .07 * sin(way * 11.)) col = mix(vec3(.07, .16, .06), vec3(.20, .34, .13), h21(floor(leaf * 16.))); } // a small round tree
+      else if (h4 < .8) { float up = a.y - .5; if (up > 0. && up < .95 && abs(fract(leaf.x * 6. + .5) - .5) < .42 * (1. - up / .95) && abs(leaf.x) < .28 + .1 * up) col = vec3(.12, .27, .10) + .1 * step(.4, fract(up * 6.)); } // snake plants
+      if (h4 < .8 && abs(x - 2.3) < .2 + .06 * a.y && a.y < .55) col = h3 < .5 ? vec3(.74, .72, .68) : vec3(.16, .16, .17);
     }
     return col;
   }
