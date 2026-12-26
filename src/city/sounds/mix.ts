@@ -34,8 +34,15 @@ export function mix(a: Around, night: number): Record<Loop, number> {
   };
 }
 
+/** How common hornbills are at a spot, 0 to 1. `list` holds x, y, reach in metres and how common, of 10, for each place they live. */
+export function hornbill(list: ArrayLike<number>, x: number, y: number) {
+  let most = 0;
+  for (let i = 0; i < list.length; i += 4) most = Math.max(most, (list[i + 3] / 10) * Math.min(1, Math.max(0, 3 - (3 * Math.hypot(x - list[i], y - list[i + 1])) / list[i + 2])));
+  return most;
+}
+
 /** Bouts per minute that someone standing there would notice, for each kind of call. */
-export function calls(a: Around, night: number): Record<string, number> {
+export function calls(a: Around, night: number, hornbills = 0): Record<string, number> {
   const { day, dusk, night: dark } = hours(night), town = Math.max(a.homes, a.shops * 0.6), green = a.garden * (1 - 0.7 * a.forest), light = day + dusk;
   return {
     koel: (0.5 * day + 1.6 * dusk + 0.12 * dark) * Math.max(green, town * 0.8),
@@ -47,6 +54,7 @@ export function calls(a: Around, night: number): Record<string, number> {
     dove: 0.9 * light * Math.max(green, town * 0.5),
     kingfisher: 0.9 * light * Math.max(a.marsh, a.water * 0.7, a.sea > 0.2 ? green : 0),
     babbler: 1.8 * light * a.forest,
+    hornbill: 1.1 * light * hornbills * Math.max(a.forest, a.garden),
     drongo: 1.2 * light * a.forest,
     nightjar: 1.3 * dark * Math.max(a.forest, green * 0.6),
     bullfrog: 1.4 * dark * Math.max(a.marsh, a.water * a.garden * 0.8),

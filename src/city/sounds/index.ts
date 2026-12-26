@@ -2,7 +2,7 @@ import type { Sections } from '../../data/schema';
 import { surroundings } from '../../travel/sounds';
 import { live } from '../live';
 import type { City, Open, Spot } from '../types';
-import { approach, calls, fade, field, hours, loudest, mix, side, type Around, type Loop } from './mix';
+import { approach, calls, fade, field, hornbill, hours, loudest, mix, side, type Around, type Loop } from './mix';
 
 /** Kinds of place in the data, as in pipeline/city/sounds.py. */
 const HAWKER = 0, CROSSING = 1, SITE = 2, FOUNTAIN = 3, ROOST = 4;
@@ -15,7 +15,9 @@ const SPOTS: Record<string, { kind: number; near: number; far: number; when(nigh
   fountain: { kind: FOUNTAIN, near: 9, far: 90, when: () => 0.4 },
   roost: { kind: ROOST, near: 45, far: 260, when: (n) => 0.75 * hours(n).dusk ** 2 },
 };
-const TWICE: Record<string, string[]> = { koel: ['koel', 'koel1'], myna: ['myna', 'myna1', 'myna2', 'myna3'], bulbul: ['bulbul', 'bulbul1', 'bulbul2'], oriole: ['oriole', 'oriole1'], sunbird: ['sunbird', 'sunbird1'], drongo: ['drongo', 'drongo1'] };
+/** Real recordings, each in a file of its own because of their licence. See pipeline/city/recordings.py. */
+const RECORDED = ['cicadas', 'koel', 'koel1', 'hornbill', 'hornbill1'];
+const TWICE: Record<string, string[]> = { koel: ['koel', 'koel1'], hornbill: ['hornbill', 'hornbill1'], myna: ['myna', 'myna1', 'myna2', 'myna3'], bulbul: ['bulbul', 'bulbul1', 'bulbul2'], oriole: ['oriole', 'oriole1'], sunbird: ['sunbird', 'sunbird1'], drongo: ['drongo', 'drongo1'] };
 
 interface Channel { src: AudioBufferSourceNode; tone: BiquadFilterNode; gain: GainNode; pan: StereoPannerNode }
 
@@ -112,7 +114,7 @@ class Stage {
 /** Sounds of the surroundings while travelling. It draws nothing and follows the sound button of the trip. */
 const open: Open = (city) => {
   const near = new Map<string, Spot[]>(), files = new Map<string, Promise<Sections>>();
-  let stage: Stage | null = null, at: ReturnType<typeof field> | null = null, runways: Int32Array = new Int32Array(), next = 0, last = 0, time = 0;
+  let stage: Stage | null = null, at: ReturnType<typeof field> | null = null, runways: Int32Array = new Int32Array(), hornbills: Int32Array = new Int32Array(), next = 0, last = 0, time = 0;
   /** Nothing is fetched before it is needed: people who only look at the map download no sound at all. */
   const file = (name: string) => {
     let p = files.get(name);
@@ -122,8 +124,8 @@ const open: Open = (city) => {
   const start = (sp: NonNullable<City['speaker']>) => {
     const s = (stage = new Stage(sp));
     last = sp.audio.currentTime;
-    file('map.bin').then((m) => { at = field(m); runways = m.runways as Int32Array; surroundings.on = true; }, () => {});
-    for (const f of ['loops.bin', 'calls.bin']) file(f).then((b) => { if (!s.dead) s.add(b); }, () => {});
+    file('map.bin').then((m) => { at = field(m); runways = m.runways as Int32Array; hornbills = m.hornbills as Int32Array; surroundings.on = true; }, () => {});
+    for (const f of ['loops.bin', 'calls.bin', ...RECORDED.map((n) => `${n}.bin`)]) file(f).then((b) => { if (!s.dead) s.add(b); }, () => {});
   };
 
   const update = (s: Stage, at: ReturnType<typeof field>, dt: number) => {
@@ -149,7 +151,7 @@ const open: Open = (city) => {
     // LTA switches these off from 9 pm to 7 am
     s.crossing(c?.s, c && night < 0.9 ? 0.09 * fade(c.d, 12, 90) : 0, c ? side(Math.atan2(c.s.x - x, c.s.y - y), face) : 0, time);
 
-    for (const [name, perMinute] of Object.entries(calls(here, night))) {
+    for (const [name, perMinute] of Object.entries(calls(here, night, hornbill(hornbills, x, y)))) {
       if (Math.random() > (perMinute / 60) * dt) continue;
       const d = 12 + 70 * Math.random() ** 1.4, k = TWICE[name] ?? [name];
       s.once(k[Math.floor(Math.random() * k.length)], Math.min(0.42, 6.5 / d) * (name === 'koel' ? 1.3 : 1), side(Math.random() * Math.PI * 2, face), { cut: 14000 - 130 * d, rate: 0.95 + Math.random() * 0.1 });
