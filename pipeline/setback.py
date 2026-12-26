@@ -48,7 +48,10 @@ SPOTS = np.concatenate([np.column_stack([np.sin(A), np.cos(A)]) * r for r in np.
 def place(shape, road, others, ways, room):
     """The shortest way out of the road for this shape, as (east, north), or None. It keeps `room` metres off each of `ways`, unless it is
     nearer to it already: then it comes no nearer."""
-    room = np.minimum(room, shapely.distance(shape, ways))
+    now = shapely.distance(shape, ways)
+    if (~shapely.covers(shape, ways[now < .05])).any():     # it stands against one, so every way could be the wrong one
+        return None
+    room = np.minimum(room, now)
     moved = shapely.transform(np.repeat(np.array([shape], object), len(SPOTS)), lambda c: c + np.repeat(SPOTS, len(c) // len(SPOTS), axis=0))
     shapely.prepare(moved)
     ok = shapely.distance(moved, road) >= ROOM_M
