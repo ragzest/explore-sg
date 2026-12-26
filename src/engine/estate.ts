@@ -1,7 +1,7 @@
 import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
 import { FLOOR, GROUND, ROOM, bayWidth, bold, lobbySide, opening, room, shift } from './facades-hdb';
 import { Buf, pointInRing, polygons, type Lay } from './geometry';
-import { boxOf, coresOf, decksOf, footing, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
+import { boxOf, coresOf, deckAt, decksOf, footing, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
 
 /**
  * What hangs on HDB blocks and stands under them, for people on the street: sunshades, air conditioners, pipes, laundry poles,
@@ -135,12 +135,12 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     let salt = Math.floor(spotOf(flat) * 1e6);
     const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
     // The lots are painted by the shader, in LOTS of facades.ts: 2.5 m wide along all four sides, clear of the corners
-    for (let l = 0; l <= decks.count; l++) for (let j = 0; j < 4; j++) {
+    for (let l = decks.shops ? 1 : 0; l <= decks.count; l++) for (let j = 0; j < 4; j++) {
       const half = j % 2 ? d : w, out = j % 2 ? w : d, [tx, ty] = [[c, e], [-e, c], [-c, -e], [e, -c]][j];
       for (let u = 6.5; u < half * 2 - 6; u += 2.5) {
         const x = b.x + tx * (u - half) + ty * (out - 2.8), y = b.y + ty * (u - half) - tx * (out - 2.8), nose = 2.4;
         if (chance() > (l === decks.count ? 0.3 : 0.68) || ![-1, 1].every((g) => [-1, 1].every((h) => pointInRing(flat, n, x + ty * nose * g + tx * h, y - tx * nose * g + ty * h))) || towers.some(([p, q]) => Math.hypot(p - x, q - y) < 5.5)) continue;
-        stand.push(x + ox, -(y + oy), land + l * decks.pitch + 0.02, Math.atan2(ty, -tx) + (chance() < 0.3 ? Math.PI : 0), FURNITURE.CAR);
+        stand.push(x + ox, -(y + oy), land + deckAt(decks, l) + 0.02, Math.atan2(ty, -tx) + (chance() < 0.3 ? Math.PI : 0), FURNITURE.CAR);
       }
     }
   }

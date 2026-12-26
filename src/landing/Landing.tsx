@@ -5,10 +5,11 @@ import { MODES } from '../travel/modes';
 import { Icon } from '../ui/icons';
 import { Logo } from './Logo';
 import { TALL, WIDE } from './logo';
+import { allows, PLACES } from './places';
 import { Scene } from './scene';
 import './landing.css';
 
-/** The id of a ride, or the map. */
+/** A ride and where it starts, such as `car@glam`, or `map`. */
 export type Way = string;
 const clock = () => new Date().toLocaleTimeString('en-SG', { timeZone: 'Asia/Singapore', hour: 'numeric', minute: '2-digit' });
 /** What the sky is doing in Singapore right now. The sun sets close to seven all year. */
@@ -17,11 +18,13 @@ export const skyNow = (): Time => {
   return t >= 7 && t < 18.5 ? 'day' : (t >= 18.5 && t < 19.6) || (t >= 6.4 && t < 7) ? 'dusk' : 'night';
 };
 const SHORT: Record<string, string> = { scooter: 'Scooter' };
+/** Milliseconds at a place, with the way there. */
+const STAY = 7500;
 const SKIES: [Time, string, string][] = [['day', 'sun', 'Day'], ['dusk', 'dusk', 'Dusk'], ['night', 'moon', 'Night']];
 
 export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }: { /** Already on the way in, after the page had to be loaded again. */ going: Way | null; ready: boolean; failed: boolean; time: Time; setTime(t: Time): void; onEnter(w: Way): void; onGone(): void }) {
   const root = useRef<HTMLDivElement>(null), back = useRef<HTMLCanvasElement>(null), front = useRef<HTMLCanvasElement>(null), art = useRef<HTMLHeadingElement>(null), dock = useRef<HTMLDivElement>(null), scene = useRef<Scene | null>(null);
-  const [tall, setTall] = useState(innerWidth / innerHeight < 0.95), [want, setWant] = useState(going), [ride, setRide] = useState(going && going !== 'map' ? going : 'bicycle'), [phase, setPhase] = useState<'' | 'dive' | 'open'>(''), [now, setNow] = useState(clock);
+  const [tall, setTall] = useState(innerWidth / innerHeight < 0.95), [want, setWant] = useState(going), [ride, setRide] = useState(going && going !== 'map' ? going.split('@')[0] : 'bicycle'), [place, setPlace] = useState((going ?? '').split('@')[1] ?? PLACES[0].id), [phase, setPhase] = useState<'' | 'dive' | 'open'>(''), [now, setNow] = useState(clock);
   const held = useRef(new Set<string>());
   const cb = useRef({ onEnter, onGone }); cb.current = { onEnter, onGone };
 
@@ -30,16 +33,18 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
     if (!s || !el) return;
     setTall(t);
     // The logo stands just above the rooftops, as large as the sky allows
-    const { roof } = s.resize(w, h, (dock.current?.offsetHeight ?? 90) + (h < 560 ? 18 : t ? 34 : 40)), top = t ? h * 0.1 : h < 560 ? 48 : Math.max(58, h * 0.085), k = Math.max(0.05, Math.min((w * (t ? 0.88 : 0.84)) / l.w, (roof - top) / (l.h - 10)));
+    const { roof } = s.resize(w, h, (dock.current?.offsetHeight ?? 90) + (h < 560 ? 18 : t ? 34 : 40)), top = t ? h * 0.1 : h < 560 ? 14 : Math.max(58, h * 0.085), k = Math.max(0.05, Math.min((w * (t ? 0.88 : h < 560 ? 0.5 : 0.84)) / l.w, (roof - top) / (l.h - 10)));
     const x = (w - l.w * k) / 2, y = t ? (Math.max(58, h * 0.07) + roof - l.h * k) / 2 : roof - (l.base + 15) * k - 8;
     Object.assign(el.style, { width: `${l.w * k}px`, height: `${l.h * k}px`, transform: `translate(${x}px, ${y}px)` });
     const [dx, dy, dr] = l.dot;
+    s.setRoof(y + l.h * k);
     s.setSun(x + dx * k, y + dy * k, dr * k);
     root.current?.style.setProperty('--x', `${x + dx * k}px`); root.current?.style.setProperty('--y', `${y + dy * k}px`); root.current?.style.setProperty('--r', `${dr * k}px`);
   }, []);
 
   useLayoutEffect(() => {
     const s = (scene.current = new Scene(back.current!, front.current!, time));
+    s.arrive = setPlace;
     lay(); s.step(0); s.start();
     addEventListener('resize', lay);
     document.documentElement.dataset.landing = '';
@@ -49,18 +54,31 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
   }, [lay]);
   useEffect(() => { scene.current?.setSky(time); }, [time]);
   useEffect(() => { scene.current?.choose(ride); }, [ride]);
+  useEffect(() => { scene.current?.go(place); }, [place]);
+  // Boats need water and the cable car has one line, so one choice may move the other
+  const at = PLACES.find((q) => q.id === place) ?? PLACES[0];
+  const takeRide = (id: string) => { setTouring(false); setRide(id); if (!allows(at, id)) setPlace(PLACES.find((q) => allows(q, id))!.id); };
+  const takePlace = (id: string) => { setTouring(false); setPlace(id); if (!allows(PLACES.find((q) => q.id === id)!, ride)) setRide('bicycle'); };
+  // Until somebody chooses, the ride goes on from place to place by itself
+  const [touring, setTouring] = useState(!going && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    if (!touring || want) return;
+    const i = setTimeout(() => setPlace(PLACES[(PLACES.findIndex((q) => q.id === place) + 1) % PLACES.length].id), STAY);
+    return () => clearTimeout(i);
+  }, [touring, place, want]);
   useEffect(() => { const i = setInterval(() => setNow(clock()), 5000); return () => clearInterval(i); }, []);
 
-  const rideRef = useRef(ride); rideRef.current = ride;
+  const choice = `${ride}@${place}`, choiceRef = useRef(choice); choiceRef.current = choice;
+  const takeRideRef = useRef(takeRide); takeRideRef.current = takeRide;
   // A and D, or the arrows, move along the bay. 1 to 6 choose the ride, as they do in the city
   useEffect(() => {
     const side = (k: string) => (/^(a|ArrowLeft)$/i.test(k) ? 'l' : /^(d|ArrowRight)$/i.test(k) ? 'r' : '');
     const steer = () => { const h = held.current; scene.current?.steer((h.has('r') ? 1 : 0) - (h.has('l') ? 1 : 0)); };
     const down = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) { e.preventDefault(); setWant((w) => w ?? rideRef.current); }
-      if (MODES[+e.key - 1]) setRide(MODES[+e.key - 1].id);
-      if (side(e.key)) { e.preventDefault(); held.current.add(side(e.key)); steer(); }
+      if (e.key === 'Enter' && !(document.activeElement instanceof HTMLButtonElement)) { e.preventDefault(); setWant((w) => w ?? choiceRef.current); }
+      if (MODES[+e.key - 1]) takeRideRef.current(MODES[+e.key - 1].id);
+      if (side(e.key)) { e.preventDefault(); held.current.add(side(e.key)); setTouring(false); steer(); }
     };
     const up = (e: KeyboardEvent) => { held.current.delete(side(e.key)); steer(); }, clear = () => { held.current.clear(); steer(); };
     addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', clear); addEventListener('pointerup', clear); addEventListener('pointercancel', clear);
@@ -68,7 +86,7 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
   }, []);
   const press = (e: React.PointerEvent) => {
     if (scene.current?.tap(e.clientX, e.clientY)) return;
-    const d = e.clientX > innerWidth / 2 ? 'r' : 'l'; held.current.add(d); scene.current?.steer(d === 'r' ? 1 : -1);
+    const d = e.clientX > innerWidth / 2 ? 'r' : 'l'; held.current.add(d); setTouring(false); scene.current?.steer(d === 'r' ? 1 : -1);
   };
 
   useEffect(() => { if (want) heading(want); }, [want]);
@@ -96,13 +114,16 @@ export function Landing({ going, ready, failed, time, setTime, onEnter, onGone }
         </div>
       </div>
       <div ref={dock} className="go">
-        <div className="rides" role="radiogroup" aria-label="Choose your ride">
-          {MODES.map((m) => <button key={m.id} data-way={m.id} role="radio" aria-checked={ride === m.id} aria-label={m.name} disabled={waiting} onClick={() => setRide(m.id)}><Icon name={m.icon} size={26} /><span>{SHORT[m.id] ?? m.name}</span></button>)}
+        <div className="stops" role="radiogroup" aria-label="Choose where to start" style={{ '--at': PLACES.indexOf(at), '--n': PLACES.length } as React.CSSProperties}>
+          {PLACES.map((q) => <button key={q.id} data-place={q.id} role="radio" aria-checked={place === q.id} disabled={waiting} onClick={() => takePlace(q.id)}><i /><span>{q.name}</span></button>)}
         </div>
-        <button className="start" autoFocus disabled={waiting} onClick={() => setWant(ride)}>{waiting && want !== 'map' ? 'Raising the city…' : 'Start exploring'}</button>
+        <div className="rides" role="radiogroup" aria-label="Choose your ride">
+          {MODES.map((m) => <button key={m.id} data-way={m.id} role="radio" aria-checked={ride === m.id} aria-label={m.name} disabled={waiting} onClick={() => takeRide(m.id)}><Icon name={m.icon} size={26} /><span>{SHORT[m.id] ?? m.name}</span></button>)}
+        </div>
+        <button className="start" autoFocus disabled={waiting} onClick={() => setWant(choice)}>{waiting && want !== 'map' ? 'Raising the city…' : `Explore ${at.name}`}</button>
         <button className="over" disabled={waiting} onClick={() => setWant('map')}>{waiting && want === 'map' ? 'Raising the city…' : 'Open the map'}</button>
       </div>
-      <p className="steering">{matchMedia('(pointer: coarse)').matches ? 'Press and hold either side to move' : <><kbd>A</kbd><kbd>D</kbd> move along the bay</>}</p>
+      <p className="steering">{matchMedia('(pointer: coarse)').matches ? 'Press and hold either side to move' : <><kbd>A</kbd><kbd>D</kbd> drive on</>}</p>
       <i className="iris" aria-hidden />
     </div>
   );
