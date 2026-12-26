@@ -14,9 +14,9 @@ const SIDE = 44, FINE = 5, N = SIDE * FINE;
 const APRON = 2.6, GRID = 0.36, REACH = 19, MOST = 2600;
 /** The rider moves this far before the grass is chosen again. */
 const STEP = 4;
-const GREEN: ReadonlySet<number> = new Set([AREA.PARK, AREA.GRASS, AREA.GOLF, AREA.ESTATE]);
+const GREEN: ReadonlySet<number> = new Set([AREA.PARK, AREA.GRASS, AREA.GOLF, AREA.ESTATE]), WILD: ReadonlySet<number> = new Set([AREA.FOREST, AREA.WETLAND]);
 
-interface Shape { x0: number; y0: number; x1: number; y1: number; rings: Float32Array[]; grown: boolean; /** Later ones lie on top. */ rank: number }
+interface Shape { x0: number; y0: number; x1: number; y1: number; rings: Float32Array[]; grown: boolean; /** Undergrowth instead of a lawn. */ wild?: boolean; /** Later ones lie on top. */ rank: number }
 type Rings = ArrayLike<number>;
 
 /** Polygons with holes from the packed rings of a tile, in scene metres. */
@@ -40,7 +40,11 @@ function shapes(xy: ArrayLike<number>, counts: Rings, rings: Rings, unit: number
 }
 
 const ORDER = new Map(AREA_ORDER.map((k, i) => [k as number, i])), ROAD = 30, WALL = 40, TOP = 50;
-const areas = (s: Sections, unit: number, ox: number, oy: number) => shapes(s.a_xy, s.a_n, s.a_rings, unit, ox, oy, (i) => ORDER.get(s.a_kind[i])!, (i) => GREEN.has(s.a_kind[i]));
+const areas = (s: Sections, unit: number, ox: number, oy: number) => {
+  const out = shapes(s.a_xy, s.a_n, s.a_rings, unit, ox, oy, (i) => ORDER.get(s.a_kind[i])!, (i) => GREEN.has(s.a_kind[i]) || WILD.has(s.a_kind[i]));
+  out.forEach((a, i) => { a.wild = WILD.has(s.a_kind[i]); });
+  return out;
+};
 /** What covers the ground of a tile. The larger areas and buildings of all tiles are in the overview, `tile` is the number of this one there. */
 export function cover(street: Sections | null, base: Sections | null, far: Sections | null, tile: number, ox: number, oy: number): Shape[] {
   const out: Shape[] = [], over = (rank: number) => () => rank, bare = () => false;
@@ -98,24 +102,27 @@ export function turf(city: City, material: THREE.Material) {
     pen.fillStyle = pen.strokeStyle = '#000'; pen.lineWidth = 2 * APRON * FINE; pen.fillRect(0, 0, N, N);
     const seen = [land, ...tiles.values()].flatMap((all) => (all ?? []).filter((s) => s.x1 >= x0 && s.x0 <= x0 + SIDE && s.y1 >= y0 && s.y0 <= y0 + SIDE));
     for (const s of seen.sort((a, b) => a.rank - b.rank)) {
-      pen.fillStyle = s.grown ? '#fff' : '#000';
+      pen.fillStyle = s.wild ? '#f00' : s.grown ? '#fff' : '#000';
       pen.beginPath();
       for (const r of s.rings) { for (let j = 0; j < r.length; j += 2) { const u = (r[j] - x0) * FINE, v = (r[j + 1] - y0) * FINE; if (j) pen.lineTo(u, v); else pen.moveTo(u, v); } pen.closePath(); }
       pen.fill('evenodd');
       if (s.rank === WALL) pen.stroke(); // most buildings here have a paved apron
     }
-    const px = pen.getImageData(0, 0, N, N).data, grass = (u: number, v: number) => { const i = Math.floor((u - x0) * FINE), j = Math.floor((v - y0) * FINE); return i >= 0 && j >= 0 && i < N && j < N && px[(j * N + i) * 4] > 200; };
+    const px = pen.getImageData(0, 0, N, N).data, value = (u: number, v: number, channel: number) => { const i = Math.floor((u - x0) * FINE), j = Math.floor((v - y0) * FINE); return i >= 0 && j >= 0 && i < N && j < N ? px[(j * N + i) * 4 + channel] : 0; }, grass = (u: number, v: number) => value(u, v, 0) > 200;
     let n = 0;
     const from = (v: number) => Math.floor((v - REACH) / GRID), to = (v: number) => Math.ceil((v + REACH) / GRID);
     for (let j = from(y); j < to(y) && n < most; j++) for (let i = from(x); i < to(x) && n < most; i++) {
       const u = (i + hash(i, j, 1)) * GRID, v = (j + hash(i, j, 2)) * GRID, d = Math.hypot(u - x, v - y);
       if (d > REACH || !grass(u, v)) continue;
       const edge = !grass(u + 0.3, v) || !grass(u - 0.3, v) || !grass(u, v + 0.3) || !grass(u, v - 0.3), r = hash(i, j, 3);
-      if (r > (edge ? 1 : 0.34)) continue;
+      // Under trees it grows in clumps, taller and darker, with bare litter between them
+      const wild = value(u, v, 1) < 128, clump = Math.sin(u * 0.9 + Math.sin(v * 0.7) * 1.6) + Math.sin(v * 1.1 + Math.sin(u * 0.6) * 1.9);
+      if (r > (wild ? 0.08 + 0.6 * Math.max(0, clump - 0.1) : edge ? 1 : 0.34)) continue;
       // Shorter towards the end of the reach, so that nothing pops up
-      const high = (edge ? 0.1 + 0.09 * hash(i, j, 4) : 0.045 + 0.045 * hash(i, j, 4)) * Math.min(1, (REACH - d) / 6);
+      const high = (wild ? 0.14 + 0.3 * hash(i, j, 4) ** 2 + 0.06 * Math.max(0, clump) : edge ? 0.1 + 0.09 * hash(i, j, 4) : 0.045 + 0.045 * hash(i, j, 4)) * Math.min(1, (REACH - d) / 6);
       mesh.setMatrixAt(n, m4.compose(p.set(u, 0, -v), q.setFromAxisAngle(up, r * 40), k.set(0.12 + high * 0.7, high, 0.12 + high * 0.7)));
-      mesh.setColorAt(n++, tint(hash(i, j, 5), c));
+      tint(hash(i, j, 5), c); if (wild) c.multiplyScalar(0.55 + 0.25 * hash(i, j, 6));
+      mesh.setColorAt(n++, c);
     }
     mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor!.needsUpdate = true;
   };
