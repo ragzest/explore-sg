@@ -79,7 +79,9 @@ export class Path {
   below(s: number) { const i = this.find(Math.max(0, Math.min(this.length, s))), f = Math.max(0, Math.min(1, (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1))); return { down: this.down[i - 1] + (this.down[i] - this.down[i - 1]) * f, cover: this.cover[i], side: this.side[i] }; }
   /** Drawn height of the road at s, up on the flyover where the route takes it. */
   surface(s: number, ctx: Pick<Context, 'ground' | 'deck'>) {
-    const i = this.find(Math.max(0, Math.min(this.length, s))), p = this.at(s), a = this.at(s - 3), b = this.at(s + 3), dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
+    // Half a long vehicle can stand past an end of the line, which has no direction there
+    s = Math.max(0, Math.min(this.length, s));
+    const i = this.find(s), p = this.at(s), a = this.at(s - 3), b = this.at(s + 3), dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1;
     // Decks are level from side to side, so measure in the middle of the road
     const x = p.x + (dy / l) * this.side[i], y = p.y - (dx / l) * this.side[i], level = this.level[i];
     const { down } = this.below(s);

@@ -11,6 +11,12 @@ const raw = gunzipSync(readFileSync('public/bus/bus.bin'));
 const net = new BusNetwork(JSON.parse(readFileSync('public/bus/bus.json', 'utf8')) as BusFile, parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer));
 
 describe('riding a bus route', () => {
+  it('stands level at the start of the line, where a car park crosses above', () => {
+    const p = new Path(tripRoute(net, net.trips[0]), bus.body), east = p.pose(1, 2).heading + Math.PI / 2;
+    // A deck that belongs to a road across ours. Without a direction it would fit any road
+    const deck = (_x: number, _y: number, dx: number, dy: number) => { const l = Math.hypot(dx, dy); return !l || Math.abs(dx * Math.sin(east) + dy * Math.cos(east)) / l > 0.8 ? 4.5 : 0; };
+    for (const s of [-6, -3, 0, 3]) { expect(p.surface(s, { ground: () => 20, deck })).toBe(20); expect(p.surface(p.length - s, { ground: () => 20, deck: (x, y, dx, dy) => (Math.hypot(dx, dy) ? 0 : 4.5) })).toBe(20); }
+  });
   it('keeps left of the centre line and pulls in at stops', () => {
     // Due north for 400 m on a 12 m road, stopping half way: left is west
     const n = 41, xy = Float64Array.from({ length: n * 2 }, (_, i) => (i % 2 ? (i >> 1) * 10 : 0));
