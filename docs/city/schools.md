@@ -11,7 +11,7 @@ The grounds of each school, its name and the roads into it are on OpenStreetMap.
 | A guard post | Behind the gate, where there is room |
 | Three flagpoles, one with the national flag | 6 to 30 m behind the wall |
 
-- Buildings, roads, footpaths, trees, posts, fences and garden walls stay free. A school without room for something does not get it: 349 have a name wall, 229 a gate, 76 a guard post and 276 flagpoles.
+- Buildings, roads, footpaths, trees, posts, fences and garden walls stay free. A school without room for something does not get it: 350 have a name wall, 230 a gate, 76 a guard post and 276 flagpoles.
 - The gate stands square to its lane, at most 15 m inside the grounds.
 - Letters are plain. There are no crests, and the second flag is a plain colour.
 - **Order:** after the building tiles, the streets, the trees, the footpaths, `fences.py` and `plots.py`. Then `names.py`. It takes about half a minute.
