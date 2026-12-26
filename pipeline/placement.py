@@ -88,10 +88,15 @@ def void_decks():
         if half[1] > half[0]:
             half, u, w = half[::-1], w, -u
         n, long, wide = max(1, int(half[0] / 16 + .5)), min(3.4, half[0] * .3), min(2.6, half[1] * .42)
-        at = mid + ((np.arange(n) + .5) / n - .5)[:, None] * 2 * half[0] * u
-        box = shapely.polygons(at[:, None] + np.array([u * long * i + w * wide * j for i, j in ((1, 1), (-1, 1), (-1, -1), (1, -1))]))
-        corner = shapely.get_coordinates(box).reshape(-1, 5, 2)[:, :4]
-        core += list(box[shapely.contains_xy(g, *np.moveaxis(corner, -1, 0)).all(1) & shapely.contains_xy(g, *at.T)])
+        corner, at = np.array([u * long * i + w * wide * j for i, j in ((1, 1), (-1, 1), (-1, -1), (1, -1), (0, 0))]), []
+        for q in range(n):
+            # To both sides of the middle line where that lies outside, and a little farther along
+            for f, h in ((f, h) for f in (0, 5, -5) for h in (0, .35, -.35, .6, -.6)):
+                p = mid + (((q + .5) / n - .5) * 2 * half[0] + f) * u + h * half[1] * w
+                if shapely.contains_xy(g, *(p + corner).T).all() and all(np.hypot(*(p - o)) > 2 * long + 3 for o in at):
+                    at.append(p)
+                    core.append(shapely.Polygon(p + corner[:4]))
+                    break
     return ring, np.array(core, object)
 
 
