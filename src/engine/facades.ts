@@ -435,7 +435,7 @@ const FRAG = /* glsl */ `
     }
     else if (st == 10) { kind = way == 2 ? WINDOW : LOUVRE; box = terraceBox(way, p, w, h, depth); }
     else if (st == 14) { if (id.y < .5 && rc > .45) { kind = ROLLER; box = vec4(.8, 0., w - .8, 4.2); depth = .35; } else if (id.y > .5 || top < 6.) { kind = WINDOW; box = vec4(.4, h - 1.5, w - .4, h - .6); } }
-    else if (st == 16) { bool c = seed > .3 && mod(floor(dot(vWorldN.xz, vec2(3., 5.))), 2.) < 1.; kind = c ? CORRIDOR : WINDOW; box = c ? vec4(.2, 1.05, w - .2, 3.05) : vec4(.3, .95, w - .3, 2.7); depth = c ? 1.9 : .2; }
+    else if (st == 16) schoolBay(seed, accent, seed > .3 && mod(floor(dot(vWorldN.xz, vec2(3., 5.))), 2.) < 1., id, p, w, h, bays, L, y, top, ink, px, kind, box, depth, wall);
     else if (st == 17) { kind = WINDOW; box = vec4(w * .27, .5, w * .73, 3.2); depth = .3; }
     else if (st == 18) { kind = WINDOW; box = vec4(w * .15, .9, w * .85, 2.4); }
     else if (hut) hutBay(seed, id, p, w, top, ink, px, kind, box, depth, wall);
@@ -533,6 +533,8 @@ const FRAG = /* glsl */ `
             view = mix(vec3(.62, .65, .67), accent, .35 * step(.5, r)) * (.80 + .2 * smoothstep(.0, .5, abs(fract(q.y / .22) - .5) * 2.) * fine);
           } else if (kind == LOUVRE && hdb) {
             view = stairwell(q.xy - vec2(w * .5, 0.), box, id.y, seed, wall, px); sun *= .5;
+          } else if (kind == LOUVRE && st == 16) {
+            view = slats(wall * .42, q.y, .3, .7, px);
           } else if (kind == LOUVRE) {
             vec4 paint = terraceTrim(seed, col);
             vec3 wood = paint.a > .5 && fract(seed * 13.) < .6 ? paint.rgb * 1.1 : mix(uAccent[int(seed * 7.99)] * .75, vec3(.95, .92, .85), step(.75, fract(seed * 9.)));
