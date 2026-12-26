@@ -12,6 +12,11 @@ const draw = (kind: number, lod: number) => { const b = new Builder(100, 200), s
 describe('garden walls of large houses', () => {
   it('stops a rider at walls and closed gates', () => { for (const k of [WALL, GATE]) { const s = draw(k, 0).solid!; expect(s.l).toBeCloseTo(3.8); expect(s.w).toBeLessThan(1); } });
   it('gets lighter farther away', () => { for (const k of [WALL, GATE]) { expect(draw(k, 1).size).toBeLessThan(draw(k, 0).size); expect(draw(k, 2).size).toBeLessThan(100); } });
+  it('makes gates in many ways, none of them heavy', () => {
+    const sizes = Array.from({ length: 251 }, (_, own) => [0, 1, 2].map((lod) => { const b = new Builder(100, 200); plot(b, span, GATE, own, lod); return b.size; }));
+    expect(new Set(sizes.map((s) => s[0])).size).toBeGreaterThan(12);
+    for (const [near, mid, far] of sizes) { expect(near).toBeLessThan(480); expect(mid).toBeLessThan(60); expect(far).toBeLessThan(40); }
+  });
   it('holds short pieces, and gates wide enough for a car', () => {
     for (const t of m.tiles) {
       const raw = gunzipSync(readFileSync(`${DIR}${t}.bin`)), s = parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);

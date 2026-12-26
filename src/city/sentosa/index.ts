@@ -169,9 +169,26 @@ function chairs(b: Builder, line: P3[]) {
   }
 }
 
-/** The way into the mummy's tomb: two sloping gate towers and a pair of obelisks, on the side towards the lagoon. */
+/** The mummy's tomb: sandstone without a window, courses and shallow bays, and on the side towards the lagoon two sloping gate towers with guardians. */
 function temple(b: Builder, ring: P3[]) {
-  const LAKE: P2 = [-1180, -11650], SAND = '#c9a877', DARK = '#8d6f49';
+  const TOP = 27.5; // the height the map gives the building, so that its name stays on the wall
+  const rows: [number, number, string][] = [[0, 3, '#968468'], [3, 9, '#b8a585'], [9, 15, '#b09d7d'], [15, 21, '#bba98a'], [21, 25.6, '#b19f80'], [25.6, TOP, '#9d8b6e']];
+  b.paint('#a39d92'); lid(b, ring, TOP - 0.9);
+  const mx0 = ring.reduce((s, p) => s + p[0] / ring.length, 0), my0 = ring.reduce((s, p) => s + p[1] / ring.length, 0), lie = Math.atan2(ring[1][0] - ring[0][0], ring[1][1] - ring[0][1]);
+  b.paint('#b9bab4'); for (let k = -3; k <= 3; k++) b.box(mx0 + Math.sin(lie) * k * 5, my0 + Math.cos(lie) * k * 5, lie, 3, 3.4, TOP - 0.9, TOP + 1.1);
+  for (const [z0, z1, colour] of rows) { b.paint(colour); walls(b, ring, z0, z1); }
+  b.paint('#968468'); for (const [z0, , ] of rows.slice(1)) ring.forEach((a, i) => { const c = ring[(i + 1) % ring.length], d = Math.hypot(c[0] - a[0], c[1] - a[1]); if (d > 4) b.box((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, Math.atan2(c[1] - a[1], -(c[0] - a[0])), d, z0 > 25 ? 0.7 : 0.24, z0 - 0.12, z0 + 0.12, true); });
+  // Broad piers that lean back into the wall
+  ring.forEach((a, i) => {
+    const c = ring[(i + 1) % ring.length], d = Math.hypot(c[0] - a[0], c[1] - a[1]), u = [(c[0] - a[0]) / d, (c[1] - a[1]) / d], o = [u[1], -u[0]], n = Math.floor(d / 11);
+    if (d < 14) return;
+    for (let k = 0; k <= n; k++) {
+      const s = 1.6 + (k * (d - 3.2)) / n, q = (e: number, f: number, z: number): P3 => [a[0] + u[0] * (s + e) + o[0] * f, a[1] + u[1] * (s + e) + o[1] * f, z];
+      b.paint(k % 2 ? '#ad9a79' : '#b4a182').quad(q(-1.3, 0.75, 0), q(1.3, 0.75, 0), q(1, 0.12, 20), q(-1, 0.12, 20), [o[0], o[1], 0]);
+      for (const e of [-1, 1]) b.quad(q(e * 1.3, 0, 0), q(e * 1.3, 0.75, 0), q(e, 0.12, 20), q(e, 0, 20), [u[0] * e, u[1] * e, 0]);
+    }
+  });
+  const LAKE: P2 = [-1180, -11650], SAND = '#bba785', DARK = '#83705a';
   let best = -Infinity, k = 0;
   ring.forEach((a, i) => { const c = ring[(i + 1) % ring.length], d = Math.hypot(c[0] - a[0], c[1] - a[1]), m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2], o = [(c[1] - a[1]) / d, -(c[0] - a[0]) / d], face = o[0] * (LAKE[0] - m[0]) + o[1] * (LAKE[1] - m[1]); if (d > 24 && face > 0 && d - Math.hypot(LAKE[0] - m[0], LAKE[1] - m[1]) * 0.3 > best) { best = d - Math.hypot(LAKE[0] - m[0], LAKE[1] - m[1]) * 0.3; k = i; } });
   const a = ring[k], c = ring[(k + 1) % ring.length], d = Math.hypot(c[0] - a[0], c[1] - a[1]), u = [(c[0] - a[0]) / d, (c[1] - a[1]) / d], o = [u[1], -u[0]], h = Math.atan2(o[0], o[1]), mx = (a[0] + c[0]) / 2, my = (a[1] + c[1]) / 2;
@@ -180,7 +197,7 @@ function temple(b: Builder, ring: P3[]) {
   for (const s of [-1, 1]) {
     const w = 5, H = 17, q = (i: number, e: number, z: number) => at(s * 8 + i * w * (1 - (z / H) * 0.16), e ? 2.4 - (z / H) * 1.2 : 0, z);
     for (let j = 0; j < 6; j++) {
-      const z0 = (j * H) / 6, z1 = ((j + 1) * H) / 6; b.paint(j % 2 ? SAND : '#c1a06f');
+      const z0 = (j * H) / 6, z1 = ((j + 1) * H) / 6; b.paint(j % 2 ? SAND : '#b19d7b');
       b.quad(q(-1, 1, z0), q(1, 1, z0), q(1, 1, z1), q(-1, 1, z1), [o[0], o[1], 0.1]);
       for (const i of [-1, 1]) b.quad(q(i, 0, z0), q(i, 1, z0), q(i, 1, z1), q(i, 0, z1), [u[0] * i, u[1] * i, 0]);
     }
