@@ -10,7 +10,7 @@ import type { City, Open, Spot } from '../types';
  * What people recognise Sentosa by. Outlines and lines on the ground plan are mapped; heights and looks are by eye, see
  * docs/city/sentosa.md. Coordinates are scene metres, x east, y north, z up from the ground of each thing's anchor.
  */
-const GLOBE = 0, CASTLE = 1, COASTER = 2, RIBBED = 3, CANOPY = 4, SKYWALK = 5, HELIX = 6, CHAIRS = 7, TEMPLE = 8, LOOKOUT = 9;
+const GLOBE = 0, CASTLE = 1, COASTER = 2, RIBBED = 3, CANOPY = 4, SKYWALK = 5, HELIX = 6, CHAIRS = 7, TEMPLE = 8, LOOKOUT = 9, STAND = 10, STAGE = 11;
 type P3 = [number, number, number];
 type P2 = [number, number];
 export interface Shape { option: number; at: P3[]; /** Per point: 1 where a column may stand, 2 more where its leaning legs may too. */ free: number[] }
@@ -224,6 +224,95 @@ function lookout(b: Builder, x: number, y: number, ends: P3[]) {
   pour(b, new Pile().add(new THREE.ConeGeometry(4.9, 3.2, 4).rotateY(Math.PI / 4).translate(0, 12, 0), '#a08a5e'), x, y);
 }
 
+/** WaterWorld's seats: rows that climb round the lagoon, under a roof that opens towards it. */
+function grandstand(b: Builder, ring: P3[], [cx, cy]: P3) {
+  const WALL = 12, ROWS = 13, N = 44;
+  ring.forEach((a, i) => {
+    const c = ring[(i + 1) % ring.length], d = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, n: P3 = [(c[1] - a[1]) / d, -(c[0] - a[0]) / d, 0];
+    if (Math.hypot((a[0] + c[0]) / 2 - cx, (a[1] + c[1]) / 2 - cy) < 40) return; // the side of the seats, and the ends beside it
+    b.paint('#8f8a7c').skirt([a[0], a[1]], [c[0], c[1]], WALL, n); b.quad([a[0], a[1], 0], [c[0], c[1], 0], [c[0], c[1], WALL], [a[0], a[1], WALL], [-n[0], -n[1], 0]);
+    b.paint('#6f6a5e'); for (const z of [0.6, 4, 8, 11.7]) bar(b, [a[0] + n[0] * 0.1, a[1] + n[1] * 0.1, z], [c[0] + n[0] * 0.1, c[1] + n[1] * 0.1, z], 0.14, 4);
+  });
+  // Where rays from the lagoon cross the outline: the first time is the front row, the last the back wall
+  const rays = Array.from({ length: 361 }, (_, k) => {
+    const t = (k * Math.PI) / 180, u = [Math.cos(t), Math.sin(t)], hit: number[] = [];
+    ring.forEach((a, i) => { const c = ring[(i + 1) % ring.length], e = [c[0] - a[0], c[1] - a[1]], m = u[0] * e[1] - u[1] * e[0]; if (Math.abs(m) < 1e-9) return; const f = [a[0] - cx, a[1] - cy], r = (f[0] * e[1] - f[1] * e[0]) / m, s = (f[0] * u[1] - f[1] * u[0]) / m; if (r > 0 && s >= 0 && s < 1) hit.push(r); });
+    return hit.length > 1 ? { u, near: Math.min(...hit), far: Math.max(...hit) } : null;
+  });
+  const first = rays.findIndex((r) => r && r.far - r.near > 14), last = rays.length - 1 - [...rays].reverse().findIndex((r) => r && r.far - r.near > 14);
+  const cut = Array.from({ length: N + 1 }, (_, i) => rays[Math.round(first + ((last - first) * i) / N)] ?? rays[first]!);
+  const at = (i: number, f: number, z: number): P3 => { const { u, near, far } = cut[i], r = near + (far - 0.4 - near) * f; return [cx + u[0] * r, cy + u[1] * r, z]; }, tread = (k: number) => 1.1 + k * 0.72;
+  for (let i = 0; i < N; i++) {
+    const m = [-(cut[i].u[0] + cut[i + 1].u[0]) / 2, -(cut[i].u[1] + cut[i + 1].u[1]) / 2], stairs = i % 7 === 3;
+    for (let k = 0; k < ROWS; k++) {
+      const f0 = k / (ROWS + 1), f1 = (k + 1) / (ROWS + 1), z = tread(k), low = k ? tread(k - 1) : 0;
+      b.paint('#a9a69c').quad(at(i, f0, low), at(i + 1, f0, low), at(i + 1, f0, z), at(i, f0, z), [m[0], m[1], 0]);
+      b.quad(at(i, f0, z), at(i + 1, f0, z), at(i + 1, f1, z), at(i, f1, z), [0, 0, 1]);
+      if (stairs) { b.paint('#d8c04e').quad(at(i, f0, z + 0.02), at(i + 1, f0, z + 0.02), at(i + 1, f0 + 0.008, z + 0.02), at(i, f0 + 0.008, z + 0.02), [0, 0, 1]); continue; }
+      const s0 = f0 + 0.3 / (ROWS + 1), s1 = f0 + 0.72 / (ROWS + 1);
+      b.paint(k < 4 ? '#2f7a55' : k < 9 ? '#3f7fa0' : '#c9a24a').quad(at(i, s0, z + 0.42), at(i + 1, s0, z + 0.42), at(i + 1, s1, z + 0.42), at(i, s1, z + 0.42), [0, 0, 1]);
+      b.quad(at(i, s0, z), at(i + 1, s0, z), at(i + 1, s0, z + 0.42), at(i, s0, z + 0.42), [m[0], m[1], 0]);
+      b.quad(at(i, s1, z + 0.42), at(i + 1, s1, z + 0.42), at(i + 1, s1, z + 0.8), at(i, s1, z + 0.8), [m[0], m[1], 0.2]);
+    }
+    const end = tread(ROWS - 1); b.paint('#a9a69c').quad(at(i, ROWS / (ROWS + 1), end), at(i + 1, ROWS / (ROWS + 1), end), at(i + 1, 1, end), at(i, 1, end), [0, 0, 1]);
+    // The roof, a skin over trusses, higher at the front
+    const roof = (j: number, f: number, up = 0): P3 => { const p = at(j, f, 0); return [p[0], p[1], 19.5 - 4 * f + up]; };
+    b.paint(i % 2 ? '#c4c8c2' : '#b9beb8').quad(roof(i, 0.12), roof(i + 1, 0.12), roof(i + 1, 1.06), roof(i, 1.06), [0, 0, 1]);
+    b.paint('#7e8480').quad(roof(i, 0.12, -0.12), roof(i + 1, 0.12, -0.12), roof(i + 1, 1.06, -0.12), roof(i, 1.06, -0.12), [0, 0, -1]);
+    b.paint('#6d7370'); for (const f of [0.12, 0.4, 0.7, 1.06]) bar(b, roof(i, f, -0.5), roof(i + 1, f, -0.5), 0.12, 3);
+    if (i % 4 === 0 || i === N - 1) {
+      const j = i === N - 1 ? N : i;
+      for (let k = 0; k < 8; k++) { const f = 0.12 + k * 0.1175, g = f + 0.1175; bar(b, roof(j, f, -0.3), roof(j, g, -0.3), 0.14, 3); bar(b, roof(j, f, -1.9), roof(j, g, -1.9), 0.14, 3); bar(b, roof(j, f, k % 2 ? -0.3 : -1.9), roof(j, g, k % 2 ? -1.9 : -0.3), 0.09, 3); }
+      for (const f of [0.55, 0.97]) { const p = roof(j, f, -1.9); b.paint('#8b908c').column(p[0], p[1], 0.32, 0, p[2], 8); b.paint('#6d7370'); }
+    }
+  }
+  // Both ends of the rows are closed
+  for (const [i, s] of [[0, 1], [N, -1]]) for (let k = 0; k <= ROWS; k++) { const f0 = k / (ROWS + 1), f1 = (k + 1) / (ROWS + 1), z = tread(Math.min(k, ROWS - 1)), u = cut[i].u; b.paint('#8f8a7c').quad(at(i, f0, 0), at(i, f1, 0), at(i, f1, z), at(i, f0, z), [u[1] * s, -u[0] * s, 0]); }
+}
+
+/** The floating town of the show: a wall of rusty scrap behind the water, a tall tower with a hut on top, a crane, a fuel tank, a lookout and a dock hung with tyres. */
+function atoll(b: Builder, p: P3[]) {
+  const RUST = ['#665044', '#74604f', '#5a4a42', '#83705e', '#565049', '#716a5e', '#7d5a47'], IRON = '#54433a', hash = (i: number) => (Math.abs(Math.sin(i * 12.9898) * 43758.5453)) % 1;
+  const [tall, crane, tank, look, dock, mid] = p.slice(6), wall = p.slice(0, 6);
+  let n = 0;
+  for (let i = 0; i + 1 < wall.length; i++) {
+    const [a, c] = [wall[i], wall[i + 1]], d = Math.hypot(c[0] - a[0], c[1] - a[1]), u = [(c[0] - a[0]) / d, (c[1] - a[1]) / d], h = Math.atan2(u[1], -u[0]), K = Math.round(d / 1.7);
+    for (let k = 0; k < K; k++, n++) {
+      const s = ((k + 0.5) * d) / K, x = a[0] + u[0] * s, y = a[1] + u[1] * s, top = 8.2 + hash(n) * 3.4, split = 2.5 + hash(n + 40) * 4;
+      b.paint(RUST[Math.floor(hash(n + 7) * 7)]).box(x, y, h, (d / K) * 1.04, 0.5 + hash(n + 3) * 0.7, 0, split);
+      b.paint(RUST[Math.floor(hash(n + 19) * 7)]).box(x, y, h, (d / K) * 1.04, 0.45 + hash(n + 5) * 0.5, split, top);
+      if (k % 4 === 1) { b.paint(IRON).box(x, y, h, 0.28, 1.5, 0, top + 0.9); }
+    }
+    // A walk along the wall, half way up
+    const o = [mid[0] - (a[0] + c[0]) / 2, mid[1] - (a[1] + c[1]) / 2], q = Math.hypot(o[0], o[1]), x = (a[0] + c[0]) / 2 + (o[0] / q) * 1.3, y = (a[1] + c[1]) / 2 + (o[1] / q) * 1.3;
+    b.paint('#6b5a48').box(x, y, h, d, 1.3, 5, 5.2, true); b.paint(IRON); for (const z of [5.7, 6.2]) bar(b, [x - (u[0] * d) / 2 + (o[0] / q) * 0.6, y - (u[1] * d) / 2 + (o[1] / q) * 0.6, z], [x + (u[0] * d) / 2 + (o[0] / q) * 0.6, y + (u[1] * d) / 2 + (o[1] / q) * 0.6, z], 0.05, 3);
+  }
+  const frame = ([x, y]: P3, r: number, high: number, floors: number, lean = 0.75) => {
+    const leg = (i: number, z: number): P3 => { const w = r * (1 - (1 - lean) * (z / high)); return [x + (i % 3 ? w : -w), y + (i < 2 ? -w : w), z]; };
+    b.paint(IRON);
+    for (let k = 0; k < floors; k++) for (let i = 0; i < 4; i++) { const z0 = (k * high) / floors, z1 = ((k + 1) * high) / floors, j = (i + 1) % 4; bar(b, leg(i, z0), leg(i, z1), 0.17, 4); bar(b, leg(i, z1), leg(j, z1), 0.1, 3); bar(b, k % 2 ? leg(i, z0) : leg(j, z0), k % 2 ? leg(j, z1) : leg(i, z1), 0.08, 3); }
+  };
+  const deck = ([x, y]: P3, z: number, w: number) => { b.paint('#75614b').box(x, y, 0.2, w, w, z, z + 0.22, true); b.paint(IRON); const q = (i: number): P2 => { const t = Math.PI / 4 - 0.2 + (i * Math.PI) / 2; return [x + Math.cos(t) * w * 0.7, y + Math.sin(t) * w * 0.7]; }; for (let i = 0; i < 4; i++) for (const r of [0.6, 1.1]) bar(b, [...q(i), z + r], [...q(i + 1), z + r], 0.05, 3); };
+  // The tower with its hut under a ragged roof
+  frame(tall, 2.6, 17, 6); deck(tall, 5.5, 7); deck(tall, 11, 6.2); deck(tall, 17, 7.6);
+  const pile = new Pile().add(new THREE.CylinderGeometry(2.1, 2.3, 2.6, 8).translate(0, 18.5, 0), '#6d4e3a').add(new THREE.CylinderGeometry(1.5, 3.5, 1.8, 8).translate(0, 20.6, 0), '#8b7a5c').add(new THREE.CylinderGeometry(0.05, 0.05, 4, 4).translate(0, 23, 0), '#4a4038');
+  pour(b, pile, tall[0], tall[1]);
+  b.paint('#75614b').box(tall[0] - 5.4, tall[1], 0, 4.5, 1.2, 17, 17.18, true);
+  // A water tank on legs, and the crane in front of it
+  frame(crane, 1.9, 9, 3, 0.9); pour(b, new Pile().add(new THREE.CylinderGeometry(2.3, 2.3, 3.4, 12).translate(0, 10.7, 0), '#8c7f6c').add(new THREE.CylinderGeometry(0.3, 2.45, 0.8, 12).translate(0, 12.8, 0), '#6d6153'), crane[0], crane[1]);
+  const t = [mid[0] - crane[0], mid[1] - crane[1]], w = Math.hypot(t[0], t[1]), foot: P3 = [crane[0] + (t[0] / w) * 2.4, crane[1] + (t[1] / w) * 2.4, 7.5], tip: P3 = [crane[0] + (t[0] / w) * 10.5, crane[1] + (t[1] / w) * 10.5, 17.5];
+  b.paint('#4b3f38'); bar(b, foot, tip, 0.3, 4); bar(b, tip, [tip[0], tip[1], 9], 0.05, 3); bar(b, tip, [crane[0], crane[1], 13.2], 0.05, 3); b.box(tip[0], tip[1], 0, 0.8, 0.8, 8.1, 9, true);
+  // The round fuel tank
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; b.paint('#7c3b2a').column(tank[0] + Math.cos(a) * 2, tank[1] + Math.sin(a) * 2, 0.16, 0, 4.6, 6); }
+  pour(b, new Pile().add(new THREE.SphereGeometry(2.7, 16, 10).translate(0, 5.6, 0), '#8d4636').add(new THREE.CylinderGeometry(0.4, 0.4, 1, 8).translate(0, 8.5, 0), '#7c3b2a').add(new THREE.TorusGeometry(2.75, 0.09, 4, 20).rotateX(Math.PI / 2).translate(0, 5.6, 0), '#6e2f20'), tank[0], tank[1]);
+  frame(look, 1.7, 12, 4, 0.9); deck(look, 6, 4.6); deck(look, 12, 5); for (const i of [-1, 1]) for (const j of [-1, 1]) b.paint(IRON).box(look[0] + i * 1.8, look[1] + j * 1.8, 0, 0.14, 0.14, 12.2, 14.5);
+  b.paint('#5d5a4e').box(look[0], look[1], 0.35, 5, 4.6, 14.5, 14.7, true);
+  // The dock
+  b.paint('#6d5d52').box(dock[0], dock[1], 0.35, 7, 11, -0.3, 0.75); b.paint('#77675a').box(dock[0] + 5.6, dock[1] + 3, 0.35, 5, 4, -0.3, 0.65);
+  b.paint('#1f2022'); for (let i = 0; i < 11; i++) for (const s of [-1, 1]) { const v = -5 + i, x = s * 3.55; b.box(dock[0] + x * Math.cos(0.35) + v * Math.sin(0.35), dock[1] - x * Math.sin(0.35) + v * Math.cos(0.35), 0.35, 0.28, 0.8, -0.3, 0.72); }
+  for (const [dx, dy, s, c] of [[-1.5, -3, 1.2, '#7d8a6a'], [1.2, 1, 1, '#94714f'], [-0.8, 3, 1.4, '#6f7f86']] as const) b.paint(c).box(dock[0] + dx, dock[1] + dy, 0.6, s, s * 1.3, 0.75, 0.75 + s * 0.8);
+}
+
 function globe(b: Builder, city: City, x: number, y: number) {
   const p = new Pile(), R = 4.6, Z = 5.6;
   p.lathe(0, 0, 0, [[7.6, 0], [7.6, 0.7], [7, 0.7], [6.9, 0.45], [0, 0.45]], '#b9b3a6', 28).lathe(0, 0, 0, [[2.2, 0.4], [1.4, 1.4], [2, 1.8]], '#4a5358', 14);
@@ -261,6 +350,8 @@ const open: Open = async (city) => {
         else if (spot.kind === CHAIRS) chairs(b, s.at);
         else if (spot.kind === TEMPLE) temple(b, s.at);
         else if (spot.kind === LOOKOUT) lookout(b, x, y, s.at);
+        else if (spot.kind === STAND) grandstand(b, s.at, shapes.find((q) => q.at.length === 12 && q !== s && Math.hypot(q.at[11][0] - x, q.at[11][1] - y) < 80)!.at[11]);
+        else if (spot.kind === STAGE) atoll(b, s.at);
       }
       if (b.size) g.add(b.mesh(await sheet()));
       return g;

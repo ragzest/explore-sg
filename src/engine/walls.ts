@@ -131,6 +131,33 @@ export const WALLS = /* glsl */ `
     else if (way < .8) { kind = WINDOW; box = vec4(.05, .12, w - .05, k); } // glass pavilion
     else { kind = WINDOW; box = vec4(w * .28, 1.1, w * .72, min(k, 2.2)); }
   }
+  /** A bay of a school. One long side has open corridors, the other classroom windows under a concrete sunshade. Stairs stand out as a column of vents, and short ends are blank with a band of the school's colour. */
+  void schoolBay(float seed, vec3 accent, bool corridor, vec2 id, vec2 p, float w, float h, float bays, float L, float y, float top, float ink, float px, inout int kind, inout vec4 box, inout float depth, inout vec3 wall){
+    vec3 hue = mix(accent, vec3(dot(accent, vec3(.33))), .22) * .8; float look = fract(seed * 5.3), step_ = floor(8. + 4. * fract(seed * 9.1));
+    bool low = top < 5.; // a store, a guard post or a covered way
+    if (low) { kind = WINDOW; box = vec4(.5, 1.2, w - .5, 2.2); return; }
+    bool stair = bays > 5. && mod(id.x + floor(step_ * .5), step_) < 1.;
+    if (L < 15. && !corridor) {
+      kind = 0; if (L < 6.) return;
+      float stripe = look < .4 ? step(1.2, p.x + id.x * w) * step(p.x + id.x * w, 2.6) : look < .75 ? step(top - 3.2, y) : step(.5, fract(id.y * .5));
+      wall = mix(wall, hue, stripe * .85 * ink); return;
+    }
+    if (stair) { // vents between two fins
+      kind = LOUVRE; box = vec4(w * .5 - .75, .5, w * .5 + .75, h - .45); depth = .18; wall = mix(wall, hue, .85 * ink); return;
+    }
+    if (corridor) {
+      kind = CORRIDOR; box = vec4(.16, id.y < .5 ? .02 : 1.08, w - .16, h - .42); depth = id.y < .5 ? 2.6 : 1.9;
+      float rail = step(p.y, 1.08) * step(.5, id.y);
+      wall = mix(wall, hue, rail * ink * (look < .5 ? .85 : look < .8 ? .85 * step(.5, fract(id.y * .5)) : 0.));
+      if (look >= .8) wall *= 1. - .22 * rail * line(fract(p.x / .5) * .5, .25, .05, px); // an open pattern of blocks
+      return;
+    }
+    kind = WINDOW; box = vec4(.3, 1., w - .3, 2.65); depth = .24;
+    wall = mix(wall, hue, .8 * ink * step(p.y, 1.) * step(.5, id.y) * step(.55, look));
+    float shade = band(p.y, 2.78, 2.96, px) * band(p.x, .1, w - .1, px);
+    wall = mix(wall, vec3(.86, .85, .80), shade * ink); wall *= 1. - .3 * band(p.y, 2.65, 2.78, px); // the ledge, and its shadow
+    wall *= 1. - .12 * line(min(p.x, w - p.x), 0., .14, px); // columns
+  }
   /** A lamp on the wall beside a way in. Returns how much of this pixel is lamp and adds its light. */
   vec4 wallLamp(vec2 p, float x, float y, float px){
     vec2 d = p - vec2(x, y);
