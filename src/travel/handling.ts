@@ -1,3 +1,4 @@
+import { airframe, type HelicopterId } from './flight/helicopter';
 import { GARAGE, type VehicleId } from './garage';
 import type { Body, Eyes } from './types';
 
@@ -25,6 +26,9 @@ export const CARS_RIDE = {
   taxi: car('taxi', { accel: 3.1 }),
   'premium-taxi': car('premium-taxi', { accel: 3.8, coast: 0.9, steerTime: 0.52, lean: -0.013 }, { back: 9.2, up: 3.7 }),
 };
+/** Only size, top speed and seat: how a helicopter flies is in flight/. */
+const air = (id: HelicopterId): Ride => { const { air: f, view: v } = airframe(id); return { body: { ...size(id), tall: GARAGE[id].height, maxSpeed: f.speed, maxReverse: f.back, accel: f.push, brake: f.push, coast: 1, grip: f.pull, steer: 0, steerTime: 0.4, lean: 0 }, eyes: { back: v.back, up: 4, ahead: 12, eye: v.eye } }; };
+export const AIR_RIDE = { tourer: air('tourer'), bubble: air('bubble'), twin: air('twin') };
 export const CYCLE_RIDE = {
   city: cycle('city'),
   road: cycle('road', { maxSpeed: 9.2, accel: 2.1, coast: 0.32, steerTime: 0.32, lean: 0.085 }, { back: 3.9, tilt: 0.36 }),

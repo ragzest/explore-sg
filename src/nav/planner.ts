@@ -10,9 +10,10 @@ import { turns, type Turn } from './turns';
 
 export type Craft = 'car' | 'bicycle';
 /** Where a journey begins. With a heading it goes on from there in that direction, because a moving vehicle can't turn on the spot. */
-export interface From { x: number; y: number; heading?: number }
+export interface From { x: number; y: number; heading?: number; /** The road or path that the vehicle is on, by its id in the network, when nothing beside it can be reached from there. */ edge?: string }
 export interface Journey {
   route: Route; turns: Turn[];
+  /** Every road and path on the way, by its id in the network. */ edges: string[];
   /** Metres. */ length: number;
   /** Estimated seconds, with bends and lights. */ seconds: number;
   /** Metres from the end of the route to the place itself. */ gap: number;
@@ -83,11 +84,12 @@ export class Planner {
           if (!e || !(e.flags & BIT[craft]) || !map.has(edge)) continue;
           const q = nearest(e, p.x, p.y);
           if (q.dist > 1500) continue;
+          if (p.edge && e.id !== p.edge) continue;
           const spot = { edge, share: q.at / (e.d[e.d.length - 1] || 1), x: q.x, y: q.y };
           if (p.heading !== undefined) {
             // Go on along the road that the vehicle is on
             const c = q.dx * Math.sin(p.heading) + q.dy * Math.cos(p.heading);
-            if (q.dist > q.half + 4 || Math.abs(c) < 0.5) continue;
+            if (!p.edge && (q.dist > q.half + 4 || Math.abs(c) < 0.5)) continue;
             out.push({ ...spot, way: c > 0 ? 1 : -1, extra: q.dist * 2, score: q.dist + (1 - Math.abs(c)) * 12 });
             continue;
           }
@@ -159,7 +161,7 @@ export class Planner {
         limits: craft === 'car' ? Float32Array.from(line.limits) : undefined, limitGuess: craft === 'car', names: line.names.map(([i, v]) => [i, v || (legs.some((l) => l.e.cls > 6) ? 'Shared path' : 'Service road')]),
         up: line.up.some((v) => v > 0) ? Float32Array.from(line.up) : undefined, ...(deep && down),
       },
-      turns: list, length, seconds, gap, expressway: share((e) => e.cls === 0), paths: share((e) => e.cls > 6),
+      edges: [...new Set(legs.map((l) => l.e.id))], turns: list, length, seconds, gap, expressway: share((e) => e.cls === 0), paths: share((e) => e.cls > 6),
     };
   }
 }

@@ -1,6 +1,7 @@
 import type { VehicleId } from './garage';
 import type * as THREE from 'three';
 import type { Index } from '../data/schema';
+import type { Input } from './input';
 
 /** Scene metres: x east, y north. Heading is in radians, clockwise from north. */
 export interface Pose { x: number; y: number; heading: number }
@@ -78,6 +79,8 @@ export interface Course {
   light?(at: Pose, speed: number, body: Body, /** Whatever its colour, and however late. */ any?: boolean, /** The middle of the road of a guided trip so many metres on. */ route?: (ahead: number) => Pose): number | null;
   /** How minor the road is that the craft is on. The higher gives way to the lower. */
   rank?(): number;
+  /** The road or path that the craft is on, by its id in the network, whether it goes against the traffic there, and the side with more room to turn round: -1 left, 1 right. */
+  road?(at: Pose): { id: string; against: boolean; room: -1 | 1 } | undefined;
   /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
   track?(at: Pose, level?: number): boolean;
   /** Metres that the craft would stand outside every road around here that it may use, 0 inside. */
@@ -113,6 +116,8 @@ export interface Route {
   loop?: boolean;
   /** Calculated from where the craft stands: it never jumps onto the route, and the user may take the wheel for a while. */
   trip?: boolean;
+  /** Metres above the sea at each point, for flights. */
+  air?: ArrayLike<number>;
   /** Metres below the street at each point, for ramps and tunnels, and what is overhead there (RAMP, TUNNEL or HALL in tunnels.ts, 255 for the open street). */
   down?: Float32Array; cover?: Uint8Array;
   /** Metres between the start and the end wall of the hall it is in. */
@@ -124,6 +129,19 @@ export interface Motion {
   speed: number; /** Steering angle now, radians, positive to the right. */ steer: number;
   throttle: number; braking: boolean; distance: number; night: number; time: number; view: View;
   /** True while waiting at a stop. */ waiting: boolean;
+  /** Only for what flies. */
+  air?: Air;
+}
+/** How a flight goes, for its model, its sound and the display. */
+export interface Air {
+  /** Metres above the ground or roof below, and above the sea. */
+  above: number; altitude: number;
+  /** The height that it keeps to, above the sea. */ hold: number;
+  /** Metres a second. */ climb: number;
+  /** Radians, clockwise from north. */ heading: number;
+  /** How fast the rotor turns, 0 to 1, and how hard it pulls, 1 in a hover. */
+  rotor: number; pull: number;
+  landed: boolean;
 }
 export interface Model {
   /** Faces -z, stands on y = 0, origin at the centre of the craft. */
@@ -149,6 +167,34 @@ export interface Eyes {
   tilt?: number;
 }
 
+/** The user's own craft in the air. It has its own physics and cameras, and Travel runs it in place of its own. */
+export interface Flight {
+  readonly air: Air; readonly pitch: number; readonly roll: number;
+  /** The guided flight, or null. */
+  readonly guided: { route: Route; s: number; length: number; paused: boolean; stop: number; next?: { name: string; at: number } } | null;
+  /** What there is to see here, once each time it comes near. */
+  readonly sight: { id: string; name: string; note: string } | null;
+  /** How much closer the cabin is drawn around the eye. Far things then need less precise depth. */
+  readonly near: number;
+  /** Appears hovering there. */
+  begin(at: Pose, /** Metres above what is below. */ above?: number): void;
+  step(at: Pose & { speed: number }, input: Input, busy: boolean, dt: number): Move;
+  /** Puts the camera, and returns its field of view. */
+  look(camera: THREE.PerspectiveCamera, target: THREE.Vector3, view: View, input: Input, dt: number): number;
+  follow(route: Route | null): void;
+  pause(on: boolean): void;
+  /** Climbs or sinks to so many metres above what is below. */
+  level(above: number): void;
+  /** Round to where it came from. */
+  turn(): void;
+  /** A flight from here to a place. */
+  to(x: number, y: number, name: string): Route;
+  /** Says something once, and tells of every place that comes into view. */
+  say?: (text: string) => void; found?: (s: { id: string; name: string; x: number; y: number }) => void;
+  /** Names what there is to see on the way. */
+  sights: boolean;
+}
+
 export interface Context {
   index: Index;
   /** Address of a file under public/data. */
@@ -159,6 +205,8 @@ export interface Context {
   deck(x: number, y: number, dx: number, dy: number, level: number): number;
   /** Metres from a point on a flyover or bridge to its nearer barrier, or null when none is there. */
   barrier?(x: number, y: number, dx: number, dy: number, level: number): number | null;
+  /** The highest roof within so many metres of a point, in drawn metres above the sea. 0 where nothing is built. */
+  roof?(x: number, y: number, reach: number): number;
 }
 
 export interface TravelMode {
@@ -180,6 +228,10 @@ export interface TravelMode {
   /** A route to join at once, from one of its stops, when the mode starts at a place. */
   begin?(ctx: Context, at: Pose): Promise<{ route: Route; stop: number } | null>;
   sound?(audio: AudioContext, out: AudioNode): Sound;
+  /** It flies. Then this moves it, and the course only finds places to begin. */
+  flight?(ctx: Context, /** Which one was chosen. */ chosen: () => string | undefined): Flight;
+  /** Other names for the cameras, with a few words about each. */
+  cameras?: Record<View, [string, string]>;
 }
 
 /** How far a calculated trip is, for directions and the time of arrival. */
@@ -201,6 +253,8 @@ export interface TravelState {
   name?: string; limit?: number; /** Metres since the first ride. */ distance?: number; limitGuess?: boolean; warning?: string; note?: string;
   route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean; /** Index of the next stop. */ stop: number };
   loading: boolean; sound: boolean; paused: boolean;
+  /** Only in the air. */
+  air?: Air; sight?: { id: string; name: string; note: string }; sights?: boolean;
   /** Nearest other street, and the planning area. */
   cross?: string; area?: string;
 }
