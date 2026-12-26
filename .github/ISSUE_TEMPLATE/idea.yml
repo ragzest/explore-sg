@@ -1,0 +1,20 @@
+name: An idea
+description: Something the project should do or show
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, and what for?
+    validations: { required: true }
+  - type: textarea
+    id: data
+    attributes:
+      label: Which open data could it use?
+      description: Link and licence, if you know them. Things without a source we may use can only be made up.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to build it?
+      options:
+        - label: Yes, with some guidance

@@ -90,14 +90,15 @@ export default function App() {
     return () => { dead = true; engine.current?.dispose(); engine.current = null; };
   }, [goLabel]);
 
-  // Nothing is drawn behind the title screen once the city is in memory
-  const resting = useRef(0);
+  // Nothing is drawn behind the title screen once the city is in memory. Somebody who clicked before that is on the way in
+  // already when it is ready, and the title screen still covers the city for a moment then
+  const resting = useRef(0), inside = useRef(false);
   useEffect(() => {
-    if (!landing || !ready) return;
+    if (!landing || !ready || inside.current) return;
     resting.current = window.setTimeout(() => engine.current?.rest(true), 1200);
     return () => clearTimeout(resting.current);
   }, [landing, ready]);
-  const title = () => { engine.current?.stopTravel(); close(); setPop(''); setLanding(true); };
+  const title = () => { engine.current?.stopTravel(); close(); setPop(''); inside.current = false; setLanding(true); };
   const titleRef = useRef(title);
   titleRef.current = title;
   useEffect(() => {
@@ -169,7 +170,7 @@ export default function App() {
     if (!e) return;
     // The page may have been open since before an update. The red dot still covers the screen when this answers
     void outdated().then((old) => { if (old === 'files') renew(); });
-    clearTimeout(resting.current);
+    inside.current = true; clearTimeout(resting.current);
     e.rest(false);
     // The city opens in daylight unless they chose a sky themselves
     if (picked.current) { setTime(sky); setHour(HOURS[sky]); e.setTime(sky); }

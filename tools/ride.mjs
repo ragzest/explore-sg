@@ -93,6 +93,28 @@ const ride = async (hash) => {
   console.log(`${hash}: ${got.frames} frames, script ${got.script.toFixed(0)} ms in the third longest step (${got.slowest}), ${got.waited} shaders waited for, ${got.shadows.toFixed(1)} shadow redraws a second, ${got.calls} calls, ${got.triangles.toFixed(2)} M triangles; around a rider who stands ${Math.round(got.live.standing.people * 100)}% of people and ${Math.round(got.live.standing.traffic * 100)}% of traffic move, in the menu ${Math.round(got.live.menu.people * 100)}% and ${Math.round(got.live.menu.traffic * 100)}%${over.length ? `\n  TOO MUCH: ${over.join('; ')}` : ''}`);
   return over.length;
 };
+/** The title screen stops the drawing behind it a moment after loading. It once did so to people who had gone in already. */
+const drawing = async (page) => {
+  await page.waitForTimeout(2500);
+  const from = await page.evaluate(() => window.drawn);
+  return page.waitForFunction((n) => window.drawn > n, from, { timeout: 20000 }).then(() => true, () => false);
+};
+/** Somebody opens the map before the city has loaded, and looks for a block of flats. */
+const search = async () => {
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; }; });
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.click('.landing .over');
+  await page.waitForSelector('.landing', { state: 'detached', timeout: 120000 });
+  const alive = await drawing(page);
+  await page.fill('input', '415B Fernvale'); await page.waitForSelector('[role=option]', { timeout: 60000 }); await page.keyboard.press('Enter');
+  // The address follows the view: x, y and distance, and then the building
+  const there = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v.length === 7 && v[2] < 2000; }, null, { timeout: 60000 }).then(() => true, () => false);
+  console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
+  await page.close();
+  return there && alive && !errors.length ? 0 : 1;
+};
 /**
  * Somebody opens the site for the first time and clicks at once. With `update`, a new version replaces the one they opened
  * and its files are gone, `before` they click or `during` the loading: the page has to load the new one by itself.
@@ -101,7 +123,7 @@ const visit = async (update) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 180 } }), page = await context.newPage(), url = `http://127.0.0.1:${port}/`, errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   // Only whether the ride starts counts here, and drawing without a graphics card takes minutes on a slow machine
-  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => {}; });
+  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; }; });
   // The worst moment to click is when the page is already on its way out
   if (update === 'during') await page.addInitScript(() => { if (!sessionStorage.getItem('left')) addEventListener('beforeunload', () => { sessionStorage.setItem('left', '1'); document.querySelector('.landing .start').click(); }); });
   let gone = update === 'during', loads = 0;
@@ -118,12 +140,13 @@ const visit = async (update) => {
   const from = Date.now();
   // Riding, with the title screen out of the way
   const riding = await page.waitForFunction(() => location.hash.startsWith('#go=bicycle') && document.querySelector('main.trip') && !document.querySelector('.landing'), null, { timeout: 120000 }).then(() => true, () => false);
-  const name = update === 'before' ? 'Start after an update' : update ? 'Start during an update' : 'Start on a first visit', ok = riding && !errors.length && (!update || loads > 1);
-  console.log(`${name}: ${riding ? `riding after ${((Date.now() - from) / 1000).toFixed(0)} s` : 'NEVER STARTED'}${update ? `, page loaded ${loads} times` : ''}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
+  const alive = riding && await drawing(page);
+  const name = update === 'before' ? 'Start after an update' : update ? 'Start during an update' : 'Start on a first visit', ok = riding && alive && !errors.length && (!update || loads > 1);
+  console.log(`${name}: ${riding ? `riding after ${((Date.now() - from) / 1000).toFixed(0)} s` : 'NEVER STARTED'}${riding && !alive ? ', then FROZEN' : ''}${update ? `, page loaded ${loads} times` : ''}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
   await page.unrouteAll({ behavior: 'ignoreErrors' }); await context.close();
   return ok ? 0 : 1;
 };
-let bad = (await visit('')) + (await visit('before')) + (await visit('during'));
+let bad = (await visit('')) + (await visit('before')) + (await visit('during')) + (await search());
 for (const hash of rides) bad += await ride(hash);
 await browser.close(); await server.close();
 process.exit(bad ? 1 : 0);

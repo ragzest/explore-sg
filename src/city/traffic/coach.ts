@@ -11,6 +11,8 @@ export type Decks = 1 | 2;
 const F = 5.95, B = -5.95, W = 1.25, R = 0.48;
 /** Pixels in a metre, and the width of the whole sheet. */
 const PX = 128, SIZE = 2048;
+/** Height in pixels of the part of the sheet that the buses have, at its top. */
+export const BUS_SHEET = SIZE;
 /** Rows of the sheet: where each side begins, and how many metres high it is. */
 const TALL: Record<Decks, number> = { 1: 3.12, 2: 4.4 };
 const ROW = (decks: Decks, right: boolean) => (decks > 1 ? (right ? 4.4 : 0) : 8.8 + (right ? 3.12 : 0)) * PX;
