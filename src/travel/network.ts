@@ -177,6 +177,9 @@ const one: Solid[] = [];
 /** How much of its angle a craft counts, as a sine. Straight across, it would fit on no narrow street. */
 const ASKEW = 0.7;
 
+/** Metres of the grass beside a path that a guided bicycle may use to pass a post or a walker. Only one path in a thousand has a wall that near. */
+const GRASS = 0.4;
+
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
   private near: Edge[] = [];
@@ -375,7 +378,7 @@ export class NetworkCourse implements Course {
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
     const wrong = this.wrong(e, forward ? 1 : -1);
     const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
-    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.climb(to) ? 'Stairs. Keep going to carry it, or steer to turn round' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : e.flags & F.LINK ? 'Slip road' : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.climb(to) ? 'Stairs. Keep going to carry it, or steer to turn round' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
   }
 
   private climbs = new Map<string, (Pose & { edge: Edge; up: number }) | null>();
@@ -445,7 +448,7 @@ export class NetworkCourse implements Course {
   }
   off(at: Pose, body: Body) {
     let least = Infinity;
-    for (const e of this.near) { const n = nearest(e, at.x, at.y); least = Math.min(least, n.dist - this.room(n, body, at.heading)); if (least <= 0) return 0; }
+    for (const e of this.near) { const n = nearest(e, at.x, at.y); least = Math.min(least, n.dist - this.room(n, body, at.heading) - (this.bit === F.BIKE && e.cls > 6 && !(e.flags & F.BRIDGE) && n.half > e.half - 0.1 && n.up < 0.3 ? GRASS : 0)); if (least <= 0) return 0; }
     return least;
   }
   private clear(at: Pose, to: { x: number; y: number }, body: Body) {
