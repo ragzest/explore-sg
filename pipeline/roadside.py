@@ -230,14 +230,14 @@ def main():
     text = np.where(np.char.startswith(text, "LOOK"), "LOOK", text)
     out["w"] = dict(xy=xy, turn=turn(way), name=text.astype(object), up=up(xy, way))
 
-    # Nothing stands on the asphalt or in a building. What cannot step aside was surveyed before the road changed, or hangs
+    # Nothing stands on the asphalt, on a cycling path or in a building. What cannot step aside was surveyed before the road changed, or hangs
     # from a gantry that is not in the data, so it is left out
     space, moved, gone = Space(), collections.Counter(), collections.Counter()
     for k, at, most in (("l", "xy", 3.2), ("s", "base", 8), ("i", "base", 3.2)):
         v = out[k]
         spot, to = np.unique(np.round(v[at], 1) if k != "i" else np.column_stack([v[at], v["hang"]]), axis=0, return_inverse=True)
         to = to.ravel()
-        free, ok = space.clear(spot[:, :2], most if k != "i" else np.where(spot[:, 2] == 2, 12, most))
+        free, ok = space.clear(spot[:, :2], most if k != "i" else np.where(spot[:, 2] == 2, 12, most), paths=True)
         still = v["up"] | (v["hang"] == 1 if k == "i" else False)
         ok, step = ok[to] | still, np.where(still[:, None], 0, (free - spot[:, :2])[to])
         moved[k], gone[k] = int((np.hypot(*step.T) > 0).sum()), int((~ok).sum())

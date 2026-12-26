@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "city")]
 from config import OUT, TILE_M  # noqa: E402
 from container import unpack  # noqa: E402
+from openings import opened, openings  # noqa: E402
 from space import polygons  # noqa: E402
 from waters import published  # noqa: E402
 
@@ -64,9 +65,9 @@ def base():
 
 @cache
 def walls():
-    """Buildings that block the way at street level."""
+    """Buildings that block the way at street level, with the openings that streets run through."""
     b, _ = base()
-    return b["geom"][(b["base"] < LOW) & (b["style"] != CANOPY) & (b["cat"] != SHELTER) & (b["top"] - b["base"] > 1)]
+    return opened(b["geom"][(b["base"] < LOW) & (b["style"] != CANOPY) & (b["cat"] != SHELTER) & (b["top"] - b["base"] > 1)])
 
 
 @cache
@@ -300,7 +301,7 @@ def blocking():
     line, flags, cls, level, half = network()
     use = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()
     b, _ = base()
-    wall = b["geom"][b["base"] < 4]
+    wall = opened(b["geom"][b["base"] < 4])
     way = shapely.buffer(line[use], half[use] * .8, cap_style="flat")
     i, j = STRtree(way).query(wall, predicate="intersects")
     out = np.zeros(len(wall))
@@ -395,7 +396,7 @@ CHECKS = {
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
     "riders-water": ("roads and paths where a rider or driver could get over water, off a deck, or into the stairs or piers of a footbridge, over 3 m", 3, adrift),
     "trips-deck": ("stretches of the preset trips over water or beside the deck of a bridge, over 3 m", 3, trips),
-    "riders-road": ("points, one every 5 m, where a bicycle at the edge of the road is off the asphalt", 0, lambda: uncovered(riding(), asphalt())),
+    "riders-road": ("points, one every 5 m, where a bicycle at the edge of the road is off the asphalt", 0, lambda: uncovered(riding(), np.concatenate([asphalt(), openings()]))),
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
     "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), asphalt()))),

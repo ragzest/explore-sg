@@ -19,13 +19,13 @@ def main():
     roads = Roads()
     way = [roads.beside(p) for p in xy]
     # LTA's points are the stop, often on the road or under the building behind it. The sign stands at the nearest free place
-    free, ok = Space().clear(xy, 25)
+    free, ok = Space().clear(xy, 25, paths=True)
     print("moved", int((np.hypot(*(free - xy).T) > 0).sum()), "by at most", round(np.hypot(*(free - xy).T).max(), 1), "m, no room for", int((~ok).sum()))
     xy, way = free[ok], [w for w, k in zip(way, ok) if k]
     publish(
         "taxistands", "Taxi stands", xy, heading=np.array([0 if w is None else np.arctan2(*-w) for w in way]) % (2 * np.pi),
         sources=[open_data("LTA Taxi Stop", "Land Transport Authority", DATASET, date)],
-        measured="where each taxi stand and taxi stop is. Where that is on the asphalt or in a building, the sign stands up to 25 m aside",
+        measured="where each taxi stand and taxi stop is. Where that is on the asphalt, on a cycling path or in a building, the sign stands up to 25 m aside",
         estimated="the look of the sign and the way it faces",
         checks=[dict(name=n, lat=lat, lon=lon, within=60, url=f"https://www.openstreetmap.org/#map=18/{lat}/{lon}") for n, lat, lon in PLACES])
 
