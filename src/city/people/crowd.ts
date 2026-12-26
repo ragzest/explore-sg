@@ -1,5 +1,6 @@
 import type { Sections } from '../../data/schema';
 import { signal } from '../../engine/signals';
+import { CHAIRS, PUSH, type Wheels } from './wheels';
 import { LOOKS } from './looks';
 
 /** Kinds of path, as in pipeline/city/people.py. SIDE is the mouth of a side road, ROAD a path that is mapped along a road surface. */
@@ -143,7 +144,7 @@ export interface Walker {
   /** Numbers from 0 to 1 that pick colours. */ top: number; bottom: number; skin: number;
   e: Path; way: 1 | -1; s: number; /** Metres left of the middle of the path. */ off: number; lane: number; next: Path | null;
   /** Stands here and does not walk. */ still: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
-  /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Has another adult beside them, too close for an open umbrella. */ close: boolean; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
+  /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Has another adult beside them, too close for an open umbrella. */ close: boolean; /** A pram, which finds its way like a person and has somebody behind it, or somebody in a wheelchair. */ wheels?: Wheels; /** Pushes the pram that is their `lead`. */ pushes: boolean; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
 }
 interface Mover { x: number; y: number; heading: number; speed: number }
 /** A vehicle: `w` across and `l` along its heading. */
@@ -161,6 +162,15 @@ export function danger(e: Path, cars: readonly Car[], sure: boolean) {
   }
   return false;
 }
+
+/** Can wheels go here? Not on stairs or escalators, but up a ramp of one in ten. */
+export function rolls(e: Path) {
+  if (e.well !== undefined) return false;
+  if (e.up) for (let i = 1; i < e.d.length; i++) if (Math.abs(e.up[i] - e.up[i - 1]) > 0.1 * (e.d[i] - e.d[i - 1]) + 0.05) return false;
+  return true;
+}
+/** Metres by which wheels are wider than somebody on foot, on each side. */
+const wider = (w: Walker) => (w.wheels ? 0.1 : 0);
 
 const spot = { x: 0, y: 0, dx: 0, dy: 1, up: 0 };
 /** People further apart than this in height are on different levels, metres. */
@@ -182,6 +192,8 @@ export function below(e: Path, s: number) {
 }
 /** Metres a second on an escalator, on which everybody stands, and metres from one person to the next. */
 const RIDE = 0.65, STEP = 0.85;
+/** Shares of those who set out with a pram and in a wheelchair, and who they are. Made up. */
+const WITH_PRAM = 0.022, IN_CHAIR = 0.01, looks = (...ids: string[]) => ids.map((id) => LOOKS.findIndex((l) => l.id === id)), PARENTS = looks('casual', 'weekend', 'kakak', 'abang', 'engineer', 'commuter', 'auntie'), SEATED = looks('uncle', 'elder', 'auntie', 'engineer');
 const index = new Map(LOOKS.map((l, i) => [l.id, i])), total = LOOKS.reduce((n, l) => n + l.share, 0);
 
 /** People who keep to the paths, choose their way at each corner and wait for the green man. */
@@ -227,9 +239,9 @@ export class Crowd {
     const all = this.all;
     for (let i = all.length - 1; i >= 0; i--) {
       const w = all[i];
-      if (Math.hypot(w.x - x, w.y - y) > this.reach * 1.15 + 12 || w.age < 0) { w.age = -1; all.splice(i, 1); }
+      if ((!w.pushes && Math.hypot(w.x - x, w.y - y) > this.reach * 1.15 + 12) || w.age < 0) { w.age = -1; all.splice(i, 1); }
     }
-    for (const w of all) if (w.lead && w.lead.age < 0) w.lead = null;
+    for (const w of all) if (w.lead && w.lead.age < 0) { if (w.pushes) w.age = -1; w.lead = null; }
     // The first people may appear anywhere, later ones only at a distance
     for (let k = this.fresh ? this.want * 2 : 3; k > 0 && all.length < this.want; k--) this.spawn(x, y, this.fresh ? 3 : Math.min(70, this.reach * 0.7));
     if (this.near.length) this.fresh = false;
@@ -243,9 +255,16 @@ export class Crowd {
     for (let i = 0; i < this.row.length; i++) {
       const w = this.row[i], d = Math.max(Math.abs(w.x - x), Math.abs(w.y - y));
       w.due += dt; w.moved = d < 30 || (this.beat + w.slot) % (d < 80 ? 2 : 4) === 0 || w.due > 0.09;
+      if (w.pushes) continue;
       if (w.moved) { this.step(i, w.due, time, cars); w.due = 0; }
     }
     this.part(cars);
+    // Hands on the handle, wherever the pram is now
+    for (const w of all) if (w.pushes && w.lead) {
+      const { lead } = w;
+      w.x = lead.x - Math.sin(lead.heading) * PUSH; w.y = lead.y - Math.cos(lead.heading) * PUSH; w.heading = lead.heading; w.speed = lead.speed;
+      w.e = lead.e; w.way = lead.way; w.s = lead.s; w.off = lead.off; w.next = lead.next; w.up = lead.up; w.waiting = lead.waiting; w.age += dt;
+    }
   }
 
   /** Everybody from west to east, so that whoever is close by is quickly found. */
@@ -256,14 +275,15 @@ export class Crowd {
     for (let i = 0; i < row.length; i++) for (let j = i + 1; j < row.length && row[j].x - row[i].x < APART + 0.3; j++) {
       const a = row[i], b = row[j];
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-      if (d >= APART || (a.rides && b.rides) || Math.abs(a.up - b.up) > LEVEL) continue;
+      const apart = APART + wider(a) + wider(b);
+      if (d >= apart || (a.rides && b.rides) || Math.abs(a.up - b.up) > LEVEL) continue;
       if (d < 0.01) { dx = 0.01; dy = 0; d = 0.01; }
-      if (d < APART - 0.02) a.pushed = b.pushed = true;
-      const push = (APART - d) / d, firm = a.still || a.rides, share = firm === (b.still || b.rides) ? 0.5 : firm ? 0 : 1;
+      if (d < apart - 0.02) a.pushed = b.pushed = true;
+      const push = (apart - d) / d, firm = a.still || a.rides || a.pushes, share = firm === (b.still || b.rides || b.pushes) ? 0.5 : firm ? 0 : 1;
       a.x -= dx * push * share; a.y -= dy * push * share; b.x += dx * push * (1 - share); b.y += dy * push * (1 - share);
     }
     for (const w of row) {
-      if (!w.moved || w.still) continue;
+      if (!w.moved || w.still || w.pushes) continue;
       this.around(w, w.e); if (w.next) this.around(w, w.next);
       // Out of a bicycle or a car that stands there, or a bus where the path runs on the road, by the shortest way. The way round it comes from past()
       if (w.up < LEVEL) for (const c of cars) {
@@ -291,14 +311,14 @@ export class Crowd {
       return;
     }
     if (e === w.e && w.s > 0.6 && w.s < e.long - 0.6) {
-      const side = (w.y - p.y) * p.dx - (w.x - p.x) * p.dy, over = Math.abs(side) - (side > 0 ? e.left : e.right);
+      const side = (w.y - p.y) * p.dx - (w.x - p.x) * p.dy, over = Math.abs(side) - Math.max(0, (side > 0 ? e.left : e.right) - wider(w));
       if (over > 0) { w.x += p.dy * over * Math.sign(side); w.y -= p.dx * over * Math.sign(side); }
     }
     if (!stand.length) return;
     const near = e === w.e ? w.s : e.a === (w.way > 0 ? w.e.b : w.e.a) ? 0 : e.long;
     for (let i = first(stand, near - 1.8); i < stand.length && stand[i] < near + 1.8; i += 3) {
       p = along(e, stand[i]);
-      const dx = w.x - (p.x - p.dy * stand[i + 1]), dy = w.y - (p.y + p.dx * stand[i + 1]), d = Math.hypot(dx, dy), most = stand[i + 2] + BODY - 0.04;
+      const dx = w.x - (p.x - p.dy * stand[i + 1]), dy = w.y - (p.y + p.dx * stand[i + 1]), d = Math.hypot(dx, dy), most = stand[i + 2] + BODY + wider(w) - 0.04;
       if (d < most && d > 1e-3) { w.x += (dx / d) * (most - d); w.y += (dy / d) * (most - d); }
     }
   }
@@ -315,6 +335,7 @@ export class Crowd {
     if (Math.hypot(p.x - x, p.y - y) < (e.well === undefined ? clear : 2) || Number.isNaN(free(e, s - 0.5, s + 0.5, 0))) return;
     if (e.well !== undefined && this.all.some((w) => w.rides && w.e === e && w.way === way && Math.abs(w.s - s) < STEP * 2)) return;
     let look = this.pick();
+    if (rolls(e) && this.wheeled(e, s, way)) return;
     // Children do not walk alone
     const child = LOOKS[look].child, pal = child || this.random() < 0.28;
     if (child) look = index.get(LOOKS[look].with[Math.floor(this.random() * LOOKS[look].with.length)])!;
@@ -331,13 +352,26 @@ export class Crowd {
     this.all.push(two);
   }
 
+  /** Now and then somebody with a pram, or in a wheelchair. */
+  private wheeled(e: Path, s: number, way: 1 | -1) {
+    const r = this.random();
+    if (r > WITH_PRAM + IN_CHAIR || s < 1.5 || s > e.long - 1.5) return false;
+    const pram = r < WITH_PRAM;
+    if (!pram && this.all.filter((w) => w.wheels === 'chair').length >= CHAIRS) return false;
+    const among = pram ? PARENTS : SEATED, one = this.person(among[Math.floor(this.random() * among.length)], e, s, way, false);
+    one.wheels = pram ? 'pram' : 'chair'; one.pace *= 0.9; one.back = Math.max(one.back, 1.3); one.phone = one.bag = false; one.tall = 1; one.close = true;
+    this.all.push(one);
+    if (pram) { const two = this.person(one.look, e, s, way, false); two.lead = one; two.pushes = two.close = true; two.phone = two.bag = false; two.tall = 1; this.all.push(two); }
+    return true;
+  }
+
   /** Metres left of the middle where nothing stands. */
   private lane(e: Path, s: number, way: number, off: number) { const v = free(e, s - 0.5, s + 0.5, off * way); return (Number.isNaN(v) ? 0 : v) * way; }
   private person(look: number, e: Path, s: number, way: 1 | -1, still: boolean): Walker {
     const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = below(e, s) === undefined ? this.lane(e, s, way, lane * e.room) : e.room, p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
     const w: Walker = {
       look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, up: p.up, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(), runs: false, bag: r() < 0.65,
-      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, close: false, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
+      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, close: false, pushes: false, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
     };
     w.px = w.x; w.py = w.y; w.next = this.choose(w);
     return w;
@@ -348,7 +382,7 @@ export class Crowd {
     const { e } = w, node = w.way > 0 ? e.b : e.a, p = along(e, w.way > 0 ? e.long : 0), dx = p.dx * w.way, dy = p.dy * w.way;
     let sum = 0, got: Path | null = null;
     for (const o of this.paths.at.get(node) ?? []) {
-      if (o === e) continue;
+      if (o === e || (w.wheels && !rolls(o))) continue;
       const out = o.a === node, q = along(o, out ? 0 : o.long), c = (q.dx * dx + q.dy * dy) * (out ? 1 : -1);
       const end = (this.paths.at.get(out ? o.b : o.a)?.length ?? 1) < 2;
       let v = (0.4 + Math.min(12, o.busy)) * (c > 0.5 ? 1 : c > -0.3 ? 0.4 : 0.06);
@@ -392,7 +426,7 @@ export class Crowd {
       let lane = w.lane * (w.waiting ? w.e.room + 0.5 : w.e.room);
       const hx = Math.sin(w.heading), hy = Math.cos(w.heading);
       let i = n;
-      const see = w.runs ? 3.2 : 1.8;
+      const see = w.runs ? 3.2 : w.wheels ? 2.3 : 1.8, near = w.wheels ? 1.15 : 0.75;
       while (i > 0 && w.x - row[i - 1].x < see) i--;
       for (; i < row.length && row[i].x - w.x < see; i++) {
         const o = row[i];
@@ -404,7 +438,7 @@ export class Crowd {
         lane += (side > 0 ? 1 : -1) * 0.7 * (1.2 - Math.abs(side));
         // The next step is free once the last person is far enough down
         if (o.rides && o.way === w.way && deep !== undefined && f < STEP) want = 0;
-        if (f < 0.75 && want > 0) want = Math.min(want, Math.max(0.25, o.speed * 0.8));
+        if (f < near && want > 0) want = Math.min(want, Math.max(0.25, o.speed * 0.8));
       }
       // Aside for whoever rides on the footpath, early if they are fast. Nobody walks into them
       if (w.e.kind === K.PATH && w.up < LEVEL) for (const c of this.bikes) {
@@ -445,7 +479,8 @@ export class Crowd {
       w.px = px; w.py = py; w.up = p.up; w.pushed = false;
       // Shoved far away, by a bus that pulled in for example: begins again elsewhere, unless somebody would see that
       if (Math.hypot(px - w.x, py - w.y) > 6 && Math.hypot(w.x - this.cx, w.y - this.cy) > 25) { w.age = -1; return; }
-      tx = px + p.dx * w.way * 0.5; ty = py + p.dy * w.way * 0.5; ahead = Math.hypot(px - w.x, py - w.y);
+      const far = w.wheels ? 0.9 : 0.5;
+      tx = px + p.dx * w.way * far; ty = py + p.dy * w.way * far; ahead = Math.hypot(px - w.x, py - w.y);
       // Off the road before standing still
       if (w.waiting && ahead > 0.5) want = 0.8;
       if (want > 0 && ahead > 1.2) want = Math.min(want * 1.25, w.pace * 1.35);
@@ -455,8 +490,11 @@ export class Crowd {
     const dx = tx - w.x, dy = ty - w.y, d = Math.hypot(dx, dy);
     if (d > 0.05) {
       const aim = Math.atan2(dx, dy), turn = Math.atan2(Math.sin(aim - w.heading), Math.cos(aim - w.heading));
-      w.heading += Math.max(-4 * dt, Math.min(4 * dt, turn * Math.min(1, dt * 7))) * Math.min(1, w.speed / 0.4);
+      // Wheels turn less quickly, and roll only the way they point
+      const most = w.wheels ? 1.6 : 4;
+      w.heading += Math.max(-most * dt, Math.min(most * dt, turn * Math.min(1, dt * 7))) * Math.min(1, w.speed / 0.4);
       const go = Math.min(d, w.speed * dt);
+      if (w.wheels) { const roll = go * Math.max(0.1, Math.cos(turn)); w.x += Math.sin(w.heading) * roll; w.y += Math.cos(w.heading) * roll; return; }
       w.x += (dx / d) * go; w.y += (dy / d) * go;
     }
   }

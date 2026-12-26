@@ -26,7 +26,7 @@ from space import polygons  # noqa: E402
 
 OUTLINES, REGISTER = "d_16b157c52ed637edd6ba1232e026258d", "d_17f5382f26140b1fdae0ba2ef6239d2f"
 BAY, TURN = 5., .3                          # metres between shops, and how much a wall bends before it counts as a new one
-HDB, SHOPS, SHOPHOUSE = (1, 2, 3, 4), 18, 10     # b_style
+HDB, CARPARK, SHOPS, SHOPHOUSE = (1, 2, 3, 4), 5, 18, 10     # b_style
 AWNING, GOODS, TABLES, MORE, STEP, PAVED, BLADE, BLIND = 1, 2, 4, 8, 16, 32, 64, 128     # p_kind, added up
 EAT = (0, 8, 17, 18, 22, 24)                # trades with tables, in the order of pipeline/shopart.py
 SELL = (2, 5, 7, 9, 14, 15, 16, 21, 23, 25, 26, 28, 30, 31)
@@ -74,7 +74,7 @@ def bays():
         xy = s["b_xy"].reshape(-1, 2) * .1
         ring = lambda k: xy[ends[first[k]] - s["b_n"][first[k]]:ends[first[k]]]
         style, known = s["b_style"], {}
-        for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | (style == SHOPS) | (style == SHOPHOUSE))):
+        for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | ((style == CARPARK) & (s["b_ground"] > 0) & (s["b_top"] > 64)) | (style == SHOPS) | (style == SHOPHOUSE))):
             r = ring(k)
             seed = int(np.floor(np.abs(r[0, 0] * 12.9898 + r[0, 1] * 78.233) * 43.7585 % 1 * 255.99))
             size, u, span, head = runs(r)
@@ -187,8 +187,18 @@ def main():
     step = room(.05, 1.75, wide / 2 - .02, .25)
     paved = room(.05, 3, wide / 2 - .02, 0, 0, False)
     goods = np.isin(slot, SELL) & open_ & (own * 41 % 1 < .7) & room(.05, .8, wide / 2 - .2)
-    tables = np.isin(slot, EAT) & open_ & paved & room(.3, 2.5, wide / 2 - .15)
-    more = tables & room(.3, 4.6, wide / 2 - .15)
+    def alone(out1, shops, reach):
+        """Is that strip clear of what lies up to `reach` metres in front of the other `shops`? It is not where two walls meet in an inner corner."""
+        area = lambda o0, o1, k: shapely.polygons(np.stack([at[k] + along[k] * (s * (wide[k] / 2 - .15))[:, None] + way[k] * o for s, o in ((1, o0), (1, o1), (-1, o1), (-1, o0))], 1))
+        mine, whose = np.arange(len(at)), np.flatnonzero(shops)
+        a, c = STRtree(area(.05, reach, whose)).query(area(.3, out1, mine), predicate="intersects")
+        ok = np.ones(len(at), bool)
+        ok[a[whose[c] != a]] = False
+        return ok
+
+    food = np.isin(slot, EAT)
+    tables = food & open_ & paved & room(.3, 2.5, wide / 2 - .15) & alone(2.5, ~food, 2.2)
+    more = tables & room(.3, 4.6, wide / 2 - .15) & alone(4.6, ~food, 2.2) & alone(4.6, tables, 2.5)
     flags = (awning * AWNING + goods * GOODS + tables * TABLES + more * MORE + step * STEP) * ~old
     # Signs stick out from the pillar at the end of a bay, on the sides of a shophouse that look onto a street
     street = np.zeros(len(at), bool)
