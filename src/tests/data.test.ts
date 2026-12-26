@@ -304,6 +304,17 @@ describe('HDB estates', () => {
     const at = (style: number, steep: number) => footing(slab({ b_style: [style] }) as never, 0.1, (x) => x * steep).level[0];
     expect(at(12, 1 / 20)).toBeCloseTo(4 - 0.3, 1); expect(at(12, 1 / 4)).toBeCloseTo(10 + 3, 1); expect(at(10, 1 / 20)).toBeCloseTo(2, 1);
   });
+  it('lays a drain along the foot of a block, sloping with the ground, and ends the plinth there', () => {
+    const hill = (x: number) => x / 60, block = slab({ b_year: [70], b_levels: [12], b_src: [1] }), e = estate(block, 0.1, meta, 0, 0, hill), drains = [...Array(e.at.length / 4).keys()].filter((i) => e.tone[i * 4 + 3] === PART.DRAIN);
+    expect(drains.length).toBeGreaterThan(20);
+    for (const i of drains) {
+      const x = e.at[i * 4], tx = -Math.cos(e.size[i * 4 + 3]);
+      expect(Math.abs(e.at[i * 4 + 1] + e.at[i * 4 + 3] - x / 60)).toBeLessThan(0.02);                        // on the ground, within the width of the strip
+      expect(((e.tone[i * 4] - 128) / 100)).toBeCloseTo((tx * e.size[i * 4]) / 60, 1);
+    }
+    const { position } = extrude(block as never, 0.1, true, meta, undefined, 0, 0, hill);
+    for (let i = 0; i < position.length; i += 3) expect(position[i + 1]).toBeGreaterThan(hill(position[i]) - 0.35);
+  });
   it('gives the same estate each time, and nothing to other buildings', () => {
     expect([...estate(slab(), 0.1, meta, 0, 0).at]).toEqual([...estate(slab(), 0.1, meta, 0, 0).at]);
     expect(estate(slab({ b_style: [6] }), 0.1, meta, 0, 0).at.length).toBe(0);
