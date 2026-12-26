@@ -4,7 +4,7 @@ import type { Builder } from '../build';
 /** Bayfront Plaza at Gardens by the Bay. The outlines are mapped and the size of the lattice is published; what they look like is by eye, see docs/city/pavilions.md. */
 type V3 = [number, number, number];
 type V2 = [number, number];
-const PLAIN = [0.001, 0.001, 0.001, 0.001] as const, TALL = 16;
+const TALL = 16;
 
 /** The SG50 Lattice: a pale shell on five feet, open between them, made of triangles of perforated aluminium. */
 export function lattice(b: Builder, ring: V2[], far: boolean) {
@@ -44,13 +44,13 @@ export function floral(b: Builder, ring: V2[], far: boolean) {
   const HIGH = 5, TOP = 5.7, n = ring.length, side = ring.map((a, i) => { const c = ring[(i + 1) % n], d = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; return { a, c, d, u: [(c[0] - a[0]) / d, (c[1] - a[1]) / d], o: [(c[1] - a[1]) / d, -(c[0] - a[0]) / d] }; });
   const ringed = (m: number): V2[] => ring.map((p, i) => { const e = side[(i + n - 1) % n].o, f = side[i].o, k = m / Math.max(0.45, 1 + e[0] * f[0] + e[1] * f[1]); return [p[0] + (e[0] + f[0]) * k, p[1] + (e[1] + f[1]) * k]; }), edge = ringed(1.4), bed = ringed(-1.6);
   side.forEach(({ a, c, d, u, o }, i) => {
-    const j = (i + 1) % n, h = Math.atan2(o[0], o[1]), out: V3 = [o[0], o[1], 0];
+    const j = (i + 1) % n, out: V3 = [o[0], o[1], 0];
     b.paint('#5b7072', 0.4).skirt(a, c, HIGH, out);
     b.paint('#f0efe9').quad([...edge[i], HIGH], [...edge[j], HIGH], [...edge[j], TOP], [...edge[i], TOP], out);
     b.paint('#c9ab82', 0.35).quad([...a, HIGH], [...c, HIGH], [...edge[j], HIGH], [...edge[i], HIGH], [0, 0, -1]);
     b.paint('#e4e3dc').quad([...edge[i], TOP], [...edge[j], TOP], [...bed[j], TOP + 0.1], [...bed[i], TOP + 0.1], [0, 0, 1]);
     const k = Math.max(1, Math.round(d / (far ? 3 : 0.75)));
-    b.paint('#a98a64'); for (let q = 0; q < k; q++) { const s = ((q + 0.5) * d) / k; if ((q + i * 3) % 13 > 1) b.panel(a[0] + u[0] * s, a[1] + u[1] * s, h, 0.16, far ? 0.5 : 0.16, 0, HIGH, PLAIN); }
+    b.paint('#a98a64'); for (let q = 0; q < k; q++) { const s = ((q + 0.5) * d) / k; const w = far ? 0.25 : 0.08, p = (e: number): V2 => [a[0] + u[0] * (s + e) + o[0] * 0.16, a[1] + u[1] * (s + e) + o[1] * 0.16]; if ((q + i * 3) % 13 > 1) b.skirt(p(-w), p(w), HIGH, out); }
   });
   b.paint('#75874f'); for (const t of THREE.ShapeUtils.triangulateShape(ring.map(([x, y]) => new THREE.Vector2(x, y)), [])) { const [p, q, r] = t.map((i): V3 => [...bed[i], TOP + 0.1]); b.tri(p, q, r, [0, 0, 1]); }
 }
