@@ -1,17 +1,20 @@
 import earcut from 'earcut';
-import { HIGH, RAMP, type Tunnels } from '../../travel/tunnels';
+import { HALL, HIGH, RAMP, type Tunnels } from '../../travel/tunnels';
+import { build, type Berth } from './berths';
 
 /** One square of the map, as plain arrays: ramps, tunnels and halls are drawn in different passes. */
 export interface Batch { /** x, metres above the street, z */ pos: number[]; /** metres across or up, metres along, half width or height, and what it is */ at: number[] }
-export interface Square { solid: Batch[]; /** Outlines of the ramps at street level, and of doorways: 0 for tunnels, 1 for halls. */ hole: number[][] }
+export interface Square { solid: Batch[]; /** Outlines of the ramps at street level, and of doorways: 0 for tunnels, 1 for halls. */ hole: number[][]; berths: Berth[] }
 export const FLOOR = 0, ROOF = 1, WALL = 2, LINTEL = 3;
+/** Parts of a berth. FLAT carries its colour in place of the metres. */
+export const PLATFORM = 4, GLASS = 5, PAINT = 6, FLAT = 7;
 export const CHUNK = 500;
 const PARAPET = 0.9;
 
 export interface Door { x: number; y: number; heading: number; half: number; down: number; hall: boolean }
 
 /** Cuts all the shapes into squares, so that only those near the rider are ever built. */
-export function squares(map: Tunnels, doors: Door[]) {
+export function squares(map: Tunnels, doors: Door[], berths: Berth[] = []) {
   const s = map.s, out = new Map<string, (() => void)[]>(), made = { now: null as Square | null };
   const later = (x: number, y: number, build: () => void) => { const k = `${Math.floor(x / CHUNK)}_${Math.floor(y / CHUNK)}`, l = out.get(k); if (l) l.push(build); else out.set(k, [build]); };
   const quad = (b: Batch, p: number[][], a: number[][]) => { for (const i of [0, 1, 2, 0, 2, 3]) { b.pos.push(p[i][0], p[i][2], -p[i][1]); b.at.push(...a[i]); } };
@@ -56,10 +59,11 @@ export function squares(map: Tunnels, doors: Door[]) {
     for (const [p, h] of [[l, 0], [r, 0], [r, 1], [l, 0], [r, 1], [l, 1]] as [number[], number][]) hole.push(p[0], z[h], -p[1]);
     quad(b, [[l[0], l[1], z[1]], [r[0], r[1], z[1]], [r[0], r[1], top], [l[0], l[1], top]], [[0, 0, top - z[1], LINTEL], [0, 2 * w, top - z[1], LINTEL], [top - z[1], 2 * w, top - z[1], LINTEL], [top - z[1], 0, top - z[1], LINTEL]]);
   });
+  for (const b of berths) later(b.x, b.y, () => { made.now!.berths.push(b); build(b, made.now!.solid[HALL]); });
   return {
     keys: [...out.keys()],
     build(key: string): Square {
-      made.now = { solid: [0, 1, 2].map(() => ({ pos: [], at: [] })), hole: [[], []] };
+      made.now = { solid: [0, 1, 2].map(() => ({ pos: [], at: [] })), hole: [[], []], berths: [] };
       for (const f of out.get(key) ?? []) f();
       return made.now;
     },

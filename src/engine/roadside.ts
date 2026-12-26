@@ -24,7 +24,7 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
   for (let i = 0; i < s.l_turn.length; i++) {
     const x = s.l_xy[i * 2] * SCALE, y = s.l_xy[i * 2 + 1] * SCALE, t = s.l_turn[i] / 1000, z = foot(x, y, s.l_up[i]), kind = s.l_kind[i];
     lamps[kind].add(x, z, -y, t);
-    const reach = kind ? 2.2 : 1.1, size = kind ? 15 : 9;
+    const reach = kind ? 2.2 : 1.1, size = kind ? 16 : 11;
     for (const side of kind === 2 ? [1, -1] : [1]) (s.l_up[i] ? deckPools : pools).add(x + Math.sin(t) * reach * side, z, -(y + Math.cos(t) * reach * side), t, size);
   }
 
@@ -53,6 +53,17 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
     const named = isStreetName(code);
     if (named && !s.i_name[i]) continue;
     const [w, h, low] = named ? [1.5, 0.22, 2.35] : iconSize(code), high = low + (named ? s.i_slot[i] * 0.3 : s.i_slot[i] * (h + 0.05));
+    const hang = s.i_hang[i];
+    if (hang) {
+      // Over the road: under the flyover, footbridge or gantry it was surveyed at, or on an arm from a post at the kerb
+      if (hang === 2) {
+        const bx = s.i_base[i * 2] * SCALE, by = s.i_base[i * 2 + 1] * SCALE, dx = bx - x, dy = by - y, b = foot(bx, by, s.i_up[i]);
+        posts.add(bx, b, -by, 0, 0.09, z - b + 5.3 + h);
+        arms.add(x, z + 5.2 + h, -y, Math.atan2(dx, dy), Math.max(0.3, Math.hypot(dx, dy)));
+      }
+      signs.add(x, z + 5 + h / 2, -y, t, w, h, code);
+      continue;
+    }
     posts.add(x, z, -y, 0, 0.032, high + h * 0.9);
     // Clear of the post, on the side that faces the reader
     const fx = x + Math.sin(t) * 0.045, fy = y + Math.cos(t) * 0.045;
@@ -63,7 +74,17 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
   const names = new TextDecoder().decode(s.names as Uint8Array).split('\n');
   for (let i = 0; i < s.w_turn.length; i++) {
     const x = s.w_xy[i * 2] * SCALE, y = s.w_xy[i * 2 + 1] * SCALE, text = names[s.w_name[i]];
-    (s.w_up[i] ? deckWords : words).add(x, foot(x, y, s.w_up[i]), -y, s.w_turn[i] / 1000, Math.min(2.7, 0.4 * text.length), 2.4, s.w_name[i]);
+    // Words of one phrase, such as PICK UP, follow each other closely and are painted smaller. Some words were surveyed twice
+    const t = s.w_turn[i] / 1000, sin = Math.sin(t), cos = Math.cos(t);
+    let long = 2.4, twice = false;
+    for (let j = 0; j < s.w_turn.length; j++) {
+      const dx = s.w_xy[j * 2] * SCALE - x, dy = s.w_xy[j * 2 + 1] * SCALE - y, along = Math.abs(dx * sin + dy * cos), across = Math.abs(dx * cos - dy * sin);
+      if (j === i || along > 2.6 || across > 1.2) continue;
+      if (along < 0.5) twice ||= j < i;
+      else long = Math.min(long, along - 0.15);
+    }
+    if (twice) continue;
+    (s.w_up[i] ? deckWords : words).add(x, foot(x, y, s.w_up[i]), -y, t, Math.min(2.7, 0.4 * text.length), long, s.w_name[i]);
   }
   return {
     lamps: lamps.map((l) => l.done()), pools: pools.done(), deckPools: deckPools.done(), posts: posts.done(), arms: arms.done(), heads: heads.done(),

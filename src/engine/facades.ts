@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CITY } from './facades-city';
-import { patch } from './materials';
+import { TERRA, patch } from './materials';
 import { HDB } from './facades-hdb';
 import { TERRACE } from './facades-terrace';
 import { WALLS, wallTextures } from './walls';
@@ -15,7 +15,7 @@ const CULL = `if (uShow[int(aInfo.x + .5)] < .5) gl_Position = vec4(0., 0., 2., 
 const VERT_PARS = /* glsl */ `
   attribute vec4 aInfo, aWall, aStyle, aTone; attribute vec2 aSpan;
   uniform float uShow[14]; uniform vec3 uCat[14]; uniform float uData, uDataKind, uGlass; uniform vec3 uRamp[5], uTypeCol[14], uSourceCol[6];
-  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan;
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan; flat varying float vFloor;
   vec3 ramp(float t){ t = clamp(t, 0., 1.) * 4.; int i = int(min(floor(t), 3.)); return mix(uRamp[i], uRamp[i+1], t - float(i)); }`;
 
 const VERT = /* glsl */ `
@@ -30,13 +30,13 @@ const VERT = /* glsl */ `
     else d = uSourceCol[int(aInfo.w + .5)];
     c = mix(c, d, uData);
   }
-  vBase = c; vStyle = aStyle; vMeta = vec4(aInfo.x, aInfo.y, aSpan.y, aTone.w); vSpan = aSpan.x;
+  vBase = c; vStyle = aStyle; vMeta = vec4(aInfo.x, aInfo.y, aSpan.y, aTone.w); vSpan = aSpan.x; vFloor = aWall.w;
   vW = vec4(aWall.x, position.y - aWall.w, aWall.y, aWall.z);
   vWorldN = normal; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`;
 
-const FRAG_PARS = /* glsl */ `
-  uniform float uNight, uData, uGlass, uLift; uniform vec3 uSky, uAccent[8], uSunDir; uniform sampler2D uSigns;
-  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan;
+const FRAG_PARS = /* glsl */ `${TERRA}
+  uniform float uNight, uData, uGlass; uniform vec3 uSky, uAccent[8], uSunDir; uniform sampler2D uSigns;
+  varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan; flat varying float vFloor;
   // Results: emitted light, surface normal, direct sun, ambient light
   vec3 gGlow, gN; float gSun, gAo;
   // The ray, in wall axes: x along the wall, y up, z into the building. sR is towards the sun.
@@ -195,7 +195,14 @@ const FRAG = /* glsl */ `
     bool ground_ = y < gh;
     bool shops = ground_ && start < .1 && (st == 10 || st == 13 || st == 18 || (hdb && below > .5) || (st == 12 && cat != 13 && top < 32. && seed > .35) || (st == 6 && cat != 4) || (st == 11 && cat == 7));
     if (shops) bw = st == 13 ? 8. : 5.;
-    float bays = max(1., floor(L / bw + .5)), w = L / bays, h = ground_ ? gh : fh;
+    float bays = max(1., floor(L / bw + .5)), w = L / bays;
+    // On a slope the way in follows the pavement: the ground floor of each bay begins at the ground before it, up to 2.2 m under the building's own floor
+    if (ground_ && start < .1 && cityStyle(st) && st != 7) {
+      vec2 mid_ = vWp.xz + T.xz * ((min(floor(u / w), bays - 1.) + .5) * w - u) + vWorldN.xz * .6;
+      float drop = clamp(terra(mid_).x - vFloor + .04, -2.2, 0.);
+      y -= drop; gh -= drop; top -= drop;
+    }
+    float h = ground_ ? gh : fh;
     vec2 id = vec2(min(floor(u / w), bays - 1.), ground_ ? -1. : floor((y - gh) / fh)), p = vec2(u - id.x * w, ground_ ? y : y - gh - id.y * fh);
     float r = h21(id + seed * 311.), rc = h21(vec2(id.x, seed * 77.)), roomTop = top - (hdb || st == 5 ? 1.1 : .9);
     bool fits = hut || (upstairs && y > max(gh, start)) || (ground_ ? y > start : gh + (id.y + 1.) * fh < roomTop + .35 && gh + id.y * fh > start - .1);
@@ -417,6 +424,7 @@ const FRAG = /* glsl */ `
     if (role == 9) {
       // Flat roofs: concrete and waterproofing in sheets, dark where rain stands and dries, patched here and there
       float sort = fract(seed * 13.7);
+      if (hdb) sort = sort < .6 ? .1 : .8; // HDB roofs are bare slabs: only the two grey concretes
       vec3 cover = sort < .38 ? vec3(.40, .40, .38) : sort < .60 ? vec3(.29, .30, .30) : sort < .76 ? vec3(.27, .34, .30) : sort < .90 ? vec3(.52, .51, .48) : vec3(.40, .29, .23);
       col = mix(col, cover * .86, .85 * ink) * (.86 + .24 * grain) * (.88 + .20 * fract(seed * 7.3));
       vec2 g = abs(fract(xz / 3.) - .5), sheet = floor(xz / vec2(6., 3.)); col *= 1. - .10 * close * step(.488, max(g.x, g.y));

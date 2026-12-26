@@ -11,11 +11,13 @@ import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, nearest, type Edge } from '../travel/network';
 import { Path } from '../travel/path';
 import { route as toRoute } from '../travel/tours';
+import { TUNNEL, Tunnels } from '../travel/tunnels';
 import type { Route } from '../travel/types';
 
 const DATA = 'public/data/';
 const json = (p: string) => JSON.parse(readFileSync(DATA + p, 'utf8'));
-const read = (p: string) => { const b = gunzipSync(readFileSync(DATA + p)); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
+const parse = (p: string) => { const b = gunzipSync(readFileSync(p)); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
+const read = (p: string) => parse(DATA + p);
 const index: Index = json('index.json'), nav = json('nav/index.json');
 
 function around(x: number, y: number, surface?: Network['surface']) {
@@ -60,6 +62,30 @@ describe('riding and driving', () => {
       expect(far).toBeGreaterThan(600);
     }, 60000);
   }
+
+  it('takes a car through every long road tunnel, between its walls', async () => {
+    const all = new Tunnels(parse('public/city/tunnels/roads.bin')), long = all.list.filter((t) => { let l = 0; for (let k = t.from; k < t.from + t.n - 1; k++) l += Math.hypot(all.x[k + 1] - all.x[k], all.y[k + 1] - all.y[k]); return t.cover === TUNNEL && l > 900; });
+    expect(long.length).toBeGreaterThan(15);
+    let missing = 0, points = 0;
+    for (const t of long) {
+      const { net } = around(all.x[t.from + (t.n >> 1)], all.y[t.from + (t.n >> 1)]), roads = [...net.edges.values()].filter((e) => e.flags & F.CAR && e.level < 0);
+      for (let k = t.from; k < t.from + t.n; k += 4) {
+        let best: ReturnType<typeof nearest> | null = null;
+        for (const e of roads) { const n = nearest(e, all.x[k], all.y[k]); if (!best || n.dist < best.dist) best = n; }
+        points++;
+        if (!best || best.dist > 1.2) missing++; else expect(best.half).toBeLessThan(t.half);
+      }
+    }
+    expect(missing / points).toBeLessThan(0.02);
+  }, 60000);
+
+  it('starts a trip on the street, not in the tunnel below it', async () => {
+    const all = new Tunnels(parse('public/city/tunnels/roads.bin')), x = 6306, y = -2931, { net } = around(x, y), course = new NetworkCourse(net, F.CAR, { oneWay: true });
+    net.below = (a, b, dx, dy) => all.find(a, b, dx, dy);
+    expect(all.find(x, y, -0.86, -0.5)?.cover).toBe(TUNNEL);
+    const p = (await course.place(x, y))!;
+    expect(Math.hypot(p.x - x, p.y - y)).toBeLessThan(60); expect(course.covered(p.x, p.y)).toBe(false);
+  }, 30000);
 
   // Bridges with a gap, a median or a lower road beside them
   const bridges: [string, number, number][] = [['Esplanade Drive', 2310, -7960], ['Dunearn Road', 650, -5150], ['Lornie Viaduct', 250, -2050], ['Bartley Road East', 9550, -1550]];

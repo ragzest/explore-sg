@@ -1,11 +1,14 @@
 """Lamp posts, traffic lights, road signs, words on the road and guard rails, one file per tile.
-Usage, after streets.py: python pipeline/roadside.py
+Usage, after build.py and streets.py: python pipeline/roadside.py
 
 LTA surveyed where each one stands and which way it faces. Estimated: heights, which posts carry which signs when they
 stand close together, the names on street signs (the nearest mapped road), and how lights are timed.
 """
 import collections
+import itertools
 import json
+import sys
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -18,6 +21,9 @@ from container import pack
 from decks import raised
 from roads import geojson, pieces
 
+sys.path.append(str(Path(__file__).resolve().parent / "city"))
+from space import Space  # noqa: E402
+
 SCALE = 40
 SIGNALS = {"Ground Signal": 0, "Ground Signal (with Green Man +)": 0, "Miniature Ground Signal": 0, "Pedestrian Signal": 1,
            "Pedestrian Signal with Intergrated Count Down Timer": 1, "Bicycle Crossing Signal": 1, "Overhead Signal": 2, "RAG": 2,
@@ -25,6 +31,7 @@ SIGNALS = {"Ground Signal": 0, "Ground Signal (with Green Man +)": 0, "Miniature
 # These are recorded a quarter turn from the way they face; found by comparing them with the lane arrows nearby
 QUARTER_SIGNAL, QUARTER_SIGN = {2, 3}, {4006, 4028}
 SKIP_SIGN = {3312}           # indicators on tunnel roofs
+OVERHEAD = {1007, 2031, 3411}        # height limits and lane signs, which hang over the road
 WORDS = {"X-ING", "SLOW", "AHEAD", "HUMP", "HUMPS", "STRIPS", "SCHOOL", "STOP", "BUS", "TAXI", "BAY", "PICK", "UP", "PICK-UP", "DOWN", "ONLY", "CAR",
          "40", "50", "60", "70", "80", "90", "PIE", "TPE", "CTE", "KPE", "MCE", "BKE", "SLE", "AYE", "ECP", "KJE", "CITY", "TUAS", "A'PORT",
          "S'GOON", "CHANGI", "YCK", "RD", "NO", "PARKING", "LOOK LEFT RIGHT ARROW", "LOOK LEFT/RIGHT"}
@@ -80,6 +87,37 @@ def field(rows, name):
     return np.array([float(r[name] or 0) for r in rows])
 
 
+def phases(face, driving):
+    """The phase of each light at one junction, from the way they face in degrees. Opposite approaches run together.
+
+    0 and 1 take turns where two roads cross. Where three do, or one joins at a sharp angle, there are three: 2, 3 and 4.
+    """
+    axis, seen = np.exp(2j * np.radians(face)), np.exp(2j * np.radians(face[driving] if driving.any() else face))
+    apart = lambda a, b: np.abs(np.angle(a * np.conj(b), deg=True)) / 2
+    best = {}
+    for n in (1, 2, 3):
+        # Start from every set of lights that differ, then settle on the middle of each cluster
+        for start in itertools.combinations(np.unique(np.round(seen, 2)), n):
+            mid = np.array(start)
+            for _ in range(4):
+                near = apart(seen[:, None], mid).argmin(1)
+                sums = np.array([seen[near == k].sum() for k in range(n)])
+                mid = np.where(np.abs(sums) > 1e-6, sums / np.maximum(np.abs(sums), 1e-6), mid)
+            off = apart(seen[:, None], mid)
+            cost = (np.minimum(off.min(1), 30) ** 2).sum()
+            if n not in best or cost < best[n][0]:
+                best[n] = cost, mid, np.bincount(off.argmin(1), minlength=n)
+    if 3 in best:
+        cost, mid, many = best[3]
+        if min(apart(a, b) for a, b in itertools.combinations(mid, 2)) > 22 and many.min() > 2:
+            return 2 + apart(axis[:, None], mid).argmin(1)
+    mid = best.get(2, best[1])[1]
+    if len(mid) > 1 and apart(mid[0], mid[1]) > 35:
+        return apart(axis[:, None], mid).argmin(1)
+    mid = best[1][1]
+    return (apart(axis[:, None], mid)[:, 0] > 45).astype(int)
+
+
 def signals():
     """Every traffic light: position, kind, the way it faces, its junction and the phase it runs in."""
     rows, g = geojson("lta_signal")
@@ -88,10 +126,10 @@ def signals():
     xy, kind = shapely.get_coordinates(g)[keep], kind[keep]
     face = unit(field(rows, "BEARG_NUM")[keep] - np.where(np.isin(kind, list(QUARTER_SIGNAL)), 90, 0))
     junction = groups(xy, 32)
-    first = np.zeros((junction.max() + 1, 2))
-    for i in np.flatnonzero(kind == 0)[::-1]:
-        first[junction[i]] = face[i]
-    phase = (np.abs((face * first[junction]).sum(1)) < 0.7).astype(int)
+    phase = np.zeros(len(xy), int)
+    order = np.argsort(junction, kind="stable")
+    for m in np.split(order, np.flatnonzero(np.diff(junction[order])) + 1):
+        phase[m] = phases(np.degrees(np.arctan2(face[m, 0], face[m, 1])), kind[m] != 1)
     return xy, kind, face, junction % 65521, phase
 
 
@@ -161,6 +199,8 @@ def main():
     slot = np.zeros(len(xy), int)
     run = np.r_[0, np.flatnonzero(np.diff(post[order])) + 1]
     slot[order] = np.arange(len(xy)) - np.repeat(run, np.diff(np.r_[run, len(xy)]))
+    # Signs on one post move together
+    shared = xy[np.unique(post, return_index=True)[1]][post]
     name = np.full(len(xy), None, object)
     street = np.flatnonzero(np.isin(code, [6001, 6002, 6003, 6004]))
     named = Near([p for p in ps if p["name"]])
@@ -170,7 +210,13 @@ def main():
     # A name plate runs along the street it names
     face[street] = np.where((row >= 0)[:, None], np.column_stack([-way[:, 1], way[:, 0]]), face[street])
     keep = slot < 4
-    out["i"] = dict(xy=xy[keep], turn=turn(face[keep]), code=code[keep], slot=slot[keep], name=name[keep], up=up(xy[keep]))
+    out["i"] = dict(xy=xy[keep], base=shared[keep], turn=turn(face[keep]), code=code[keep], slot=slot[keep], name=name[keep], up=up(xy[keep]))
+    # Signs over the road hang from the flyover, footbridge or gantry they were surveyed at, or from an arm with a post at the kerb
+    _, spans = geojson("lta_bridge")
+    v = out["i"]
+    held = np.zeros(len(v["code"]), bool)
+    held[STRtree(shapely.points(v["xy"])).query(spans, predicate="dwithin", distance=4)[1]] = True
+    v["hang"] = np.where(np.isin(v["code"], list(OVERHEAD)), np.where(held | v["up"], 1, 2), 0)
 
     # Words on the road read the way the traffic runs
     rows, g = geojson("lta_word")
@@ -184,16 +230,44 @@ def main():
     text = np.where(np.char.startswith(text, "LOOK"), "LOOK", text)
     out["w"] = dict(xy=xy, turn=turn(way), name=text.astype(object), up=up(xy, way))
 
+    # Nothing stands on the asphalt or in a building. What cannot step aside was surveyed before the road changed, or hangs
+    # from a gantry that is not in the data, so it is left out
+    space, moved, gone = Space(), collections.Counter(), collections.Counter()
+    for k, at, most in (("l", "xy", 3.2), ("s", "base", 8), ("i", "base", 3.2)):
+        v = out[k]
+        spot, to = np.unique(np.round(v[at], 1) if k != "i" else np.column_stack([v[at], v["hang"]]), axis=0, return_inverse=True)
+        to = to.ravel()
+        free, ok = space.clear(spot[:, :2], most if k != "i" else np.where(spot[:, 2] == 2, 12, most))
+        still = v["up"] | (v["hang"] == 1 if k == "i" else False)
+        ok, step = ok[to] | still, np.where(still[:, None], 0, (free - spot[:, :2])[to])
+        moved[k], gone[k] = int((np.hypot(*step.T) > 0).sum()), int((~ok).sum())
+        # A light over the road stays where it is and only its post moves
+        fixed = (v["kind"] == 2) if k == "s" else (v["hang"] > 0) if k == "i" else np.zeros(len(ok), bool)
+        v["xy"] = np.where(fixed[:, None], v["xy"], v["xy"] + step)
+        if k != "l":
+            v["base"] = v["base"] + step
+            if k == "i":      # one surveyed beside the road stands on a post like any other
+                v["hang"] = np.where((v["hang"] == 2) & (np.hypot(*(v["base"] - v["xy"]).T) < .5), 0, v["hang"])
+        out[k] = {f: a[ok] for f, a in v.items()}
+    print("moved beside the road:", dict(moved), "left out:", dict(gone))
+
     _, rails = geojson("lta_guardrail")
     rails = shapely.simplify(shapely.get_parts(rails), 0.05)
     middle = shapely.get_coordinates(shapely.line_interpolate_point(rails, 0.5, normalized=True))
-    out["r"] = dict(xy=middle, up=up(middle))
+    # A rail runs along its own road, so one that crosses a flyover belongs to the road below. It counts as up there when most of it is
+    xy, of = shapely.get_coordinates(rails, return_index=True)
+    leg = np.diff(xy, axis=0) * (of[1:] == of[:-1])[:, None]
+    size, axis = np.hypot(*leg.T), np.zeros(len(rails), complex)
+    np.add.at(axis, of[1:], size * np.exp(2j * np.arctan2(leg[:, 1], leg[:, 0])))
+    along = np.column_stack([np.cos(np.angle(axis) / 2), np.sin(np.angle(axis) / 2)])
+    on = [up(shapely.get_coordinates(shapely.line_interpolate_point(rails, f, normalized=True)), along) for f in (.1, .3, .5, .7, .9)]
+    out["r"] = dict(xy=middle, up=np.sum(on, 0) > 2)
 
     folder = OUT / "roadside"
     folder.mkdir(exist_ok=True)
     streets = json.loads((OUT / "streets" / "index.json").read_text())
     tiles = {k: np.floor(v["xy"] / TILE_M).astype(int) for k, v in out.items()}
-    kinds = {"turn": "i2", "kind": "u1", "up": "u1", "phase": "u1", "group": "u2", "code": "u2", "slot": "u1", "name": "u2"}
+    kinds = {"turn": "i2", "kind": "u1", "up": "u1", "phase": "u1", "group": "u2", "code": "u2", "slot": "u1", "hang": "u1", "name": "u2"}
     size, count = 0, collections.Counter()
     for key in streets:
         tx, ty = map(int, key.split("_"))

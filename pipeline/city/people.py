@@ -24,10 +24,11 @@ from shapely.strtree import STRtree
 from common import DEST, data_gov, open_data, publish
 from config import OUT, OVERTURE_RELEASE, RAW, ROOT, TILE_M
 from container import unpack
+from footing import banked
 from nav import solids
 from obstacles import CITY, DECK, UNIT, discs, fences, tiles
 from overhead import overhead
-from placement import SLACK, asphalt, buses, metres_in, walls
+from placement import SLACK, asphalt, buses, metres_in, metres_wet, stops, walls
 from roads import geojson, pieces, project
 from roadside import signals
 from space import polygons as shapes
@@ -268,12 +269,24 @@ def waters():
     return out[shapely.area(out) > .01]
 
 
+def seats():
+    """The back third of each bus shelter, where its seats are. The road is on the right of the way these outlines face."""
+    a, b, c, d = np.moveaxis(shapely.get_coordinates(stops()).reshape(-1, 5, 2)[:, :4], 1, 0)      # front left, front right, back right, back left
+    return shapely.polygons(np.stack([a, a + (b - a) / 3, d + (c - d) / 3, d], 1))
+
+
 def under_bridges():
     """The ground below open bridges: where nobody has room to stand, and where no road runs there although the road surface covers it."""
     s = unpack((OUT / "decks.bin").read_bytes())[1]
     low, high, at = [], [], 0
     xy, lift, wide = s["d_xy"].reshape(-1, 2) / 10, s["d_lift"] / 100, np.maximum(s["d_left"], s["d_right"]) / 10 + .5
     for n, is_open in zip(s["d_n"].astype(int), s["d_open"]):
+        for k in range(at, at + n - 1) if not is_open else ():
+            # The ramp up to a bridge is a wall with a road on top, and the map of the road surface leaves it out
+            if lift[k:k + 2].max() > .6:
+                v = xy[k + 1] - xy[k]
+                v = np.array([-v[1], v[0]]) / max(np.hypot(*v), 1e-6)
+                low.append(shapely.convex_hull(shapely.MultiPoint([xy[k + j] + v * o for j, o in ((0, s["d_left"][k] / 10 + .5), (1, s["d_left"][k + 1] / 10 + .5), (1, -(s["d_right"][k + 1] / 10 + .5)), (0, -(s["d_right"][k] / 10 + .5)))])))
         for k in range(at, at + n - 1) if is_open else ():
             strip = shapely.LineString(xy[k:k + 2]).buffer(wide[k:k + 2].max(), cap_style="flat")
             (low if lift[k:k + 2].min() < ROOM else high).append(strip)
@@ -331,7 +344,7 @@ def on_paper(g, kind, road):
                 out.append(p), k.append(new if p.length > 1.5 else PATH)
     print(f"{gone / 1000:.0f} km along roads left out", flush=True)
     g, k = np.array(out, object), np.array(k)
-    for area, keep, what in ((low, 0, "under low bridges"), (waters(), DITCH, "over water with nothing to walk on"), (cells(shapely.buffer(buses(), 1.8, cap_style="flat")), 8, "along the way of a bus")):
+    for area, keep, what in ((low, 0, "under low bridges and through their ramps"), (waters(), DITCH, "over water with nothing to walk on"), (cells(shapely.buffer(buses(), 1.8, cap_style="flat")), 8, "along the way of a bus")):
         was = shapely.length(g).sum()
         g, k = without(g, k, area, keep)
         print(f"{(was - shapely.length(g).sum()) / 1000:.1f} km {what} left out", flush=True)
@@ -489,7 +502,7 @@ def off_medians(lines, road):
 def walk():
     busy, ex, exits_date, hawker_date = crowd()
     walls, _, _ = solids()
-    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat"), outlines()[0]])
+    walls = np.concatenate([walls, shapely.buffer(fences(), .05, cap_style="flat"), outlines()[0], seats()])
     wall = STRtree(walls)
     ps = [p for p in pieces() if p["cls"] == 7 and not p["tunnel"] and not p["bridge"] and p["level"] == 0 and p["kind"] != "steps"]
     lines, est, strips, road = [], [], [], []
@@ -503,6 +516,9 @@ def walk():
     is_cross = np.array([p["sub"] in ("crosswalk", "cycle_crossing") for p in ps])
     mapped = onto_paint(mapped, is_cross)
     mapped = off_road(mapped, is_cross, road, np.array([8. if p["sub"] == "sidewalk" else 3. for p in ps]))
+    # A path mapped on top of a canal lies on its bank, where streets.py draws it
+    open_air = ~is_cross & ~np.array([bool(p["covered"]) for p in ps])
+    mapped[open_air] = banked(mapped[open_air])
     cross = mapped[is_cross]
     print(f"{shapely.length(mapped).sum() / 1000:.0f} km mapped, {sum(g.length for g in est) / 1000:.0f} km guessed, {len(cross)} crossings", flush=True)
 
@@ -819,7 +835,9 @@ def main(only):
     # Singapore only: the map runs on into Johor and Batam
     zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(60) for a in json.loads((OUT / "index.json").read_text())["areas"]])
     shapely.prepare(zone)
-    home = shapely.intersects(zone, d["line"])
+    # Nor over the odd corner of a canal, or along the odd stretch of road, that is left after paths were moved
+    astray = (metres_wet(d["line"]) > 3) | (d["kind"] == PATH) & (metres_in(d["line"], asphalt(), -SLACK) > 3)
+    home = shapely.intersects(zone, d["line"]) & ~astray
     d = {k: d[k][home] if k in ("line", "kind", "group", "phase", "room", "left", "right", "busy") else d[k] for k in d}
     c = (kept("cast") if only and "cast" not in only else None) or cast_files()
     s = (kept("shops") if only and "shops" not in only else None) or shops()

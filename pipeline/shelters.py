@@ -1,7 +1,7 @@
 """Where the shelter of each bus stop stands, and how long it can be. Usage: python pipeline/shelters.py
 
 LTA gives one point for each stop. OpenStreetMap says whether a stop has a roof. How large the shelter is, is not on record, so
-this takes the longest one that suits the number of services and stands clear of roads, buildings, fences, covered walkways,
+this takes the longest one that suits the number of services and stands clear of roads, buildings, fences, piers of the MRT, covered walkways,
 footbridges, trees, lamp posts and the paths people walk on. Run it after buslanes.py, city/linkways.py, city/walkways.py, city/trees.py, city/people.py and city/fences.py.
 """
 import json
@@ -77,7 +77,7 @@ def main():
     left = np.stack([-np.cos(heading), np.sin(heading)], -1)
     ahead = np.stack([np.sin(heading), np.cos(heading)], -1)
     side = ((np.stack([x, y], -1) - np.stack([bx, by], -1)) * left).sum(1)
-    solid = np.concatenate([walls(), *spans("linkways", lambda s: 1.4), *spans("walkways", lambda s: s["p_w"] / 40 + .2), *spans("fences", lambda s: .3)])
+    solid = np.concatenate([walls(), *spans("linkways", lambda s: 1.4), *spans("walkways", lambda s: s["p_w"] / 40 + .2), *spans("fences", lambda s: .3), shapely.buffer(shapely.points(items("rail")[0]), 1.3)])
     solid, road = STRtree(solid[~shapely.is_empty(solid)]), STRtree(shapely.buffer(asphalt(), KERB, quad_segs=1))
     trees = np.concatenate([s["p_xy"].reshape(-1, 2) / 40 + at for at, s in files(CITY / "trees")])
     posts = STRtree(shapely.points(np.concatenate([trees, items("roadside")[0], items("furniture")[0], items("utilities")[0]])))

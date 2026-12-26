@@ -8,9 +8,12 @@ import shapely
 from shapely.strtree import STRtree
 
 from obstacles import CITY, DECK, UNIT, tiles
+from placement import SLACK, asphalt, metres_wet, walls
 
 STAIRS, PIER, TOWER = 2, 16, 32                    # bits of p_kind in walkways.py
 MEET, FOOT, REACH = .7, .9, 6                      # metres: ends that are one place, the height at which one steps off, and how far the next path may be
+FAR = 25                                           # and how far it may be where the way there is free
+ALONE = 60                                         # metres of deck on which people stroll although no path leads there, such as a boardwalk in a forest
 RAIL = .4                                          # metres that the middle of a body stays away from the edge of the deck
 
 
@@ -58,7 +61,8 @@ def overhead(line):
     foot, cuts, ground = {}, collections.defaultdict(list), STRtree(line)
     low = np.array([n for n in near if at[n, 2] < FOOT], int)
     q, hit = ground.query_nearest(shapely.points(at[low, :2]), max_distance=REACH, all_matches=False)
-    for n, l in zip(low[q], hit):
+    found = [*zip(low[q], hit), *further(line, ground, at, [n for n in np.setdiff1d(low, low[q]) if len(near[n]) == 1])]
+    for n, l in found:
         s = line[l].project(shapely.Point(at[n, :2]))
         s = 0 if s < 1.5 else line[l].length if s > line[l].length - 1.5 else s
         p = np.rint(np.array(line[l].interpolate(s).coords[0]) * 10) / 10
@@ -68,13 +72,24 @@ def overhead(line):
     for n, p in foot.items():
         if np.hypot(*(at[n, :2] - p)) < .5:
             at[n] = [*p, 0]
-    # Only what can be reached from the ground
-    seen, todo = set(foot), list(foot)
-    while todo:
-        for i in near[todo.pop()]:
-            for m in lab[i]:
-                if m not in seen:
-                    seen.add(m), todo.append(m)
+    # Only what can be reached from the ground, and long decks
+    size = np.hypot(*(at[lab[:, 0], :2] - at[lab[:, 1], :2]).T)
+
+    def reached(todo):
+        got, on = set(todo), set()
+        while todo:
+            for i in near[todo.pop()]:
+                on.add(i)
+                for m in lab[i]:
+                    if m not in got:
+                        got.add(m), todo.append(m)
+        return got, size[list(on)].sum()
+    seen = reached(list(foot))[0]
+    for n in low:
+        if n not in seen:
+            more, long = reached([n])
+            if long > ALONE:
+                seen |= more
     out, used = [], np.zeros(len(lab), bool)
 
     def follow(n, i):
@@ -99,7 +114,24 @@ def overhead(line):
             pts = pts[keep]
             out.append((pts, max(.1, width / 2 - RAIL)))
     links = [(np.array([[*foot[n], 0], at[n]]), .5) for n in foot]
-    return out + [l for l in links if np.hypot(*(l[0][1, :2] - l[0][0, :2])) >= .5], cuts
+    out += [l for l in links if np.hypot(*(l[0][1, :2] - l[0][0, :2])) >= .5]
+    # Pieces that lie on each other give the same line twice
+    once = {min(k, k[::-1]): l for l in out for k in [tuple(map(tuple, np.rint(l[0] * 10).astype(int).tolist()))]}
+    return list(once.values()), cuts
+
+
+def further(line, ground, at, nodes):
+    """(node, path) for the feet with no path beside them: the nearest one that is not behind a wall, a road or water."""
+    solid, road, out = STRtree(walls()), STRtree(asphalt()), []
+    for n in nodes:
+        p = shapely.Point(at[n, :2])
+        for l in sorted(ground.query(p, predicate="dwithin", distance=FAR), key=lambda l: line[l].distance(p))[:4]:
+            way = shapely.shortest_line(p, line[l])
+            over = lambda tree: sum(way.intersection(tree.geometries[k]).length for k in tree.query(way, predicate="intersects"))
+            if over(solid) < .05 and over(road) < SLACK and metres_wet(np.array([way]))[0] == 0:
+                out.append((n, l))
+                break
+    return out
 
 
 def straight(p, off=.15):

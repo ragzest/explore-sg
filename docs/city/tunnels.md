@@ -16,6 +16,15 @@ Rebuild with `python pipeline/city/tunnels.py`, after `decks.py`, `bus.py` and a
 
 In the first version buses drove through 30.6 km of buildings, counted over every service. Now 33 m are left, on two services.
 
+## Berths
+
+`python pipeline/berths.py` (5 seconds, after `city/tunnels.py` and `buslanes.py`) writes `public/bus/berths.json`: 191 berths in 13 interchanges, such as Boon Lay, Bedok, Yishun and Pasir Ris.
+
+- **Estimates:** all of it. Nobody publishes where berths are or which service uses which. A berth goes where a hall has 2 m or more between the left side of a bus and the wall, on a stretch straight enough for a bus, and where no bus passes over it. The numbers are ours, not those on the real signs.
+- **Drawn:** a raised platform with a tactile strip, the glass front of the waiting room with a door, a bench, queue rails, a number over the platform and yellow lines on the floor (`src/city/tunnels/berths.ts`). They are part of the hall's own mesh. Only the numbers cost a draw call.
+- **People** queue behind the front door or sit on the bench, and get on when the rider's bus stops there. The people part draws them, after the halls.
+- **Buses:** a service that begins or ends there does so at a berth within 260 m along its own route (`berthOn` in `src/travel/busroute.ts`). Services share the berths out by their number in the data. That works for 140 of 204 departures and 144 of 171 arrivals.
+
 ## How the inside is drawn
 
 The ground is one surface and buildings are solid, so neither is cut. `src/city/tunnels` marks the openings in bit 2 of the stencil, moves everything behind them out of the way in the depth buffer, and then draws the inside. When the camera itself is inside, it does this for the whole picture. Vehicles that go inside must be drawn after that: give them a `renderOrder` of 20 or more.
@@ -28,5 +37,6 @@ Only squares of 500 m within 750 m of the rider are built, one at a time. The ma
 
 - Depths, slopes, walls, roofs and lamps are estimates. No open source records them.
 - Interchanges other than Woodlands stand at street level. Some, such as Pasir Ris, may not.
-- Halls are passages as wide as their lanes. Berths, waiting areas and signs are left out.
+- Halls are passages as wide as their lanes, so the waiting room is only a lit front, not a room. Real interchanges are wider.
+- At Yishun, Ang Mo Kio, Clementi and Serangoon the mapped route starts past the berths, so many services leave from the road there.
 - Traffic does not go down with the road yet: other vehicles still drive on the ground above.
