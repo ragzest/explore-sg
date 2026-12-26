@@ -11,7 +11,7 @@ import { solids, type Mover } from '../../travel/solids';
 import { afoot, changes, standing, type Standing } from './standing';
 
 type Name = keyof typeof MODELS;
-const kind = (name: Name, share: number, length: number, width: number, top: number, least = 6) => ({ name, share, length, width, top, least });
+const kind = (name: Name, share: number, length: number, width: number, top: number, least = 6) => ({ name, share, length, width, top, least, bus: ['bus', 'single', 'police', 'ambulance'].includes(name) });
 /** Out of about a hundred vehicles. Starts from the registered numbers, see docs/city/traffic.md. */
 const KINDS: (Kind & { name: Name; width: number })[] = [
   kind('saloon', 20, 4.6, 1.9, 25), kind('suv', 18, 4.5, 1.95, 25), kind('hatch', 10, 3.95, 1.8, 25), kind('mpv', 9, 4.65, 1.9, 25), kind('taxi', 7, 4.6, 1.9, 25), kind('van', 8, 4.75, 1.9, 19), kind('lorry', 3.5, 6.25, 2.1, 16, 5), kind('crew', 2.5, 6.25, 2.1, 16, 5),
@@ -86,6 +86,7 @@ const open: Open = (city) => {
   };
   const flow = new Traffic(net, land, KINDS, (key) => city.load(`lanes_${key}.bin`));
   void loadContainer(city.roads.url('nav/turns.bin')).then((s) => flow.forbid(s.ban)).catch(() => {}); // without them somebody turns where a sign forbids it
+  void loadContainer(city.roads.url('nav/buslanes.bin')).then((s) => flow.busOnly(s.lane)).catch(() => {});
   net.stops = (e) => flow.lanesOf(e)?.stops;
   const batch = (g: THREE.BufferGeometry, material: THREE.Material, most: number, casts = true) => {
     const looks = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(THREE.DynamicDrawUsage), run = new THREE.InstancedBufferAttribute(new Float32Array(most), 1).setUsage(THREE.DynamicDrawUsage), m = new THREE.InstancedMesh(g, material, most);
@@ -167,6 +168,8 @@ const open: Open = (city) => {
     if (!near) return;
     if ((load -= dt) <= 0) { load = 2; void net.load(x, y).catch(() => {}); }
     const reach = city.riding ? 350 : THREE.MathUtils.clamp(distance * 0.9, 350, 800), most = (city.riding ? 90 : MOST) * (city.lite ? 0.45 : 1);
+    // The app knows day, dusk and night, but no weekday: every day counts as a working day here
+    flow.hours = { peak: city.night > 0.05 && city.night < 0.85, day: true };
     if (dt > 0) flow.update(dt, time, x, y, reach, Math.floor(most), others());
     for (const b of all) b.m.count = 0;
     n = t = lit = fine = 0;
