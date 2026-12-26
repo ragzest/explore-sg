@@ -26,6 +26,8 @@ const ride = async (hash) => {
     gl.linkProgram = function (p) { since.set(p, performance.now()); linkProgram.call(this, p); };
     gl.getProgramParameter = function (p, k) { return k === DONE ? performance.now() - since.get(p) > 300 : getProgramParameter.call(this, p, k); };
   });
+  // A file that is asked for under a wrong address comes back as the page itself
+  page.on('response', (r) => { if (/\.(bin|json|webp|png|mp3|ogg)(\?|$)/.test(r.url()) && (!r.ok() || /html/.test(r.headers()['content-type'] ?? ''))) errors.push(`no such file: ${new URL(r.url()).pathname}`); });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // Roads arrive late, as on a slow connection
@@ -101,6 +103,8 @@ const drawing = async (page) => {
 const search = async () => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  // The rides below never see the map, so its shaders are checked here. The live version does not report a broken one by itself
+  await page.addInitScript(() => { const gl = WebGL2RenderingContext.prototype, link = gl.linkProgram; window.programs = []; gl.linkProgram = function (p) { link.call(this, p); window.programs.push([this, p]); }; });
   await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; }; });
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.click('.landing .over');
@@ -109,9 +113,27 @@ const search = async () => {
   await page.fill('input', '415B Fernvale'); await page.waitForSelector('[role=option]', { timeout: 60000 }); await page.keyboard.press('Enter');
   // The address follows the view: x, y and distance, and then the building
   const there = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v.length === 7 && v[2] < 2000; }, null, { timeout: 60000 }).then(() => true, () => false);
+  errors.push(...await page.evaluate(() => window.programs.filter(([gl, p]) => gl.isProgram(p) && !gl.getProgramParameter(p, gl.LINK_STATUS))
+    .map(([gl, p]) => `shader: ${gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s)).join(' ').trim().slice(0, 120) || gl.getProgramInfoLog(p)}`)));
   console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
   await page.close();
   return there && alive && !errors.length ? 0 : 1;
+};
+/** The graphics card drops the page, as it may on a small computer: the page has to come back in the same place by itself. */
+const lost = async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  await page.addInitScript(() => {
+    for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; };
+    window.fresh = true;
+  });
+  await page.goto(`http://127.0.0.1:${port}/#go=bicycle,1700,2500,0.6`);
+  const riding = () => page.waitForFunction(() => window.fresh && document.querySelector('main.trip'), null, { timeout: 120000 });
+  await riding();
+  await page.evaluate(() => { window.fresh = false; document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); });
+  const back = await riding().then(() => drawing(page), () => false), there = page.url().includes('#go=bicycle,1');
+  console.log(`After losing the graphics card: ${back && there ? 'riding again' : 'NEVER CAME BACK'}`);
+  await page.close();
+  return back && there ? 0 : 1;
 };
 /**
  * Somebody opens the site for the first time and clicks at once. With `update`, a new version replaces the one they opened
@@ -144,7 +166,7 @@ const visit = async (update) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' }); await context.close();
   return ok ? 0 : 1;
 };
-let bad = (await visit('')) + (await visit('before')) + (await visit('during')) + (await search());
+let bad = (await visit('')) + (await visit('before')) + (await visit('during')) + (await search()) + (await lost());
 for (const hash of rides) bad += await ride(hash);
 await browser.close(); await server.close();
 process.exit(bad ? 1 : 0);

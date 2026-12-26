@@ -10,9 +10,25 @@ import shapes from './shapes.json';
  * facets are by eye. The dome is 30 m across and 17 m high with 10 ribs, as published by its architects.
  */
 const { arcade, oculus, front, halls, steps, crystal, apple } = shapes.sands;
+const ROOFS = ['#b4bbbb', '#bcc3c3', '#adb4b5'];
 const WALL = 12.6, ROOF = 15, HALL = 24, UP: P = [0, 1, 0];
 /** Roofs fall away from the bay, towards 110 degrees. */
 const FALL = [Math.sin((110 * Math.PI) / 180), -Math.cos((110 * Math.PI) / 180)];
+
+/** A wall of glass panes along each side of a ring. Rings run anticlockwise seen from above. */
+export const glazing = (body: Faces, lit: Faces, ring: Ring, base: number, top: number, floors: number, pane: number, tints: string[], share: number) => ring.forEach((a, i) => {
+  const b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz), n = Math.max(1, Math.round(d / pane)), out: P = [-dz / d, 0, dx / d], tall = (top - base) / floors;
+  for (let k = 0; k < n; k++) for (let f = 0; f < floors; f++) {
+    const at = (q: number, y: number): P => [a[0] + (dx * q) / n, y, a[1] + (dz * q) / n], y = base + f * tall, h = hash(i * 7 + k, f, ring.length);
+    (h < share ? lit : body).quad(at(k, y), at(k + 1, y), at(k + 1, y + tall), at(k, y + tall), tints[Math.floor(h * 97) % tints.length], out);
+    const e0 = at(k, y), e1 = at(k + 1, y), up = (q: P, h_: number): P => [q[0] + out[0] * 0.16, q[1] + h_, q[2] + out[2] * 0.16];
+    if (f) body.quad(up(e0, -0.2), up(e1, -0.2), up(e1, 0.2), up(e0, 0.2), '#f1f0ea', out);
+    if (f === 0) { const p = at(k, 0), w = 0.12; body.quad([p[0] - (dx / d) * w + out[0] * 0.2, base, p[2] - (dz / d) * w + out[2] * 0.2], [p[0] + (dx / d) * w + out[0] * 0.2, base, p[2] + (dz / d) * w + out[2] * 0.2], [p[0] + (dx / d) * w + out[0] * 0.2, top, p[2] + (dz / d) * w + out[2] * 0.2], [p[0] - (dx / d) * w + out[0] * 0.2, top, p[2] - (dz / d) * w + out[2] * 0.2], '#f1f0ea', out); }
+  }
+});
+
+/** How much higher the promenade is than the ground under the middle of the hotel. */
+export const shoreline = (rise: (x: number, y: number) => number) => rise(front[Math.floor(front.length / 4) * 2], front[Math.floor(front.length / 4) * 2 + 1]);
 
 /** `rise` is how much higher the ground is somewhere than under the middle of the hotel. */
 export function shoppes(l: Landmark, g: THREE.Group, rise: (x: number, y: number) => number = () => 0) {
@@ -23,22 +39,11 @@ export function shoppes(l: Landmark, g: THREE.Group, rise: (x: number, y: number
     if (hole) s.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
     solid.add(new THREE.ExtrudeGeometry(s, { depth: to - from, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, from, 0), color);
   };
-  /** A wall of glass panes along each side of a ring. Rings run anticlockwise seen from above. */
-  const glazed = (ring: Ring, base: number, top: number, floors: number, pane: number, tints: string[], share: number) => ring.forEach((a, i) => {
-    const b = ring[(i + 1) % ring.length], dx = b[0] - a[0], dz = b[1] - a[1], d = Math.hypot(dx, dz), n = Math.max(1, Math.round(d / pane)), out: P = [-dz / d, 0, dx / d], tall = (top - base) / floors;
-    for (let k = 0; k < n; k++) for (let f = 0; f < floors; f++) {
-      const at = (q: number, y: number): P => [a[0] + (dx * q) / n, y, a[1] + (dz * q) / n], y = base + f * tall, h = hash(i * 7 + k, f, ring.length);
-      (h < share ? lit : body).quad(at(k, y), at(k + 1, y), at(k + 1, y + tall), at(k, y + tall), tints[Math.floor(h * 97) % tints.length], out);
-      const e0 = at(k, y), e1 = at(k + 1, y), up = (q: P, h_: number): P => [q[0] + out[0] * 0.16, q[1] + h_, q[2] + out[2] * 0.16];
-      if (f) body.quad(up(e0, -0.2), up(e1, -0.2), up(e1, 0.2), up(e0, 0.2), '#f1f0ea', out);
-      if (f === 0) { const p = at(k, 0), w = 0.12; body.quad([p[0] - (dx / d) * w + out[0] * 0.2, base, p[2] - (dz / d) * w + out[2] * 0.2], [p[0] + (dx / d) * w + out[0] * 0.2, base, p[2] + (dz / d) * w + out[2] * 0.2], [p[0] + (dx / d) * w + out[0] * 0.2, top, p[2] + (dz / d) * w + out[2] * 0.2], [p[0] - (dx / d) * w + out[0] * 0.2, top, p[2] - (dz / d) * w + out[2] * 0.2], '#f1f0ea', out); }
-    }
-  });
-
+  const glazed = (ring: Ring, base: number, top: number, floors: number, pane: number, tints: string[], share: number) => glazing(body, lit, ring, base, top, floors, pane, tints, share);
   // ---- the arcade: glass walls, and a glass vault along the bay
   const street = local(arcade), eye = local(oculus);
   glazed(street, 0, WALL, 3, 4.5, ['#8fb7c2', '#7ea9b6', '#a1c4cc'], 0.72);
-  slab(street, WALL, ROOF - 1, '#eceae3', eye); slab(street, -5, 0.3, '#cbc7bc', eye);
+  slab(street, WALL, ROOF - 1, '#bdc2c0', eye); slab(street, -5, 0.3, '#cbc7bc', eye);
   const line = new THREE.CatmullRomCurve3(local(front).map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal'), N = Math.round(line.getLength() / 6), K = 9, DEEP = 34, p = line.getSpacedPoints(N);
   const arch = p.map((_, i) => {
     // Follow the bay loosely, so small steps in the outline do not kink the roof
@@ -57,12 +62,12 @@ export function shoppes(l: Landmark, g: THREE.Group, rise: (x: number, y: number
   const bowl = new THREE.LatheGeometry([[1.2, -5], [6, -2.6], [11, -0.8]].map(([r, y]) => new THREE.Vector2(r, y)), 30).translate(ex, ROOF - 0.4, ez);
 
   // ---- the halls
-  for (const h of halls) { const r = local(h); slab(r, -5, 0.3, '#cbc7bc'); glazed(r, 0, HALL - 5, 2, 7, ['#8ba3aa', '#9cb1b6', '#7f979f'], 0.18); slab(r, HALL - 5, HALL, '#dedbd1'); }
-  for (const { h, ring } of steps) {
+  for (const h of halls) { const r = local(h); slab(r, -5, 0.3, '#cbc7bc'); slab(r, HALL - 1.4, HALL, '#b9bfbf'); }
+  for (const [k, { h, ring }] of steps.entries()) {
     const r = local(ring), far = r.map(([x, z]) => x * FALL[0] + z * FALL[1]), a = Math.min(...far), b = Math.max(...far), top = r.map((_, i) => h - ((far[i] - a) / (b - a)) * (h - HALL - 0.8));
     const tri = THREE.ShapeUtils.triangulateShape(r.map(([x, z]) => new THREE.Vector2(x, z)), []), roof: number[] = [];
     for (const t of tri) { const [i, j, k] = t, w = (r[j][0] - r[i][0]) * (r[k][1] - r[i][1]) - (r[k][0] - r[i][0]) * (r[j][1] - r[i][1]); for (const q of w > 0 ? [i, k, j] : [i, j, k]) roof.push(r[q][0], top[q], r[q][1]); }
-    solid.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(roof, 3)), '#ece9e0');
+    solid.add(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(roof, 3)), ROOFS[k % 3]);
     r.forEach((q, i) => { const j = (i + 1) % r.length, s = r[j], d = Math.hypot(s[0] - q[0], s[1] - q[1]); body.quad([q[0], HALL - 0.2, q[1]], [s[0], HALL - 0.2, s[1]], [s[0], top[j], s[1]], [q[0], top[i], q[1]], '#8fa8b0', [-(s[1] - q[1]) / d, 0, (s[0] - q[0]) / d]); });
   }
 
@@ -99,7 +104,7 @@ export function shoppes(l: Landmark, g: THREE.Group, rise: (x: number, y: number
   solid.add(new THREE.CylinderGeometry(1.6, 1.6, 0.3, 16).translate(ax, MID + R, az), '#eef0ee');
 
   // Everything was built on one level. Set the pavilions down on the water and the rest on the promenade
-  const [mx, my] = [front[Math.floor(front.length / 4) * 2], front[Math.floor(front.length / 4) * 2 + 1]], shore = rise(mx, my), pier = [[ax, az, 1.2 + rise(apple[0], apple[1])], [gx, gz, 1.7 + rise(gx + l.x, l.y - gz)]];
+  const shore = shoreline(rise), pier = [[ax, az, 1.2 + rise(apple[0], apple[1])], [gx, gz, 1.7 + rise(gx + l.x, l.y - gz)]];
   const settle = (a: number[] | THREE.TypedArray) => { for (let i = 0; i < a.length; i += 3) a[i + 1] += pier.find(([x, z]) => Math.hypot(a[i] - x, a[i + 2] - z) < 40)?.[2] ?? shore; };
   const base = solid.geometry();
   for (const a of [base.attributes.position.array, bowl.attributes.position.array, body.p, lit.p, veil, facets, bars]) settle(a);

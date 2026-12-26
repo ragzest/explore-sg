@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import type { Landmark } from '../data/schema';
+import { Foliage, GREENS } from './foliage';
 import { rod } from './gardens';
 import { dome, loft, localRing, M, mesh, middle, oriented, Pile, resample, v, type Ring } from './landmark-kit';
-import { hash } from './sands';
+import { Faces, hash, type P } from './sands';
 
 /**
  * The big shells: the two cooled conservatories at Gardens by the Bay, Esplanade and the National Stadium. Outlines are
@@ -55,45 +56,52 @@ function conservatory(l: Landmark, g: THREE.Group, squash: number, ribs: number)
   g.add(glass, net(shell, 36, 10), steel.mesh());
   return shell;
 }
-const tree = (p: Pile, x: number, y: number, z: number, r: number, color: string) => p.add(new THREE.IcosahedronGeometry(r, 0).scale(1, 0.85, 1).translate(x, y + r * 1.9, z), color).add(new THREE.CylinderGeometry(r * 0.09, r * 0.13, r * 1.5, 5, 1, true).translate(x, y + r * 0.7, z), '#86735c');
+const tree = (p: Pile, f: Foliage, x: number, y: number, z: number, r: number, i: number, palm = false) => {
+  p.add(new THREE.CylinderGeometry(r * 0.07, r * 0.13, r * 1.9, 5, 1, true).translate(x, y + r * 0.95, z), '#86735c');
+  if (palm) f.palm(x, y + r * 1.9, z, r * 1.25, i, GREENS[i % 6]); else f.clump(x, y + r * 1.9, z, r, i, GREENS[i % 6]);
+};
+const BLOOMS = ['#ff9cc0', '#ffd877', '#ffffff', '#e2a0ff', '#ffab6e'];
 
 export function flowerdome(l: Landmark, g: THREE.Group) {
-  const shell = conservatory(l, g, 0.62, 26), inside = new Pile();
+  const shell = conservatory(l, g, 0.62, 26), inside = new Pile(), plants = new Foliage();
   inside.add(loft(shell.ring, [[0.4, 0.97], [0.5, 0.97]]), '#b9c79a').add(loft(shell.ring, [[0.5, 0.62], [3.2, 0.58]]), '#d8cfbb').add(loft(shell.ring, [[0.5, 0.36], [1.6, 0.34]]), '#8fae66');
-  for (let i = 0; i < 90; i++) { const s = 0.4 + 0.5 * hash(i, 1, 5), q = shell.at(hash(i, 2, 5), s), y = s < 0.6 ? 3 : 0.5; tree(inside, q.x, y, q.z, 1.6 + 2 * hash(i, 3, 5), ['#6f9a58', '#8fae66', '#567f48', '#a7b56a'][i % 4]); }
-  for (let i = 0; i < 150; i++) { const q = shell.at(hash(i, 4, 5), 0.06 + 0.28 * hash(i, 5, 5)); inside.add(new THREE.OctahedronGeometry(1.1, 0).scale(1.4, 0.7, 1.4).translate(q.x, 2, q.z), ['#d8567f', '#e9b23f', '#f0e6e8', '#a766b8', '#e4793e'][i % 5]); }
+  for (let i = 0; i < 90; i++) { const s = 0.4 + 0.5 * hash(i, 1, 5), q = shell.at(hash(i, 2, 5), s), y = s < 0.6 ? 3 : 0.5; tree(inside, plants, q.x, y, q.z, 1.8 + 2.2 * hash(i, 3, 5), i, i % 4 === 0); }
+  // The flower field in the middle
+  for (let i = 0; i < 190; i++) { const q = shell.at(hash(i, 4, 5), 0.04 + 0.3 * hash(i, 5, 5)); plants.clump(q.x, 2, q.z, 1.3, i, BLOOMS[i % 5], 2); }
+  g.add(plants.mesh());
   g.add(inside.mesh());
 }
 
 /** The mountain inside is 35 m tall, with a waterfall and a walk that winds down it. */
 export function cloudforest(l: Landmark, g: THREE.Group) {
-  const shell = conservatory(l, g, 0.72, 22), inside = new Pile(), H = 35, { cx, cz } = shell, rad = (y: number) => 19 - 10 * (y / H) ** 1.4 + Math.sin(y * 0.5) * 0.8;
+  const shell = conservatory(l, g, 0.72, 22), inside = new Pile(), plants = new Foliage(), H = 35, { cx, cz } = shell, rad = (y: number) => 19 - 10 * (y / H) ** 1.4 + Math.sin(y * 0.5) * 0.8;
   inside.add(loft(shell.ring, [[0.4, 0.97], [0.5, 0.97]]), '#a9bd8c').lathe(cx, 0, cz, [...Array.from({ length: 9 }, (_, i) => [rad((i / 8) * H) - 0.8, (i / 8) * H]), [0, H + 0.6]], '#4c7a40', 18);
-  for (let i = 0; i < 190; i++) { const y = hash(i, 1, 6) * H, a = i * 2.39996, r = rad(y) - 0.5, k = 1.1 + 1.3 * hash(i, 2, 6); inside.add(new THREE.OctahedronGeometry(k, 0).scale(1, 0.8, 1).translate(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r), hash(i, 3, 6) < 0.12 ? '#d57a9c' : ['#6fa04c', '#3f6f3a', '#86b562'][i % 3]); }
+  plants.drum(cx, cz, Array.from({ length: 9 }, (_, i) => [rad((i / 8) * H), (i / 8) * H]), 18, (i, k) => GREENS[(i * 5 + k * 3) % 6]);
+  for (let i = 0; i < 210; i++) { const y = hash(i, 1, 6) * H, a = i * 2.39996, r = rad(y), k = 1.3 + 1.4 * hash(i, 2, 6), x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; if (i % 9 === 4) plants.palm(x, y, z, k * 1.6, i, GREENS[i % 6], 7); else plants.clump(x, y, z, k, i, hash(i, 3, 6) < 0.12 ? BLOOMS[0] : GREENS[i % 6]); }
   for (const [y, w] of [[27, 5], [17, 6.5], [9, 7]]) {
     const ring = Array.from({ length: 28 }, (_, i) => { const a = (i / 28) * Math.PI * 2, r = rad(y) + w * (0.55 + 0.45 * Math.sin(a * 2 + y)); return v(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r); });
     inside.add(rod(ring, 0.7, true, 4), '#f1efe8');
   }
-  for (let i = 0; i < 36; i++) { const q = shell.at(hash(i, 4, 6), 0.72 + 0.16 * hash(i, 5, 6)); tree(inside, q.x, 0.5, q.z, 1.6 + 1.6 * hash(i, 6, 6), ['#6f9a58', '#567f48'][i % 2]); }
+  for (let i = 0; i < 36; i++) { const q = shell.at(hash(i, 4, 6), 0.72 + 0.16 * hash(i, 5, 6)); tree(inside, plants, q.x, 0.5, q.z, 1.8 + 1.8 * hash(i, 6, 6), i, i % 3 === 0); }
   // The fall drops clear of the rock on the side of the entrance
   const fall = new THREE.CylinderGeometry(0.9, 2.1, H - 3, 9, 1, true).translate(cx + rad(H) + 6, (H - 3) / 2, cz);
-  g.add(inside.mesh(), mesh(fall, M.spray), mesh(new THREE.CylinderGeometry(4.5, 4.5, 0.3, 20).translate(cx + rad(H) + 6, 0.8, cz), M.pool));
+  g.add(inside.mesh(), mesh(fall, M.fall), plants.mesh(), mesh(new THREE.CylinderGeometry(4.5, 4.5, 0.3, 20).translate(cx + rad(H) + 6, 0.8, cz), M.pool));
 }
 
 /** Two glass shells under thousands of folded aluminium sunshades. Far fewer are drawn here than were built. */
 export function esplanade(l: Landmark, g: THREE.Group) {
   const spikes: number[] = [], base = new Pile();
   for (let i = 0; i < 2; i++) {
-    const shell = new Shell(l, i, l.height * 0.95, 0.62, 56), ROWS = 19;
+    const shell = new Shell(l, i, l.height * 0.95, 0.62, 56), ROWS = 14;
     g.add(shell.skin(M.dusk));
     base.add(loft(shell.ring, [[-2, 1.04], [4.2, 1.04], [4.6, 0.98]], true), '#ddd7ca');
-    const levels = [...Array.from({ length: ROWS - 1 }, (_, k) => Math.cos(((k + 1) / ROWS) * 1.53) ** shell.squash), 0.21, 0.14, 0.07];
+    const levels = [...Array.from({ length: ROWS - 1 }, (_, k) => Math.cos(((k + 1) / ROWS) * 1.53) ** shell.squash), 0.2, 0.1];
     for (const [k, s] of levels.entries()) {
-      const n = Math.max(6, Math.round(64 * s));
+      const n = Math.max(6, Math.round(46 * s));
       for (let j = 0; j < n; j++) {
-        const t = (j + (k % 2) / 2) / n, p = shell.at(t, s), w = 0.52 / n, dv = 0.055, a = shell.at(t - w, s), b = shell.at(t + w, s), low = shell.at(t, Math.min(1, s + dv * (1.3 - s))), up = shell.at(t, Math.max(0, s - dv * (1.3 - s))), o = shell.normal(p);
+        const t = (j + (k % 2) / 2) / n, p = shell.at(t, s), w = 0.52 / n, dv = 0.074, a = shell.at(t - w, s), b = shell.at(t + w, s), low = shell.at(t, Math.min(1, s + dv * (1.3 - s))), up = shell.at(t, Math.max(0, s - dv * (1.3 - s))), o = shell.normal(p);
         // A folded beak: open below, closed towards the sun, more so on the steep sides
-        const tip = low.clone().lerp(p, 0.4).addScaledVector(o, 1.5 + 1.3 * s);
+        const tip = low.clone().lerp(p, 0.4).addScaledVector(o, 2.1 + 1.6 * s);
         for (const [q, r] of [[a, tip], [tip, b]]) spikes.push(up.x, up.y, up.z, q.x, q.y, q.z, r.x, r.y, r.z);
       }
     }
@@ -125,5 +133,19 @@ export function stadium(l: Landmark, g: THREE.Group) {
   for (const q of [-41.5, 41.5]) steel.add(rod(Array.from({ length: 15 }, (_, i) => on(-P - 6 + (i / 14) * 2 * (P + 6), q, 1.6)), 1, false, 4), '#c9cdcd');
   // Louvres round the foot, where air and light come in
   for (const s of [0.995, 0.985, 0.972]) steel.add(rod(Array.from({ length: 80 }, (_, i) => shell.at(i / 80, s, 0.4)), 0.4, true), '#aeb5b6');
-  g.add(mesh(roof, M.pillow), steel.mesh());
+  // A dark ring of glass and fins at the foot, and the joints between the metal panels
+  const joints: number[] = [], foot = new Faces(), F = 200;
+  for (let i = 0; i < F; i++) {
+    const a = shell.at(i / F, 1), b = shell.at((i + 1) / F, 1), n: P = [a.x - shell.cx, 0, a.z - shell.cz], k = 1.006, at = (p: THREE.Vector3, y: number, q = k): P => [shell.cx + (p.x - shell.cx) * q, y, shell.cz + (p.z - shell.cz) * q];
+    foot.quad(at(a, -2), at(b, -2), at(b, 7.5), at(a, 7.5), i % 10 < 2 ? '#39454b' : '#66757c', n);
+    foot.quad(at(a, 7.5, 1.016), at(b, 7.5, 1.016), at(b, 8.3, 1.016), at(a, 8.3, 1.016), '#eef0ed', n); foot.quad(at(a, 7.5, 1.016), at(b, 7.5, 1.016), at(b, 7.5), at(a, 7.5), '#b9bdbb', [0, -1, 0]); foot.quad(at(a, 8.3, 1.016), at(b, 8.3, 1.016), at(b, 8.3, 0.985), at(a, 8.3, 0.985), '#eef0ed', [0, 1, 0]);
+    const f = at(a, 0, 1.012), c = 1 / Math.hypot(n[0], n[2]), t: P = [-n[2] * c * 0.18, 0, n[0] * c * 0.18], g2 = at(a, 0);
+    foot.quad([g2[0], -2, g2[2]], [f[0], -2, f[2]], [f[0], 7.5, f[2]], [g2[0], 7.5, g2[2]], '#dfe2df', t); foot.quad([g2[0], -2, g2[2]], [f[0], -2, f[2]], [f[0], 7.5, f[2]], [g2[0], 7.5, g2[2]], '#dfe2df', [-t[0], 0, -t[2]]);
+  }
+  for (let i = 0; i < 120; i++) for (let k = 0; k < 11; k++) {
+    const s = (q: number) => Math.cos((q / 11) * 1.3 + 0.12) ** shell.squash, a = shell.at(i / 120, s(k), 0.12), b = shell.at(i / 120, s(k + 1), 0.12), c = shell.at((i + 1) / 120, s(k), 0.12);
+    if (k < 6 || i % 2 === 0) joints.push(a.x, a.y, a.z, b.x, b.y, b.z);
+    joints.push(a.x, a.y, a.z, c.x, c.y, c.z);
+  }
+  g.add(mesh(roof, M.pillow), steel.mesh(), foot.mesh(M.paint), new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(joints, 3)), M.seam));
 }

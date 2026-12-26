@@ -97,6 +97,16 @@ def carried():
     return np.concatenate([asphalt(), more])
 
 
+def drawn(part):
+    """Kerbs (k) or lane markings (m) as stored, those on the ground only."""
+    out = []
+    for at, s in files(OUT / "streets"):
+        if len(s[f"{part}_n"]):
+            g = lines(s[f"{part}_xy"].reshape(-1, 2) / 40 + at, s[f"{part}_n"].astype(int))
+            out.append(g[s["m_up"] == 0] if part == "m" else g)
+    return np.concatenate(out)
+
+
 @cache
 def red():
     """Cycling paths with LTA's red coating."""
@@ -435,6 +445,8 @@ CHECKS = {
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),
     "traffic-road": ("lanes that leave the asphalt, over 3 m", 3, lambda: (lanes(), metres_off(lanes(), carried()))),
+    "paint-road": ("lane markings that lie off the road, over 1 m", 1, lambda: (drawn("m"), metres_off(drawn("m"), shapely.buffer(asphalt(), .7, quad_segs=2)))),
+    "kerbs-walls": ("kerbs that run through a building, over 1 m", 1, lambda: (drawn("k"), metres_in(drawn("k"), walls(), -.3))),
     "buses-walls": ("bus routes where a bus would scrape a building, over .5 m", .5, lambda: (buses(), metres_in(buses(), walls(), BUS_HALF - SLACK))),
     "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), carried()))),
     "stops": ("bus shelters that stand on a road or in a building, over .1 m²", .1, lambda: (stops(), np.maximum(overlap(stops(), asphalt()), overlap(stops(), walls())))),

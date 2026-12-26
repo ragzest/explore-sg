@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { BusNetwork, type BusBerths, type BusFile } from '../data/bus';
 import { parseContainer } from '../data/container';
 import { board, queue } from '../city/tunnels/berths';
-import { tripRoute } from '../travel/busroute';
+import { berthServices, tripRoute } from '../travel/busroute';
 
 const read = (p: string) => { const raw = gunzipSync(readFileSync(p)); return parseContainer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer); };
 const berths: BusBerths = JSON.parse(readFileSync('public/bus/berths.json', 'utf8'));
@@ -25,6 +25,16 @@ describe('berths in indoor interchanges', () => {
   it('has room for a bus and its passengers at each', () => {
     expect(Object.keys(berths).length).toBeGreaterThanOrEqual(12);
     for (const l of Object.values(berths)) for (const [, , , deep] of l) expect(deep).toBeGreaterThanOrEqual(2);
+  });
+
+  it('names the services on the signs of the berths they leave from', () => {
+    let named = 0;
+    for (const code of Object.keys(berths)) {
+      const l = berthServices(net, code);
+      expect(l.length).toBe(berths[code].length);
+      for (const s of l) { named += s.length; expect(new Set(s).size).toBe(s.length); for (const no of s) expect(net.trips.some((t) => t.no === no && net.stops[t.stops[0]].code === code)).toBe(true); }
+    }
+    expect(named).toBeGreaterThan(120);
   });
 
   it('sends services that begin or end there to a berth, and keeps their stops in order', () => {
