@@ -20,7 +20,10 @@ function kindAt(x: number, y: number) {
   const { position: P, index: X, aKind } = d.ground, px = x - ox, pz = oy - y;
   let kind: number | null = null;
   for (let t = 0; t < X.length; t += 3) {
-    const [a, b, c] = [X[t] * 3, X[t + 1] * 3, X[t + 2] * 3];
+    const a = X[t] * 3, b = X[t + 1] * 3, c = X[t + 2] * 3;
+    // most triangles are nowhere near: leave them before the exact test
+    if (P[a] < px && P[b] < px && P[c] < px || P[a] > px && P[b] > px && P[c] > px) continue;
+    if (P[a + 2] < pz && P[b + 2] < pz && P[c + 2] < pz || P[a + 2] > pz && P[b + 2] > pz && P[c + 2] > pz) continue;
     const side = (p: number, q: number) => (P[q] - P[p]) * (pz - P[p + 2]) - (P[q + 2] - P[p + 2]) * (px - P[p]);
     const s = [side(a, b), side(b, c), side(c, a)];
     if (s.every((v) => v >= 0) || s.every((v) => v <= 0)) kind = aKind[X[t]];
@@ -58,12 +61,14 @@ describe('wear', () => {
   const used = buildStreets(bin('streets/1_-5.bin'), land, decks, ox, oy, { nav: bin('nav/1_-5.bin'), lanes });
   it('lies on the lanes, close to the ground, for few triangles', () => {
     const { position: P, aRoad: M, index } = used.detail;
-    let on = 0, all = 0;
+    let on = 0, all = 0, off = 0;
     for (let i = 0; i < M.length / 4; i++) {
       if (M[i * 4 + 3] !== 6) continue;
-      expect(Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2]))).toBeLessThan(0.6);
+      const gap = Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2]));
+      if (gap > off || Number.isNaN(gap)) off = gap; // a NaN stays and fails
       if (i % 40 === 0) { all++; if (kindAt(P[i * 3] + ox, oy - P[i * 3 + 2]) === STREET.ROAD) on++; }
     }
+    expect(off).toBeLessThan(0.6);
     expect(all).toBeGreaterThan(50); expect(on / all).toBeGreaterThan(0.85);
     expect((index.length - d.detail.index.length) / 3).toBeLessThan(40000);
   });
