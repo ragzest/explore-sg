@@ -76,7 +76,7 @@ Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 
 **Other vessels are one draw call per kind.** `Fleet` draws ships at anchor and small boats as instances, on the map and on trips, under the Moving traffic layer. Small boats more than 2.5 km from the camera are not drawn. `Sailing` moves the boats without graphics: they give way to the traveller and wait outside narrow stretches (`Lane.tight`), and `WaterCourse` stops the traveller from passing through any boat in the shared list (`src/travel/solids.ts`), where `Fleet` puts them.
 
-**Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
+**Map files get a new address whenever they change.** Pages ask for `data-<hash>/` instead of `data/`, so a browser never mixes new code with map files it cached earlier. Any such address leads to the newest files (`vercel.json`), and a new version takes along the scripts of the last day (`vite.config.ts`), so a page that is open during an update goes on. It loads the new version once nobody has touched it for a minute. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
 
 ## Level of detail
 

@@ -26,15 +26,17 @@ const ROADS: Record<Mode, string[]> = {
 const vecs = (list: string[]) => list.map((h) => { const c = new Color(h); return new Vector3(c.r, c.g, c.b); });
 export const PALETTES = Object.fromEntries((['mini', 'real', 'data'] as Mode[]).map((m) => [m, { cat: vecs(BUILDINGS[m]), area: vecs(GROUND[m]), road: vecs(ROADS[m]) }])) as Record<Mode, { cat: Vector3[]; area: Vector3[]; road: Vector3[] }>;
 
-export interface Sky { sun: Color; sunPower: number; dir: Vector3; top: Color; horizon: Color; ambient: number; ground: Color; night: number; exposure: number }
-const sky = (sun: string, sunPower: number, az: number, el: number, top: string, horizon: string, ambient: number, ground: string, night: number, exposure = 1): Sky => {
+export interface Sky { sun: Color; sunPower: number; dir: Vector3; top: Color; horizon: Color; ambient: number; ground: Color; night: number; exposure: number;
+  /** What the sky looks like from the street: overhead, at the horizon, and round a low sun. The colours above belong to the map. */
+  zenith: Color; haze: Color; glow: Color }
+const sky = (sun: string, sunPower: number, az: number, el: number, top: string, horizon: string, ambient: number, ground: string, night: number, exposure: number, zenith: string, haze: string, glow: string): Sky => {
   const a = (az * Math.PI) / 180, e = (el * Math.PI) / 180;
-  return { sun: new Color(sun), sunPower, dir: new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)), top: new Color(top), horizon: new Color(horizon), ambient, ground: new Color(ground), night, exposure };
+  return { sun: new Color(sun), sunPower, dir: new Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)), top: new Color(top), horizon: new Color(horizon), ambient, ground: new Color(ground), night, exposure, zenith: new Color(zenith), haze: new Color(haze), glow: new Color(glow) };
 };
 export const SKIES: Record<Time, Sky> = {
-  day: sky('#fff0d6', 2.7, 226, 44, '#a9d3e6', '#dfeeea', 2.25, '#e6dcc8', 0),
-  dusk: sky('#ffc48c', 3.1, 256, 20, '#86a4d6', '#f3dcc8', 1.95, '#a6a3a8', 0.3),
-  night: sky('#9db8ff', 0.8, 226, 50, '#3d568f', '#1a2745', 0.82, '#2a3a6c', 1, 1.1),
+  day: sky('#fff0d6', 2.7, 226, 44, '#a9d3e6', '#dfeeea', 2.25, '#e6dcc8', 0, 1, '#5b8fd6', '#cbdcec', '#ffe9cc'),
+  dusk: sky('#ffc48c', 3.1, 256, 20, '#86a4d6', '#f3dcc8', 1.95, '#a6a3a8', 0.3, 1, '#5877ae', '#c9bcc6', '#ff9a55'),
+  night: sky('#9db8ff', 0.8, 226, 50, '#3d568f', '#1a2745', 0.82, '#2a3a6c', 1, 1.1, '#141b2e', '#393a45', '#443e3c'),
 };
 
 /** Sequential ramps for the data view, readable in order from light to dark. */
