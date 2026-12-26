@@ -18,7 +18,7 @@ from config import OUT, TILE_M
 from container import unpack
 from mapped import OSM, layer, title
 from obstacles import discs
-from placement import asphalt, base, footpaths
+from placement import asphalt, base, footpaths, lots
 from space import Space, polygons
 
 REGISTER, COUNTS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_68a42f09f350881996d83f9cd73ab02f"
@@ -32,15 +32,21 @@ FLOORS = {"Tiong Bahru": ("market", "food"), "Geylang Serai": ("market", "food")
           "Amoy Street": ("food", "food"), "Berseh": ("food", "food"), "Golden Mile": ("food", "shops"), "Tekka": ("both", "shops"),
           "Holland Drive Blk 44": ("market", "food"), "Mei Chin Road": ("market", "food"), "Tanjong Pagar Plaza": ("market", "food"),
           "Toa Payoh Lorong 1 Blk 127": ("market", "food"), "Circuit Road Blk 80": ("market", "food"), "Dunman": ("food", "food"),
-          "Pasir Ris Central": ("food", "food"), "Yishun Park": ("food", "cars", "cars"), "Ci Yuan": ("food", "shops"), "Bukit Panjang": ("food", "shops")}
+          "Pasir Ris Central": ("food", "food"), "Yishun Park": ("food", "cars", "cars"), "Ci Yuan": ("food", "shops"), "Bukit Panjang": ("food", "shops"),
+          "Margaret Drive": ("food", "food"), "Senja": ("food", "food"), "Holland Village": ("both", "shops")}
 # Centres on an upper floor of a building that stays as it is: floors below them, and the height of the first and of every other floor in facades.ts
-UPPER = {"Smith Street Blk 335": (1, 3.6, 3.4), "Shunfu Road": (1, 3.6, 3.4), "Bukit Merah Central Blk 163": (1, 3.6, 3.4), "Upper Cross Street Blk 531A": (1, 3.6, 3.4), "Fernvale": (2, 3.5, 3.5)}
+UPPER = {"Smith Street Blk 335": (1, 3.6, 3.4), "Shunfu Road": (1, 3.6, 3.4), "Bukit Merah Central Blk 163": (1, 3.6, 3.4), "Upper Cross Street Blk 531A": (1, 3.6, 3.4), "Fernvale": (2, 3.5, 3.5),
+         "Anchorvale Village": (1, 3.6, 3.4), "Kampung Admiralty": (1, 3.6, 3.4)}
+# Centres on the ground floor of a larger building, which opens up along as much of the wall as the stalls need: the style of that part of the building
+GROUND = {"Albert Centre": 18, "People's Park": 1, "Jalan Kukoh": 1}
+CLEAR = 3.55                           # metres from their floor to the top of the beam
 MOST = 6                               # tables for each cooked food stall, which is 24 seats
 REACH = 1.1                            # metres that their open corridor stands out from the wall
+STAIRS = 3.4                           # metres that steps up to a ground floor may take
 BELOW = {"Golden Mile": .5}            # share of the stalls in the basement
 TALL = {"Amoy Street": 9., "Taman Jurong": 17.5, "Pasir Ris Central": 10.}      # where the height on the map does not suit the floors
 # Other floors above or below, and nothing found that says which floor the stalls are on
-STACKED = re.compile(r"Holland Village|East Coast Lagoon|Bukit Canberra|Tampines Hub")
+STACKED = re.compile(r"East Coast Lagoon|Bukit Canberra|Tampines Hub")
 STALL, DEEP, BACK = 2.7, 2.6, 5.2      # a cooked food stall is 2.7 m wide and 2.6 m deep, and two stand back to back
 SLAB, SPAN = 2.3, 6.4                  # a market stall, and the distance from one double row to the next
 SEAT, QUEUE = 2.55, 1.05               # from table to table, and the room kept free in front of a stall
@@ -338,14 +344,19 @@ def uppers():
     centres, _, _ = register()
     G, A = buildings()
     tree, road, solid = shapely.STRtree(G), shapely.STRtree(asphalt()), base()[0]
-    out = {k: [] for k in ("n", "mid", "corner", "deck", "top", "walls", "low", "high", "wall", "caps", "name_n", "name")}
-    for key, (below, first, rest) in UPPER.items():
+    out = {k: [] for k in ("n", "mid", "corner", "deck", "top", "walls", "low", "high", "wall", "caps", "name_n", "name", "stairs", "stair", "stair_dir")}
+    from names import ground                               # both read what this file writes, so not at the top
+    from shopfronts import play
+    height, taken = ground(), shapely.STRtree(np.concatenate([lots(), play()]))
+    way_by, posts = shapely.STRtree(footpaths()[0]), shapely.STRtree(shapely.buffer(shapely.points(discs()[0]), discs()[1], quad_segs=2))
+    for key, (below, first, rest) in {**UPPER, **{k: (0, 0, CLEAR) for k in GROUND}}.items():
         c = next(c for c in centres if key in c["name"])
-        near = tree.query(Point(c["at"]).buffer(12), predicate="intersects")
-        i = max(near[A[near, 3] == 0], key=lambda i: G[i].area)
+        near = tree.query(Point(c["at"]).buffer(12 if below else 20), predicate="intersects")
+        near = near[(A[near, 3] == 0) & (A[near, 4] == GROUND.get(key, A[near, 4]))]
+        i = max(near, key=lambda i: G[i].area)
         parts = [k for k in tree.query(G[i].buffer(200)) if (A[k, :2] == A[i, :2]).all()]
-        mid, z0 = np.array(G[i].centroid.coords[0]), first + rest * (below - 1)
-        other = shapely.STRtree(solid["geom"][(solid["top"] > z0) & ~shapely.equals(solid["geom"], G[i])])
+        mid, z0 = np.array(G[i].centroid.coords[0]), first + rest * (below - 1) if below else 0
+        other = shapely.STRtree(solid["geom"][(solid["top"] > z0) & (solid["base"] < z0 + rest) & ~shapely.equals(solid["geom"], G[i])])
         ring = np.array(shapely.segmentize(shapely.geometry.polygon.orient(shapely.simplify(G[i], .08)), 6).exterior.coords)[:-1]
         n, step = len(ring), np.roll(ring, -1, 0) - ring
         size = np.hypot(*step.T)
@@ -353,8 +364,22 @@ def uppers():
         # Nothing over a road, and nothing through a tower or a wing
         strip = shapely.polygons([np.array([ring[j] + way[j] * .15, ring[j] + way[j] * REACH, ring[(j + 1) % n] + way[j] * REACH, ring[(j + 1) % n] + way[j] * .15]) for j in range(n)])
         free = size > .4
-        for t, d in ((road, .2), (other, .05)):
+        for t, d in ((road, .2), (other, .05)) if below else ((road, .3), (other, .05), (way_by, .3), (posts, .1), (taken, .1)):
             free[t.query(strip, predicate="dwithin", distance=d)[0]] = False
+        if not below:                                      # and where the floor is no more than a few steps above the pavement, see levelOf() in upper.ts
+            z = height(np.concatenate([shapely.get_coordinates(G[k].exterior)[:-1] for k in parts]))
+            deck, top = np.isin(A[parts, 4], (1, 2, 3, 4, 5)).any(), A[parts, 2].max() / 10
+            up = max(z.mean(), z.max() + 1.5 - top, z.max() - .3 if deck else min(z.max() - .3, z.mean() + 3)) - height(ring + step / 2 + way * REACH)
+            print(f"{c['sign']}: floor {up.min():.1f} to {up.max():.1f} m above the pavement")
+            free &= (up > -.15) & (up < 1.8)
+        if key in GROUND or key in ("Anchorvale Village", "Kampung Admiralty"):           # no more wall than the stalls fill, nearest to the registered place
+            order = np.argsort(np.where(free, np.hypot(*(ring + step / 2 - c["at"]).T), np.inf))
+            free[order[np.cumsum(size[order] * free[order]) > c["cooked"] * STALL * 1.1]] = False
+        if not below and not free.all():                  # a front of a stall or two is not worth it
+            turn = np.roll(np.arange(n), -int(np.flatnonzero(~free)[0]))
+            for run in np.split(turn, np.flatnonzero(np.diff(free[turn])) + 1):
+                if size[run].sum() < 9:
+                    free[run] = False
         walls, caps = [], []
         for j in np.flatnonzero(free):
             ends = []
@@ -368,6 +393,18 @@ def uppers():
                 caps[-3:] = [caps[-1]]
             else:
                 walls.append([ring[j], ring[(j + 1) % n], *ends])
+        steps = []
+        for p, q, a, b in walls if not below else ():      # ways up to a ground floor above the pavement, about every 12 m where there is room
+            l = np.hypot(*(q - p))
+            d = (q - p) / l
+            o = np.array([d[1], -d[0]])
+            for k in range(max(1, round(l / 12)) if l > 4 else 0):
+                at = p + d * l * (k + .5) / max(1, round(l / 12)) + o * REACH
+                g = shapely.Polygon([at - d * 1.3 + o * .05, at + d * 1.3 + o * .05, at + d * 1.3 + o * STAIRS, at - d * 1.3 + o * STAIRS])
+                if not any(len(t.query(g, predicate="dwithin", distance=.2)) for t in (road, other, way_by, posts, taken)):
+                    steps.append((*(at - mid), np.arctan2(*o)))
+        steps = np.array(steps).reshape(-1, 3)
+        out["stairs"].append(len(steps)); out["stair"].append(np.rint(steps[:, :2] / UNIT)); out["stair_dir"].append(np.rint(steps[:, 2] * 1e4))
         flat = np.concatenate([shapely.get_coordinates(G[k].exterior)[:-1] for k in parts])
         name = c["sign"].encode("ascii", "ignore")
         print(f"{c['sign']}: {size[free].sum():.0f} of {size.sum():.0f} m of wall open on floor {below + 1}")
@@ -377,7 +414,15 @@ def uppers():
     flat = lambda k: np.concatenate(out[k]).astype(int).ravel()
     return {"n": ("u2", out["n"]), "mid": ("f4", np.array(out["mid"], "f4")), "corner": ("i2", flat("corner")), "deck": ("u1", np.array(out["deck"]).astype(int)), "top": ("u2", out["top"]),
             "walls": ("u2", out["walls"]), "low": ("u2", out["low"]), "high": ("u2", out["high"]), "wall": ("i2", flat("wall")), "caps": ("u1", np.array(out["caps"]).astype(int)),
-            "name_n": ("u1", out["name_n"]), "name": ("u1", np.concatenate(out["name"]))}
+            "stairs": ("u1", out["stairs"]), "stair": ("i2", flat("stair")), "stair_dir": ("i2", flat("stair_dir")), "name_n": ("u1", out["name_n"]), "name": ("u1", np.concatenate(out["name"]))}
+
+
+def fronts():
+    """The walls that uppers() opened up on the ground floor, as lines. The shops on those walls are gone."""
+    s = unpack((OUT.parent / "city/hawkers/upper.bin").read_bytes())[1]
+    of = np.repeat(np.arange(len(s["walls"])), s["walls"])
+    at = s["wall"].reshape(-1, 4, 2) * UNIT + s["mid"].reshape(-1, 2)[of][:, None]
+    return shapely.linestrings(at[s["low"][of] == 0, :2])
 
 
 def main():
