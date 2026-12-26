@@ -33,8 +33,11 @@ export function lobbySide(style: number, bay: number) {
   if (style !== 2) return 2;
   return bay % 7 === 3 ? 1 : Math.floor(bay / 7) % 2 ? 2 : 0;
 }
+/** Some slabs of the 1980s and 1990s are painted one strong colour from end to end, with pale floor bands, cream blank ends and sunshades in a second colour, like Block 717 in Tampines. */
+export const bold = (style: number, tint: number) => (style === 2 || style === 3) && (tint * 23.7) % 1 < 0.2;
 
 export const HDB = /* glsl */ `
+  bool hdbBold(int st, float tint){ return (st == 2 || st == 3) && fract(tint * 23.7) < .2; }
   int hdbRoom(float kind, float bay){
     float n = kind < .5 ? 4. : kind < 5.5 ? kind + 1. : 4., home = floor(bay / n), k = bay - home * n;
     if (mod(home, 2.) > .5) k = n - 1. - k;
