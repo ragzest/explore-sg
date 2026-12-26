@@ -389,7 +389,7 @@ const FRAG = /* glsl */ `
     // Shops under flats do so where the pavement is over half a metre lower. Up to there the shopfronts part builds steps
     if (ground_ && start < .1 && ((cityStyle(st) && st != 7) || (shops && st != 10))) {
       vec2 mid_ = vWp.xz + T.xz * ((min(floor(u / w), bays - 1.) + .5) * w - u) + vWorldN.xz * .6;
-      float fall = terra(mid_).x - vFloor + .04, drop = cityStyle(st) ? clamp(fall, -2.2, 0.) : fall < -.5 ? max(fall, -3.4) : 0.;
+      float fall = terra(mid_).x - vFloor + .04, drop = cityStyle(st) ? clamp(fall, -2.2, 0.) : fall < -.46 ? max(fall, -3.4) : 0.;
       y -= drop; gh -= drop; top -= drop;
     }
     float h = ground_ ? gh : fh;

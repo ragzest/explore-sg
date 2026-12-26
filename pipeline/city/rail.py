@@ -18,6 +18,7 @@ from common import OUT_LAND, data_gov, open_data, publish, scene
 from config import OUT, OVERTURE_RELEASE, RAW
 from container import unpack
 from decks import Ground, raised
+from placement import BRIDGE, network
 from roads import pieces, project, ranges
 
 URA = "d_e8bf3cff62f97300817d1fdcce382584"      # Master Plan rail lines, with URA's note of what is above ground
@@ -275,6 +276,9 @@ def piers(runs, net):
     """Where the viaducts can stand: about 32 m apart, clear of the roads and tracks below."""
     low = [p for p in pieces() if p["cls"] <= 6 and not p["tunnel"] and not p["bridge"] and p["level"] <= 0]
     solid = [p["geom"].buffer(p["width"] / 2 + 1.2, cap_style="flat") for p in low] + [p["geom"].buffer(3.4) for p in net.ps if p["state"] == "ground"]
+    lines, flags, _, level, half = network()
+    ground = ((flags & 3) == 2) & ((flags & BRIDGE) == 0) & (level == 0)
+    trodden = STRtree(shapely.buffer(lines[ground], np.minimum(half[ground], 1.5) + 1.2, cap_style="flat"))
     tree, out, grid = STRtree(solid), [], collections.defaultdict(list)
     close = lambda q, d: any(np.hypot(*(q - o)) < d for i in range(-1, 2) for j in range(-1, 2) for o in grid[int(q[0] // 40) + i, int(q[1] // 40) + j])
     for r in sorted([r for r in runs if r["p"]["state"] == "bridge"], key=lambda r: -r["p"]["geom"].length):
@@ -293,9 +297,13 @@ def piers(runs, net):
         bad = np.zeros(len(s), bool)
         bad[tree.query(shapely.points(q), predicate="intersects")[0]] = True
         bad |= lift < 3.2
+        # Better beside a path as well. Where one runs along under the viaduct there may be no such place
+        path = np.zeros(len(s), bool)
+        path[trodden.query(shapely.points(q), predicate="intersects")[0]] = True
         last = -18.0
         while last < s[-1]:
             k = np.flatnonzero((s >= last + 22) & (s <= last + 60) & ~bad)
+            k = k[~path[k]] if len(k) and not path[k].all() else k
             if not len(k):
                 last += 40
                 continue

@@ -44,7 +44,7 @@ These compare the files that the app loads with each other, for the whole island
 | Check | What counts as wrong |
 | --- | --- |
 | `roads-walls`, `paths-walls`, `people-walls` | A road, a rider's path or a footpath runs through a building |
-| `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels. For lanes and buses, the ramps to bridges and covered streets count as road too |
+| `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels. The ramps to bridges and covered streets count as road too |
 | `paint-road` | A lane marking lies more than 0.7 m off the road for over 1 m |
 | `kerbs-walls` | A kerb runs through a building. After `streets.py` and `kerbs.py`, run `streets.py paint` |
 | `stops` | A bus shelter stands on a road or in a building |
