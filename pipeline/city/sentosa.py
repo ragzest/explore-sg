@@ -18,15 +18,18 @@ from decks import Ground
 from space import Space, polygons
 
 ATTRACTIONS = "d_0f2f47515425404e6c9d2a040dd87354"
-GLOBE, CASTLE, COASTER, RIBBED, CANOPY, SKYWALK, HELIX, CHAIRS, TEMPLE, LOOKOUT, STAND, STAGE = range(12)
-BUILDINGS = {"e0f414ed": CASTLE, "c1af974e": RIBBED, "e64f2c11": CANOPY, "0e468dcc": CANOPY, "0a657a05": TEMPLE, "20f33b42": STAND}
+GLOBE, CASTLE, COASTER, RIBBED, CANOPY, SKYWALK, HELIX, CHAIRS, TEMPLE, LOOKOUT, STAND, STAGE, RIVER, HALL, STATION, CAVE, HUT, ROTUNDA = range(18)
+BUILDINGS = {"e0f414ed": CASTLE, "c1af974e": RIBBED, "e64f2c11": CANOPY, "0e468dcc": CANOPY, "0a657a05": TEMPLE, "20f33b42": STAND,
+             "c7bb61ec": HALL, "9fcd98e0": STATION, "c3a0f1d0": CAVE, "440936e4": ROTUNDA,
+             **dict.fromkeys(("26c98522", "62828f5e", "2973451b", "09a730b8", "cc6ee5b8", "5b1f83c5"), HUT)}
 GONE = {"05137f00", "037e4665"}         # outlines of the skywalk's lift tower and of SkyHelix, which have models here
 TOWERS = "35edb5e4"                     # the two linked lookouts at Palawan Beach, mapped as one outline
 # WaterWorld's set, by eye on and around its mapped lagoon: six points along the wall at the back, then the tall tower, the
 # crane, the fuel tank, the lookout, the middle of the floating dock, and the point the rows of seats run round
 SET = [(-886, -11769), (-873, -11781), (-859.5, -11791), (-857.5, -11808), (-859.5, -11822), (-864, -11833),
        (-873, -11797), (-886, -11787), (-866, -11812), (-868, -11828), (-896, -11815), (-898, -11797)]
-STAND_TOP = 12.                          # metres, the wall round the grandstand. names.py hangs its name below that
+RIVER_AT = (-1000, -11850)               # the middle of the rapids ride's river, mapped as a ring of canals
+LOW = {STAND: 12., HALL: 0., STATION: 3.6, HUT: 3.6, ROTUNDA: 4.4}    # metres of wall. names.py hangs names below that, and none at 0
 # Top of the ride in metres, and a colour. Battlestar Galactica's 42.5 m is published, the rest are estimates.
 RIDES = [("Battlestar Galactica: Cylon", None, 42.5, 0), ("Battlestar Galactica: Human", None, 42.5, 1),
          (None, (-1120, -11615), 13, 2), (None, (-985, -11730), 11, 3), (None, (-955, -11670), 9, 4)]
@@ -113,8 +116,14 @@ def main():
             replaces.append(g.representative_point().coords[0])
         if kind is None or g.distance(shapely.Point(-1250, -11600)) > 700:
             continue
+        if kind in LOW:
+            low.append((*g.representative_point().coords[0], LOW[kind]))
+        if kind == HUT:                 # two huts may share an outline, joined by a passage
+            items.extend((HUT, 0, *q.centroid.coords[0], flat(shapely.get_coordinates(shapely.minimum_rotated_rectangle(q))[:4]))
+                         for q in shapely.get_parts(g.buffer(-1.6, join_style="mitre").buffer(1.6, join_style="mitre")))
+            replaces.append(g.representative_point().coords[0])
+            continue
         if kind == STAND:
-            low.append((*g.representative_point().coords[0], STAND_TOP))
             items.append((STAGE, 0, *SET[6], flat(np.array(SET, float))))
         items.append((kind, int(r["id"][:8] == "0e468dcc"), *g.centroid.coords[0], ring(g)))
         replaces.append(g.representative_point().coords[0])
@@ -142,6 +151,12 @@ def main():
     for g in [g for n, c, g in got if c == "chair_lift"]:
         c = shapely.get_coordinates(g)
         items.append((CHAIRS, 0, *c.mean(0), flat(c)))
+    rows, shapes = table("water", ["class"])
+    ride = [g for r, g in zip(rows, shapes) if r["class"] == "canal" and g.geom_type == "LineString" and g.distance(shapely.Point(RIVER_AT)) < 90]
+    p, missed = chain(ride)
+    loop = shapely.LineString(np.concatenate([p, p[:1]]))
+    print(f"rapids: {loop.length:.0f} m of river, {missed:.0f} m left out")
+    items.append((RIVER, 9, *RIVER_AT, flat(shapely.get_coordinates(shapely.line_interpolate_point(loop, np.arange(0, loop.length - 1, 3))))))
     globe = np.array([[-1348., -11421]])
     items.append((GLOBE, 0, *globe[0], flat(globe)))
 
