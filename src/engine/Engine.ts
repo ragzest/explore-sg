@@ -22,6 +22,7 @@ import { Halos, spills } from './halos';
 import { sunLeft, Weather } from './weather';
 import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
+import { sparkRatio } from './lit';
 import { Gate } from './gate';
 import { hitWall } from './walls-hit';
 import { StreetLayer } from './street-layer';
@@ -105,6 +106,7 @@ export class Engine {
   private layers: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
   private roadMeshes: THREE.Object3D[] = [];
   /** Parts of the island-wide layers, with how far off they are still worth drawing on a road trip */
+  private flyovers: THREE.Mesh[] = [];
   private pieces: { o: THREE.Mesh; x: number; z: number; /** How far off it shows on a trip, */ reach: number; /** and on the map. */ map?: number }[] = [];
   private streets?: StreetLayer;
   private halos?: Halos;
@@ -278,6 +280,7 @@ export class Engine {
     // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
     const body = split(o.deck, o.deckChunks, concreteMaterial(), -9, 2500, 14000), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
+    this.flyovers = body;
     this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8, 2500, 14000));
     o.solids.forEach((s, i) => {
       if (!s) { this.far.push(null); return; }
@@ -442,27 +445,44 @@ export class Engine {
   }
 
   // ------------------------------------------------------------ travel
-  /** Heights of the roofs, made for one part of the city at a time while somebody flies there. */
-  private roofs?: Roofs; private wants = new Map<string, [number, number]>();
+  /** Heights of the roofs, made while somebody flies. Everything goes in once, a little in each frame, the nearest square first. */
+  private roofs?: Roofs; private wants = new Map<string, [number, number]>(); private roofed = new WeakSet<object>();
   private roofAt(x: number, y: number, reach: number) {
     const s = this.index.tileSize, r = this.roofs ??= new Roofs(s), tx = Math.floor(x / s), ty = Math.floor(y / s);
-    if (!r.has(tx, ty)) { if (r.count) this.wants.set(`${tx}_${ty}`, [tx, ty]); else this.survey(tx, ty); }
+    if (!r.has(tx, ty)) { if (r.count) this.wants.set(`${tx}_${ty}`, [tx, ty]); else { this.survey(tx, ty); r.work(); } }
     return r.top(x, y, reach) * this.lift;
   }
   private survey(tx: number, ty: number) {
-    const s = this.index.tileSize, r = this.roofs!, i = this.index.tiles.findIndex((t) => t[0] === tx && t[1] === ty), far = this.far[i];
-    r.open(tx, ty);
-    if (far) r.add(tx, ty, far.geometry, new THREE.Matrix4().makeTranslation((tx + 0.5) * s, 0, -(ty + 0.5) * s));
-    const box = new THREE.Box3(), here = new THREE.Box3(new THREE.Vector3(tx * s, -100, -(ty + 1) * s), new THREE.Vector3((tx + 1) * s, 1000, -ty * s));
-    for (const g of this.marks?.root.children ?? []) if (box.setFromObject(g).intersectsBox(here)) g.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry.getAttribute('position')) r.add(tx, ty, o.geometry, o.matrixWorld); });
+    const s = this.index.tileSize, r = this.roofs!, far = this.far[this.index.tiles.findIndex((t) => t[0] === tx && t[1] === ty)];
+    r.mark(tx, ty);
+    if (far) r.add(far.geometry, new THREE.Matrix4().makeTranslation((tx + 0.5) * s, 0, -(ty + 0.5) * s));
+    this.crown((tx + 0.5) * s, (ty + 0.5) * s, s);
   }
-  /** One part of the city in a frame, the nearest first. */
+  /** Landmarks near a place. Their models arrive after the city. */
+  private crown(x: number, y: number, reach: number) {
+    for (const g of this.marks?.root.children ?? []) if (Math.abs(g.position.x - x) < reach && Math.abs(g.position.z + y) < reach) g.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || this.roofed.has(o)) return;
+      this.roofed.add(o); o.updateWorldMatrix(true, false); this.roofs!.add(o.geometry, o.matrixWorld.clone());
+    });
+  }
+  private checked = 0;
+  /** Sees to the squares around the craft, then to what has been built in them since. */
   private scout() {
+    const r = this.roofs;
+    if (!r) return;
     const { x, y } = this.travel.pose, s = this.index.tileSize, tx = Math.floor(x / s), ty = Math.floor(y / s);
+    if (r.waiting) { r.work(1.5); return; }
+    for (let a = tx - 1; a <= tx + 1; a++) for (let b = ty - 1; b <= ty + 1; b++) if (!r.has(a, b)) this.wants.set(`${a}_${b}`, [a, b]);
     let best: string | undefined, near = Infinity;
     for (const [k, [a, b]] of this.wants) { const d = Math.hypot(a - tx, b - ty); if (d > 4) this.wants.delete(k); else if (d < near) { near = d; best = k; } }
-    if (best) { const [a, b] = this.wants.get(best)!; this.wants.delete(best); this.survey(a, b); }
-    this.roofs?.keep(tx, ty, 4);
+    if (best) { const [a, b] = this.wants.get(best)!; this.wants.delete(best); this.survey(a, b); return; }
+    if (this.frame < this.checked) return;
+    this.checked = this.frame + 20;
+    this.crown(x, y, s);
+    // The overview leaves small buildings out, and what parts of the city build themselves
+    for (const [i, t] of this.tiles) if (!this.roofed.has(t.data) && Math.hypot((this.index.tiles[i][0] + 0.5) * s - x, (this.index.tiles[i][1] + 0.5) * s - y) < s * 1.3) { this.roofed.add(t.data); r.add(t.solids.geometry, new THREE.Matrix4().makeTranslation(t.solids.position.x, 0, t.solids.position.z)); return; }
+    for (const o of this.flyovers) if (!this.roofed.has(o) && Math.hypot(o.geometry.boundingSphere!.center.x - x, o.geometry.boundingSphere!.center.z + y) < o.geometry.boundingSphere!.radius + 1000) { this.roofed.add(o); r.add(o.geometry, new THREE.Matrix4()); }
+    for (const { g, m } of this.city?.shells(x, y, 1100, this.roofed) ?? []) r.add(g, m);
   }
   /** Metres above the ground while flying high enough to see the city from above, otherwise 0. */
   private get above() { const t = this.travel; return t.aloft ? Math.max(0, t.altitude - this.landAt(t.pose.x, -t.pose.y)) : 0; }
@@ -577,7 +597,7 @@ export class Engine {
    * device those under four. On a trip, what is too far off to see is left out; over open water that is twice as far.
    */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, up = this.above, limit = trip && !up ? 8000 * far * this.reach : up ? 26000 * this.reach : Infinity, pixels = trip && !up ? 0 : (up ? 1.5 : 2) / this.reach, wide = up ? 1.5 + Math.min(3, up / 120) : 1;
+    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, up = this.above, limit = trip && !up ? 8000 * far * this.reach : up ? 26000 * this.reach : Infinity, pixels = trip && !up ? 0 : (up && up < 600 ? 1.5 : 2) / this.reach, wide = up ? 1.5 + Math.min(3, up / 120) : 1;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
       if (!m) return;
@@ -607,7 +627,7 @@ export class Engine {
 
   private stream() {
     this.hush();
-    this.halos?.gather(this.camera.position, U.uStreet.value > 0.5 && this.layers.roads);
+    this.halos?.gather(this.camera.position, U.uStreet.value > 0.5 && this.layers.roads, this.above);
     if (this.estates?.update(this.camera)) this.renderer.shadowMap.needsUpdate = true;
     this.showFar();
     const s = this.index.tileSize, dist = this.controls.getDistance(), wanted: number[] = [];
@@ -1016,7 +1036,7 @@ export class Engine {
     U.uSky.value.copy(s.horizon).lerp(a.haze, on); U.uZenith.value.copy(s.top).lerp(a.zenith, on);
     fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
     // Humid air: a building a kilometre away has already paled a little
-    AIR.x = trip ? 1 / (13000 + Math.min(11000, this.above * 40) - 4000 * s.night) + cloud / 9000 + U.uRain.value / 600 : 0;
+    AIR.x = trip ? 1 / (13000 + Math.min(11000, this.above * 40) - 4000 * s.night) + cloud / 9000 + U.uRain.value / (600 + this.above * 7) : 0;
     this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.85 * near);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
     this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);
@@ -1028,7 +1048,7 @@ export class Engine {
     }
     this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
-    this.halos?.tick(this.renderer.getPixelRatio());
+    this.halos?.tick(this.renderer.getPixelRatio()); sparkRatio(this.renderer.getPixelRatio());
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);

@@ -3,14 +3,16 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../data/schema';
 import { bayfront } from '../engine/bayfront';
+import { civic } from '../engine/civic';
 import { cloudforest, esplanade, flowerdome, stadium } from '../engine/domes';
 import { flyer } from '../engine/flyer';
 import { fullerton } from '../engine/fullerton';
-import { supertrees } from '../engine/gardens';
+import { showing, supertrees } from '../engine/gardens';
 import { artscience, jewel } from '../engine/icons';
 import { merlion } from '../engine/merlion';
 import { sands } from '../engine/sands';
 import { shoppes } from '../engine/shoppes';
+import { skyline } from '../engine/skyline';
 
 const list: Landmark[] = JSON.parse(readFileSync('public/data/index.json', 'utf8')).landmarks;
 function measure(build: (g: THREE.Group) => unknown) {
@@ -33,9 +35,24 @@ describe('close-up landmarks', () => {
     expect(triangles).toBeLessThan(20000);
     expect(box.max.y).toBeGreaterThan(8.4); expect(box.max.y).toBeLessThan(8.8);
   });
-  it.each([['flyer', flyer], ['supertrees', supertrees], ['artscience', artscience], ['jewel', jewel], ['mbs', shoppes], ['mbs', bayfront], ['fullerton', fullerton], ['flowerdome', flowerdome], ['cloudforest', cloudforest], ['esplanade', esplanade], ['stadium', stadium]] as const)('%s fits the budget', (id, build) => {
+  it.each([['flyer', flyer], ['artscience', artscience], ['jewel', jewel], ['mbs', shoppes], ['mbs', bayfront], ['fullerton', fullerton], ['flowerdome', flowerdome], ['cloudforest', cloudforest], ['esplanade', esplanade], ['stadium', stadium]] as const)('%s fits the budget', (id, build) => {
     const l = list.find((q) => q.id === id)!, { triangles } = measure((g) => build(l, g));
     expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
+  });
+  it('the Supertrees are as tall as mapped, and share one budget for all twelve', () => {
+    const l = list.find((q) => q.id === 'supertrees')!, { triangles, box } = measure((g) => supertrees(l, g));
+    expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(90000);
+    expect(box.max.y).toBeGreaterThan(49); expect(box.max.y).toBeLessThan(52);
+  });
+  it('the light show comes on and goes off by itself, without a jump', () => {
+    const steps = Array.from({ length: 2400 }, (_, i) => showing(i / 10));
+    expect(Math.min(...steps)).toBe(0); expect(Math.max(...steps)).toBe(1);
+    steps.slice(1).forEach((v, i) => expect(Math.abs(v - steps[i])).toBeLessThan(0.03));
+  });
+  it('the lights of the skyline sit on the towers and fit the budget', () => {
+    const { triangles, box } = measure((g) => g.add(skyline(() => 3)));
+    expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
+    expect(box.max.y).toBeGreaterThan(280); expect(box.max.y).toBeLessThan(296); expect(box.min.y).toBeGreaterThan(-3);
   });
   it('the ArtScience Museum is highest in the north, 60 m, and low towards the bay', () => {
     const l = list.find((q) => q.id === 'artscience')!, g = new THREE.Group();
@@ -52,5 +69,16 @@ describe('close-up landmarks', () => {
     const all = new THREE.Box3().setFromObject(g), ring = l.shapes[0].ring, x = ring.filter((_, i) => i % 2 === 0);
     expect(all.max.y).toBeGreaterThan(163); expect(all.max.y).toBeLessThan(167);
     expect(Math.abs(all.max.x + l.x - Math.max(...x))).toBeLessThan(12);
+  });
+  it('memorials and river bridges are as tall as published, and within the budget', () => {
+    const top: Record<string, number> = {};
+    for (const { id, group } of civic()) {
+      const { triangles, box } = measure((g) => g.add(group));
+      expect(triangles).toBeGreaterThan(200); expect(triangles).toBeLessThan(20000);
+      top[id] = box.max.y;
+    }
+    expect(Object.keys(top).sort()).toEqual(['anderson', 'cavenagh', 'cenotaph', 'chijmes', 'civilian', 'elgin', 'pagoda', 'shepherd', 'thianhock']);
+    expect(top.chijmes).toBeGreaterThan(34); expect(top.chijmes).toBeLessThan(38);
+    expect(top.civilian).toBeCloseTo(68, 0); expect(top.cenotaph).toBeGreaterThan(17.5); expect(top.cenotaph).toBeLessThan(18.8);
   });
 });

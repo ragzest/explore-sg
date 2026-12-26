@@ -10,6 +10,7 @@
 | --- | --- |
 | Deck over a road | 6.1 m above the ground, one storey (6 m) more when it is mapped above a flyover |
 | Deck over the Marina and the Singapore River | 4.8 m above the water, with 4.3 m clear under the middle of the bridge for boats. The ends ramp down to the banks |
+| Footway beside a road bridge that is drawn hardly higher than its banks | As low as the road: 0.45 m. Eleven pieces, such as those of Anderson Bridge |
 | Links between buildings, and roofed bridges that cross neither road nor water | 5.1 m |
 | Other bridges, such as over canals and in parks | 0.45 m |
 | Way down | Mapped stairs come down to the ground. Without any, the bridge becomes a ramp where there is room before the road, or else ends at a lift tower |
@@ -17,7 +18,7 @@
 | Bridges for cycling that have no such room | A slope goes on down along the mapped path, 14 m long for each metre up where there is room and at least 6 m. It stays 4.2 m above any road and clear of buildings. Without room, the bridge keeps its lift tower |
 | Stairs whose mapped line ends on a drawn road | No stair or ramp is lower than 4.2 m above asphalt. 173 flights are made shorter and steeper (at least 7.5 m long), 51 move aside by up to 1.2 m, 91 turn on their landing towards the nearest free pavement, and 23 become lift towers because nothing fits |
 | Low decks | End where the drawn asphalt begins |
-| Widths | 2.6 m, cycling 3.4 m, stairs 2.2 m |
+| Widths | 2.6 m, cycling 3.4 m, stairs 2.2 m. Cavenagh Bridge 7 m |
 | Piers | At least 14 m apart, never on a road, nor in water used by boats |
 | Bougainvillea | On every footbridge over a road. Common on real ones, but not recorded one by one |
 
@@ -25,7 +26,7 @@ The deck follows the ground below it at a fixed height, so a long bridge over a 
 
 **Checked:** four bridges against the positions in Wikipedia, each within 120 m.
 
-**Gaps:** the Helix is a landmark model and the jet bridges at Changi belong to the airport part, so both are left out here. Special shapes such as Henderson Waves and Alexandra Arch are plain decks. LTA publishes how many overhead bridges there are (553 in 2017), but not where, so completeness is not measured. Pieces inside mapped buildings are cut away.
+**Gaps:** the Helix is a landmark model and the jet bridges at Changi belong to the airport part, so both are left out here. So is the Fort Siloso Skywalk, which `pipeline/city/sentosa.py` draws at its real height. Special shapes such as Henderson Waves and Alexandra Arch are plain decks. LTA publishes how many overhead bridges there are (553 in 2017), but not where, so completeness is not measured. Pieces inside mapped buildings are cut away.
 
 `pipeline/city/spans.py` and `src/city/span.ts` cut lines into short straight spans with mitred corners, for any part made of lines.
 

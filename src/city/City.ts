@@ -13,7 +13,23 @@ import type { City, Manifest, Open, Part, Spot, Stock } from './types';
 const CODE = import.meta.glob<{ default: Open }>('./*/index.ts');
 const REACH = [900];
 
-interface Block { object: THREE.Object3D | null; held: Held[]; lod: number; clear?(): void }
+/** A shape and where it stands. `many` holds the places of its copies. */
+export interface Shell { g: THREE.BufferGeometry; m: THREE.Matrix4; many?: THREE.InstancedMesh }
+/** Parts without roofs to fly into: things that move, grow, or lie flat. */
+const SOFT = new Set(['people', 'traffic', 'parked', 'trees', 'planting', 'names', 'sounds', 'pcn', 'canals', 'fields', 'tunnels', 'cablecar']);
+const box = new THREE.Box3(), tall = (g: THREE.BufferGeometry, m: THREE.Matrix4) => { if (!g.boundingBox) g.computeBoundingBox(); box.copy(g.boundingBox!).applyMatrix4(m); return box.max.y - box.min.y > 5; };
+/** What of a block is tall enough to matter to a helicopter. */
+function shells(o: THREE.Object3D): Shell[] {
+  const out: Shell[] = [];
+  o.updateMatrixWorld(true);
+  o.traverse((c) => {
+    if (!(c instanceof THREE.Mesh) || !c.geometry.getAttribute('position')) return;
+    if (c instanceof THREE.InstancedMesh) out.push({ g: c.geometry, m: c.matrixWorld, many: c }); else if (tall(c.geometry, c.matrixWorld)) out.push({ g: c.geometry, m: c.matrixWorld.clone() });
+  });
+  return out;
+}
+
+interface Block { object: THREE.Object3D | null; held: Held[]; lod: number; /** Read when somebody flies near. */ tall?: Shell[]; clear?(): void }
 /** Registers what is solid in an object, so that nobody rides through it. */
 const listed = (o: THREE.Object3D) => { const all: Solid[] = []; o.traverse((c) => { if (c.userData.solids) all.push(...c.userData.solids); }); return all; };
 const harden = (o: THREE.Object3D) => { const all = listed(o); return all.length ? solids.add(all) : undefined; };
@@ -107,18 +123,32 @@ export class Parts {
       const spots = blocks.get(k); let object = spots?.length ? await l.part!.block!(spots, s, lod) : null;
       if (this.dead) return;
       // Solid things are read before the batches take their meshes away
-      const solid = object ? listed(object) : [], held = object ? await this.batches.take(object) : [];
+      const solid = object ? listed(object) : [], high = object && !SOFT.has(l.m.id) ? shells(object) : [], held = object ? await this.batches.take(object) : [];
       if (object && held.length && Batches.empty(object)) object = null;
       if (object) await this.h.ready(object);
       if (this.dead) return;
       this.drop(l, k);
-      l.blocks.set(k, { object, held, lod, clear: solid.length ? solids.add(solid) : undefined });
+      l.blocks.set(k, { object, held, lod, tall: high, clear: solid.length ? solids.add(solid) : undefined });
       for (const one of held) { one.place(); one.show(l.root.visible); }
       if (object) { l.root.add(object); this.h.redraw(); }
     } catch (e) { this.fail(l, e); }
     finally { l.busy.delete(k); }
   }
 
+  /** Tall things in the blocks near a place that are not yet in `seen`. */
+  shells(x: number, y: number, reach: number, seen: WeakSet<object>): Shell[] {
+    const out: Shell[] = [];
+    // What a part keeps for the whole island says of itself that it is tall and stands still
+    for (const l of this.list) l.part?.root?.traverse((o) => { if (o.userData.tall && !seen.has(o)) { seen.add(o); out.push(...shells(o)); } });
+    for (const l of this.list) for (const [k, b] of l.blocks) {
+      if (!b.tall?.length || seen.has(b.tall)) continue;
+      const [bx, by] = k.split('_').map(Number);
+      if (Math.max(Math.abs((bx + 0.5) * 500 - x), Math.abs((by + 0.5) * 500 - y)) > reach) continue;
+      seen.add(b.tall);
+      for (const q of b.tall) if (!q.many) out.push(q); else for (let i = 0; i < q.many.count; i++) { const m = new THREE.Matrix4(); q.many.getMatrixAt(i, m); if (tall(q.g, m.premultiply(q.m))) out.push({ g: q.g, m }); }
+    }
+    return out;
+  }
   /** Everything that moves around the camera, for tests. */
   get movers() { return solids.movers; }
   update(camera: THREE.Camera, dt: number, now: number) {

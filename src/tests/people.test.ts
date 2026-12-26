@@ -9,6 +9,8 @@ import { LAP, PLAY, players, round } from '../city/people/playing';
 import { ball, BALL, play, RIM, SPOTS, TURN } from '../city/people/hoops';
 import { party } from '../city/people/residents';
 import { FURNITURE } from '../engine/estate';
+import { polygons } from '../engine/geometry';
+import { boxOf, columns, coresOf, isHDB, runs, styleOf } from '../engine/solids';
 import { Shoppers } from '../city/people/shoppers';
 import { LOOKS } from '../city/people/looks';
 import { jointsOf, slices } from '../city/people/rider';
@@ -330,6 +332,43 @@ describe('people', () => {
     }
     expect(Math.max(...seen)).toBeLessThan(2.6);
     expect(crowd.all.filter((w) => w.speed > 0.5).length).toBeGreaterThan(crowd.all.length * 0.4);
+  });
+  it('walk through void decks clear of the lifts and columns that the app draws there', () => {
+    const data = new URL('../../public/data/', import.meta.url), read = (p: string) => parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL(p, data)))).buffer as ArrayBuffer);
+    const index = JSON.parse(readFileSync(new URL('index.json', data), 'utf8')) as { tiles: number[][] };
+    let ways = 0, room = Infinity;
+    for (const [tx, ty] of [[0, 1], [8, -1]]) {
+      const s = read(`tiles/${index.tiles.findIndex((t) => t[0] === tx && t[1] === ty)}.bin`), ox = (tx + 0.5) * 1500, oy = (ty + 0.5) * 1500, things: number[][] = [];
+      for (const { i, flat, ends } of polygons(s, 'b', 0.1)) {
+        if (!isHDB(styleOf(s, i)) || s.b_base[i] || s.b_ground[i] || s.b_top[i] <= 120) continue;
+        const b = boxOf(flat, ends[0]), posts: number[][] = [], { len } = runs(flat, 0, ends[0]);
+        for (const [x, y] of coresOf(b, flat, ends[0]).at) things.push([x + ox, y + oy, Math.min(2.6, b.d * 0.42)]);
+        for (let j = 0; j < ends[0]; j++) { const k = (j + 1) % ends[0]; columns([flat[j * 2], flat[j * 2 + 1]], [flat[k * 2], flat[k * 2 + 1]], len[j], 6.2, 3.8, posts); }
+        for (const [x, y] of posts) things.push([x + ox, y + oy, 0.45]);
+      }
+      for (const e of readPaths(bin(`walk_${tx}_${ty}.bin`), tx, ty)) {
+        if (!e.deck) continue;
+        ways++;
+        const near = things.filter(([u, v]) => Math.hypot(u - e.p[0], v - e.p[1]) < e.long + 5);
+        for (let k = 2; k < e.p.length; k += 2) for (let f = 0; f <= 1; f += 0.05) {
+          const x = e.p[k - 2] + (e.p[k] - e.p[k - 2]) * f, y = e.p[k - 1] + (e.p[k + 1] - e.p[k - 1]) * f;
+          for (const [u, v, r] of near) room = Math.min(room, Math.hypot(x - u, y - v) - r);
+        }
+      }
+    }
+    expect(ways).toBeGreaterThan(10); expect(room).toBeGreaterThan(0);
+  });
+  it('do not turn round and round in front of a bicycle that leaves them no room', () => {
+    const bike = { x: 0, y: 0, heading: 0, speed: 0, w: 0.6, l: 1.75 }, paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice());
+    paths.add('0_0', [{ ...straight(1, 2, -40, 40, K.PATH, 25), left: 0.5, right: 0.5 }]);
+    const was = new Map<object, { heading: number; turned: number }>();
+    let most = 0;
+    for (let t = 0; t < 120; t += 0.05) {
+      crowd.update(0.05, t, 0, 0, 100, 14, 1, [bike]);
+      if (Math.floor(t / 15) !== Math.floor((t - 0.05) / 15)) was.clear();
+      for (const w of crowd.all) { const b = was.get(w); if (b) { b.turned += w.heading - b.heading; b.heading = w.heading; most = Math.max(most, Math.abs(b.turned)); } else was.set(w, { heading: w.heading, turned: 0 }); }
+    }
+    expect(most).toBeLessThan(Math.PI * 2);
   });
   it('walk round a bicycle that stands on the footpath', () => {
     const bike = { x: 0, y: 0.2, heading: Math.PI / 2, speed: 0, w: 0.6, l: 1.75 }, paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice());

@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { BADGES } from '../game/core/badges';
 import { areaShare, island, streak } from '../game/core/count';
 import { currentTasks, left, theme, THEMES, week, weekly } from '../game/core/daily';
+import { FLIGHTS, spot as lookout, SPOTS } from '../game/core/air';
 import { AREAS, around, COURSES, course, place, PLACES, suits } from '../game/core/data';
 import { COATS, how, ITEMS, met, prize } from '../game/core/garage';
 import { link, metresAt, pack, rivalOf, secondsAt, STEP, unpack, type Rival } from '../game/core/ghost';
-import { inSeason, medal, medals, mission, MISSIONS, steps, today } from '../game/core/missions';
+import { clues, inSeason, medal, medals, mission, MISSIONS, steps, today } from '../game/core/missions';
 import { apply, fresh, levelOf, locked, revive, xpFor, type Happened, type Save } from '../game/core/progress';
 import { beside, find, Guide, spot } from '../game/core/guide';
 import type { Journey } from '../nav/planner';
@@ -72,6 +73,37 @@ describe('missions', () => {
     const m = mission.get('faber')!;
     expect(advance(begin(m), at(0, 0, { mode: 'car', bumps: 1 })).failed).toBeTruthy();
     expect(advance(begin(m), at(0, 0, { mode: 'bicycle', bumps: 1 })).failed).toBeUndefined();
+  });
+});
+
+describe('missions from the air', () => {
+  const fly = (x: number, y: number, more: object = {}) => at(x, y, { mode: 'helicopter', air: { z: 120, above: 110, landed: false, shot: [], ...more } });
+  it('name places that exist, and hide only what has a clue', () => {
+    expect(lookout.size).toBe(SPOTS.length);
+    for (const m of MISSIONS) if (m.goal.type === 'air') { for (const id of m.goal.places) { expect(lookout.has(id), id).toBe(true); expect(!!lookout.get(id)!.clue, id).toBe(!!m.goal.secret); } expect(steps(m)).toBeLessThanOrEqual(m.goal.places.length); expect(m.modes).toEqual(['helicopter']); }
+  });
+  it('count a sight only from near and not too high', () => {
+    const m = mission.get('wings')!, p = lookout.get('a-mbs')!, a = begin(m);
+    expect(advance(a, fly(p.x, p.y, { above: 900 })).a.got).toEqual([]); expect(advance(a, fly(p.x + 2000, p.y)).a.got).toEqual([]);
+    expect(advance(a, fly(p.x + 100, p.y)).tick).toBe(p.name); expect(advance(a, at(p.x, p.y, { mode: 'car' })).a.got).toEqual([]);
+  });
+  it('want a landing, a picture, and a ring at its own height', () => {
+    const land = begin(mission.get('landings')!), l = lookout.get('l-padang')!; expect(advance(land, fly(l.x, l.y)).a.got).toEqual([]); expect(advance(land, fly(l.x, l.y, { landed: true, above: 0 })).a.got).toEqual(['l-padang']);
+    let a = begin(mission.get('postcards')!); a = advance(a, fly(0, 0)).a; expect(a.got).toEqual([]);
+    for (const id of ['a-mbs', 'a-flyer', 'a-cbd', 'a-durian']) { const r = advance(a, fly(0, 0, { shot: [id] })); a = r.a; if (id === 'a-durian') expect(r.done).toBe(true); }
+    const c = course.get('helicopter:bay')!, ring = begin(mission.get('rings')!), [x, y] = c.gates[0];
+    expect(advance(ring, fly(x, y, { z: c.high![0] + 120 })).a.gate).toBe(0); expect(advance(ring, fly(x, y, { z: c.high![0] })).a.gate).toBe(1);
+  });
+  it('tell what is left of the secrets by clue, never by arrow', () => {
+    const m = mission.get('lookouts')!; expect(targets(begin(m), 0, 0, fresh(NOW, 'a'))).toEqual([]); expect(clues(m, ['s-clover'])).toHaveLength(4);
+  });
+  it('have routes with a height for every point and gate', () => {
+    for (const c of FLIGHTS) { expect(c.z).toHaveLength(c.line.length / 2); expect(c.high).toHaveLength(c.gates.length); for (const z of c.z!) { expect(z, c.id).toBeGreaterThan(50); expect(z, c.id).toBeLessThan(200); } }
+  });
+  it('give a helicopter to old saves too, and count no clean kilometres in the air', () => {
+    const old = JSON.parse(JSON.stringify(fresh(NOW, 'a'))) as Save; delete old.vehicles.tourer; delete old.ride.helicopter;
+    const s = revive(old, NOW, 'b')!; expect(s.vehicles.tourer).toBeTruthy(); expect(s.ride.helicopter).toBe('tourer');
+    const f = run(s, { type: 'moved', mode: 'helicopter', m: 9000 }); expect(f.clean).toBe(0); expect(f.metres.helicopter).toBe(9000);
   });
 });
 

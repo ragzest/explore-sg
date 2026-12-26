@@ -118,6 +118,7 @@ const open: Open = async (city) => {
   let grounds: { ground: ReturnType<typeof field>; arms: THREE.Mesh; cab: THREE.Mesh; halls: THREE.Mesh[] } | null = null, asked = false;
   const settle = async () => {
     const [b, f, t] = await Promise.all([city.load('bridges.bin'), city.load('field.bin'), city.load('terminals.bin')]), arms = fixed(bridges(b)), cab = fixed(tower()), ground = field(f), halls = terminals(t, metal, shade);
+    for (const m of [arms, cab, ...halls]) m.userData.tall = true;
     root.add(ground.root, arms, cab, ...halls);
     for (const m of [arms, cab]) if (m.userData.solids?.length) solids.add(m.userData.solids);
     grounds = { ground, arms, cab, halls };

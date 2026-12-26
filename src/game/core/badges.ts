@@ -37,6 +37,8 @@ export const BADGES: Badge[] = [
   { id: 'missions', name: 'Mission complete', text: 'Finish every mission that runs all year', icon: 'star', tier: 3, need: ALWAYS, xp: 1000, have: (s) => MISSIONS.filter((m) => !m.season && s.missions[m.id]).length },
   { id: 'wheels', name: 'Pedal power', text: 'Finish 4 cycling missions', icon: 'bicycle', tier: 2, need: 4, xp: 200, have: cat('cycle') },
   { id: 'captain', name: 'Captain', text: 'Finish 4 missions on the water', icon: 'boat', tier: 2, need: 4, xp: 200, have: cat('water') },
+  { id: 'wings', name: 'Bird’s-eye view', text: 'Finish 4 missions from the air', icon: 'helicopter', tier: 2, need: 4, xp: 200, have: cat('air') },
+  { id: 'air100', name: 'Frequent flyer', text: 'Fly 100 km', icon: 'helicopter', tier: 2, need: 100, xp: 150, have: km('helicopter') },
   { id: 'season', name: 'In the spirit', text: 'Finish a mission that runs only at its time of year', icon: 'sparkle', tier: 2, need: 1, xp: 200, have: (s) => MISSIONS.filter((m) => m.season && s.missions[m.id]).length },
   { id: 'gold', name: 'Golden time', text: 'Win a gold medal', icon: 'medal', tier: 2, need: 1, xp: 150, have: golds },
   { id: 'golds', name: 'Gold standard', text: 'Win 5 gold medals', icon: 'medal', tier: 3, need: 5, xp: 500, have: golds },

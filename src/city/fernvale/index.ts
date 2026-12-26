@@ -10,16 +10,18 @@ import { KINDS, model } from '../trees/species';
 import type { City, Open } from '../types';
 import type { Sections } from '../../data/schema';
 import { condo } from './condo';
-import { Deck, street } from './deck';
+import { Deck, drive, street } from './deck';
 
 /** The estate around Block 415B Fernvale Link, after photographs. See docs/city/fernvale.md. The blocks themselves are painted by src/engine/seen.ts. */
 const DECK = 0, CONDO = 1, LINK = 2;
+/** Marks a plant on the median of the road, which stands on the land and not on the deck. */
+const STREET = 8;
 
 let leaves: Promise<{ leaf: THREE.Material; low: THREE.Material }> | undefined;
 const models = new Map<string, THREE.BufferGeometry>();
 const once = (name: string, make: () => THREE.BufferGeometry) => { let g = models.get(name); if (!g) models.set(name, (g = make())); return g; };
 
-/** Trees, hedges and shrubs on the deck. They share their shaders with those on the ground, which adds the height of the land under them. */
+/** Trees, hedges and shrubs on the deck, and on the median of Buangkok Drive. They share their shaders with those on the ground, which adds the height of the land under them. */
 async function greenery(city: City, s: Sections, x: number, y: number, lod: number) {
   const g = new THREE.Group(), { leaf, low } = await (leaves ??= leafSheet(city.lite).then((sheet) => {
     const two = { leaf: near(sheet, 0), low: near(sheet, 0, [1.2, 2.6], false) };
@@ -35,13 +37,13 @@ async function greenery(city: City, s: Sections, x: number, y: number, lod: numb
   const all: { o: THREE.InstancedMesh; at: number[] }[] = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   for (const { size, make, of, m } of kinds) {
     if (lod && m === low) continue;
-    const at = Array.from(s.g_kind, (_, i) => i).filter((i) => of(s.g_kind[i], i));
+    const at = Array.from(s.g_kind, (_, i) => i).filter((i) => of(s.g_kind[i] & 7, i));
     if (!at.length) continue;
     const o = new THREE.InstancedMesh(make(), m, at.length);
     at.forEach((i, n) => {
       const h = s.g_h[i] / 20, seed = ((i * 37) % 101) / 101, px = x + s.g_xyz[i * 3] / 100, py = y + s.g_xyz[i * 3 + 1] / 100;
-      const wide = size ? (h * (0.42 + 0.12 * seed)) / size.r : 1, a = size ? seed * 44 : (s.g_dir[i] / 256) * Math.PI * 2;
-      o.setMatrixAt(n, m4.compose(p.set(px, 0, -py), q.setFromAxisAngle(up, -a), k3.set(size ? wide : m === low && s.g_kind[i] === 2 ? 0.5 + 0.4 * h : 1, size ? h / size.h : h, size ? wide : 1)));
+      const wide = size ? (h * ((s.g_kind[i] & STREET ? 0.3 : 0.42) + 0.12 * seed)) / size.r : 1, a = size ? seed * 44 : (s.g_dir[i] / 256) * Math.PI * 2;
+      o.setMatrixAt(n, m4.compose(p.set(px, 0, -py), q.setFromAxisAngle(up, -a), k3.set(size ? wide : m === low && (s.g_kind[i] & 7) === 2 ? 0.5 + 0.4 * h : 1, size ? h / size.h : h, size ? wide : 1)));
       o.setColorAt(n, tint(seed, c));
     });
     o.frustumCulled = false; o.castShadow = !!size; o.receiveShadow = true; o.customDepthMaterial = shade;
@@ -50,7 +52,7 @@ async function greenery(city: City, s: Sections, x: number, y: number, lod: numb
   /** The deck is level where the land under it is not, and the map may stretch the hills. */
   const raise = () => {
     const base = city.ground(x, y);
-    for (const { o, at } of all) { at.forEach((i, n) => { o.getMatrixAt(n, m4); const px = m4.elements[12], pz = m4.elements[14]; m4.elements[13] = base + s.g_xyz[i * 3 + 2] / 100 - city.ground(px, -pz); o.setMatrixAt(n, m4); }); o.instanceMatrix.needsUpdate = true; }
+    for (const { o, at } of all) { at.forEach((i, n) => { o.getMatrixAt(n, m4); const px = m4.elements[12], pz = m4.elements[14]; m4.elements[13] = s.g_kind[i] & STREET ? 0.13 : base + s.g_xyz[i * 3 + 2] / 100 - city.ground(px, -pz); o.setMatrixAt(n, m4); }); o.instanceMatrix.needsUpdate = true; }
   };
   raise();
   return { g, raise };
@@ -67,7 +69,7 @@ const open: Open = async (city) => {
       for (const o of spots) {
         await new Promise((ok) => setTimeout(ok)); // a building at a time, so that no frame waits for all of them
         if (o.kind === CONDO) { const [x, y, heading, long, wide, up] = Array.from({ length: 6 }, (_, k) => s.h_at[tile.p_ref[o.i] * 6 + k]); condo(b, { x, y, heading, long, wide, up }, lod); }
-        if (o.kind === LINK) { const d = spots.find((q) => q.kind === DECK); if (d && lod < 2) street(b, s, d.x, d.y, lod); }
+        if (o.kind === LINK) { const d = spots.find((q) => q.kind === DECK); if (d && lod < 2) { street(b, s, d.x, d.y, lod); drive(b, s, d.x, d.y, lod); } }
         if (o.kind !== DECK) continue;
         b.at(o.x, o.y);
         const d = new Deck(b, o.x, o.y, lod), lifted = U.uLift.value || 1, zero = city.ground(o.x, o.y);

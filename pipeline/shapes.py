@@ -1,7 +1,7 @@
 """Outlines the hand-made landmark models need beyond their footprints. Usage: python pipeline/shapes.py, whenever data/raw changes.
 
 Writes src/engine/shapes.json, in scene metres: the trees of the Supertree Grove, the OCBC Skyway, the Singapore Flyer's terminal,
-the halls, arcade and pavilions of Marina Bay Sands, two shops beside the Merlion, and
+the halls, arcade and pavilions of Marina Bay Sands, two shops beside the Merlion, two memorials and three bridges, and
 `gone`: points inside mapped buildings that are not drawn because a model stands there.
 Source: Overture Maps, from OpenStreetMap (ODbL 1.0).
 """
@@ -18,12 +18,25 @@ GREEN = "#76C82E"                                   # the colour every mapped pi
 GROVE = (3410, -8624, 90)                           # x, y, reach
 TERMINAL = "0d5501ed-70e8-4833-9978-00eb8de2fb1e"   # the Flyer's three-storey terminal, a ring round a garden
 LOBBIES = ["w827847308", "w827847309"]              # the hotel's glass halls between its towers
+MEMORIALS = ("06800cfb-5853-4ecf-a208-c37426f168c1", "67b8f41b-936e-42ff-ae17-0f1616ba9a4f")
+# Places of worship and a pagoda that are mapped as plain outlines
+WORSHIP = dict(thianhock="42e8ba0a-9696-4623-a8e7-e7ac11116d8f", chijmes="f0b46bbf-4994-4dfa-9507-703287f61ef0",
+               shepherd="70c1db00-56e1-4642-aca9-9afc1f50f29b", pagoda="853b741b-a775-4f99-b7d6-4389c3befaef")
+# From end to end along the middle, x and y: as OpenStreetMap has the paths of Cavenagh and Anderson Bridge and the lanes of Elgin Bridge
+BRIDGES = dict(cavenagh=[2103.1, -8085, 2133.1, -8139], anderson=[2165, -8009, 2220, -8053], elgin=[1797, -7808.5, 1761.5, -7864])
 KIOSKS = ("069660fb-34ad-4cbb-898c-44cde294378a", "67436c5b-c6c0-4d9e-ab2d-a846343f74b8")
 
 
 def load(name, columns):
     t = pq.read_table(RAW / f"{name}.parquet", columns=[*columns, "geometry"])
     return t.drop(["geometry"]).to_pylist(), project(shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False)))
+
+
+def axis(g):
+    """Middle of the smallest box round an outline, and the direction of its longer side: x, y, east, north."""
+    box = shapely.get_coordinates(shapely.minimum_rotated_rectangle(g))
+    side = max((box[1] - box[0], box[2] - box[1]), key=lambda v: np.hypot(*v))
+    return [*np.round((box[0] + box[2]) / 2, 1).tolist(), *np.round(side / np.hypot(*side), 4).tolist()]
 
 
 def main():
@@ -80,8 +93,20 @@ def main():
     named = {(r["names"] or {}).get("primary"): g for r, g in zip(owners, outlines) if g.distance(shapely.Point(17408, 32)) < 200}
     assert "Jewel Changi Basement" in named and "FairPrice" in named
     inside = [named["Jewel Changi Basement"].difference(shapely.union_all([named["Jewel Changi Airport"], named["Changi Airport Terminal 1"]])).representative_point(), named["FairPrice"].representative_point()]
+    # The Civilian War Memorial and the Cenotaph, and the ends of three bridges over the Singapore River
+    owners, outlines = load("building", ["id"])
+    ids = {r["id"]: g for r, g in zip(owners, outlines) if r["id"] in (*MEMORIALS, *WORSHIP.values())}
+    assert len(ids) == len(MEMORIALS) + len(WORSHIP)
+    memorials = [ids[k] for k in MEMORIALS]
+    pieces, areas = load("building_part", ["building_id"])
+    for k, g in ids.items():                        # a mapped building is drawn as its parts, and as what is left between them
+        parts = [q for r, q in zip(pieces, areas) if r["building_id"] == k]
+        rest = g.difference(shapely.union_all(parts))
+        stood += parts + ([rest] if rest.area > 1 else [])
+    civic = dict(worship={k: axis(ids[v]) for k, v in WORSHIP.items()}, memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
+
     gone = np.round([[t[0], t[1]] for t in sorted(trees)] + [[p.x, p.y] for p in inside + [shapely.Point(2196.6, -8149.6)] + [g.representative_point() for g in stood]], 1).ravel().tolist()
-    out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], skyway=sky, terminal=sorted(tiers, key=lambda t: t["base"]))
+    out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], skyway=sky, civic=civic, terminal=sorted(tiers, key=lambda t: t["base"]))
     path = ROOT / "src" / "engine" / "shapes.json"
     path.write_text(json.dumps(out, separators=(",", ":")) + "\n")
     print(f"{path.name}: {len(trees)} trees, {len(sky)} skyway pieces, {len(tiers)} terminal floors, {path.stat().st_size / 1024:.0f} KB")
