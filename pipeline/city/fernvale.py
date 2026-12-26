@@ -8,6 +8,7 @@ Outlines are mapped. What they look like follows photographs, see docs/city/fern
 import json
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,7 @@ from common import DEST, ROOT, UNIT, data_gov, open_data, publish  # noqa: E402
 from config import OUT, TILE_M  # noqa: E402
 from container import pack, unpack  # noqa: E402
 from decks import Ground  # noqa: E402
+from placement import CAR, footpaths, network  # noqa: E402
 from space import Space, polygons  # noqa: E402
 
 HDB, STOPS = "d_16b157c52ed637edd6ba1232e026258d", "d_3f172c6feb3f4f92a2f47d93eed2908a"
@@ -33,6 +35,10 @@ LEVEL = 4.4                                             # metres above the sea: 
 LAWN, PATH, BED, GREEN, ORANGE, YELLOW, RIM = range(7)    # what a piece of the deck is
 PLAY, SWEEP = (5207., 3235.), 8.6                       # middle and radius of the playground
 TREE, HEDGE, SHRUB, SMALL = range(4)                    # what grows on the deck
+STREET = 8                                              # added to these on the median of the road, whose plants stand on the land
+DRIVE = (5126, 3110, 5236, 3190)                        # the part of Buangkok Drive that has a median and was photographed
+GREEN_FROM, HEDGE_FROM = 5160, 5196                     # east of here the median has grass, and hedges
+STOP_AT = ((5172.8, 3171.6), (5172.8, 3151.5))          # its two bus stops
 
 
 def buildings():
@@ -90,7 +96,7 @@ def runs(line, gap, off=0.):
 
 
 def deck(shape, ids, styles, ground, space):
-    podium = solid(shapely.union_all(shape[ids == ids[pick(shape, styles, PODIUM, 18)]]).buffer(.15).buffer(-.15))
+    podium = solid(shapely.union_all(shape[ids == ids[pick(shape, styles, PODIUM)]]).buffer(.15).buffer(-.15))
     towers = [solid(shape[pick(shape, styles, t, 4)]) for t in TOWERS]
     blocks = shapely.union_all(towers)
     roofs = [solid(shape[pick(shape, styles, r, 20)]) for r in ROOFS]
@@ -166,6 +172,62 @@ def deck(shape, ids, styles, ground, space):
     return dict(podium=podium, floors=floors, grows=grows, walls=walls, bank=bank, link=link, roofs=roofs, vents=vents, height=height)
 
 
+@lru_cache(1)
+def feet():
+    line = footpaths()[0]
+    return line[shapely.dwithin(line, box(*DRIVE), 20)]
+
+
+def drive(space):
+    """Buangkok Drive beside the deck: grass, trees and hedges on its median, concrete in its bus bays, and lamps. Follows the asphalt of streets.py."""
+    lines, flags, cls, level, half = network()
+    c = shapely.get_coordinates(shapely.line_interpolate_point(lines, .5, normalized=True))
+    way = shapely.get_coordinates(shapely.get_point(lines, -1)) - shapely.get_coordinates(shapely.get_point(lines, 0))
+    x0, y0, x1, y1 = DRIVE
+    main = (flags & CAR > 0) & (cls == 2) & (level == 0) & (c[:, 0] > x0) & (c[:, 0] < x1) & (c[:, 1] > y0) & (c[:, 1] < y1) & (shapely.length(lines) > 60)
+    there, back = (next(g for g, w in zip(lines[main], way[main]) if w[0] * s > 0) for s in (1, -1))      # to the east, on the north side, and to the west
+    wide = half[main][0]
+    asphalt = shapely.union_all(space._streets(TILE))
+    between = Polygon([*there.coords, *back.coords]).buffer(0).intersection(box(x0, y0, x1, y1))
+    median = max(shapely.get_parts(between.difference(asphalt)), key=lambda g: g.area)
+    inner = median.buffer(-.35)
+    grass = inner.intersection(box(GREEN_FROM, y0, x1, y1))
+    left = lambda g, d: g.parallel_offset(d, "left")
+    beside = shapely.union_all([shapely.buffer(left(g, wide + 2.5), 2.5, cap_style="flat") for g in (there, back)])
+    bays = shapely.union_all([g for g in shapely.get_parts(asphalt.intersection(beside)) if g.area > 15])
+    edge = shapely.union_all([shapely.buffer(g, wide + .05, cap_style="flat") for g in (there, back)])
+    bays = bays.difference(edge)
+    gutter = bays.intersection(shapely.boundary(asphalt).buffer(.42))
+    flat = lambda xy: np.zeros(len(xy))
+    floors = [pieces(g, k, flat, 4) for g, k in ((grass, 0), (bays.difference(gutter), 1), (gutter, 2))]
+
+    middle = LineString([(there.interpolate(there.project(Point(p))).coords[0] + np.array(p)) / 2 for p in shapely.get_coordinates(shapely.line_interpolate_point(back, np.linspace(back.length, 0, 30)))])
+    grows, rng = [], np.random.default_rng(67799)
+    for x, y, a in runs(middle, 8.6):
+        if grass.contains(Point(x, y)):
+            grows.append((x, y, TREE + STREET, rng.uniform(7, 8.6), 0))
+    trees = np.array([g[:2] for g in grows])
+    for x, y, a in runs(middle, 1.45):
+        if grass.contains(Point(x, y).buffer(.5)) and np.hypot(*(trees - (x, y)).T).min() > .9 and x < HEDGE_FROM and rng.random() < .6:
+            grows.append((x, y + rng.uniform(-.4, .4), SHRUB + STREET, rng.uniform(.5, .95), rng.uniform(0, 6)))
+    for d in (-.72, .72):
+        for x, y, a in runs(middle.parallel_offset(d, "left"), 1.9):
+            if x >= HEDGE_FROM and grass.buffer(-.3).contains(Point(x, y)):
+                grows.append((x, y, HEDGE + STREET, .8, a))
+
+    stops = np.array([p[:2] for p in STOP_AT])
+    lamps = []
+    for g in (there, back):
+        for x, y, a in runs(left(g, wide + .9), 34):
+            for step in (0, 4, -4, 8, -8):                    # along the kerb, until it stands clear of the bays, stops and paths
+                p = np.array([x + np.sin(a) * step, y + np.cos(a) * step])
+                if not (space.road(p, .5) | space.built(p, .5) | space.cycling(p, .3))[0] and np.hypot(*(stops - p).T).min() > 11 and shapely.distance(feet(), Point(p)).min() > .9:
+                    lamps.append((*p, a + np.pi / 2))          # the arm points to the road
+                    break
+    print(f"Buangkok Drive: median {median.area:.0f} m2, {len(trees)} trees, {len(grows) - len(trees)} shrubs and hedges, bays {bays.area:.0f} m2, {len(lamps)} lamps")
+    return floors, grows, np.array(lamps)
+
+
 def clear(shape):
     """Takes the shopfronts and shop names off the deck, which the map calls shops. shopfronts.py leaves them out by itself when it runs again."""
     for part in ("shopfronts", "shopnames"):
@@ -193,8 +255,9 @@ def main():
     base = ground.at(anchor[None])[0]
     tri = np.concatenate([p for p, _ in d["floors"]])
     kinds = np.concatenate([k for _, k in d["floors"]])
-    g = d["grows"]
-    gz = d["height"](g[:, :2])
+    ways, green, lamps = drive(space)
+    g = np.concatenate([d["grows"], green])
+    gz = np.where(g[:, 2] < STREET, d["height"](g[:, :2]), base)
     rings = [shapely.get_coordinates(shapely.orient_polygons(r).simplify(.05).exterior)[:-1] for r in d["roofs"]]
     vz = d["height"]([v[:2] for v in d["vents"]])
 
@@ -237,11 +300,12 @@ def main():
             v_at=("f4", np.column_stack([np.array(d["vents"])[:, :2] - anchor, vz - base, np.array(d["vents"])[:, 2]]).ravel()),
             s_at=("f4", [PLAY[0] - anchor[0], PLAY[1] - anchor[1], LEVEL - base]),
             b_xy=("i2", cm(d["bank"] - np.tile(anchor, 2)).ravel()), l_xy=("f4", link.ravel()),
+            t_xy=("i2", cm(np.concatenate([p for p, _ in ways])[:, :2] - anchor).ravel()), t_kind=("u1", np.concatenate([k for _, k in ways])), p_at=("f4", lamps.ravel()),
             h_at=("f4", homes.ravel()))},
         sources=[dict(name="Outlines of the buildings in Overture Maps, from OpenStreetMap", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=release),
                  open_data("HDB Existing Building, for checking", "Housing and Development Board", HDB, seen)],
         measured="the outlines of the deck, its two pavilions and the six buildings of the condominium",
-        estimated="everything on the deck, its height, the retaining wall and covered way, and the height, roofs, windows and awnings of the condominium. They follow photographs of December 2026",
+        estimated="everything on the deck, its height, the retaining wall and covered way, the width, planting and lamps of Buangkok Drive, and the height, roofs, windows and awnings of the condominium. They follow photographs of December 2026",
         checks=checks, replaces=replaces)
     clear(d["podium"])
 
