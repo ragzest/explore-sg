@@ -32,7 +32,7 @@ RIDGES = dict(waves=([(-2073.6, -9208.4), (-2055, -9227), (-2036, -9245), (-2008
 WORSHIP = dict(thianhock="42e8ba0a-9696-4623-a8e7-e7ac11116d8f", chijmes="f0b46bbf-4994-4dfa-9507-703287f61ef0",
                shepherd="70c1db00-56e1-4642-aca9-9afc1f50f29b", pagoda="853b741b-a775-4f99-b7d6-4389c3befaef")
 # From end to end along the middle, x and y: as OpenStreetMap has the paths of Cavenagh and Anderson Bridge and the lanes of Elgin Bridge
-BRIDGES = dict(cavenagh=[2103.1, -8085, 2133.1, -8139], anderson=[2165, -8009, 2220, -8053], elgin=[1797, -7808.5, 1761.5, -7864])
+BRIDGES = dict(cavenagh=[2103.1, -8085, 2133.1, -8139], anderson=[2165, -8009, 2220, -8053], elgin=[1797, -7808.5, 1761.5, -7864], rainbow=[-11731.2, -2405.4, -11808, -2398.6])
 # Clarke Quay: its blocks of warehouses (two of them lie on two outlines), and what its canopies, its terrace and its ride are mapped as
 QUAY = dict(foundry=("9609cf3e",), cannery=("c7b0ee86",), merchants=("78454363",), blockd=("27e81ff3",), east=("7bf5887b",), small=("0ef08ba4",), traders=("f56e9dbe", "20991f31"))
 OPEN = ("5eeede99", "e9d2adf6", "a1542ada", "5d764df1", "fa3931d2", "f7309d10")
@@ -40,6 +40,8 @@ STREETS = [(1354, -7698), [(1396, -7594), (1280, -7667), (1316, -7783), (1415, -
 # Reflections at Keppel Bay: each tall tower with the low one beside it, and the bridges between them. The Hive
 PAIRS = (("0e45ed24", "ac13812d", "ebf098c7"), ("2e5673b8", "055eceb6", "0e8c756c"), ("aaad1433", "deec2e9d", "9bf4e1e9"))
 STOREYS, HIVE = (41, 24), "4cadfc20"
+# The gate of Haw Par Villa and two buildings of the Chinese Garden. The stone boat is one of two wings: its middle, and which way its bow points
+COURTS, BOAT = dict(hawpar="06b51d14", longhall="07a89683", stoneboat="7fe6ae10"), [-11627, -2321, .818, -.575]
 KIOSKS = ("069660fb-34ad-4cbb-898c-44cde294378a", "67436c5b-c6c0-4d9e-ab2d-a846343f74b8")
 
 
@@ -163,14 +165,14 @@ def main():
         parts = [q for r, q in zip(pieces, areas) if r["building_id"] == k]
         rest = g.difference(shapely.union_all(parts))
         stood += parts + ([rest] if rest.area > 1 else [])
-    keys = {*OPEN, HIVE, *(k for q in PAIRS for k in q), *(k for q in QUAY.values() for k in q)}
+    keys = {*OPEN, HIVE, *COURTS.values(), *(k for q in PAIRS for k in q), *(k for q in QUAY.values() for k in q)}
     by_id = {r["id"][:8]: g for r, g in zip(owners, outlines) if r["id"][:8] in keys}
     assert len(by_id) == len(keys)
     stood += by_id.values()                         # and what the tiles draw of the roof beyond the buildings under it
     stood += [q for q in shapely.get_parts(by_id["5eeede99"].difference(shapely.union_all([g for k, g in by_id.items() if k != "5eeede99"]))) if q.area > 1]
     names, waters = load("water", ["names"])
     river = [g for r, g in zip(names, waters) if (r["names"] or {}).get("primary") == "Singapore River"]
-    civic = dict(towers=towers(by_id), quay=quay(by_id, river), ridges={k: ridge(*v) for k, v in RIDGES.items()}, worship={k: axis(ids[v]) for k, v in WORSHIP.items()}, memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
+    civic = dict(towers=towers(by_id), quay=quay(by_id, river), ridges={k: ridge(*v) for k, v in RIDGES.items()}, worship={k: axis(ids[v]) for k, v in WORSHIP.items()} | {k: axis(by_id[v]) for k, v in COURTS.items()} | dict(stoneboat=BOAT), memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
 
     gone = np.round([[t[0], t[1]] for t in sorted(trees)] + [[t[0], t[1]] for t in SILVER] + [[p.x, p.y] for p in inside + [shapely.Point(2196.6, -8149.6)] + [g.representative_point() for g in stood]], 1).ravel().tolist()
     out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], sisters=[*SILVER, *GOLDEN], skyway=sky, civic=civic, terminal=sorted(tiers, key=lambda t: t["base"]))
