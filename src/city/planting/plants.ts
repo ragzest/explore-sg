@@ -18,6 +18,15 @@ function soil(b: Builder, r: () => number, wide = 0.72) {
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, d = wide * (0.85 + 0.3 * r()); rim.push(b.put(V(Math.cos(a) * d, 0.012, Math.sin(a) * d), V(0, 1, 0), 0.5 + 0.45 * Math.cos(a), 0.5 + 0.45 * Math.sin(a), CELL.BARK, C(0.21, 0.15, 0.1), 0)); }
   for (let i = 0; i < n; i++) b.i.push(mid, rim[(i + 1) % n], rim[i]);
 }
+/** A dark block inside a hedge, so that nobody looks through it. */
+function core(b: Builder, x: number, y: number, z: number) {
+  const face = (n: THREE.Vector3, at: [number, number, number][]) => {
+    const [i, j, k, l] = at.map(([u, v, w], c) => b.put(V(u * x, v * y, w * z), n, c === 1 || c === 2 ? 0.9 : 0.1, c > 1 ? 0.9 : 0.1, CELL.BARK, C(0.05, 0.1, 0.035).multiplyScalar(0.6 + v * 0.7), 0));
+    b.i.push(i, j, k, i, k, l);
+  };
+  for (const s of [1, -1]) { face(V(0, 0, s), [[-s, 0, s], [s, 0, s], [s, 1, s], [-s, 1, s]]); face(V(s, 0, 0), [[s, 0, s], [s, 0, -s], [s, 1, -s], [s, 1, s]]); }
+  face(V(0, 1, 0), [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]]);
+}
 /** Leaves all over a mound that reaches down to the soil. */
 function mound(b: Builder, r: () => number, n: number, mix: Mix, o: { wide?: number; card?: number; lift?: number } = {}) {
   const { wide = 0.7, card = 0.42, lift = 0.35 } = o;
@@ -36,16 +45,8 @@ function heads(b: Builder, r: () => number, n: number, colour: THREE.Color, wide
     b.card(V(out.x * wide * 1.02, out.y * 0.97, out.z * wide * 1.02), out, out.clone().add(V(0, 0.4, 0)).normalize(), size * (0.75 + 0.5 * r()), r() * 6.28, CELL.BLOOM, colour.clone().multiplyScalar(0.7 + 0.45 * y));
   }
 }
-/** One arching leaf. `rise` is its angle at the foot and `bend` how far it comes down, both in radians. */
-function leaf(b: Builder, from: THREE.Vector3, a: number, rise: number, bend: number, long: number, wide: number, colour: THREE.Color, steps: number, cell: number = CELL.BLADE) {
-  const out = V(Math.cos(a), 0, Math.sin(a)), side = V(-out.z, 0, out.x), at = from.clone(), rows: number[][] = [];
-  for (let s = 0; s <= steps; s++) {
-    const t = s / steps, w = rise - bend * t, up = V(-out.x * Math.sin(w), Math.cos(w), -out.z * Math.sin(w)).add(V(0, 0.35, 0)), c = colour.clone().multiplyScalar(0.55 + 0.5 * t);
-    rows.push([-1, 0, 1].map((h) => b.put(at.clone().addScaledVector(side, h * wide).add(V(0, h ? wide * 0.3 : 0, 0)), up.clone().addScaledVector(side, -h * 0.35).normalize(), t, (h + 1) / 2, cell, c, 1)));
-    at.addScaledVector(out, (Math.cos(w) * long) / steps).add(V(0, (Math.sin(w) * long) / steps, 0));
-  }
-  for (let s = 0; s < steps; s++) for (let h = 0; h < 2; h++) { const [p, q] = [rows[s], rows[s + 1]]; b.i.push(p[h], p[h + 1], q[h], q[h], p[h + 1], q[h + 1]); }
-}
+/** One arching leaf, see Builder.arch. */
+const leaf = (b: Builder, ...at: Parameters<Builder['arch']>) => b.arch(...at);
 
 const GREEN = C(0.34, 0.62, 0.3), LIME = C(0.62, 0.9, 0.36), WINE = C(0.78, 0.13, 0.27), ROSE = C(1.35, 0.32, 0.5), SCARLET = C(1.1, 0.13, 0.035), WHITE = C(0.95, 0.95, 0.9);
 
@@ -96,7 +97,8 @@ export function plant(kind: Plant, detail: 0 | 1): THREE.BufferGeometry {
       break;
     case 'hedge': {
       // Two trimmed metres, a metre high, running along x: flat faces of small leaves over a dark core
-      const n = many(96, 30), card = many(0.42, 0.85), w = 0.38;
+      const n = many(110, 32), card = many(0.42, 0.85), w = 0.38;
+      core(b, 0.92, 0.74, w - 0.16);
       for (let i = 0; i < n; i++) {
         const face = i % 5, x = (r() - 0.5) * 2, up = face < 2, y = up ? 0.96 : card * 0.3 + (0.92 - card * 0.3) * r(), side = face % 2 ? 1 : -1;
         const out = up ? V(0, 1, 0) : V(0, 0.12, side).normalize(), at = up ? V(x, y, (r() - 0.5) * 2 * w) : V(x, y, side * w);

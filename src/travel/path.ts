@@ -1,6 +1,8 @@
 import type { Body, Context, Route } from './types';
 
 const STEP = 2;
+/** On roads for this many metres a second no bend is tighter than one in 70 m. */
+const FAST = 19, BEND = 1 / 70;
 
 /** A route made ready to ride: evenly spaced, with rounded corners and a speed for every point. */
 export class Path {
@@ -44,6 +46,25 @@ export class Path {
         A[i] = a / (2 * w + 1); B[i] = b / (2 * w + 1);
       }
       X = A; Y = B;
+    }
+    // Corners that the front wheel cannot turn into are drawn wider, until it can, and so are kinks in the mapped line of an expressway
+    if (route.trip) {
+      const wheel = Math.tan(body.steer * 0.8) / body.wheelbase;
+      // After the first pass only what moved can have changed
+      let look: Iterable<number> = X.keys();
+      for (let pass = 0; pass < 80; pass++) {
+        const tight = new Set<number>(), reach = 3 + (pass >> 3);
+        for (const i of look) {
+          if (i < 1 || i > n - 2) continue;
+          const turn = Math.abs(wrap(Math.atan2(X[i + 1] - X[i], Y[i + 1] - Y[i]) - Math.atan2(X[i] - X[i - 1], Y[i] - Y[i - 1])));
+          if (turn > ((this.limit[i] >= FAST ? BEND : wheel) * Math.hypot(X[i + 1] - X[i - 1], Y[i + 1] - Y[i - 1])) / 2) for (let j = Math.max(1, i - reach); j <= Math.min(n - 2, i + reach); j++) tight.add(j);
+        }
+        if (!tight.size) break;
+        const next = new Set<number>();
+        for (const j of tight) next.add(j - 1).add(j).add(j + 1);
+        look = next;
+        for (const j of tight) { X[j] = (X[j - 1] + 2 * X[j] + X[j + 1]) / 4; Y[j] = (Y[j - 1] + 2 * Y[j] + Y[j + 1]) / 4; }
+      }
     }
     this.x = X; this.y = Y;
     this.s = new Float32Array(n);

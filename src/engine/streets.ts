@@ -269,7 +269,7 @@ function wear({ nav, lanes }: Used, reach: Reach, lay: Lay, low: Marks, high: Ma
         if (k < m && (deck[k] !== null) === raised) continue;
         const z: number[] = [];
         for (let j = from; j < k; j++) for (const e of [HALF, -HALF]) z.push(deck[j] ?? lay(xy[j * 2] + side[j * 2] * e, xy[j * 2 + 1] + side[j * 2 + 1] * e));
-        if (k - from > 1 && (raised || !up)) (raised ? high : low).strip(xy.slice(from * 2, k * 2), z, side.subarray(from * 2, k * 2), wide.subarray(from * 2, k * 2), seed, 6);
+        if (k - from > 1 && (raised || !up)) (raised ? high : low).strip(xy.slice(from * 2, k * 2), z, side.subarray(from * 2, k * 2), wide.subarray(from * 2, k * 2), seed + 128 * Math.floor((long * (k - 1 - from)) / (m - 1)), 6);
         from = k;
       }
     }

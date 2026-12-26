@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { Index } from './data/schema';
 import { entering, get, heading, outdated, recover, renew } from './data/version';
-import { Engine, HOME, type Layer, type Status } from './engine/Engine';
+import { Engine, HOME, type Layer, type Status, type View } from './engine/Engine';
 import { sunHeight } from './engine/hours';
 import type { DataKind, Mode, Time } from './engine/palette';
 import { Landing, skyNow, type Way } from './landing/Landing';
@@ -14,6 +14,7 @@ import { Finder } from './search/client';
 import { Card, spot, type Selection } from './ui/Card';
 import { Icon } from './ui/icons';
 import { About, DataLegend, LayersPanel, PlacesPanel } from './ui/Panels';
+import { ModeSwitch, type Experience } from './ui/ModeSwitch';
 import { SearchBar } from './ui/SearchBar';
 import { BusPanel } from './ui/BusPanel';
 import { TravelHud, TravelSwitch } from './ui/TravelBar';
@@ -26,8 +27,19 @@ const START: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true,
 const HOURS: Record<Time, number> = { day: 14.5, dusk: 18.4, night: 21 };
 const DATA = `${import.meta.env.BASE_URL}${__DATA__}/`;
 
+/** Loaded when somebody opens it, so that Explore and the map carry none of it. A page from before an update no longer finds it. */
+const GameMode = lazy(() => import('./game').catch((e) => { heading('game'); if (!recover()) throw e; return new Promise<never>(() => {}); }));
+
 /** A shared view goes straight to the map; everyone else gets the title screen. */
 const OPENING = !location.hash && !new URLSearchParams(location.search).has('still');
+
+/** Writes where a ride is into the address, so that it can be shared and a new page starts there. */
+const remember = (e: Engine | null) => {
+  const t = e?.travel;
+  if (!t?.active) return;
+  const { x, y, heading } = t.pose, next = `#go=${t.mode!.id},${x.toFixed(0)},${y.toFixed(0)},${heading.toFixed(2)}`;
+  if (location.hash !== next) history.replaceState(null, '', next);
+};
 
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), labels = useRef<HTMLDivElement>(null), engine = useRef<Engine | null>(null);
@@ -39,6 +51,8 @@ export default function App() {
   const [landing, setLanding] = useState(OPENING), [sky, setSky] = useState<Time>(skyNow), picked = useRef(false), asked = useRef(0);
   const [trip, setTrip] = useState<TravelState | null>(null), tripRef = useRef<TravelState | null>(null);
   tripRef.current = trip;
+  // Game Mode is a guest. While it is open the map's own controls are away, and afterwards everything is as it was
+  const [game, setGame] = useState(false), gameRef = useRef(false), before = useRef<{ view: Required<View>; ride?: TravelMode; at?: { x: number; y: number; heading: number } } | null>(null);
   const selRef = useRef<Selection | null>(null);
   selRef.current = sel;
 
@@ -70,7 +84,7 @@ export default function App() {
         label: (k, i) => goLabel(ix, k, i),
         status: setStatus, travel: setTrip,
         // Everything that was on the graphics card is gone, and a new start brings it back sooner than anything else
-        lost: () => { heading(landingRef.current || location.hash ? null : 'map'); if (!recover()) setError('The graphics card stopped twice in a row. Closing other tabs with 3D or video can help.'); },
+        lost: () => { remember(engine.current); heading(landingRef.current || location.hash ? null : 'map'); if (!recover()) setError('The graphics card stopped twice in a row. Closing other tabs with 3D or video can help.'); },
       }, { still, base: DATA, city: `${import.meta.env.BASE_URL}${__CITY__}/` });
       engine.current = e; finder.current = new Finder(DATA, ix); planner.current = new Navigator(DATA, `${import.meta.env.BASE_URL}${__CITY__}/`);
       if (still) (window as unknown as { sg: Engine }).sg = e;
@@ -80,6 +94,7 @@ export default function App() {
       setReady(true);
       // Parts of a page that opened during an update may be missing
       void outdated().then((old) => { if (old === 'files' && !dead) renew(); });
+      if (location.hash === '#game') { play(); return; }
       const go = /^#go=(\w+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), way = go && WAYS.find((m) => m.id === go[1]);
       if (way) { e.flyTo({ x: +go[2], y: +go[3], dist: 500, polar: 1.1 }, true); setMode('real'); e.setMode('real'); void e.startTravel(way, { x: +go[2], y: +go[3], heading: +go[4] }); return; }
       const h = location.hash.slice(1).split(',').map(Number);
@@ -131,7 +146,7 @@ export default function App() {
       const t = engine.current?.travel;
       if (!old) { if (performance.now() - asked > 60000) void look(); return; }
       // Never in the middle of a drive, or while somebody looks around
-      if ((!t?.active || t.pose.speed < 0.3) && (document.hidden || performance.now() - touched > 60000)) { heading(t?.active || location.hash ? null : 'map'); renew(); }
+      if ((!t?.active || t.pose.speed < 0.3) && (document.hidden || performance.now() - touched > 60000)) { remember(engine.current); heading(t?.active || location.hash ? null : 'map'); renew(); }
     }, 2000);
     document.addEventListener('visibilitychange', look); addEventListener('focus', look);
     return () => { clearInterval(every); for (const a of acts) removeEventListener(a, touch); document.removeEventListener('visibilitychange', look); removeEventListener('focus', look); };
@@ -140,7 +155,7 @@ export default function App() {
 
   // Keep a shareable address of the current view
   useEffect(() => {
-    if (!status || !engine.current || engine.current.travel.active) return;
+    if (!status || !engine.current || engine.current.travel.active || gameRef.current) return;
     const v = engine.current.view, s = selRef.current;
     const home = Math.abs(v.dist - HOME.dist) < 50 && !s;
     const parts = [v.x.toFixed(0), v.y.toFixed(0), v.dist.toFixed(0), v.polar.toFixed(2), v.azimuth.toFixed(2)];
@@ -148,15 +163,47 @@ export default function App() {
     const next = home ? location.pathname + location.search : `#${parts.join(',')}`;
     if (location.hash !== next) history.replaceState(null, '', next);
   }, [status]);
-  const place = trip?.mode ? Math.floor(Date.now() / 1000) : 0;
+  // Every few seconds is enough on the way: each new address makes the browser look at the whole page again, about 20 ms
+  const place = trip?.mode ? Math.floor(Date.now() / 5000) : 0;
+  useEffect(() => { if (place && !gameRef.current) remember(engine.current); }, [place]);
   useEffect(() => {
-    const t = engine.current?.travel;
-    if (!place || !t?.active) return;
-    const { x, y, heading } = t.pose;
-    history.replaceState(null, '', `#go=${t.mode!.id},${x.toFixed(0)},${y.toFixed(0)},${heading.toFixed(2)}`);
-  }, [place]);
+    const leave = () => { if (!gameRef.current) remember(engine.current); };
+    addEventListener('pagehide', leave);
+    return () => removeEventListener('pagehide', leave);
+  }, []);
   useEffect(() => { document.documentElement.dataset.time = time; }, [time]);
   useEffect(() => { if (landing) return; const t = setTimeout(() => setHint(false), 14000); return () => clearTimeout(t); }, [landing]);
+
+  const play = () => {
+    const e = engine.current;
+    if (!e || gameRef.current) return;
+    const t = e.travel, { x, y, heading } = t.pose;
+    // From a ride the map would open above the street, as "Back to the map" does
+    before.current = t.mode ? { view: { ...e.view, x, y, dist: 900, polar: 0.95 }, ride: WAYS.find((m) => m.id === t.mode!.id), at: { x, y, heading } } : { view: e.view, ...(before.current && { ride: before.current.ride, at: before.current.at }) };
+    if (t.active) e.stopTravel();
+    close(); setPlan(null); setPop(''); setAbout(false); setHint(false);
+    gameRef.current = true; setGame(true);
+    history.replaceState(null, '', '#game');
+  };
+  /** Out of the game. The game itself has put back the engine by the time the next lines run. */
+  const [out, setOut] = useState<Experience | null>(null);
+  useEffect(() => {
+    const e = engine.current, was = before.current;
+    if (!out || game || !e) return;
+    setOut(null); tripRef.current = null;
+    e.setMode(mode); e.setHour(hour);
+    history.replaceState(null, '', location.pathname + location.search);
+    e.flyTo(was?.view ?? HOME, out === 'explore');
+    if (out === 'explore') void start(was?.ride ?? WAYS[0], was?.at);
+  }, [out, game, mode, hour]);
+  const leaveGame = (to: Experience) => { gameRef.current = false; setGame(false); setOut(to); };
+  /** The three ways to enjoy the city. Explore goes on where the last ride ended. */
+  const experience = (to: Experience) => {
+    if (gameRef.current) { leaveGame(to); return; }
+    if (to === 'game') play();
+    else if (to === 'map') engine.current?.stopTravel();
+    else void start(before.current?.ride ?? WAYS[0], before.current?.at);
+  };
 
   const openSearch = useCallback(() => { finder.current?.open(); }, []);
   const find = useCallback((q: string) => finder.current?.find(q) ?? Promise.resolve(null), []);
@@ -178,6 +225,7 @@ export default function App() {
     e.rest(false);
     // The city opens in daylight unless they chose a sky themselves
     if (picked.current) { setTime(sky); setHour(HOURS[sky]); e.setTime(sky); }
+    if (to === 'game') { play(); return; }
     if (to === 'map') { setMode('mini'); e.setMode('mini'); e.rise(); e.reset(); return; }
     const [ride, where] = to.split('@'), m = WAYS.find((m) => m.id === ride) ?? WAYS[0], place = PLACES.find((p) => p.id === where) ?? PLACES[0];
     const at = (m.id === 'boat' && place.boat) || (m.id === 'cablecar' && place.cablecar) || (m.id === 'boat' || m.id === 'cablecar' ? m.home : place.start);
@@ -212,12 +260,14 @@ export default function App() {
   const close = () => { engine.current?.clearSelection(); engine.current?.focusArea(null); setSel(null); };
 
   return (<>
-    <main className={`${mode} ${ready ? 'ready' : ''} ${trip?.mode ? 'trip' : ''} ${plan ? 'planning' : ''}`} inert={landing}>
+    <main className={`${mode} ${ready ? 'ready' : ''} ${trip?.mode ? 'trip' : ''} ${plan ? 'planning' : ''} ${game ? 'gaming' : ''}`} inert={landing}>
       <canvas ref={canvas} aria-label="3D map of Singapore" />
-      {mode === 'mini' && !trip?.mode && <div className="tiltshift" aria-hidden />}
+      {mode === 'mini' && !trip?.mode && !game && <div className="tiltshift" aria-hidden />}
       <div ref={labels} className="labels" />
 
+      {!game && <>
       <header className="brand"><button aria-label="Explore SG title screen" title="Title screen" onClick={title}><Logo /></button></header>
+      {ready && !trip?.mode && !plan && <ModeSwitch now="map" pick={experience} />}
       {!trip?.mode && !plan && <SearchBar main find={find} onOpen={openSearch} onPick={onHit} />}
 
       <nav className="panel dock" aria-label="View">
@@ -235,6 +285,7 @@ export default function App() {
       {ready && !trip?.paused && (!plan || trip?.mode) && <TravelSwitch current={trip?.mode ?? ''} busy={!!trip?.loading} start={start} />}
       {trip?.mode && engine.current && (
         <TravelHud state={trip} engine={engine.current} hour={hour} setHour={pickHour} start={start} leave={leave}>
+          <ModeSwitch now="explore" pick={experience} />
           <div className="goto"><b>Where to?</b><SearchBar find={find} onOpen={openSearch} onPick={(h) => { engine.current?.travel.setMenu(false); onHit(h); }} /></div>
           <div className="looks" role="radiogroup" aria-label="Style"><b>Style</b>
             {MODES.map(([m, n]) => <button key={m} role="radio" aria-checked={mode === m} onClick={() => { setMode(m); engine.current?.setMode(m); }}>{n}</button>)}
@@ -266,9 +317,11 @@ export default function App() {
         <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
         <button onClick={() => setAbout(true)}>About the data</button>
       </footer>
+      </>}
       {about && index && <About index={index} parts={engine.current?.city?.list.map((l) => l.m) ?? []} close={() => setAbout(false)} />}
       {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
     </main>
+    {game && !landing && ready && index && engine.current && canvas.current && <Suspense fallback={<p className="panel say">Opening your passport…</p>}><GameMode engine={engine.current} canvas={canvas.current} index={index} trip={trip} switcher={<ModeSwitch now="game" pick={experience} />} onExit={experience} /></Suspense>}
     {landing && <Landing going={entering} ready={ready} failed={!!error} time={sky} setTime={(t) => { picked.current = true; setSky(t); }} onEnter={enter} onGone={gone} />}
   </>);
 }

@@ -205,6 +205,8 @@ Where two kinds of thing meet:
 
 ## Pull requests
 
+**The checks on GitHub are paused since 26 December 2026.** There is no green to wait for: run the tests of step 1 yourself, then merge. See [Paused checks](MAINTAINING.md#paused-checks).
+
 1. Merge `main` in, then run `npm test`, `npm run build` and `python -m pytest pipeline`.
 2. Run `node tools/look.mjs --out before` on main and `--out after` on the branch, with your own places added. Look at the pictures, by day and at night.
    Then run `npm run build && node tools/ride.mjs`. It opens the site as a first visitor and as somebody whose page is older than the last update, rides through the city and fails if a shader is waited for in a frame, a script holds up a frame, or a street passes the budgets. CI runs it too. Each new material is a new shader to compile, so share materials between parts and models where you can.

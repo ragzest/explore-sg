@@ -28,6 +28,7 @@ from placement import base, files, footpaths, lots, network  # noqa: E402
 from space import items as placed, polygons  # noqa: E402
 
 BED = 6                                    # p_kind of the first bed; planting.py uses the numbers below it. bedOf() in src/city/planting/bed.ts reads the rest
+RUN = 24                                   # p_kind of the first run of verges.py
 SHRUB, HEDGE, FLOWER = range(3)            # what grows at the wall
 HOMES = (6, 7)                             # b_style: condominium tower, low apartment block
 LONG = 2.                                  # metres of hedge in one piece
@@ -38,24 +39,26 @@ SOFT = (2, 3, 4, 11, 12)                   # a_kind: park, forest, grass, wetlan
 KEPT = (5, 6, 7, 8, 9, 10)                 # water, sand, pitch, pool, plaza, airfield: nothing is planted there
 
 
-def painted():
+def painted(soft=SOFT):
     """What the app paints on the ground: areas where plants grow, and areas that stay free."""
     got = [], []
-    for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
-        s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())[1]
-        g = polygons(s["a_xy"].reshape(-1, 2) / 10, s["a_n"], s["a_rings"], (np.array(t[:2]) + .5) * TILE_M)
-        for out, kinds in zip(got, (SOFT, KEPT)):
+    wide = unpack((OUT / "overview.bin").read_bytes())[1]  # the large areas, in whole metres
+    parts = [(wide, 1, np.zeros(2))] + [(unpack((OUT / "tiles" / f"{i}.bin").read_bytes())[1], 10, (np.array(t[:2]) + .5) * TILE_M)
+                                        for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"])]
+    for s, unit, at in parts:
+        g = polygons(s["a_xy"].reshape(-1, 2) / unit, s["a_n"], s["a_rings"], at)
+        for out, kinds in zip(got, (soft, KEPT)):
             out.append(g[np.isin(s["a_kind"], kinds)])
     return [STRtree(shapely.make_valid(np.concatenate(g))) for g in got]
 
 
-def plants():
-    """Everything in the files of planting.py but the beds: position, heading, kind, height."""
+def plants(ours=(BED, RUN)):
+    """Everything in the files of planting.py but the kinds of one script, by default these beds: position, heading, kind, height."""
     out = []
     for name in json.loads((DEST / "planting" / "manifest.json").read_text())["tiles"]:
         s = unpack((DEST / "planting" / f"{name}.bin").read_bytes())[1]
         at = s["p_xy"].reshape(-1, 2) * UNIT + (np.array([int(v) for v in name.split("_")]) + .5) * TILE_M
-        out.append(np.column_stack([at, s["p_dir"] / 256 * 2 * np.pi, s["p_kind"], s["p_h"]])[s["p_kind"] < BED])
+        out.append(np.column_stack([at, s["p_dir"] / 256 * 2 * np.pi, s["p_kind"], s["p_h"]])[(s["p_kind"] < ours[0]) | (s["p_kind"] >= ours[1])])
     return np.concatenate(out)
 
 
@@ -117,7 +120,7 @@ def main():
     ride = shapely.buffer(line[level == 0], np.maximum(half[level == 0], .8), cap_style="flat")
     paths = [keepclear.ground(tuple(int(v) for v in f.stem.split("_"))) for f in (OUT / "streets").glob("*_*.bin")]
     for what, gap in ((np.concatenate(paths), 1.3), (tarmac, 1.3), (paving[kind != VERGE], 1.3), (ride, 1.3), (footpaths()[0], 1.7), (lots(), 1.3), (water, 1.3),
-                      (np.concatenate([hoardings(), boundaries()]), 1.3), (shapely.points(old[old[:, 3] > 0, :2]), 1.6),
+                      (np.concatenate([hoardings(), boundaries()]), 1.3), (shapely.points(old[(old[:, 3] > 0) & (old[:, 3] < RUN), :2]), 1.6), (shapely.points(old[old[:, 3] >= RUN, :2]), 3.2),
                       (shapely.buffer(shapely.points(spot[~leaves]), radius[~leaves], quad_segs=2), 1.1),
                       (shapely.points(np.concatenate([placed(p)[0] for p in ("utilities", "tanks", "petrol", "chargers", "sites", "gardens", "pools", "exits")])), 4.)):
         ok[np.unique(STRtree(what).query(P, predicate="dwithin", distance=gap)[0])] = False

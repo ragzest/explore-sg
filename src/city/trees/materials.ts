@@ -3,8 +3,8 @@ import { patch } from '../../engine/materials';
 import { SIZES } from './species';
 
 type Kinds = typeof SIZES;
-/** Every tree is a little lighter, darker or yellower than its neighbour. The shader for the cards does the same sum. */
-export const tint = (seed: number, c: THREE.Color) => { const t = 0.82 + 0.34 * seed; return c.setRGB(t * (1 + 0.22 * (((seed * 7.3) % 1) - 0.4)), t, t * 0.94); };
+/** Every tree is lighter, darker or yellower than its neighbour, and one in sixteen has a flush of young, coppery leaves. The shader for the cards does the same sum. */
+export const tint = (seed: number, c: THREE.Color) => { const t = 0.76 + 0.44 * seed, young = seed * 23.7 % 1 > 0.94 ? 1 : 0; return c.setRGB(t * (1 + 0.34 * (((seed * 7.3) % 1) - 0.36) + 0.3 * young), t, t * (0.94 - 0.2 * young)); };
 
 /** The look of the map view: real greens at street level, lighter in the miniature, pale in the data view. */
 const MOOD = /* glsl */ `
@@ -140,8 +140,8 @@ export function card(b: Bake) {
       if (vAway < uRing.y - 12. || ign(gl_FragCoord.xy) > smoothstep(uRing.y - 12., uRing.y - 2., vAway)) discard;
       vec4 pic = texture2D(uPic, vPic);
       vec2 px = vPic * vec2(textureSize(uPic, 0)); float lod = .5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))));
-      float t = .82 + .34 * vSeed;
-      vec3 c = pic.rgb * pic.rgb * vec3(t * (1. + .22 * (fract(vSeed * 7.3) - .4)), t, t * .94);
+      float t = .76 + .44 * vSeed, young = step(.94, fract(vSeed * 23.7));
+      vec3 c = pic.rgb * pic.rgb * vec3(t * (1. + .34 * (fract(vSeed * 7.3) - .36) + .3 * young), t, t * (.94 - .2 * young));
       diffuseColor = vec4(mood(c, 1.), pic.a * (1. + max(0., lod) * .15));`,
   });
   finish(m, { uRing: ring, ...shapes(b) }, (s) => {
