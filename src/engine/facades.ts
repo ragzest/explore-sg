@@ -454,10 +454,23 @@ const FRAG = /* glsl */ `
       float pond = vnoise(xz * .13 + seed * 40.) * .7 + vnoise(xz * .55) * .3, some = ink * (1. - smoothstep(1.5, 5., w2));
       col *= 1. - some * (.20 * smoothstep(.52, .72, pond) + .12 * smoothstep(.03, .0, abs(pond - .53)) + .10 * (h21(sheet + floor(seed * 91.)) - .5));
       col = mix(col, vec3(.30, .31, .30), some * .5 * step(.955, h21(sheet * 1.7 + floor(seed * 37.))));
+      if (hdb && placed) { // thin concrete slabs on stubs keep the sun off the roof below. Some were changed, some are dark with moss
+        vec2 cell = in_ / vec2(1.2, .6), id = floor(cell), at = abs(fract(cell) - .5) * vec2(1.2, .6), size = vec2(.6, .3) - at;
+        float seen = 1. - smoothstep(.15, .7, w2), shade = h21(id + floor(seed * 71.)), fine_ = 1. - smoothstep(.02, .10, w2);
+        col *= 1. + seen * (.24 * shade - .12 + (shade > .97 ? .18 : 0.)); col *= 1. - .55 * fine_ * (1. - smoothstep(.012, .012 + w2, min(size.x, size.y)));
+      }
     }
     else if (role == 10) {
       float s = fract(u / .28); gN = normalize(vWorldN + T * (s - .5) * .9 * close); float row = fract(vWp.y / .16);
       col *= (.88 + .24 * vnoise(vec2(u * 1.7, vWp.y * 3.))) * (1. - .28 * close * step(.82, row));
+    } else if (role == 11 && placed) { // rows of panels, two deep, in pale frames, see SOLAR_ROW in solids.ts
+      float q = (fract(in_.y / 2.6 + .5) - .5) * 2.6; vec2 at = vec2(abs(fract(in_.x / 1.7) - .5) * 1.7, abs(abs(q) - .475));
+      float frame_ = 1. - smoothstep(.0, .03 + w2, min(.85 - at.x, .475 - at.y)), fine_ = 1. - smoothstep(.01, .05, w2);
+      vec2 cells = abs(fract(vec2(in_.x, q) / .158) - .5);
+      col = vec3(.018, .032, .07) * (.8 + .4 * h21(floor(vec2(in_.x / 1.7, q / .95 + 7.)))); col += .035 * fine_ * step(.47, max(cells.x, cells.y));
+      col = mix(col, vec3(.42, .45, .48), frame_ * mix(.35, .9, close)); col = mix(col, skyIn(reflect(V, vWorldN)), .16);
+    } else if (role == 11 && hdb && abs(vWorldN.y) < .5) { // under the panels: legs in front of deep shade
+      col = mix(vec3(.05, .05, .048), vec3(.42, .43, .43), step(abs(fract(u / 1.7) - .5), .03) * close); gAo *= .6;
     } else if (role == 11) { vec2 g = abs(fract(vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8)))) - .5); col = mix(vec3(.030, .055, .11), vec3(.35, .40, .46), close * step(.47, max(g.x, g.y))); col = mix(col, skyIn(reflect(V, vWorldN)), .22); }
     else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
     else if (role == 13) {

@@ -111,7 +111,7 @@ The lift and stair cores of void decks are estimates too: where they stand, two 
 
 Rain streaks, stains and faded paint on HDB walls are made up. How dirty a block is does not follow its age, because blocks are repainted every few years.
 
-Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate.
+Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate. So are the rows of solar panels on about six blocks in ten, and the water pipes.
 
 OSM marks basements with a level below zero, but also gives one to stations, shops and blocks that stand in the open. The pipeline drops such an outline only under another building, or where the satellite sees no building and OSM does not count two storeys: 65 outlines.
 
