@@ -50,6 +50,8 @@ Best source first. The app shows which one applies to each building.
 
 Where 5 or 6 applies, a building under 60 m² that stands alone gets one storey, 2.7 to 3.3 m (an estimate, `hut_height`): mostly guard posts, stores and pump houses. Half of the buildings of 15 to 30 m² with recorded storeys have one. `pipeline/huts.py` does the same for tiles that are already built.
 
+Between HDB blocks the map holds about 10,200 outlines without a name, an address or a kind. The land is zoned residential, so they passed for landed houses. `pipeline/precinct.py` takes a nameless "house" within 40 m of an HDB block for a service building of the estate, unless it stands in a group of more than four, as landed houses do. **Estimates:** that rule, one storey where no height is recorded, and which of them are pavilions on posts (about 2,400 compact ones of 15 to 160 m²) and which are closed huts. The outlines are real.
+
 The satellite heights were checked against HDB storey counts. Up to 40 m the typical block reads about 2 m high, and a single block can easily be 10 m out. Between 40 and 60 m HDB blocks read more than 10 m high. The data tops out near 95 m, so towers still depend on records.
 
 All of these numbers are in `pipeline/config.py` and `pipeline/heights.py`.
