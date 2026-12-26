@@ -25,20 +25,20 @@ export async function outdated(): Promise<'' | 'code' | 'files'> {
     return old && sessionStorage.getItem(SEEN) === newest ? '' : old;
   } catch { return ''; }
 }
-let newest = '', going: 'ride' | 'map' | null = null, renewing = false;
+let newest = '', going: string | null = null, renewing = false;
 const keep = () => {
   try {
     sessionStorage.setItem(SEEN, newest);
     if (going) { sessionStorage.setItem(ENTER, going); history.replaceState(null, '', location.pathname + location.search); }
   } catch { /* the title screen shows again */ }
 };
-/** Remembers where somebody is going, so that a new start goes on past the title screen. A click still counts while the page is on its way out. */
-export function heading(to: 'ride' | 'map' | null) { going = to; if (renewing) keep(); }
+/** Remembers where somebody is going, the map or the id of a ride, so that a new start goes on past the title screen. A click still counts while the page is on its way out. */
+export function heading(to: string | null) { going = to; if (renewing) keep(); }
 /** Loads the newest version. The address keeps the place on a trip and on the map. */
 export function renew() { renewing = true; keep(); location.reload(); }
-/** Where somebody was going when the page had to be loaded again. */
+/** Where somebody was going when the page had to be loaded again. Older pages wrote 'ride'. */
 export const entering = (() => {
-  try { const e = sessionStorage.getItem(ENTER); sessionStorage.removeItem(ENTER); return e === 'ride' || e === 'map' ? e : null; } catch { return null; }
+  try { const e = sessionStorage.getItem(ENTER); sessionStorage.removeItem(ENTER); return e === 'ride' ? 'bicycle' : e; } catch { return null; }
 })();
 /** Fetches a map file. A browser may have kept an old "not found" for it, so a failure is asked for once more. */
 export async function get(url: string) {
