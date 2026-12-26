@@ -4,6 +4,7 @@ import { ALONE, CARS, carBody, decal, driver, skin, type Spec } from '../city/tr
 import { lacquerFor } from '../city/traffic/materials';
 import { PAINT, TYRE, box as block, detail, look, pebble, rolls, type Look } from '../city/traffic/shapes';
 import { CYCLES, cycleModel, cycleShape, type CycleId } from './cycles';
+import { CHOPPERS, helicopterModel, helicopterShape, type HelicopterId } from './flight/helicopter';
 import { bar, beam, box, fuse, mesh, paint, plate } from './parts';
 import type { Model } from './types';
 
@@ -72,9 +73,10 @@ const DESIGNS: Record<CarId, Design> = {
 /** Measurements in metres, for whoever moves the car or places a camera. Axles are metres ahead of the middle, the eye is in the model's own coordinates. */
 export interface Size { length: number; width: number; height: number; wheelbase: number; axles: [front: number, back: number]; wheel: number; eye: [number, number, number]; colours: Paint[] }
 const sizes = ({ spec: s, tall, colours }: Design): Size => { const { eye: [x, y, f] } = driver(s); return { length: s.F + s.B, width: s.W * 2, height: tall, wheelbase: s.axles[0] - s.axles[1], axles: s.axles, wheel: s.r, eye: [x, y, -f], colours }; };
-export type VehicleId = CarId | CycleId;
-export const GARAGE = { ...Object.fromEntries((Object.keys(DESIGNS) as CarId[]).map((id) => [id, sizes(DESIGNS[id])])), ...CYCLES } as Record<VehicleId, Size>;
+export type VehicleId = CarId | CycleId | HelicopterId;
+export const GARAGE = { ...Object.fromEntries((Object.keys(DESIGNS) as CarId[]).map((id) => [id, sizes(DESIGNS[id])])), ...CYCLES, ...CHOPPERS } as Record<VehicleId, Size>;
 const isCycle = (id: VehicleId): id is CycleId => id in CYCLES;
+const flies = (id: VehicleId): id is HelicopterId => id in CHOPPERS;
 
 const HALF = 0.105;
 /** One wheel, standing at the middle of the car and facing right. */
@@ -237,12 +239,13 @@ function assemble(id: CarId, colour: string, sharp: number) {
 /** A vehicle on its own, facing -z on y = 0, for a card or a showroom. `userData.paint(hex)` changes its colour and `userData.dispose()` frees it. */
 export function vehicleModel(id: VehicleId, colour = GARAGE[id].colours[0].hex, sharp = 1): THREE.Object3D {
   if (isCycle(id)) return cycleShape(id, colour);
+  if (flies(id)) return helicopterShape(id, colour);
   const a = assemble(id, colour, sharp);
   a.root.userData.paint = a.paintwork; a.root.userData.dispose = a.made.dispose;
   return a.root;
 }
 /** A vehicle to travel in, for a travel mode. */
-export const rideModel = (id: VehicleId, colour?: string): Model => (isCycle(id) ? cycleModel(id, colour) : carModel(id, colour));
+export const rideModel = (id: VehicleId, colour?: string): Model => (isCycle(id) ? cycleModel(id, colour) : flies(id) ? helicopterModel(id, colour ?? CHOPPERS[id].colours[0].hex) : carModel(id, colour));
 
 /** One of the cars to drive, with steering, brake lamps and a view from the driver's seat. */
 export function carModel(id: CarId, colour = GARAGE[id].colours[0].hex): Model {

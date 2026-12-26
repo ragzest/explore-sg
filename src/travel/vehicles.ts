@@ -1,13 +1,13 @@
 import { GARAGE, type VehicleId } from './garage';
-import { CARS_RIDE, CYCLE_RIDE } from './handling';
+import { AIR_RIDE, CARS_RIDE, CYCLE_RIDE } from './handling';
 import type { Body, Eyes, TravelMode } from './types';
 
-/** A car or bicycle to choose from. It rides on the course of its mode, with its own size, power and cameras. */
+/** A car, bicycle or helicopter to choose from. It rides on the course of its mode, with its own size, power and cameras. */
 export interface Vehicle {
   id: VehicleId; name: string;
   /** One short sentence for the card. */
   kind: string;
-  mode: 'car' | 'bicycle';
+  mode: 'car' | 'bicycle' | 'helicopter';
   /** Paint to choose from. The first is its own. */
   colours: string[];
   body: Body; eyes: Eyes;
@@ -28,6 +28,9 @@ export const VEHICLES: Vehicle[] = [
   { id: 'road', name: 'Road bike', kind: 'Light and fast', mode: 'bicycle', colours: paint('road'), ...CYCLE_RIDE.road },
   { id: 'mountain', name: 'Mountain bike', kind: 'Slower, with grip for tight bends', mode: 'bicycle', colours: paint('mountain'), ...CYCLE_RIDE.mountain },
   { id: 'ebike', name: 'Electric bicycle', kind: 'Pulls away by itself, up to 25 km/h', mode: 'bicycle', colours: paint('ebike'), ...CYCLE_RIDE.ebike },
+  { id: 'tourer', name: 'Sightseeing single', kind: 'A glass nose, and good at everything', mode: 'helicopter', colours: paint('tourer'), ...AIR_RIDE.tourer },
+  { id: 'bubble', name: 'Classic bubble', kind: 'Slow, nimble, and all of it view', mode: 'helicopter', colours: paint('bubble'), ...AIR_RIDE.bubble },
+  { id: 'twin', name: 'Twin engine', kind: 'Large, fast and steady', mode: 'helicopter', colours: paint('twin'), ...AIR_RIDE.twin },
 ];
 export const vehicle = (id: string) => VEHICLES.find((v) => v.id === id);
 /** What a mode rides when nothing was chosen. */

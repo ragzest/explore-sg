@@ -26,10 +26,12 @@ OVER_ROAD, OVER_BOATS, LOW = 6.1, 4.8, .45      # metres from the ground, or the
 STOREY = 6.0                                    # one more level: over a flyover
 TOUCH = .6
 WIDE = {"cycleway": 3.4, "pedestrian": 4.0, "steps": 2.2, "footway": 2.6, "path": 2.0}
+BROAD = {"Cavenagh Bridge": 7.0}                # old road bridges that only people on foot use now
 SKIP = {"helix": 170}                           # landmarks that are drawn by hand, with metres around them
 ELSEWHERE = {"Fort Siloso Skywalk"}             # bridges that another part draws: city/sentosa.py
 ROOF, STAIRS, GREEN, OPEN = 1, 2, 4, 8          # bits of p_kind. OPEN has no railing
 FLUSH, WET = .1, 4                              # a path that the map runs over water without a bridge: its deck, and the shortest one drawn
+BESIDE = 14                                     # a footway this near to a road bridge, all along it, is part of that bridge
 APPROACH = 64                                   # a slope on the path that leads to a bridge, where the bridge itself has no room to come down
 GENTLE, STEEPEST = 14, 6                        # metres of such a slope for each metre up: what it gets where there is room, and the least
 JOINS = 2.6                                     # no railing this near to another such path
@@ -105,6 +107,18 @@ def boardwalks(rows, bridges):
             out.append((g, max((wide[k] for k in i), default=2.6)))
     print("left out on water that boats use:", [(round(g.length), *map(round, g.centroid.coords[0])) for g in closed])
     return out
+
+
+def road_decks():
+    """Tells how high the deck of the road bridge beside a line is at its middle, or 0 where the road has none."""
+    _, s = unpack((OUT / "decks.bin").read_bytes())
+    at = s["d_xy"].reshape(-1, 2) / 10
+    up, tree = s["d_lift"] / 100, shapely.STRtree(shapely.points(at))
+
+    def decked(g):
+        i = tree.query(g.interpolate(.5, normalized=True), predicate="dwithin", distance=BESIDE + 6)
+        return round(float(up[i].max()), 1) if len(i) else 0
+    return decked
 
 
 def dry_run(space, at, run, top, least):
@@ -207,7 +221,7 @@ def main():
         for a, b in bridge:
             g = substring(r["shape"], a, b, normalized=True)
             if g.length > 1 and not g.intersects(skip) and drawn(g.centroid, 400):
-                (steps if r["class"] == "steps" else pieces).append(dict(shape=g, cls=r["class"], roof=any(s < (a + b) / 2 < e for s, e in roofed), level=level(r, a, b)))
+                (steps if r["class"] == "steps" else pieces).append(dict(shape=g, cls=r["class"], wide=BROAD.get((r["names"] or {}).get("primary"), WIDE[r["class"]]), roof=any(s < (a + b) / 2 < e for s, e in roofed), level=level(r, a, b)))
         if r["class"] == "steps" and not bridge and not flags(r, "is_tunnel"):
             steps.append(dict(shape=r["shape"], cls="steps", roof=bool(roofed), level=0))
         elif not bridge:
@@ -220,6 +234,8 @@ def main():
                 at = max(at, b)
     ground_tree, tree = shapely.STRtree(ground), shapely.STRtree([p["shape"] for p in pieces])
     step_tree = shapely.STRtree([s["shape"] for s in steps])
+
+    decked = road_decks()
 
     # ---- what each piece passes over
     for p in pieces:
@@ -240,6 +256,13 @@ def main():
         indoor = any(drawn(Point(p["shape"].coords[e]), 1.5) for p in ps for e in (0, -1))
         for p in ps:
             p["group"] = k
+            # Beside a road bridge that is drawn hardly higher than its banks, a footway lies as low as the road
+            along = p["shape"].interpolate([.1, .5, .9], normalized=True)
+            road = space.road(shapely.get_coordinates(along), BESIDE).all() or any(flags(lines[i], "is_bridge") and shapely.distance(lines[i]["shape"], along).max() < BESIDE for i in road_tree.query(p["shape"].buffer(BESIDE)))
+            if p["boats"] and not p["high"] and road and decked(p["shape"]) < 2:
+                print("beside a low road bridge:", p["cls"], round(p["shape"].length), [round(v) for v in p["shape"].centroid.coords[0]])
+                p["top"] = LOW
+                continue
             # Links between buildings that cross no road still hang one floor up
             p["top"] = p["high"] or top or (OVER_BOATS if any(q["boats"] for q in ps) else OVER_ROAD - 1 if not any(q["wet"] for q in ps) and (p["roof"] or indoor) else LOW)
 
@@ -318,18 +341,18 @@ def main():
         z = lambda t, za=za, zb=zb, ra=ra, rb=rb, L=L, top=top: za + (top - za) * t / ra if t < ra - 1e-3 else zb + (top - zb) * max(0, L - t) / rb if L - t < rb - 1e-3 else top
         kind = (ROOF if p["roof"] else 0) | (GREEN if p["high"] and not p["cls"] == "cycleway" else 0)
         if top > LOW:
-            put(g, z, [ra, L - rb], 12, WIDE[p["cls"]], kind)
+            put(g, z, [ra, L - rb], 12, p["wide"], kind)
         else:
             for q in shapely.get_parts(off_road(g)):
                 if q.length > .5:
-                    put(q, lambda t: LOW, [], 12, WIDE[p["cls"]], kind)
+                    put(q, lambda t: LOW, [], 12, p["wide"], kind)
         for flag, e in ((ta, 0), (tb, -1)):
             at = np.array(g.coords[e])
             if flag and p["cls"] in ("cycleway", "path"):
                 down = onward(g, e, top)
                 lifts["slopes" if down else "no room for a slope"] += 1
                 if down:
-                    put(down, lambda t, far=down.length: max(.05, top * (1 - t / far)), [], 12, WIDE[p["cls"]], APPROACH)
+                    put(down, lambda t, far=down.length: max(.05, top * (1 - t / far)), [], 12, p["wide"], APPROACH)
                     continue
             if flag and not any(np.hypot(*(at - t[0])) < 6 for t in towers) and not any(lines[i]["shape"].distance(Point(at)) < HALF_WIDTH[lines[i]["class"]] - 1 for i in road_tree.query(Point(at).buffer(20))):
                 v = at - np.array(g.interpolate(3).coords[0] if e == 0 else g.interpolate(L - 3).coords[0])

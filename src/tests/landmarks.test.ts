@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Landmark } from '../data/schema';
 import { bayfront } from '../engine/bayfront';
+import { civic } from '../engine/civic';
 import { cloudforest, esplanade, flowerdome, stadium } from '../engine/domes';
 import { flyer } from '../engine/flyer';
 import { fullerton } from '../engine/fullerton';
@@ -52,5 +53,15 @@ describe('close-up landmarks', () => {
     const all = new THREE.Box3().setFromObject(g), ring = l.shapes[0].ring, x = ring.filter((_, i) => i % 2 === 0);
     expect(all.max.y).toBeGreaterThan(163); expect(all.max.y).toBeLessThan(167);
     expect(Math.abs(all.max.x + l.x - Math.max(...x))).toBeLessThan(12);
+  });
+  it('memorials and river bridges are as tall as published, and small', () => {
+    const top: Record<string, number> = {};
+    for (const { id, group } of civic()) {
+      const { triangles, box } = measure((g) => g.add(group));
+      expect(triangles).toBeGreaterThan(200); expect(triangles).toBeLessThan(20000);
+      top[id] = box.max.y;
+    }
+    expect(Object.keys(top).sort()).toEqual(['anderson', 'cavenagh', 'cenotaph', 'civilian', 'elgin']);
+    expect(top.civilian).toBeCloseTo(68, 0); expect(top.cenotaph).toBeGreaterThan(17.5); expect(top.cenotaph).toBeLessThan(18.8);
   });
 });

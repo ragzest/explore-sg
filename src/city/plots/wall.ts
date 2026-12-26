@@ -31,6 +31,7 @@ function green(b: Builder, s: Span, lod: number) {
     b.paint(['#83965a', '#768a52', '#919e62'][Math.floor(3 * wave(s.x, s.y, 0.05) * 0.999)]);
     b.quad(on(s, a, -0.1, HIGH - 0.25), on(s, c, -0.1, HIGH - 0.25), on(s, c, out(q), z(q)), on(s, a, out(p), z(p)), [side[0] * 0.75, side[1] * 0.75, 0.65], leaves, true);
     b.quad(on(s, a, out(p), z(p)), on(s, c, out(q), z(q)), on(s, c, -0.8, z(q) - 0.12), on(s, a, -0.8, z(p) - 0.12), [0, 0, 1], leaves, true);
+    if (lod < 2) b.quad(on(s, a, -0.85, 0), on(s, c, -0.85, 0), on(s, c, -0.8, Math.max(0, z(q) - 0.12)), on(s, a, -0.8, Math.max(0, z(p) - 0.12)), [-side[0] * 0.75, -side[1] * 0.75, 0.65], leaves, true); // down to the lawn on the side of the house
     if (Math.min(p.over, q.over, p.up - 0.2, q.up - 0.2) < 0) continue;
     const low = (e: typeof p) => HIGH - 0.25 - 0.55 * wave(e.x, e.y, 1.9);
     b.paint('#e6dcdc');
