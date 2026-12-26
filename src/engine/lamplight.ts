@@ -23,8 +23,8 @@ vec3 lamplight(vec3 at, vec3 n){
   if (l.r < .002) return vec3(0.);
   float up = at.y - l.g / l.r, high = l.b / l.r;
   // Nothing under a flyover from the lamps on it, and nothing above the lamps
-  rim *= smoothstep(-4., -1.5, up) * (1. - smoothstep(.55 * high, 1.05 * high, up));
-  return mix(vec3(1., .82, .56), vec3(1., .91, .75), l.a / l.r) * (l.r / (1. + .55 * l.r)) * rim * /* where many lamps overlap, an eye gets used to it */ uLampBox.w * (.62 + .38 * n.y);
+  rim *= smoothstep(-4., -1.5, up) * (1. - smoothstep(.4 * high, 1. * high, up));
+  return mix(vec3(1., .82, .56), vec3(1., .91, .75), l.a / l.r) * (l.r / (1. + .4 * l.r)) * rim * /* where many lamps overlap, an eye gets used to it */ uLampBox.w * (.62 + .38 * n.y);
 }
 #endif`;
 THREE.ShaderChunk.lights_fragment_end = `
@@ -56,7 +56,7 @@ export class LampMap {
         varying vec2 vHeights; varying float vFloor;
         void main(){
           float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard;
-          float e = 1. / (1. + 4.6 * r * r); e *= e * (1. - r * r);
+          float e = 1. / (1. + 7.5 * r * r); e *= e * (1. - r * r);
           if (vFloor > 0.) e *= vFloor;
           gl_FragColor = vec4(e, e * vHeights, vFloor > 0. ? e : 0.);
         }`,

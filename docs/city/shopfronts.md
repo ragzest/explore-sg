@@ -24,4 +24,5 @@
 - Run `shopfronts.py` again after the building tiles, the streets, the car parks, the playgrounds or the footpaths change. It takes about 80 seconds.
 - `src/tests/shopfronts.test.ts` holds the limits and checks that the way in stays free.
 - After a rebuild of the tiles: `sites.py`, `hawkers.py`, `shopnames.py`, `shopfronts.py`, `names.py`.
+- **Inside a place to eat** (`tables()` in `src/engine/facades.ts`) round tables with stools stand in two rows with people at some of them, before stalls or a counter, and a menu hangs on the side wall. All of it is made up and drawn by the wall shader.
 - Shops with a [real name on record](shopnames.md) sell what that record says, instead of what the wall shader picks.
