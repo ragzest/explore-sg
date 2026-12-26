@@ -115,6 +115,22 @@ const search = async () => {
   await page.close();
   return there && alive && !errors.length ? 0 : 1;
 };
+/** The graphics card drops the page, as it may on a small computer: the page has to come back in the same place by itself. */
+const lost = async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  await page.addInitScript(() => {
+    for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; };
+    window.fresh = true;
+  });
+  await page.goto(`http://127.0.0.1:${port}/#go=bicycle,1700,2500,0.6`);
+  const riding = () => page.waitForFunction(() => window.fresh && document.querySelector('main.trip'), null, { timeout: 120000 });
+  await riding();
+  await page.evaluate(() => { window.fresh = false; document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); });
+  const back = await riding().then(() => drawing(page), () => false), there = page.url().includes('#go=bicycle,1');
+  console.log(`After losing the graphics card: ${back && there ? 'riding again' : 'NEVER CAME BACK'}`);
+  await page.close();
+  return back && there ? 0 : 1;
+};
 /**
  * Somebody opens the site for the first time and clicks at once. With `update`, a new version replaces the one they opened
  * and its files are gone, `before` they click or `during` the loading: the page has to load the new one by itself.
@@ -146,7 +162,7 @@ const visit = async (update) => {
   await page.unrouteAll({ behavior: 'ignoreErrors' }); await context.close();
   return ok ? 0 : 1;
 };
-let bad = (await visit('')) + (await visit('before')) + (await visit('during')) + (await search());
+let bad = (await visit('')) + (await visit('before')) + (await visit('during')) + (await search()) + (await lost());
 for (const hash of rides) bad += await ride(hash);
 await browser.close(); await server.close();
 process.exit(bad ? 1 : 0);

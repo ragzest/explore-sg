@@ -53,7 +53,7 @@ const MOON = new THREE.Color('#c3c2c4');
 export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 'schools' | 'malls' | 'landmarks' | 'areas' | 'labels' | 'traffic';
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
-interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void }
+interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void; /** The graphics card dropped everything. */ lost?(): void }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
 
 const DATA_KINDS: DataKind[] = ['year', 'levels', 'type', 'source'];
@@ -197,6 +197,7 @@ export class Engine {
     this.worker.onerror = (e) => { this.broken = this.answered ? null : new Error(e.message || 'The city’s helper did not load'); for (const j of this.jobs.values()) j.fail(new Error(e.message)); this.jobs.clear(); };
     this.resize();
     addEventListener('resize', this.resize);
+    canvas.addEventListener('webglcontextlost', () => { if (!this.disposed) on.lost?.(); });
     if (!opts.still) this.renderer.setAnimationLoop(this.loop);
   }
 
