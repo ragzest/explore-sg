@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CITY } from './facades-city';
 import { TERRA, patch } from './materials';
 import { HDB } from './facades-hdb';
+import { SEEN_GLSL } from './seen';
 import { TERRACE } from './facades-terrace';
 import { TRADES } from './trades';
 import { WALLS, wallTextures } from './walls';
@@ -22,7 +23,7 @@ const VERT_PARS = /* glsl */ `
 const VERT = /* glsl */ `
   int cat = int(aInfo.x + .5);
   // The miniature leans on its pastel palette, the realistic view on the building's own colour
-  vec3 c = mix(uCat[cat] * (.93 + .12 * aWall.z), aTone.rgb / 255., mix(.62, 1., uGlass));
+  vec3 c = mix(uCat[cat] * (.93 + .12 * min(aWall.z, 1.)), aTone.rgb / 255., mix(.62, 1., uGlass));
   if (uData > .001) {
     vec3 none = vec3(.80, .82, .83), d = none;
     if (uDataKind < .5) { if (aInfo.y > 0.) d = ramp((aInfo.y - 60.) / 60.); }
@@ -236,7 +237,7 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     }
     return got;
   }
-${CITY}${WALLS}${HDB}${TERRACE}
+${CITY}${WALLS}${HDB}${SEEN_GLSL}${TERRACE}
   // Lit windows too far away to draw one by one. Each point of light stands for a block of 1, 2, 4... bays and floors, so that it never
   // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
   vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
@@ -260,9 +261,10 @@ const FRAG = /* glsl */ `
   int st = int(vStyle.x + .5), role = int(vStyle.y + .5), cat = int(vMeta.x + .5);
   // Height and length are the same across a wall, but reach each pixel with a tiny error. A 14 m mall then passes "over 14 m" at some
   // pixels only, and its posters flicker, so both are rounded back to what the map says.
-  float u = vW.x, y = vW.y, top = floor(vW.z * 10. + .5) / 10., tint = vW.w, seed = vStyle.w / 255., L = max(floor(vSpan * 100. + .5) / 100., .1), start = vMeta.z;
+  float u = vW.x, y = vW.y, top = floor(vW.z * 10. + .5) / 10., plan_ = floor(vW.w * .1 + .001), tint = plan_ > .5 ? .5 : vW.w, seed = vStyle.w / 255., L = max(floor(vSpan * 100. + .5) / 100., .1), start = vMeta.z;
   float ink = 1. - uData, px = max(fwidth(u), fwidth(y)), fine = 1. - smoothstep(.015, .09, px), mid = 1. - smoothstep(.12, .6, px);
-  vec3 accent = uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
+  int plan = int(plan_ + .5), part = plan > 0 ? int(vW.w - plan_ * 10. + .01) : 0; // blocks known from photos, see seen.ts
+  vec3 accent = plan > 0 ? seenAccent(plan) : uAccent[int(tint * 7.99)], T = vec3(vWorldN.z, 0., -vWorldN.x), V = normalize(vWp - cameraPosition);
   bool hdb = st >= 1 && st <= 4;
   // HDB blocks pack what the ground floor is (0 void deck) with their commonest flat type
   float homes = hdb ? floor(vStyle.z / 4.) : 0., below = hdb ? vStyle.z - homes * 4. : vStyle.z;
@@ -316,6 +318,7 @@ const FRAG = /* glsl */ `
       float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.), scheme = floor(fract(tint * 11.3) * 4.);
       int side = role == 1 ? lobbySide(st, id.x) : 2, type = hdbRoom(homes, bay); bool bold = hdbBold(st, tint); vec3 deep = accent * accent * .55 + accent * .28;
       if (ground_) { kind = role == 2 ? 0 : WINDOW; box = vec4(w * .2, 1.1, w * .8, 2.4); }
+      else if (plan > 0) { int hole = seenBay(plan, part, id, p, w, bays, u, L, px, box, wall); wall = mix(col, wall, ink); kind = hole == 0 ? 0 : hole == 1 ? WINDOW : CORRIDOR; depth = hole == 1 ? .2 : 1.35; }
       else if (role == 2) { if (bays > 2. && id.x == floor(bays * .5)) { kind = WINDOW; box = vec4(w * .5 - .45, 1.1, w * .5 + .45, 2.2); } if (bold) { if (kind > 0) box = vec4(w * .5 - .28, 1.35, w * .5 + .28, 1.95); wall = mix(wall, vec3(.74, .68, .48), .8 * ink); } else if (id.x == floor(bays * .5) || bays < 2.) wall = mix(wall, accent, .75 * ink); }
       else if (side == 0) {
         kind = CORRIDOR; box = vec4(-.01, 1.08, w + .01, 2.52); depth = 1.35;
@@ -327,7 +330,7 @@ const FRAG = /* glsl */ `
         if (bold) wall = mix(wall, deep, .92 * ink * step(.24, p.y)); else wall = mix(wall, accent, hdbAccent(st, type, scheme, id.y, floor(bay / (homes < .5 ? 4. : homes + 1.))) * ink);
         if (st == 4 && type == 4) wall = mix(wall, vec3(.36, .38, .40), .7 * ink);
       }
-      if (!bold && !ground_ && side != 1) {
+      if (plan == 0 && !bold && !ground_ && side != 1) {
         vec2 more = hdbSecond(tint, role, id, p, bay, u, L, top, y, px) * ink;
         wall = mix(mix(wall, accent, more.x), uAccent[int(tint * 7.99) == 3 ? 2 : int(mod(floor(tint * 7.99) + 3., 8.))], side == 0 && p.y > 1.08 ? 0. : more.y);
       }
@@ -366,7 +369,7 @@ const FRAG = /* glsl */ `
     }
     wall *= 1. + mid * (.10 * (vnoise(vec2(u * .5, y * .4) + seed * 40.) - .5) - .09 * smoothstep(.55, .95, vnoise(vec2(u * 3.1, y * .16) + seed * 9.)));
     wall *= 1. + fine * .07 * (vnoise(vec2(u, y) * 18.) - .5);
-    if (hdb && y > top - 1.1) wall = mix(wall, accent, .5 * ink);
+    if (hdb && y > top - 1.1) wall = mix(wall, plan > 0 ? seenTrim(plan) : accent, (plan > 0 ? 1. : .5) * ink);
     if (st == 10) {
       if (!ground_ && role != 3 && upstairs) wall = stucco(way, wall, p, w, h, box, seed, terraceTrim(seed, col), ink, px);
       else if (kind == SHOP) wall = mix(wall, pillar(vec3(0., p.y, p.x), wall, seed, px), mid * ink);
@@ -379,7 +382,7 @@ const FRAG = /* glsl */ `
     }
     if (st == 17) wall = mix(wall, trim, max(line(p.y, 0., .2, px), line(p.y, h - .5, .06, px)) * .9);
 
-    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), ink); }
+    if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), plan > 0 ? .3 * ink : ink); }
     if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
     if ((st == 12 && va < 4.) || ((st == 11 || st == 13) && va == 3.)) wall = mix(wall, street(reflect(V, vWorldN)), (.03 + .42 * pow(1. - abs(dot(V, vWorldN)), 3.)) * ink); // polished stone
     if (role == 3) wall = mix(wall, sidewall(wall, col, st != 10, u, y, L, top, start, seed, px), ink);
