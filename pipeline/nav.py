@@ -40,6 +40,7 @@ TIGHT = .65              # metres: a path whose middle is closer to a wall than 
 CAR_FITS = 1.2           # the same for service roads open to cars
 OFF = 8                  # metres: a road line this close to the surveyed asphalt belongs on it
 EDGE = 1.6               # metres from the middle of a lane to the kerb
+HALL, INTERCHANGE = 2, 56   # city/tunnels.py: a road through a building, and the half width in decimetres of one in a bus interchange
 MIN_ISLAND = 2500        # metres of connected network worth being placed on
 
 
@@ -163,6 +164,24 @@ def below():
     return shapely.linestrings(s["l_xy"].reshape(-1, 2) / 10, indices=np.repeat(np.arange(len(n)), n)), s["l_cover"] > 0
 
 
+def opened(walls):
+    """The same buildings with the openings where a public street runs under them, as drawn by city/tunnels.py."""
+    f = OUT.parent / "city" / "tunnels" / "roads.bin"
+    if not f.exists():
+        return walls
+    s = unpack(f.read_bytes())[1]
+    lines, _ = below()
+    pick = (s["l_cover"] == HALL) & (s["l_half"] != INTERCHANGE)
+    if not pick.any():
+        return walls
+    gaps = shapely.buffer(lines[pick], s["l_half"][pick] / 10, cap_style="square")
+    i, j = STRtree(gaps).query(walls, predicate="intersects")
+    out = walls.copy()
+    for k in np.unique(i):
+        out[k] = shapely.difference(walls[k], shapely.union_all(gaps[j[i == k]]))
+    return out
+
+
 def drawn(edges):
     """Tunnels that the app can show. A car in any other would drive through the ground."""
     lines, _ = below()
@@ -268,7 +287,8 @@ def split(e, most, fresh):
 def main():
     walls, slight, index = solids()
     tree = STRtree(walls)
-    every, solid = (tree, walls), (STRtree(walls[~slight]), walls[~slight])
+    street = opened(walls)                      # what stands in the way of a public street
+    every, solid = (tree, walls), (STRtree(street[~slight]), street[~slight])
     t = pq.read_table(RAW / "segment.parquet", columns=["subtype", "class", "subclass", "names", "connectors", "road_flags",
                                                         "level_rules", "access_restrictions", "speed_limits", "geometry"])
     zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(120) for a in index["areas"]])
@@ -335,7 +355,8 @@ def main():
     q, w = tree.query(lines, predicate="dwithin", distance=9)
     public = np.array([e[3] <= 5 for e in edges])
     under = np.array([e[9] and e[7] < 0 for e in edges])
-    far = shapely.distance(lines[q], walls[w])
+    far = np.where(public[q], shapely.distance(lines[q], street[w]), shapely.distance(lines[q], walls[w]))
+    far = np.where(np.isnan(far), 99., far)         # nothing is left of a wall that stood only in an opening
     count = ~(under[q] | public[q] & slight[w] & (far < 1.2))
     gap = np.full(len(edges), 99.)
     np.minimum.at(gap, q[count], far[count])
