@@ -1,17 +1,21 @@
+# PAUSED on 2026-12-26: a limit of 0 opens no pull requests. To switch it back on, see "Paused checks" in docs/MAINTAINING.md.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: monthly }
+    open-pull-requests-limit: 0
     groups:
       npm: { patterns: ['*'] }
   - package-ecosystem: pip
     directory: /pipeline
     schedule: { interval: monthly }
+    open-pull-requests-limit: 0
     groups:
       pip: { patterns: ['*'] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
+    open-pull-requests-limit: 0
     groups:
       actions: { patterns: ['*'] }

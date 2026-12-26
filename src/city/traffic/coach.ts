@@ -41,6 +41,13 @@ function wear(decks: Decks, side: Panel['side'], x: number, y: number, f: number
   return spot(at * PX, ROW(decks, side === 'right' || side === 'back') + (TALL[decks] - y) * PX);
 }
 
+/** The flat middle of the roof, painted beside the ends: metres from its middle to its edge, and forward to its front and back. Both halves show the same picture. */
+const ROOF = { x: 0.64, front: 5.1, back: -5.55, left: 1900, wide: 144, metre: 88 };
+const roofRow = (decks: Decks) => (decks > 1 ? 4 : 962);
+function roofSkin(decks: Decks) {
+  const up = Y[decks].top + 0.031, { x, front, back, left, wide, metre } = ROOF, at = (e: number, f: number) => spot(left + e * wide, roofRow(decks) + (front - f) * metre);
+  return patchOf([[[0, up, back], [x, up, back], [x, up, front], [0, up, front]], [[-x, up, back], [0, up, back], [0, up, front], [-x, up, front]]], [[at(0, back), at(1, back), at(1, front), at(0, front)], [at(1, back), at(0, back), at(0, front), at(1, front)]], DO.paint);
+}
 /** Lean of the front and of the sides at a height. */
 const LEAN = (two: boolean): [number, number][] => (two ? [[0.3, 0.05], [0.7, 0], [1.05, 0.015], [2.75, 0.05], [4.05, 0.17], [4.28, 0.26], [4.38, 0.42]] : [[0.3, 0.05], [0.7, 0], [1.1, 0.02], [2.8, 0.13], [2.95, 0.2], [3.05, 0.34]]), BOW = 0.13;
 const lean = (two: boolean, y: number) => { const l = LEAN(two); let i = 1; while (i < l.length - 1 && l[i][0] < y) i++; const [a, u] = l[i - 1], [b, v] = l[i]; return u + ((v - u) * (y - a)) / (b - a); };
@@ -102,6 +109,17 @@ export function cityBus(decks: Decks, bare = false) {
   if (fine) { detail.fine = false; parts.push(...inside(decks, bare)); detail.fine = true; }
   parts.push(body);
   if (!bare) parts.push(...busWheels(decks), displays(decks));
+  parts.push(roofSkin(decks));
+  if (fine) {
+    // Escape hatches that double as vents, the aerial, and on a single decker the fans of the air conditioning
+    const up = top + 0.03;
+    for (const f of two ? [2.75, -2.6] : [-1.35, -5.1]) parts.push(box(0.78, 0.05, 0.78, 0, up + 0.025, f, ['#8f9593']), pebble(0.68, 0.12, 0.68, 0, up + 0.06, f, ['#c9cecb']), box(0.16, 0.03, 0.05, 0, up + 0.125, f - 0.2, DARK));
+    parts.push(limb([0.35, up, 4.35], [0.35, up + 0.24, 4.2], 0.012, DARK), box(0.09, 0.04, 0.14, 0.35, up + 0.02, 4.35, DARK), pebble(0.2, 0.07, 0.2, -0.3, up + 0.02, 4.2, ['#e6e8e4']));
+    if (!two) {
+      for (const f of [3.05, 2.15, 1.25, 0.35]) parts.push(look(new THREE.CylinderGeometry(0.33, 0.33, 0.03, 18).translate(0, 3.285, -f), ['#1c1f20']), look(new THREE.TorusGeometry(0.33, 0.022, 4, 18).rotateX(Math.PI / 2).translate(0, 3.3, -f), ['#7c8280']), box(0.62, 0.012, 0.03, 0, 3.306, f, ['#6b716f']), box(0.03, 0.012, 0.62, 0, 3.306, f, ['#6b716f']));
+      for (const f of [-3.3, -4.1]) parts.push(box(1.1, 0.02, 0.05, 0, 3.21, f, ['#33393a']));
+    }
+  }
   // Big mirrors on arms that reach forward from the corners, with the yellow warning about blind spots
   const m = two ? 2.02 : 2.12;
   for (const s of [1, -1]) {
@@ -246,6 +264,19 @@ export function busSkins(A: Pen, D: Pen) {
       for (const p of [A, D]) p.restore();
     }
   }
+  // The roof: sheets that overlap, two long ribs, and the grey film and streaks that rain leaves there
+  for (const decks of [2, 1] as const) {
+    const { left, wide, metre, front, back } = ROOF, top = roofRow(decks), long = (front - back) * metre;
+    let seed = decks * 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }, soft = (way: Way, by: number) => { for (const [x, c] of [[A, '#15120c'], [D, code(0.45, 0.3)]] as const) { x.globalAlpha = by; x.beginPath(); way(x); x.fillStyle = c; x.fill(); x.globalAlpha = 1; } };
+    for (const p of [A, D]) { p.save(); p.beginPath(); p.rect(left - 2, top - 2, wide + 4, long + 4); p.clip(); }
+    soft((p) => p.rect(left - 2, top - 2, wide + 4, long + 4), 0.34);
+    for (let i = 0; i < 260; i++) { const r = 4 + rnd() * 26, x = left + rnd() * wide, y = top + rnd() * long; soft((p) => p.ellipse(x, y, r * 0.7, r, 0, 0, 7), 0.07); }
+    for (let i = 0; i < 70; i++) { const x = left + rnd() * wide, y = top + rnd() * long, l = 20 + rnd() * 130; soft((p) => p.rect(x, y, 1.5 + rnd() * 3, l), 0.2); }
+    for (let f = front - 1.2; f > back + 0.4; f -= 1.32) { const y = top + (front - f) * metre; line((p) => { p.moveTo(left - 2, y); p.lineTo(left + wide + 2, y); }, 2.5, '#000', code(0.42, 0.6)); soft((p) => p.rect(left - 2, y, wide + 4, 9), 0.22); }
+    for (const e of [0.42, 0.86]) { const x = left + e * wide; line((p) => { p.moveTo(x, top - 2); p.lineTo(x, top + long + 2); }, 4, '#000', code(0.5, 0.6)); line((p) => { p.moveTo(x + 5, top - 2); p.lineTo(x + 5, top + long + 2); }, 3, '#0d0d0c', code(1, 0.8)); }
+    for (const p of [A, D]) p.restore();
+  }
   // The displays: orange dots in two lines, and the number of the service
   const [w, h] = STRIP;
   SERVICES.forEach(([no, a, b], i) => {
@@ -261,7 +292,7 @@ export function busSkins(A: Pen, D: Pen) {
  * White buses have a red wave above and a purple one below, grey ones have red and yellow stripes. Neither wears the green
  * bus's lettering. `diffuseColor` is the paint, `code` and `skin` are the parts of the sheet.
  */
-export const LIVERY = /* glsl */ `if (vSkin.y > 1. && diffuseColor.g < diffuseColor.r * 1.25 && vSkin.y > ${(2 - FOOT / SIZE).toFixed(4)}) {
+export const LIVERY = /* glsl */ `if (vSkin.y > 1. && diffuseColor.g < diffuseColor.r * 1.25 && vSkin.y > ${(2 - FOOT / SIZE).toFixed(4)} && vSkin.x < ${((ROOF.left - 4) / SIZE).toFixed(4)}) {
   vec2 at = vec2(vSkin.x, 2. - vSkin.y) * ${(SIZE / PX).toFixed(1)}; // metres on the sheet
   bool two = at.y < 8.8, right = two ? at.y > 4.4 : at.y > ${(8.8 + 3.12).toFixed(2)}, ends = at.x > 12.2, white = diffuseColor.r > .5;
   float up = two ? (right ? 8.8 : 4.4) - at.y : ${(8.8 + 3.12).toFixed(2)} + (right ? 3.12 : 0.) - at.y, tail = right ? at.x : 12.2 - at.x;
