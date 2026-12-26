@@ -2,6 +2,7 @@ import type { Sections } from '../../data/schema';
 import { offset, readLanes, type LaneSet } from './lanes';
 import { signal } from '../../engine/signals';
 import { F, type Edge, type Network } from '../../travel/network';
+import { ring } from '../../nav/turns';
 import { AHEAD, Q, type Way } from '../../travel/solids';
 
 export { offset, readLanes, type LaneSet } from './lanes';
@@ -62,6 +63,14 @@ export class Traffic {
     return have?.[Number(i)] ?? null;
   }
   give(key: string, sets: LaneSet[]) { this.lanes.set(key, sets); }
+  private rings = new WeakMap<Edge, boolean>();
+  /** Whether an edge is part of a roundabout. */
+  round(e: Edge) { let r = this.rings.get(e); if (r === undefined) this.rings.set(e, (r = ring(this.net.at, e) !== null)); return r; }
+  private bans = new Set<string>();
+  /** Turns that signs forbid, from public/data/nav/turns.bin: tile and number of the edge one comes from and of the one that is closed. */
+  forbid(ban: ArrayLike<number>) { for (let i = 0; i + 5 < ban.length; i += 6) this.bans.add(`${ban[i]}_${ban[i + 1]}:${ban[i + 2]}>${ban[i + 3]}_${ban[i + 4]}:${ban[i + 5]}`); }
+  /** Whether a sign forbids driving from `e`, over the pieces of a junction, into `o`. */
+  forbidden(e: Edge, over: Edge[], o: Edge) { return this.bans.size > 0 && (this.bans.has(`${e.id}>${o.id}`) || over.some((p) => this.bans.has(`${p.id}>${o.id}`))); }
   clear() { this.all.length = 0; this.near = []; this.look = 0; this.fresh = true; }
 
   private others: Thing[] = []; private clock = 0; private mx = Infinity; private my = Infinity;
@@ -75,7 +84,7 @@ export class Traffic {
     if ((this.look -= dt) <= 0) { this.look = 1.5; this.survey(x, y, reach); }
     for (let i = this.all.length - 1; i >= 0; i--) {
       const v = this.all[i], d = Math.hypot(v.x - x, v.y - y);
-      if (d > reach * 1.2 || !this.drive(v, dt, time, others) || (v.still > 60 && (d > 120 || (!v.red && v.still > 80 && d > (v.still > 100 ? 20 : 35))))) this.all.splice(i, 1);
+      if (d > reach * 1.2 || !this.drive(v, dt, time, others) || (v.still > 60 && (d > 120 || (!v.red && v.still > 80 && d > (v.still > 100 ? 20 : 35)) || (v.still > 140 && !v.after?.mine)))) this.all.splice(i, 1); // a jam that never clears is worse than a car that is gone
     }
     if (this.turn % 3 === 0) this.watch(others);
     const want = Math.min(most, Math.round(this.room));
@@ -86,7 +95,7 @@ export class Traffic {
   }
 
   private survey(x: number, y: number, reach: number) {
-    this.near = []; this.total = this.room = 0;
+    this.near = []; this.total = this.room = 0; this.rings = new WeakMap(); // more of the map may have arrived
     for (const e of this.net.edges.values()) {
       if (!(e.flags & F.CAR) || e.cls > 6) continue;
       const m = (e.p.length >> 2) * 2, long = e.d[e.d.length - 1];
@@ -161,7 +170,8 @@ export class Traffic {
     const entry = this.tail(v), { p, q, turn } = bend, a = Math.abs(turn), far = Math.hypot(q.x - p.x, q.y - p.y), k = far * (0.36 + 0.1 * Math.min(1.6, a)), n = Math.max(3, Math.min(12, Math.round(far / 1.8)));
     const slow = a > 0.45 ? Math.max(3.5, Math.min(12, Math.sqrt((2.6 * far) / (2 * Math.sin(Math.min(1.5, a / 2)))))) : cap, za = v.path[v.path.length - W + 2], zb = this.height(next.e, q, q.x, q.y);
     const flat = Math.abs(za - this.land.ground(p.x, p.y)) < 0.05 && Math.abs(zb - this.land.ground(q.x, q.y)) < 0.05;
-    next.yields = Math.max(rank, next.e.cls * 2) + (a < 0.5 ? 0 : turn > 0 ? 3 : 1);
+    // Whoever is on a roundabout goes first
+    next.yields = Math.max(rank, next.e.cls * 2) + (this.round(next.e) && !this.round(now.e) ? 3 : a < 0.5 ? 0 : turn > 0 ? 3 : 1);
     // Where a road only goes on, there is as much room as on both sides of the joint
     const wide = a < 0.3 ? this.beside(now, set, stop).map((d, i) => Math.min(d, this.beside(next, this.lanesOf(next.e)!, next.from)[i])) : [0, 0];
     for (let i = 1; i < n; i++) {
@@ -198,8 +208,10 @@ export class Traffic {
   }
   tail(v: Vehicle) { return v.path.length ? v.path[v.path.length - W + 3] : 0; }
   private push(v: Vehicle, x: number, y: number, z: number, cap: number, rank: number, right = 0, left = 0, roof = 0) {
-    const n = v.path.length;
-    v.path.push(x, y, z, n ? v.path[n - W + 3] + Math.hypot(x - v.path[n - W], y - v.path[n - W + 1]) : 0, cap, rank, right, left, roof);
+    const n = v.path.length, far = n ? Math.hypot(x - v.path[n - W], y - v.path[n - W + 1]) : 0;
+    // No road is steeper than one in five. Where two maps disagree about a height, nobody stands on their nose
+    if (n) z = Math.max(v.path[n - W + 2] - far * 0.2 - 0.05, Math.min(v.path[n - W + 2] + far * 0.2 + 0.05, z));
+    v.path.push(x, y, z, n ? v.path[n - W + 3] + far : 0, cap, rank, right, left, roof);
   }
   private add(v: Vehicle, l: Leg, set: LaneSet, s: number, cap: number, rank: number) {
     const p = this.place(l, set, s), c = point(l.e, l.way, s);
@@ -228,10 +240,11 @@ export class Traffic {
         if (o === e || over.includes(o) || !(o.flags & F.CAR) || o.cls > least) continue;
         const w = o.a === node ? 1 : -1, last = o.d[o.d.length - 1], to = this.lanesOf(o);
         if (!(o.flags & (w > 0 ? F.FWD : F.BACK)) || !to || !(w > 0 ? to.ahead : to.back).length) continue;
+        if (this.forbidden(e, over, o)) continue;
         const p = point(o, w, 0), turn = angle(p.dx, p.dy, end.dx, end.dy), a = Math.abs(turn);
-        if (last < SHORT && over.length < 5) { from(w > 0 ? o.b : o.a, [...over, o], share); if (o.cls < 6) continue; }
+        if (last < SHORT && over.length < 5 && !this.round(o)) { from(w > 0 ? o.b : o.a, [...over, o], share); if (o.cls < 6) continue; }
         // No U-turns, in one go or in two
-        if (a > 2.3 || Math.abs(turn + (now.turned ?? 0)) > 2.4) continue;
+        if (a > 2.3 || (Math.abs(turn + (now.turned ?? 0)) > 2.4 && !this.round(e))) continue;
         // Turn left from the left lane and right from the right one
         const fits = a < 0.5 || n < 2 ? 1 : turn > 0 ? (lane === n - 1 ? 1 : 0.03) : lane === 0 ? 1 : 0.03;
         const weight = share * (a < 0.5 ? 1 : 0.35) * fits * (o.cls === 6 ? 0.04 : o.cls > e.cls + 2 ? 0.25 : 1);

@@ -145,14 +145,19 @@ export class Decks {
         if (fit & 4) {
           // One broad pier with a crosshead, turned with the road
           const wide = Math.min(1.7, (l + r) * 0.16), deep = 0.8, mid = (l - r) / 2, foot = land(x + nx * mid, y + ny * mid) - 1, cap = z - slab;
-          const box = (w: number, d: number, a: number, b: number) => {
-            const c = [[-d, -w], [d, -w], [d, w], [-d, w]].map(([s, o]) => [x + tx * s + nx * (o + mid), y + ty * s + ny * (o + mid)]);
+          /** A block round the point `o` metres to the left and `f` ahead, from height `a` to `b`, that may widen on the way up. */
+          const block = (w: number, d: number, a: number, b: number, w1 = w, d1 = d, o = 0, f = 0) => {
+            const ring = (w: number, d: number) => [[-d, -w], [d, -w], [d, w], [-d, w]].map(([s, t]) => [x + tx * (s + f) + nx * (t + o + mid), y + ty * (s + f) + ny * (t + o + mid)]), c = ring(w, d), e = ring(w1, d1);
             for (let i = 0; i < 4; i++) {
-              const [a0, b0] = [c[i], c[(i + 1) % 4]], ex = b0[0] - a0[0], ey = b0[1] - a0[1], el = Math.hypot(ex, ey);
-              quad([[a0[0], a, a0[1]], [b0[0], a, b0[1]], [b0[0], b, b0[1]], [a0[0], b, a0[1]]], [ey / el, 0, -ex / el]);
+              const j = (i + 1) % 4, ex = c[j][0] - c[i][0], ey = c[j][1] - c[i][1], el = Math.hypot(ex, ey), lean = (i % 2 ? w1 - w : d1 - d) / (b - a), nl = Math.hypot(1, lean) * el;
+              quad([[c[i][0], a, c[i][1]], [c[j][0], a, c[j][1]], [e[j][0], b, e[j][1]], [e[i][0], b, e[i][1]]], [ey / nl, -lean / Math.hypot(1, lean), -ex / nl]);
             }
           };
-          box(wide, deep, foot, cap); box((l + r) * 0.36, deep * 1.2, cap - 1.1, cap);
+          // The head spreads like a hammer to carry the beams, on most flyovers here. Lower down there is no room for that
+          const head = Math.min(2.6, Math.max(0.9, (cap - foot) * 0.28)), wing = (l + r) * 0.39;
+          block(wide, deep, foot, cap - head); block(wide, deep, cap - head, cap - head * 0.35, wing, deep * 1.2); block(wing, deep * 1.2, cap - head * 0.35, cap);
+          // Rain from the deck comes down a pipe on the side of the pier
+          if (cap - foot > 4) block(0.08, 0.08, foot, cap - head * 0.7, 0.08, 0.08, wide * 0.55, deep + 0.09);
         }
         last = { rim, x, y, z, tx, ty, nx, ny, l, r, fit };
       }
