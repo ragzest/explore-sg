@@ -5,23 +5,22 @@ import type { Sections } from '../../data/schema';
 import { Builder } from '../build';
 import { sheet } from '../sheet';
 import type { City, Open, Spot } from '../types';
+import { bar, cross, lid, sub, unit, walls, type P2, type P3 } from './kit';
+import { cave, hall, hut, raftModel, river, rotunda, station } from './rapids';
 
 /**
  * What people recognise Sentosa by. Outlines and lines on the ground plan are mapped; heights and looks are by eye, see
  * docs/city/sentosa.md. Coordinates are scene metres, x east, y north, z up from the ground of each thing's anchor.
  */
-const GLOBE = 0, CASTLE = 1, COASTER = 2, RIBBED = 3, CANOPY = 4, SKYWALK = 5, HELIX = 6, CHAIRS = 7, TEMPLE = 8, LOOKOUT = 9, STAND = 10, STAGE = 11;
-type P3 = [number, number, number];
-type P2 = [number, number];
+const GLOBE = 0, CASTLE = 1, COASTER = 2, RIBBED = 3, CANOPY = 4, SKYWALK = 5, HELIX = 6, CHAIRS = 7, TEMPLE = 8, LOOKOUT = 9, STAND = 10, STAGE = 11, RIVER = 12, HALL = 13, STATION = 14, CAVE = 15, HUT = 16, ROTUNDA = 17;
+/** Marks the river among the shapes. */
+const RAPIDS = 9;
 export interface Shape { option: number; at: P3[]; /** Per point: 1 where a column may stand, 2 more where its leaning legs may too. */ free: number[] }
 export function readShapes(s: Sections): Shape[] {
   const out: Shape[] = []; let o = 0;
   s.s_n.forEach((n, i) => { out.push({ option: s.s_opt[i], at: Array.from({ length: n }, (_, k): P3 => [s.s_xyz[(o + k) * 3], s.s_xyz[(o + k) * 3 + 1], s.s_xyz[(o + k) * 3 + 2]]), free: Array.from(s.s_free.subarray(o, o + n)) }); o += n; });
   return out;
 }
-const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a: P3): P3 => { const d = Math.hypot(...a) || 1; return [a[0] / d, a[1] / d, a[2] / d]; };
-
 /** Adds painted three.js shapes, made round 0, 0 with y up, at a place. */
 function pour(b: Builder, pile: Pile, x: number, y: number) {
   const g = pile.geometry(), p = g.attributes.position, c = g.attributes.color, col = new THREE.Color();
@@ -32,21 +31,6 @@ function pour(b: Builder, pile: Pile, x: number, y: number) {
     b.tri(q[0], q[1], q[2], n);
   }
 }
-/** A bar of `n` sides between two points in the air. */
-function bar(b: Builder, a: P3, c: P3, r: number, n = 4) {
-  const d = unit(sub(c, a)), s = unit(Math.abs(d[2]) > 0.95 ? cross(d, [1, 0, 0]) : cross(d, [0, 0, 1])), u = cross(s, d);
-  const off = (k: number): P3 => { const t = ((k + 0.5) / n) * Math.PI * 2; return [s[0] * Math.cos(t) * r + u[0] * Math.sin(t) * r, s[1] * Math.cos(t) * r + u[1] * Math.sin(t) * r, s[2] * Math.cos(t) * r + u[2] * Math.sin(t) * r]; };
-  for (let k = 0; k < n; k++) { const p = off(k), q = off(k + 1), add = (o: P3, e: P3): P3 => [o[0] + e[0], o[1] + e[1], o[2] + e[2]]; b.quad(add(a, p), add(a, q), add(c, q), add(c, p), unit(add(p, q))); }
-}
-
-/** Walls round an outline, whatever its direction. */
-function walls(b: Builder, ring: P3[], z0: number, z1: number) {
-  ring.forEach((a, i) => { const c = ring[(i + 1) % ring.length], d = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, n: P3 = [(c[1] - a[1]) / d, -(c[0] - a[0]) / d, 0]; if (z0 === 0) b.skirt([a[0], a[1]], [c[0], c[1]], z1, n); else b.quad([a[0], a[1], z0], [c[0], c[1], z0], [c[0], c[1], z1], [a[0], a[1], z1], n); });
-}
-function lid(b: Builder, ring: P3[], z: number) {
-  for (const t of THREE.ShapeUtils.triangulateShape(ring.map(([x, y]) => new THREE.Vector2(x, y)), [])) { const [p, q, r] = t.map((i): P3 => [ring[i][0], ring[i][1], z]); b.tri(p, q, r, [0, 0, 1]); }
-}
-
 /** An arched roof across an outline: skin between ribs, `gap` metres apart along its longer side. */
 function vault(b: Builder, ring: P3[], gap: number, eaves: number, rise: number, skin: string[], rib: string, posts: boolean) {
   const mx = ring.reduce((s, p) => s + p[0] / ring.length, 0), my = ring.reduce((s, p) => s + p[1] / ring.length, 0);
@@ -333,6 +317,23 @@ const open: Open = async (city) => {
   big.forEach(({ s }, k) => { for (let i = 0; i < EACH; i++) trains.setColorAt(k * EACH + i, new THREE.Color(PAINTS[s.option][0])); });
   trains.frustumCulled = false; trains.castShadow = true; trains.visible = false; root.add(trains);
   const place = big.map(() => 0);
+  // Rafts drift down the river of the rapids ride, out of sight where it runs under a roof
+  const course = shapes.find((s) => s.option === RAPIDS), RAFTS = 11, rafts = new THREE.InstancedMesh(raftModel(), M.paint, RAFTS), none = new THREE.Matrix4().makeScale(0, 0, 0);
+  rafts.frustumCulled = false; rafts.castShadow = true; rafts.visible = false; root.add(rafts);
+  let drift = 0;
+  const float = (dt: number) => {
+    if (!course) return;
+    const line = course.at, n = line.length; rafts.visible = Math.hypot(city.eye.x - line[0][0], city.eye.z + line[0][1], city.eye.y) < 700;
+    if (!rafts.visible) return;
+    drift = (drift + (2.2 * Math.min(dt, 0.1)) / 3) % n;
+    for (let i = 0; i < RAFTS; i++) {
+      const t = (drift + (i * n) / RAFTS) % n, k = Math.floor(t), a = line[k], c = line[(k + 1) % n], f = t - k, x = a[0] + (c[0] - a[0]) * f, y = a[1] + (c[1] - a[1]) * f;
+      if (!course.free[k] || !course.free[(k + 1) % n]) { rafts.setMatrixAt(i, none); continue; }
+      eye.set(x, city.ground(x, y) + 0.08 + Math.sin(t * 2.1 + i) * 0.05, -y);
+      rafts.setMatrixAt(i, m.compose(eye, q.setFromAxisAngle(up, t * 0.35 + i), one));
+    }
+    rafts.instanceMatrix.needsUpdate = true;
+  };
   return {
     rings: [4500], root,
     async block(spots: Spot[], tile) {
@@ -352,11 +353,18 @@ const open: Open = async (city) => {
         else if (spot.kind === LOOKOUT) lookout(b, x, y, s.at);
         else if (spot.kind === STAND) grandstand(b, s.at, shapes.find((q) => q.at.length === 12 && q !== s && Math.hypot(q.at[11][0] - x, q.at[11][1] - y) < 80)!.at[11]);
         else if (spot.kind === STAGE) atoll(b, s.at);
+        else if (spot.kind === RIVER) river(b, s.at, s.free);
+        else if (spot.kind === HALL) { const text = new Lettering(); for (const f of hall(b, s.at, course!.at)) text.add('HYDROELECTRIC PLANT', [f.at[0] - x, f.at[2], y - f.at[1]], [f.out[0], -f.out[1]], 0.45, '#5a5d58'); g.add(city.stand(text.mesh(), x, y)); }
+        else if (spot.kind === STATION) { const f = station(b, s.at, course!.at); g.add(city.stand(new Lettering().add('JURASSIC PARK RAPIDS ADVENTURE', [f.at[0] - x, f.at[2], y - f.at[1]], [f.out[0], -f.out[1]], f.high, '#2b2d2a').mesh(), x, y)); }
+        else if (spot.kind === CAVE) cave(b, s.at, course!.at);
+        else if (spot.kind === HUT) hut(b, s.at);
+        else if (spot.kind === ROTUNDA) pour(b, rotunda(b, s.at, x, y), x, y);
       }
       if (b.size) g.add(b.mesh(await sheet()));
       return g;
     },
     tick(dt) {
+      float(dt);
       if (!big.length) return;
       const c = big[0]; trains.visible = Math.hypot(city.eye.x - c.x, city.eye.z + c.y, city.eye.y) < 1500;
       if (!trains.visible) return;
