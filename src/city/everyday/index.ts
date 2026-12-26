@@ -5,9 +5,10 @@ import { rack } from '../furniture/rack';
 import { at, round } from '../furniture/round';
 import { BOARD_BLUE, CELL, LETTERS, PLAIN, sheet } from '../sheet';
 import type { Open, Spot } from '../types';
+import { PLANTER, planterOf } from './planter';
 
 /** Everyday things between HDB blocks. The kinds are listed in pipeline/city/everyday.py, in this order. */
-const [BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET, SLAB, SORTED, FINGER, WHEELIE, SUMP, RACK] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+const [BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, , CABINET, SLAB, SORTED, FINGER, WHEELIE, SUMP, RACK] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 const UNIT = 1 / 40;
 const hash = (x: number, y: number, k = 0) => { const s = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
 /** The same for a whole precinct, because each was fitted out at one time. */
@@ -127,21 +128,22 @@ DRAW[SUMP] = (b, s, near) => {
 DRAW[PLANTER] = (b, s, near) => {
   b.paint(TILES[Math.floor(precinct(s, 1) * TILES.length)]);
   part(b, s, 0, 0, 1.7, 0.7, 0, 0.42);
-  const h = hash(s.x, s.y), high = 0.72 + precinct(s, 3) * 0.3 + h * 0.08, bloom = precinct(s, 2) < 0.45, [l, o, r, t] = bloom ? CELL.blooms : CELL.leaves;
+  const { own: h, high: top, bloom } = planterOf(s.x, s.y), [l, o, r, t] = bloom ? CELL.blooms : CELL.leaves;
   if (near) {
     b.paint('#8f8a7f'); part(b, s, 0, 0, 1.76, 0.76, 0.42, 0.47); b.paint(TILES[Math.floor(precinct(s, 1) * TILES.length)]);
     for (const o of [0, Math.PI]) for (let k = 0; k < 4; k++) { const [x, y] = at(s, (k - 1.5) * 0.425, 0); b.panel(x, y, s.heading + o, 0.354, 0.425, 0, 0.42, CELL.glazed); }
   }
-  // A clipped shrub: its sides lean in, and the top is rounded a little
+  // A clipped shrub: its sides lean in, and the top is rounded a little. Nearby it is only the dark inside of the leaves that the part `planting` draws
+  const high = near ? top - (bloom ? 0.16 : 0.07) : top, [wide, deep] = near ? [1.4, 0.4] : [1.7, 0.7];
   const at3 = (i: number, j: number, w: number, d: number, z: number): [number, number, number] => [...at(s, (i * w) / 2, (j * d) / 2), z];
   const cut = (w: number): Uv => { const u = l + (r - l) * h * 0.4; return [u, o, u + ((r - l) * w) / 3.2, t]; };
   const c = Math.cos(s.heading), n = Math.sin(s.heading);
-  b.paint('#ffffff');
+  b.paint(near ? '#b9c4b0' : '#ffffff');
   for (const [i, j, k, m, w, x, y] of [[1, 1, -1, 1, 1.6, n, c], [-1, -1, 1, -1, 1.6, -n, -c], [1, -1, 1, 1, 0.6, c, -n], [-1, 1, -1, -1, 0.6, -c, n]] as const) {
-    b.quad(at3(i, j, 1.52, 0.52, 0.44), at3(k, m, 1.52, 0.52, 0.44), at3(k, m, 1.7, 0.7, high - 0.1), at3(i, j, 1.7, 0.7, high - 0.1), [x, y, 0], cut(w));
-    if (near) b.quad(at3(i, j, 1.7, 0.7, high - 0.1), at3(k, m, 1.7, 0.7, high - 0.1), at3(k, m, 1.3, 0.36, high), at3(i, j, 1.3, 0.36, high), [x * 0.6, y * 0.6, 0.8], cut(w));
+    b.quad(at3(i, j, wide - 0.18, deep - 0.1, 0.44), at3(k, m, wide - 0.18, deep - 0.1, 0.44), at3(k, m, wide, deep, high - 0.1), at3(i, j, wide, deep, high - 0.1), [x, y, 0], cut(w));
+    if (near) b.quad(at3(i, j, wide, deep, high - 0.1), at3(k, m, wide, deep, high - 0.1), at3(k, m, wide - 0.3, deep - 0.16, high), at3(i, j, wide - 0.3, deep - 0.16, high), [x * 0.6, y * 0.6, 0.8], cut(w));
   }
-  const [w, d, z] = near ? [1.3, 0.36, high] : [1.7, 0.7, high - 0.1];
+  const [w, d, z] = near ? [1.3, 0.36, high] : [wide, deep, high - 0.1];
   b.quad(at3(-1, -1, w, d, z), at3(1, -1, w, d, z), at3(1, 1, w, d, z), at3(-1, 1, w, d, z), [0, 0, 1], cut(1.3));
 };
 /** Grey steel cabinets on a dark plinth, a tall and a low one, as in a photo of Woodlands Avenue 7. */
