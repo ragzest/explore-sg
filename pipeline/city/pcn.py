@@ -166,7 +166,7 @@ def main():
     publish(
         "pcn", "Park connectors", np.array([r[0] for r in rows]), kind=kind, items=s,
         measured="where park connectors and cycling paths run",
-        estimated="how wide each one is, what it is paved with, its joints and its painted lines",
+        estimated="how wide each one is and its paving, which follows photos of a few of them",
         sources=[open_data("Park Connector Loop", "National Parks Board", DATASET, date),
                  dict(name="Paths, through Overture Maps", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])],
         checks=[dict(name=n, lat=a, lon=o, within=250, url=f"https://www.openstreetmap.org/#map=17/{a}/{o}") for n, a, o in CHECKS])

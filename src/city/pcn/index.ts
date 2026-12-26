@@ -4,8 +4,8 @@ import { on, spanOf } from '../span';
 import type { Open } from '../types';
 
 /**
- * Park connectors and cycling paths: concrete with a joint every three metres, grass that creeps in from the sides, fallen
- * leaves, and on park connectors a dashed line down the middle and a bicycle now and then. Lines and widths come from pcn.py.
+ * Park connectors in bleached grey asphalt and other cycling paths in concrete slabs, with grass that creeps in from the
+ * sides and fallen leaves. Lines and widths come from pcn.py, the look from photos, see docs/city/pcn.md.
  */
 const PCN = 1;
 
@@ -13,14 +13,7 @@ const SLABS = /* glsl */ `
 // h21 shows stripes on whole numbers
 float scatter(vec2 id, float k){ return fract(sin(dot(id, vec2(12.9898, 78.233)) + k) * 43758.5453); }
 float stroke(vec2 p, vec2 a, vec2 b){ vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0., 1.)); }
-// Metres to the outline of a bicycle, 1.3 m long, seen from its side
-float bicycle(vec2 p){
-  float d = min(abs(length(p - vec2(-.4, -.25)) - .24), abs(length(p - vec2(.4, -.25)) - .24));
-  d = min(d, min(stroke(p, vec2(-.4, -.25), vec2(-.05, -.25)), stroke(p, vec2(-.4, -.25), vec2(-.17, .12))));
-  d = min(d, min(stroke(p, vec2(-.05, -.25), vec2(-.2, .25)), stroke(p, vec2(-.05, -.25), vec2(.27, .12))));
-  d = min(d, min(stroke(p, vec2(-.17, .12), vec2(.27, .12)), stroke(p, vec2(.4, -.25), vec2(.24, .32))));
-  return min(d, min(stroke(p, vec2(.24, .32), vec2(.4, .34)), stroke(p, vec2(-.32, .25), vec2(-.1, .25))));
-}`;
+`;
 
 /** aPath = metres along, metres to the left of the middle, the width to that side, and 1 on a park connector. */
 const material = patch(new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'pcn', {
@@ -35,33 +28,39 @@ const material = patch(new THREE.MeshLambertMaterial({ depthWrite: false, side: 
     vec4 g = texture2D(uGrain, p / 2.6);
     gGrain = lean(g) * .35 * (1. - smoothstep(12., 45., away));
     float wide = texture2D(uWear, p / 19.).r, mid = texture2D(uWear, p.yx / 5.3).r, slab = floor(vP.x / 3.), q = abs(vP.x - (slab + .5) * 3.);
-    vec3 col = vec3(.345, .335, .31) * (.74 + .52 * g.r) * (.78 + .3 * wide + .16 * mid) * (.94 + .12 * h21(vec2(slab, floor(vP.w * 3. + 1.))));
-    // Damp, darker concrete beside each joint, and the joint itself
-    col *= 1. - .1 * smoothstep(1.2, 1.5, q) * mid;
-    col *= 1. - .62 * (1. - smoothstep(.009, .009 + px, 1.5 - q)) * min(1., .02 / px) * (1. - smoothstep(60., 110., away));
+    vec3 col;
+    if (vP.w > .5) {
+      // Asphalt that the sun has bleached, with sealed patches and hairline cracks
+      col = vec3(.2, .193, .178) * (.5 + 1. * g.r) * (.74 + .4 * wide + .2 * mid);
+      float id = floor(vP.x / 17.), h = scatter(vec2(id, 7.), 0.);
+      if (h < .4) {
+        vec2 size = vec2(.5 + 5. * h, .35 + .9 * scatter(vec2(id, 7.), 1.)), e = abs(vec2(vP.x - (id + .5) * 17., vP.y - (h * 5. - 1.) * .7)) - size + (vnoise(p * 2.) - .5) * .05;
+        float d = max(e.x, e.y);
+        col = mix(col, vec3(h < .25 ? .105 : .3) * (.5 + g.r), (1. - smoothstep(-px, px, d)) * .55);
+        col *= 1. - .4 * (1. - smoothstep(.015, .015 + px, abs(d))) * min(1., .03 / px);
+      }
+      vec2 lid = cover(p, away, 31., .3);
+      col = mix(col, vec3(lid.y), lid.x);
+      float crack = abs(vP.x - (floor(vP.x / 11.) + .5) * 11. + (vnoise(vec2(vP.y * 1.8, floor(vP.x / 11.))) - .5) * 1.4 + (vnoise(vP.yx * 7.) - .5) * .12);
+      col *= 1. - .5 * (1. - smoothstep(.004, .004 + px, crack)) * min(1., .012 / px) * step(.5, scatter(vec2(floor(vP.x / 11.), 3.), 0.));
+    } else {
+      // Concrete slabs, damp and darker beside each joint
+      col = vec3(.345, .335, .31) * (.74 + .52 * g.r) * (.78 + .3 * wide + .16 * mid) * (.94 + .12 * scatter(vec2(slab, 1.), 0.));
+      col *= 1. - .1 * smoothstep(1.2, 1.5, q) * mid;
+      col *= 1. - .62 * (1. - smoothstep(.009, .009 + px, 1.5 - q)) * min(1., .02 / px) * (1. - smoothstep(60., 110., away));
+    }
     float rim = vP.z - abs(vP.y);
     // Soil and moss along the side
-    col = mix(col, vec3(.105, .1, .06), (1. - smoothstep(.02, .3, rim + .22 * (vnoise(p * 2.3) - .5))) * .6);
-    if (vP.w > .5) {
-      float rub = smoothstep(.3, .75, mid * .7 + g.r * .5), t = abs(fract(vP.x / 3.) - .5) * 3.;
-      float line = (1. - smoothstep(.05, .05 + px, abs(vP.y))) * (1. - smoothstep(.75, .75 + px, t)) * min(1., .1 / px);
-      // Each way has its own bicycle, on the left as traffic keeps in Singapore
-      if (away < 90.) for (float s = -1.; s < 1.5; s += 2.) {
-        vec2 at = vec2(fract(vP.x / 72.) * 72. - 36. - s * 6., vP.y);
-        vec2 b = vec2(at.y - s * .78, at.x) * s * vec2(-1., 1.);
-        if (abs(b.x) < .8 && abs(b.y) < .8 && vP.z > 1.4) line = max(line, 1. - smoothstep(.022, .022 + px, bicycle(b)));
-      }
-      col = mix(col, vec3(.74, .74, .7), line * mix(.45, .92, rub));
-    }
+    col = mix(col, vec3(.105, .1, .06), (1. - smoothstep(.02, .3, rim + .3 * (vnoise(p * 2.3) - .5))) * .6);
     // Fallen leaves, more of them towards the sides
     if (close > 0.) {
       vec2 c = p * 7., id = floor(c), f = fract(c) - .5 - (vec2(scatter(id, 0.), scatter(id, 1.)) - .5) * .5; float a = scatter(id, 2.) * 6.3, h = scatter(id, 3.);
       f = mat2(cos(a), sin(a), -sin(a), cos(a)) * f;
-      float often = .004 + .05 * (1. - smoothstep(.1, .8, rim)) * smoothstep(.35, .65, vnoise(p * .35));
-      col = mix(col, mix(vec3(.15, .095, .04), vec3(.2, .16, .055), scatter(id, 4.)), step(h, often) * (1. - smoothstep(.8, 1.1, length(f / vec2(.36, .17)))) * close);
+      float often = .001 + .028 * (1. - smoothstep(.1, .8, rim)) * smoothstep(.35, .65, vnoise(p * .35));
+      col = mix(col, mix(vec3(.15, .095, .04), vec3(.2, .16, .055), scatter(id, 4.)), step(h, often) * (1. - smoothstep(.8, 1.1, length(f / vec2(.27, .13)))) * close);
     }
     // Blades of grass break up the edge
-    float blade = .07 * vnoise(p * 1.7) + .05 * vnoise(p * 9.) + .12 * texture2D(uGrass, p / 1.3).r;
+    float blade = .16 * vnoise(p * 1.7) + .05 * vnoise(p * 9.) + .12 * texture2D(uGrass, p / 1.3).r;
     diffuseColor = vec4(col, uStreet * smoothstep(-px, px + .02, rim - blade * step(vP.z, 9.)) * (1. - smoothstep(520., 700., away)));`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
 });
