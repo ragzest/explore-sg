@@ -1,6 +1,8 @@
 import type { Sections } from '../../data/schema';
 import { signal } from '../../engine/signals';
 import { CHAIRS, PUSH, type Wheels } from './wheels';
+import { FURNITURE } from '../../engine/estate';
+import { stands } from '../../engine/stands';
 import { LOOKS } from './looks';
 
 /** Kinds of path, as in pipeline/city/people.py. SIDE is the mouth of a side road, ROAD a path that is mapped along a road surface. */
@@ -9,6 +11,10 @@ export interface Path {
   a: number; b: number; kind: number;
   /** x, y pairs in scene metres, and metres along at each point. */
   p: Float32Array; d: Float32Array; long: number;
+  /** From where to where a roof is above it, in pairs of metres along. */
+  roof?: number[];
+  /** Leads through a void deck, or to the lifts there. */
+  deck?: boolean; shut?: boolean; /** Which tiles of blocks were there when that was found out. */ seen?: string;
   /** Metres on each side of the middle where people may walk. */
   room: number;
   /** How far anybody may step aside, to the left and to the right of the way it is drawn: to the next wall or kerb. */
@@ -34,7 +40,7 @@ export function readPaths(s: Sections, tx: number, ty: number, size = 1500): Pat
   const move = (k: number) => { const v = s.e_step[k] + s.e_more[k] * 256; return (v & 1 ? -(v + 1) / 2 : v / 2) / 10; };
   const bridges = new Map<number, number>();
   for (let i = 0; i < (s.u_edge?.length ?? 0); i++) bridges.set(s.u_edge[i], i);
-  let x = ox, y = oy, u = 0;
+  let x = ox, y = oy, u = 0, r = 0;
   for (let i = 0, c = 0, l = 0, o = 0; i < all; i++) {
     const n = s.e_n[i], p = new Float32Array(n * 2), d = new Float32Array(n), kind = s.e_kind[i], lit = kind === K.SIGNAL;
     // Each path starts from where the one before it ended
@@ -46,13 +52,18 @@ export function readPaths(s: Sections, tx: number, ty: number, size = 1500): Pat
     // An empty one fills a long gap: it stands far to the side
     for (let j = 0, m = 0; j < stand.length; j += 3, o++) { stand[j] = m += s.o_step[o] / 10; stand[j + 1] = s.o_size[o] ? (s.o_side[o] - 128) / 20 : 99; stand[j + 2] = s.o_size[o] / 20; }
     const up = bridges.has(i) ? Float32Array.from({ length: n }, () => { const v = s.u_up[u++]; return (v > 215 ? v - 256 : v) / 10; }) : undefined;
+    const roof: number[] = [];
+    for (; r < (s.r_edge?.length ?? 0) && s.r_edge[r] === i; r++) roof.push((s.r_from[r] / 255) * d[n - 1], (s.r_to[r] / 255) * d[n - 1]);
     const well = up && up[0] < -1 ? a : up && up[n - 1] < -1 ? node(x, y) : undefined;
     const flight = well === undefined ? undefined : well === a ? d[1] : d[n - 1] - d[n - 2];
-    out.push({ up, well, steps: flight, stand, left: s.e_left[i] / 20, right: s.e_right[i] / 20, a, b: node(x, y), kind, p, d, long: d[n - 1], room: s.e_room[i] / 20, busy: s.e_busy[i] / 5, group: lit ? s.e_light[l * 2] : 0, phase: lit ? s.e_light[l++ * 2 + 1] : 0 });
+    const deck = !!roof.length && !!up && up.every((v) => v >= 0 && v < 1);
+    out.push({ up, roof, deck, well, steps: flight, stand, left: s.e_left[i] / 20, right: s.e_right[i] / 20, a, b: node(x, y), kind, p, d, long: d[n - 1], room: s.e_room[i] / 20, busy: Math.max(s.e_busy[i] / 5, deck ? DECKS : 0), group: lit ? s.e_light[l * 2] : 0, phase: lit ? s.e_light[l++ * 2 + 1] : 0 });
   }
   return out;
 }
 
+/** People on every 100 m of a way through a void deck: neighbours who come home or go out. A guess. */
+const DECKS = 10;
 /** Half the width of somebody who walks, and the least distance between the middles of two people. */
 const BODY = 0.26, APART = 0.58;
 /** How far out of line people go round a vehicle that stands on a crossing, metres. */
@@ -95,6 +106,23 @@ function past(e: Path, s: number, way: number, off: number, cars: readonly Car[]
   if (off <= lo || off >= hi) return off;
   const left = hi <= l ? hi - off : Infinity, right = lo >= -r ? off - lo : Infinity;
   return left === Infinity && right === Infinity ? off : left < right ? hi : lo;
+}
+/** Does furniture of a void deck stand on this way? The files are made for what stood there then. */
+let blocks = '';
+function shut(e: Path) {
+  if (!e.deck) return false;
+  if (e.seen === blocks) return !!e.shut;
+  e.seen = blocks; e.shut = false;
+  const n = e.p.length;
+  for (const s of stands.values()) for (let i = 0; i < s.length; i += 5) {
+    const x = s[i], y = -s[i + 1], kind = s[i + 4];
+    if (kind === FURNITURE.CAR || kind >= FURNITURE.LIFT || Math.abs(x - e.p[0]) > 90 || Math.abs(y - e.p[1]) > 90) continue;
+    for (let k = 2; k < n; k += 2) {
+      const ax = e.p[k - 2], ay = e.p[k - 1], dx = e.p[k] - ax, dy = e.p[k + 1] - ay, f = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(ax + dx * f - x, ay + dy * f - y) < 1.05) { e.shut = true; return true; }
+    }
+  }
+  return false;
 }
 /** Is there a way through from one end to the other? */
 const passable = (e: Path) => { for (let i = 0; i < e.stand.length; i += 3) if (Number.isNaN(free(e, e.stand[i] - 0.3, e.stand[i] + 0.3, 0))) return false; return true; };
@@ -144,7 +172,7 @@ export interface Walker {
   /** Numbers from 0 to 1 that pick colours. */ top: number; bottom: number; skin: number;
   e: Path; way: 1 | -1; s: number; /** Metres left of the middle of the path. */ off: number; lane: number; next: Path | null;
   /** Stands here and does not walk. */ still: boolean; /** Speaks with somebody who stands opposite. */ talks: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
-  /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Has another adult beside them, too close for an open umbrella. */ close: boolean; /** A pram, which finds its way like a person and has somebody behind it, or somebody in a wheelchair. */ wheels?: Wheels; /** Pushes the pram that is their `lead`. */ pushes: boolean; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
+  /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Has another adult beside them, too close for an open umbrella. */ close: boolean; /** A pram, which finds its way like a person and has somebody behind it, or somebody in a wheelchair. */ wheels?: Wheels; /** Pushes the pram that is their `lead`. */ pushes: boolean; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; /** Age before which they do not turn back again. */ turns: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
 }
 interface Mover { x: number; y: number; heading: number; speed: number }
 /** A vehicle: `w` across and `l` along its heading. */
@@ -172,6 +200,8 @@ export function rolls(e: Path) {
 /** Metres by which wheels are wider than somebody on foot, on each side. */
 const wider = (w: Walker) => (w.wheels ? 0.1 : 0);
 
+/** Is there a roof overhead: a covered walkway, or a block of flats? */
+export const sheltered = (w: { e: Path; s: number; up: number }) => { const { roof } = w.e; if (roof) for (let i = 0; i < roof.length; i += 2) if (w.s > roof[i] && w.s < roof[i + 1]) return true; return false; };
 const spot = { x: 0, y: 0, dx: 0, dy: 1, up: 0 };
 /** People further apart than this in height are on different levels, metres. */
 const LEVEL = 1.6;
@@ -198,6 +228,10 @@ const index = new Map(LOOKS.map((l, i) => [l.id, i])), total = LOOKS.reduce((n, 
 
 /** People on every 100 m of even the quietest path, by day. A guess: Singapore's estates and park connectors are seldom empty. */
 const QUIET = 2.5;
+/** Looks of people from abroad, and how busy a path has to be for them to come as often as LOOKS says. */
+const AWAY = [index.get('visitor')!, index.get('tourist')!], CENTRAL = 25;
+/** Seconds in which nobody turns back a second time. */
+const TURNED = 25;
 /** How far apart two people stand who talk, metres. */
 const TALK = 0.85;
 /** People who keep to the paths, choose their way at each corner and wait for the green man. */
@@ -221,12 +255,13 @@ export class Crowd {
   /** Finds the paths around a point, nearest first, until `most` people would be on them. */
   private survey(x: number, y: number, reach: number, most: number, share: number) {
     const found: { e: Path; d: number; weight: number }[] = [];
+    blocks = [...stands.keys()].join();
     for (const [k, ps] of this.paths.tiles) {
       const [i, j] = k.split('_').map(Number), h = 750 + reach + 100;
       if (Math.abs((i + 0.5) * 1500 - x) > h || Math.abs((j + 0.5) * 1500 - y) > h) continue;
       for (const e of ps) {
         const m = (e.p.length >> 2) * 2, d = Math.hypot(e.p[m] - x, e.p[m + 1] - y);
-        if (d < reach && e.kind === K.PATH && e.long > 1.5) found.push({ e, d, weight: (Math.max(QUIET, e.busy) * e.long * share * (e.well === undefined ? 1 : 3)) / 100 });
+        if (d < reach && e.kind === K.PATH && e.long > 1.5 && !shut(e)) found.push({ e, d, weight: (Math.max(QUIET, e.busy) * e.long * share * (e.well === undefined ? 1 : 3)) / 100 });
       }
     }
     found.sort((a, b) => a.d - b.d);
@@ -327,7 +362,7 @@ export class Crowd {
     }
   }
 
-  private pick(who = this.random() * total) { let i = 0; while (i < LOOKS.length - 1 && (who -= LOOKS[i].share) > 0) i++; return i; }
+  private pick(who = this.random() * total, but: readonly number[] = []) { let i = 0; while (i < LOOKS.length - 1 && (but.includes(i) || (who -= LOOKS[i].share) > 0)) i++; return i; }
 
   private spawn(x: number, y: number, clear: number) {
     let r = this.random() * this.weight, i = 0;
@@ -339,6 +374,8 @@ export class Crowd {
     if (Math.hypot(p.x - x, p.y - y) < (e.well === undefined ? clear : 2) || Number.isNaN(free(e, s - 0.5, s + 0.5, 0))) return;
     if (e.well !== undefined && this.all.some((w) => w.rides && w.e === e && w.way === way && Math.abs(w.s - s) < STEP * 2)) return;
     let look = this.pick();
+    // Sightseers seldom come to quiet estates
+    if (AWAY.includes(look) && this.random() > e.busy / CENTRAL) look = this.pick(this.random() * (total - LOOKS.reduce((n, l, k) => n + (AWAY.includes(k) ? l.share : 0), 0)), AWAY);
     if (rolls(e) && this.wheeled(e, s, way)) return;
     // Children do not walk alone
     const child = LOOKS[look].child, pal = child || this.random() < 0.28;
@@ -380,6 +417,7 @@ export class Crowd {
     if (!pram && this.all.filter((w) => w.wheels === 'chair').length >= CHAIRS) return false;
     const among = pram ? PARENTS : SEATED, one = this.person(among[Math.floor(this.random() * among.length)], e, s, way, false);
     one.wheels = pram ? 'pram' : 'chair'; one.pace *= 0.9; one.back = Math.max(one.back, 1.3); one.phone = one.bag = false; one.tall = 1; one.close = true;
+    one.next = this.choose(one);      // again, now that stairs are out of the question
     this.all.push(one);
     if (pram) { const two = this.person(one.look, e, s, way, false); two.lead = one; two.pushes = two.close = true; two.phone = two.bag = false; two.tall = 1; this.all.push(two); }
     return true;
@@ -391,7 +429,7 @@ export class Crowd {
     const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = below(e, s) === undefined ? this.lane(e, s, way, lane * e.room) : e.room, p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
     const w: Walker = {
       look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, up: p.up, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(), runs: false, bag: r() < 0.65,
-      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, talks: false, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, close: false, pushes: false, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
+      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, talks: false, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, close: false, pushes: false, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, turns: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
     };
     w.px = w.x; w.py = w.y; w.next = this.choose(w);
     return w;
@@ -402,12 +440,12 @@ export class Crowd {
     const { e } = w, node = w.way > 0 ? e.b : e.a, p = along(e, w.way > 0 ? e.long : 0), dx = p.dx * w.way, dy = p.dy * w.way;
     let sum = 0, got: Path | null = null;
     for (const o of this.paths.at.get(node) ?? []) {
-      if (o === e || (w.wheels && !rolls(o))) continue;
+      if (o === e || (w.wheels && !rolls(o)) || shut(o)) continue;
       const out = o.a === node, q = along(o, out ? 0 : o.long), c = (q.dx * dx + q.dy * dy) * (out ? 1 : -1);
       const end = (this.paths.at.get(out ? o.b : o.a)?.length ?? 1) < 2;
       let v = (0.4 + Math.min(12, o.busy)) * (c > 0.5 ? 1 : c > -0.3 ? 0.4 : 0.06);
       if (o.kind === K.PLAIN) v *= 0.12; else if (o.kind === K.ROAD) v *= 0.04;
-      if (o.well) v *= 1.5; else if (end) v *= o.long < 12 ? 0.02 : 0.3;
+      if (o.well) v *= 1.5; else if (end && o.deck) v *= 0.8; else if (end) v *= o.long < 12 ? 0.02 : 0.3;
       sum += v;
       if (this.random() * sum < v) got = o;
     }
@@ -434,6 +472,8 @@ export class Crowd {
       const gap = Math.hypot(tx - w.x, ty - w.y);
       want = lead.speed < 0.1 && gap < 0.35 ? 0 : Math.min(lead.speed + gap * 1.2, w.pace * 1.5);
       ahead = gap; w.waiting = lead.waiting; w.e = lead.e;
+      // Too far ahead of the other person: slower, without turning round for that
+      if (lead.speed >= 0.1 && gap < 2) { const f = (w.x - tx) * hx + (w.y - ty) * hy; want = Math.min(Math.max(0, lead.speed - f * 1.2), w.pace * 1.5); tx += hx * (Math.max(0, f) + 0.6); ty += hy * (Math.max(0, f) + 0.6); }
       if (want < 0.05) { tx = w.x + Math.sin(lead.heading); ty = w.y + Math.cos(lead.heading); }
     } else {
       const left = w.way > 0 ? w.e.long - w.s : w.s;
@@ -484,14 +524,18 @@ export class Crowd {
       w.off += Math.max(-haste * dt, Math.min(haste * dt, round - w.off));
       // Held up for long, by somebody in a narrow place for example: back the other way
       w.stuck = want > 0.3 && w.speed > 0.2 && w.pushed ? w.stuck + dt : Math.max(0, w.stuck - dt * 2);
-      if (w.stuck > 3 && deep === undefined) { w.way = w.way > 0 ? -1 : 1; w.off = -w.off; w.next = this.choose(w); w.stuck = 0; }
+      // Turns back only once in a while, or two things in the way would have them turn on the spot
+      if (w.stuck > 3 && deep === undefined && w.age > w.turns) { w.turns = w.age + TURNED; w.way = w.way > 0 ? -1 : 1; w.off = -w.off; w.next = this.choose(w); w.stuck = 0; }
       if (w.rides) { w.speed = want = RIDE; w.off = w.e.room; }
       if (!w.waiting || left > back) w.s += w.way * w.speed * dt * Math.max(0, Math.min(1, 1.8 - Math.hypot(w.x - w.px, w.y - w.py)));
       for (let k = 0; k < 4 && (w.way > 0 ? w.s >= w.e.long : w.s <= 0); k++) {
         const over = w.way > 0 ? w.s - w.e.long : -w.s, node = w.way > 0 ? w.e.b : w.e.a, n = w.next;
         // Down the escalator and out of sight
         if (node === w.e.well) { w.age = -1; return; }
-        if (n && this.paths.at.get(node)?.includes(n)) { w.e = n; w.way = n.a === node ? 1 : -1; } else w.way = w.way > 0 ? -1 : 1;
+        if (n && this.paths.at.get(node)?.includes(n)) { w.e = n; w.way = n.a === node ? 1 : -1; } 
+        // The way ends at the lifts of a block. Whoever nobody looks at takes one
+        else if (w.e.deck && !w.wheels && Math.hypot(w.x - this.cx, w.y - this.cy) > 35) { w.age = -1; return; }
+        else w.way = w.way > 0 ? -1 : 1;
         w.s = w.way > 0 ? over : w.e.long - over;
         w.next = this.choose(w);
       }
