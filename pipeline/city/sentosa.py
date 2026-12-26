@@ -22,7 +22,6 @@ GLOBE, CASTLE, COASTER, RIBBED, CANOPY, SKYWALK, HELIX, CHAIRS, TEMPLE, LOOKOUT 
 BUILDINGS = {"e0f414ed": CASTLE, "c1af974e": RIBBED, "e64f2c11": CANOPY, "0e468dcc": CANOPY, "0a657a05": TEMPLE}
 GONE = {"05137f00", "037e4665"}         # outlines of the skywalk's lift tower and of SkyHelix, which have models here
 TOWERS = "35edb5e4"                     # the two linked lookouts at Palawan Beach, mapped as one outline
-STAYS = {TEMPLE}                        # only its front is new
 # Top of the ride in metres, and a colour. Battlestar Galactica's 42.5 m is published, the rest are estimates.
 RIDES = [("Battlestar Galactica: Cylon", None, 42.5, 0), ("Battlestar Galactica: Human", None, 42.5, 1),
          (None, (-1120, -11615), 13, 2), (None, (-985, -11730), 11, 3), (None, (-955, -11670), 9, 4)]
@@ -110,8 +109,7 @@ def main():
         if kind is None or g.distance(shapely.Point(-1250, -11600)) > 700:
             continue
         items.append((kind, int(r["id"][:8] == "0e468dcc"), *g.centroid.coords[0], ring(g)))
-        if kind not in STAYS:
-            replaces.append(g.representative_point().coords[0])
+        replaces.append(g.representative_point().coords[0])
     ground, space = Ground(), Space(without=False)
     tree, tops = roofs(shapely.multipoints(replaces))
     rows, shapes = table("infrastructure", ["class", "names"])

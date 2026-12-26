@@ -114,11 +114,30 @@ const tyre = (x: number, y: number, z: number, turn = Math.PI / 2, r = 0.25, w =
 /** A thin rope or rod between two points. */
 const rod = (a: [number, number, number], b: [number, number, number], r: number) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), l = d.length(); return new THREE.CylinderGeometry(r, r, l, 5).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(a[0] + (d.x * l) / 2, a[1] + (d.y * l) / 2, a[2] + (d.z * l) / 2); };
 
+/** Simple people for boats that are only seen from a distance, facing the bow: seated on a bench of height `y`, or standing on a deck at `y` with their hands on the wheel. */
+function people(add: ReturnType<typeof builder>['add'], who: [x: number, y: number, z: number, steers?: boolean][]) {
+  const shirts = ['#d9dcd8', '#3f6a9a', '#c9573f', '#5a8a62', '#e0b64c'], limb = (a: [number, number, number], b: [number, number, number], r: number) => rod(a, b, r), legs: THREE.BufferGeometry[] = [], skin: THREE.BufferGeometry[] = [], hair: THREE.BufferGeometry[] = [], tops = shirts.map((): THREE.BufferGeometry[] => []);
+  who.forEach(([x, y, z, steers], i) => {
+    const hip = steers ? y + 0.9 : y + 0.13, top = tops[i % shirts.length];
+    top.push(new THREE.CapsuleGeometry(0.15, 0.3, 3, 9).scale(1.15, 1, 0.72).translate(x, hip + 0.27, z));
+    skin.push(new THREE.SphereGeometry(0.105, 9, 7).scale(0.88, 1.15, 1).translate(x, hip + 0.72, z - 0.01), limb([x, hip + 0.5, z], [x, hip + 0.66, z], 0.05));
+    hair.push(new THREE.SphereGeometry(0.113, 9, 5, 0, Math.PI * 2, 0, 1.75).scale(0.9, 1.12, 1).rotateX(0.35).translate(x, hip + 0.74, z + 0.012));
+    for (const s of [-1, 1]) {
+      const knee: [number, number, number] = steers ? [x + s * 0.1, y + 0.47, z] : [x + s * 0.11, hip + 0.02, z - 0.42], foot: [number, number, number] = [x + s * 0.11, steers ? y + 0.03 : hip - 0.42, steers ? z : z - 0.44];
+      legs.push(limb([x + s * 0.09, hip, z], knee, 0.075), limb(knee, foot, 0.055));
+      const elbow: [number, number, number] = [x + s * 0.24, hip + 0.22, steers ? z - 0.1 : z - 0.02], hand: [number, number, number] = steers ? [x + s * 0.24, y + 1.02, z - 0.44] : [x + s * 0.1, hip + 0.08, z - 0.28];
+      top.push(limb([x + s * 0.18, hip + 0.45, z], elbow, 0.045)); skin.push(limb(elbow, hand, 0.034));
+    }
+  });
+  tops.forEach((t, i) => { if (t.length) add(t, paint(shirts[i])); });
+  add(legs, paint('#2d3440')); add(skin, paint('#b98360')); add(hair, paint('#1c1816'));
+}
+
 /**
  * The river bumboat, after those that carry visitors past Clarke Quay: black timber hull with a yellow band, a green bow with
  * painted eyes, tyres on ropes, a varnished cabin hung with red lanterns under a pale roof, and an open deck with railings aft.
  */
-function bumboat(): Boat {
+function bumboat(crew: boolean): Boat {
   const { root, lamps, add, lamp } = builder();
   const S: Station[] = [
     [-6.4, 0.55, 0.25, 0.05, 1.75, 0.2], [-5.6, 1.15, 0.7, 0.2, 1.5, -0.35], [-4.2, 1.65, 1.3, 0.5, 1.22, -0.6], [-2, 1.88, 1.65, 0.8, 1.02, -0.7],
@@ -188,6 +207,9 @@ function bumboat(): Boat {
   add(rings.map(([x, z, t]) => tyre(x, 1.68, z, t, 0.21, 0.055)), paint('#e2571c'));
   add(rings.flatMap(([x, z]) => [0, 1, 2, 3].map((k) => new THREE.TorusGeometry(0.21, 0.058, 6, 4, 0.4).rotateZ((k * Math.PI) / 2 + 0.58).translate(x, 1.68, z))), paint('#f2f0ea'));
   add([box(0.16, 0.12, 0.16, 0, 3.1, -3.3), box(0.1, 0.1, 0.1, 0, 2.55, -1.6), box(0.1, 0.1, 0.1, 0, 2.55, 0.8)], lamp('#fff3cf', '#ffe2a0'));
+  if (crew) {
+    people(add, [[0, 0.62, 3.18, true], [-1.1, 0.98, -2.6], [0.95, 0.98, -1.7], [1.2, 0.98, -0.8], [-0.95, 0.98, 0.1], [-0.8, 0.98, 1]]);
+  }
   return { root, lamps, stern: 6, kind: 'bumboat' };
 }
 
@@ -258,21 +280,28 @@ function electric(): Boat {
   const teal = lamp('#2f9c95', '#0b2a28'), parts: THREE.BufferGeometry[] = [];
   for (const s of [-1, 1]) parts.push(box(0.5, 0.36, 2.9, s * 0.82, 0.78, 0.7), box(0.09, 0.36, 2.9, s * 1.09, 1.06, 0.7));
   add(parts, teal);
-  add([box(0.85, 0.62, 0.35, 0, 0.9, -1.25)], white);
-  add(new THREE.TorusGeometry(0.2, 0.025, 6, 16).rotateX(-0.6).translate(0, 1.32, -1.02), paint('#333a3d'));
-  add([-1.5, 2.4].flatMap((z) => [-1, 1].map((s) => post(s * 1.08, z, 0.6, 2.28, 0.035))), paint('#c9d0d2'));
-  add([box(2.5, 0.07, 4.4, 0, 2.32, 0.45)], white);
-  add([-0.6, 0.6].flatMap((x) => [-0.85, 0.45, 1.75].map((z) => box(1.08, 0.03, 1.18, x, 2.375, z))), paint('#1f3550')); // solar panels
+  add([box(0.85, 0.84, 0.35, 0, 1.01, -1.25)], white);
+  add(new THREE.TorusGeometry(0.2, 0.025, 6, 16).rotateX(-0.6).translate(0, 1.58, -1), paint('#333a3d'));
+  add([-1.5, 2.4].flatMap((z) => [-1, 1].map((s) => post(s * 1.08, z, 0.6, 2.5, 0.035))), paint('#c9d0d2'));
+  add([box(2.5, 0.07, 4.4, 0, 2.54, 0.45)], white);
+  add([-0.6, 0.6].flatMap((x) => [-0.85, 0.45, 1.75].map((z) => box(1.08, 0.03, 1.18, x, 2.595, z))), paint('#1f3550')); // solar panels
   // Cushions, hand rails round the deck, the console screen, and the motor on its bracket
   add([-1, 1].flatMap((s) => [-0.25, 0.7, 1.65].map((z) => box(0.46, 0.07, 0.9, s * 0.82, 0.995, z))), paint('#e6e2d4'));
   add([...[-1, 1].flatMap((s) => [rod([s * 1.12, 1.3, -0.85], [s * 1.12, 1.3, 2.4], 0.02), rod([s * 1.1, 1.05, -2], [s * 1.08, 1.05, -1.5], 0.02), rod([s * 1.1, 0.6, -2], [s * 1.1, 1.05, -2], 0.02), rod([s * 0.3, 1.05, -2], [s * 1.1, 1.05, -2], 0.02), rod([s * 0.3, 0.6, -2], [s * 0.3, 1.05, -2], 0.02)]), rod([-1.08, 1.05, 2.62], [1.08, 1.05, 2.62], 0.02), rod([-1.08, 0.6, 2.62], [-1.08, 1.05, 2.62], 0.02), rod([1.08, 0.6, 2.62], [1.08, 1.05, 2.62], 0.02)], paint('#b9c1c4'));
-  add([box(0.26, 0.42, 0.3, 0, 0.72, 2.86), post(0, 2.9, -0.35, 0.55, 0.05), box(0.4, 0.2, 0.02, 0, 1.32, -1.32)], paint('#2b3135'));
+  add([box(0.26, 0.42, 0.3, 0, 0.72, 2.86), post(0, 2.9, -0.35, 0.55, 0.05), box(0.4, 0.2, 0.02, 0, 1.53, -1.3)], paint('#2b3135'));
   add([tyre(0, 0.86, 2.66, 0, 0.17, 0.045)], paint('#e2571c'));
-  add([box(0.16, 0.12, 0.16, 0, 2.45, -1.7)], lamp('#ffffff', '#fff2cc'));
+  add([box(0.16, 0.12, 0.16, 0, 2.67, -1.7)], lamp('#ffffff', '#fff2cc'));
   return { root, lamps, stern: 2.8, kind: 'electric' };
 }
 
-export const buildBoat = (kind: BoatKind): Boat => ({ bumboat, launch, electric })[kind]();
+/** With `crew`, a bumboat carries simple figures. The user's own boat goes without: a full person steers that one. */
+export const buildBoat = (kind: BoatKind, crew = false): Boat => ({ bumboat, launch, electric })[kind](crew);
+
+/** Where someone at the wheel stands, on the deck, and the wheel they hold. The electric boat's is small and lies flatter. */
+export const HELM: Partial<Record<BoatKind, { feet: [number, number, number]; wheel: [number, number, number]; r: number; lean: number }>> = {
+  bumboat: { feet: [0, 0.63, 3.2], wheel: [0, 1.62, 2.72], r: 0.27, lean: 0.3 },
+  electric: { feet: [0, 0.6, -0.62], wheel: [0, 1.58, -1], r: 0.2, lean: 0.6 },
+};
 
 const TRAIL = 72, HULL = [1, 0.86, 0.62, 0.32];
 /**

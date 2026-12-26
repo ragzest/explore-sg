@@ -300,7 +300,7 @@ function inside(s: Spec, c: ReturnType<typeof cabin>, dashboard: boolean) {
 /** Where the driver sits: the steering wheel, the foot of the windscreen and the eyes, as metres to the right, up and forward. */
 export function driver(s: Spec) {
   const c = cabin(s, { most: 1, corner: [3, 3] }), belt = deck(s, 0, s.W), dash = s.foot.f - 0.42, seat = s.seats[0];
-  return { belt, dash, helm: [0.38, belt, dash - 0.32] as const, eye: [0.38, Math.min(belt + 0.4, c.eaves(seat) - 0.14), seat + 0.03] as const };
+  return { belt, dash, helm: [0.38, belt, dash - 0.32] as const, eye: [0.38, Math.min(belt + 0.34, c.eaves(seat) - 0.14), seat + 0.16] as const };
 }
 
 /** Mirrors, handles, wipers and exhaust. */
