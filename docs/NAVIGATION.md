@@ -24,9 +24,9 @@ Type a place, press Start, and a car or bicycle drives there along real roads. N
 
 ## The way
 
-`routing.py` joins the pieces of `public/data/nav` between two junctions into links and keeps the part of the network in which every place can reach every other: 8,204 km for cars and 13,877 km for bicycles. A link knows its direction, length and cost. Cars also get 12,926 forbidden turns from OpenStreetMap. Another 707, over three roads or more, are left out.
+`routing.py` joins the pieces of `public/data/nav` between two junctions into links and keeps the part of the network in which every place can reach every other: 8,204 km for cars and 13,875 km for bicycles. A link knows its direction, length and cost. Cars also get 12,926 forbidden turns from OpenStreetMap. Another 707, over three roads or more, are left out.
 
-- **Cost** is time at the usual speed of a road, plus time for turns, more for a right turn across traffic. Cars avoid car parks and service roads. Bicycles prefer paths and never use an expressway.
+- **Cost** is time at the usual speed of a road, plus time for turns, more for a right turn across traffic. Cars avoid car parks and service roads. Bicycles prefer paths and never use an expressway, or a footbridge that has only stairs: paths that climb more than 1 in 4 are left out.
 - **Start and end** are looked for around the place, not on expressways, bridges or in tunnels. A vehicle that is moving starts in the direction in which it points.
 - **The line** keeps to the left. On roads with surveyed lanes it takes the lane that leads to the next turn, and changes lanes well before it.
 - **Time** counts speed limits and bends, and a delay for each junction. On streets with lights it counts 56% of the limit, set after one drive from Toa Payoh to Marina Bay Sands through the traffic of the app: 8.2 km in 18.5 minutes. It stays an estimate.

@@ -36,9 +36,15 @@ def heading(p):
     return math.atan2(q[0] - p[0][0], q[1] - p[0][1])
 
 
+def stairs(e):
+    """Does a path climb like stairs? Ramps of footbridges rise 1 in 12 or gentler, so 1 in 4 over more than a kerb is no way to ride."""
+    rise, run = np.abs(np.diff(e["up"])), np.hypot(*np.diff(e["p"], axis=0).T)
+    return bool(rise[rise > run * .25].sum() > 1.2)
+
+
 def usable(e, bit):
     """(with the line, against it) for a craft. Paths go both ways for whoever may use them, one-way roads bind bicycles too."""
-    if not e["flags"] & bit or e["leap"]:
+    if not e["flags"] & bit or e["leap"] or e["cls"] > 6 and stairs(e):
         return False, False
     if bit == BIKE and (e["deep"] or e["cls"] > 6):
         return not e["deep"], not e["deep"]
