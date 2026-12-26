@@ -45,10 +45,13 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
         vec2 own = floor(vTone.rg * 255. + .5);
         float c = floor(at.z / .46), h = h21(vec2(c, own.x + 1.) + own.y / 256.), x = fract(at.z / .46) - .5, y = 1. - vBox.y;
         float half_ = h < .4 ? (y < .28 ? .47 : .30) : h < .7 ? .42 : (y < .2 ? .30 : abs(x) < .035 ? 0. : .28);
-        if (h < .7 && abs(x) > half_ || h >= .7 && (half_ == 0. || abs(x) > half_) || y > .6 + .4 * h21(vec2(c, h)) || h21(vec2(h, c + 3.)) < .12) discard;
+        float far_ = smoothstep(.04, .10, px); // from far away the clothes touch, or the gaps between them would break into pixels
+        if (far_ > .5) { if (y > .55 + .3 * h21(vec2(c, h))) discard; }
+        else if (h < .7 && abs(x) > half_ || h >= .7 && (half_ == 0. || abs(x) > half_) || y > .6 + .4 * h21(vec2(c, h)) || h21(vec2(h, c + 3.)) < .12) discard;
         vec3 dye = .50 + .17 * cos(6.283 * (h * 7.3 + vec3(0., .33, .67)));
         col = fract(h * 17.) < .45 ? vec3(.80, .79, .75) : fract(h * 17.) < .62 ? vec3(.10, .12, .17) : dye; col *= col;
-        col *= (.8 + .2 * sin(at.z * 40. + y * 5.)) * (fract(h * 29.) < .3 ? .75 + .25 * step(.5, fract(y * 9.)) : 1.);
+        col *= mix((.8 + .2 * sin(at.z * 40. + y * 5.)) * (fract(h * 29.) < .3 ? .75 + .25 * step(.5, fract(y * 9.)) : 1.), .8, far_);
+        col = mix(col, vec3(.28, .28, .28) + .10 * cos(6.283 * (own.x / 97. + vec3(0., .33, .67))), smoothstep(.12, .3, px));
       } else if (vPart == 3) {
         col *= (.72 + .4 * vnoise(vec2(at.x * 30., at.y * .8 + vSeed * 40.))) * (1. - .35 * step(.94, fract(at.y / 2.8)));
       } else if (vPart == 4) {
