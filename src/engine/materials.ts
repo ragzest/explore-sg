@@ -336,7 +336,8 @@ export function roadMaterial(kind: 'case' | 'fill' | 'deck') {
         float beam = (1. - smoothstep(1., 9., abs(along - 3.))) * (1. - smoothstep(.4, 2.2, across)) * on * (1. - smoothstep(1.5, 7., w));
         gGlow += (dir > 0. ? vec3(1., .88, .62) : vec3(1., .16, .10)) * beam * uNight * 1.1;
       }
-      gGlow += vec3(1., .62, .28) * uNight * (1. - ${deck ? '' : '.6 * '}uStreet) * (vCls < 1.5 ? .34 : vCls < 3.5 ? .20 : vCls < 5.5 ? .09 : .02);
+      float off = smoothstep(350., 1100., distance(cameraPosition.xz, vGround)); // where the light of single lamps ends
+      gGlow += vec3(1., .62, .28) * uNight * (1. - ${deck ? '' : '.6 * '}uStreet * (1. - off)) * (1. + .9 * uStreet * off) * (vCls < 1.5 ? .34 : vCls < 3.5 ? .20 : vCls < 5.5 ? .09 : .02);
       diffuseColor.rgb = col;`,
     fragEnd: `outgoingLight += gGlow; ${deck ? 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;' : ''}`,
   });

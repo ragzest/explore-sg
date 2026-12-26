@@ -97,12 +97,13 @@ export function recall(engine: Engine) { const k = kept(); if (k && VEHICLES.som
 export function AirHud({ engine, state, coarse, captions = true }: { engine: Engine; state: TravelState; coarse: boolean; captions?: boolean }) {
   const a = state.air!, t = engine.travel, kmh = Math.round(state.speed * 3.6), going = a.climb > 0.6 ? 'up' : a.climb < -0.6 ? 'down' : '';
   const level = LEVELS.reduce((best, l) => (Math.abs(Math.log(l.above / Math.max(20, a.above))) < Math.abs(Math.log(best.above / Math.max(20, a.above))) ? l : best), LEVELS[0]);
+  const far = a.hold - a.altitude, way = !a.landed && !state.route && Math.abs(far) > 60 && a.climb * far > 0 && Math.abs(a.climb) > 4 ? `${far > 0 ? 'Climbing' : 'Descending'} to ${metres(a.above + far)} m, ${Math.max(5, Math.round(far / a.climb / 5) * 5)} seconds` : '';
   return (<>
     <Compass engine={engine} />
     <div className="dials">
       <div><b>{kmh}</b><span>km/h</span></div>
       <div className={going}><b>{metres(a.above)}</b><span>m above ground</span></div>
-      <small>{a.landed ? (a.rotor > 0.9 ? 'Landed' : a.rotor > 0.05 ? 'Landed, rotor slowing' : 'Landed, engine off') : `${metres(a.altitude)} m above the sea${(state.distance ?? 0) > 100 ? `, ${((state.distance ?? 0) / 1000).toFixed(1)} km flown` : ''}`}</small>
+      <small>{a.landed ? (a.rotor > 0.9 ? 'Landed' : a.rotor > 0.05 ? 'Landed, rotor slowing' : 'Landed, engine off') : way || `${metres(a.altitude)} m above the sea${(state.distance ?? 0) > 100 ? `, ${((state.distance ?? 0) / 1000).toFixed(1)} km flown` : ''}`}</small>
     </div>
     {!state.route && <div className="panel heights" role="group" aria-label="Height">{[...LEVELS].reverse().map((l) => <button key={l.name} aria-pressed={level === l && !a.landed} title={`About ${l.above} m above the ground`} onClick={(e) => { e.currentTarget.blur(); t.flight?.level(l.above); }}>{l.name}<small>{l.above} m</small></button>)}</div>}
     {captions && state.sight && <aside className="sight" aria-live="polite" key={state.sight.id}><strong>{state.sight.name}</strong><p>{state.sight.note}</p></aside>}
