@@ -64,6 +64,12 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **Free and guided.** Free movement is a bicycle model with the user's throttle and steering. When the user is not steering, the craft eases along the road and slows for bends. A guided `Route` is a line of points that the craft follows at a speed that suits its bends, limits and stops. To add one for bicycles or cars, add its places to `pipeline/tours.json` and run `pipeline/tours.py`. During a guided trip `Course.track` keeps note of the road, so that steering away from it on a flyover does not drop the craft to the street below.
 
+**Calculated trips never jump.** A `Route` with `trip: true` is followed from where the craft stands: it takes up the line with its own place, direction and speed, and drives the difference away. Steering gives the user the wheel, on the same physics as free movement. After 2.5 s without a key the craft takes the line up again if it is within 8 m and points the same way (`travel.auto = false` turns that off). `travel.trip()` gives the distance along the route, what is left, the nearest point, `arrived`, and `off` when a new route is needed.
+
+**Cars and bicycles come in kinds.** `vehicles.ts` lists them for the interface and `handling.ts` has their size, power, grip, lean and eye point. `travel.choose(id, colour)` works standing or on the way.
+
+**Four cameras.** From behind, from the seat, from above (it gets steeper rather than closer when a building is in the way, and comes down under a roof), and a free one that stays where the user turns it. Looking around never interrupts a trip.
+
 **The bus follows records, not the user.** `busroute.ts` turns an LTA service into a guided `Route`: the middle of each road from `public/bus`, moved into the lane that the traffic uses (`lanes.bin`). `TravelMode.begin` boards the nearest service at once, and `BusPanel.tsx` is the picker. A route that crosses bridges carries its mapped level at each point, so `Path.surface` can find the right deck. `stops.ts` draws the shelters for every mode. "Drive it yourself" hands the bus to `NetworkCourse`, like a car.
 
 `rider.ts` seats one person on the bicycle and the scooter: `pose.ts` bends the body so that hands and feet stay on grips, pedals, deck and road, and `gear.ts` adds the helmet and backpack. The body comes from `public/city/people/rider.bin`, made by `pipeline/cast.py` from MakeHuman's body, clothes and hair (CC0, MakeHuman project). It is an invented person. Pass the still parts of a vehicle through `fuse()` in `parts.ts`, which joins them into a few draw calls.
@@ -76,7 +82,7 @@ Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 
 **Other vessels are one draw call per kind.** `Fleet` draws ships at anchor and small boats as instances, on the map and on trips, under the Moving traffic layer. Small boats more than 2.5 km from the camera are not drawn. `Sailing` moves the boats without graphics: they give way to the traveller and wait outside narrow stretches (`Lane.tight`), and `WaterCourse` stops the traveller from passing through any boat in the shared list (`src/travel/solids.ts`), where `Fleet` puts them.
 
-**Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
+**Map files get a new address whenever they change.** Pages ask for `data-<hash>/` instead of `data/`, so a browser never mixes new code with map files it cached earlier. Any such address leads to the newest files (`vercel.json`), and a new version takes along the scripts of the last day (`vite.config.ts`), so a page that is open during an update goes on. It loads the new version once nobody has touched it for a minute. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
 
 ## Level of detail
 

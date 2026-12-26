@@ -12,7 +12,7 @@ from space import Space, items  # noqa: E402
 DEFAULT = (.001, .001)
 LIMIT = {
     "roadside": (0, 0),       # lamps, signs and traffic lights of public/data/roadside
-    "carparks": (0, None), "chargers": (0, 0), "erp": (0, None), "exits": (0, 0), "furniture": (0, 0), "linkways": (0, None),
+    "carparks": (0, None), "chargers": (0, 0), "erp": (0, None), "everyday": (0, 0), "exits": (0, 0), "furniture": (0, 0), "linkways": (0, None),
     "parked": (.018, None), "people": (0, None), "petrol": (0, .029), "piers": (0, .002), "planting": (0, 0), "shore": (0, 0),
     "sites": (.001, .001), "taxistands": (0, 0), "traffic": (0, None), "trees": (0, 0), "utilities": (0, 0), "walkways": (.001, None),
     # Labels, sounds, tracks and stations are not things in the way, or are the building themselves
@@ -42,7 +42,7 @@ def test_stands_free(part, space):
 
 
 # How many stand in the way on a cycling path, found on 26 December 2026. Lower yours when you fix some, never raise it. Roofs on posts, such as linkways, are left out.
-IN_THE_WAY = {"roadside": 0, "trees": 2, "planting": 63, "furniture": 73, "sites": 97, "shopfronts": 15, "taxistands": 0, "exits": 3, "chargers": 0, "utilities": 0, "carparks": 0, "hawkers": 0}
+IN_THE_WAY = {"roadside": 0, "trees": 2, "planting": 63, "furniture": 73, "everyday": 0, "sites": 97, "shopfronts": 15, "taxistands": 0, "exits": 3, "chargers": 0, "utilities": 0, "carparks": 0, "hawkers": 0}
 
 
 @pytest.mark.parametrize("part", IN_THE_WAY)

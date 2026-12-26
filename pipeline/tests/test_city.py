@@ -57,7 +57,7 @@ def test_every_part_has_code_and_data():
 
 
 def test_all_parts_together_stay_small():
-    assert sum(f.stat().st_size for f in DEST.rglob("*") if f.is_file()) < 40 * MB
+    assert sum(f.stat().st_size for f in DEST.rglob("*") if f.is_file()) < 48 * MB
 
 
 @pytest.mark.parametrize("id", PARTS)

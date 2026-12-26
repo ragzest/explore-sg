@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { DARK, FRONT, GLASS, PAINT, PLATE, REAR, RIM, TYRE, box, detail, limb, look, pebble, rolls, solid, type Look } from './shapes';
+import { DARK, PAINT, PLATE, REAR, RIM, TYRE, box, detail, look, rolls, solid, type Look } from './shapes';
 
-/** Vans, lorries and buses: tall bodies with rounded corners, whose windows and doors are panels in the skin. */
+/** Tall bodies with rounded corners, and what lorries and buses have below them. */
 type Side = 'front' | 'back' | 'left' | 'right';
 export interface Panel { side: Side; corner: boolean; /** Metres forward, to the right and up, in the middle of the panel. */ f: number; x: number; y: number }
 interface Hull {
@@ -89,30 +89,7 @@ export function heavyWheels(x: number, r: number, width: number, axles: number[]
     return out;
   }));
 }
-/** A mirror on an arm that hangs ahead of the windscreen, as on buses, or beside the door. */
-const mirror = (x: number, y: number, f: number, tall: number, arm: [number, number]) => [1, -1].flatMap((s) => detail.fine ? [pebble(0.17, tall, 0.1, s * x, y, f, DARK), limb([s * (x - 0.03), y + tall * 0.42, f], [s * arm[0], y + tall * 0.5, arm[1]], 0.018, DARK)] : [box(0.17, tall, 0.1, s * x, y, f, DARK)]);
-const lampUnit = (x: number, y: number, f: number, w: number, h: number) => [1, -1].flatMap((s) => !detail.fine ? [box(w, h, 0.1, s * x, y, f, FRONT)] : [box(w + 0.05, h + 0.05, 0.05, s * x, y, f, DARK), pebble(w * 0.6, h * 0.9, 0.09, s * (x - w * 0.18), y, f + 0.02, FRONT), pebble(w * 0.3, h * 0.8, 0.07, s * (x + w * 0.32), y, f + 0.01, ['#c9742a'])]);
 const tails = (x: number, y: number, f: number, w: number, h: number) => [1, -1].flatMap((s) => !detail.fine ? [box(w, h * 0.8, 0.05, s * x, y, f, REAR)] : [box(w + 0.04, h + 0.04, 0.04, s * x, y, f, DARK), box(w, h * 0.5, 0.05, s * x, y + h * 0.22, f - 0.01, REAR), box(w, h * 0.2, 0.05, s * x, y - h * 0.14, f - 0.01, ['#c9742a']), box(w, h * 0.18, 0.05, s * x, y - h * 0.36, f - 0.01, ['#c8cbc9'])]);
-const SEAM: Look = ['#1a1d1f'];
-
-/** The cab of a lorry: upright, with the windscreen above the engine flap. `W` is half its width and `y0` its floor. */
-export function cab(F: number, B: number, W: number, y0: number, top: number) {
-  const tall = top - y0, sill = y0 + tall * 0.47, head = y0 + tall * 0.87, fine = detail.fine, door = F - 0.42, g = 0.012, rear = Math.max(B + 0.2, F - 1.55);
-  const y = [y0, y0 + 0.16, y0 + 0.4, sill - 0.08, sill, head, head + 0.05, top - 0.07, top - 0.02, top];
-  return [hull({
-    F, B, W, rf: 0.17, rb: 0.08, y, along: [door, rear, ...(fine ? [door + 0.02, rear - 0.02] : [])], across: [-W * 0.68, W * 0.68], bow: 0.07,
-    lean: [[y0, 0.02], [y0 + 0.3, 0], [sill, 0.04], [head, 0.2], [top - 0.07, 0.26], [top, 0.42]], inward: [[y0, 0], [sill, 0.01], [head, 0.06], [top - 0.07, 0.09], [top - 0.02, 0.16], [top, 0.26]],
-    skin({ side, corner, f, x, y }) {
-      const pane = y > sill && y < head;
-      if (side === 'front') return pane ? (corner ? SEAM : GLASS) : y < y0 + 0.4 ? (y < y0 + 0.16 || Math.abs(x) < W * 0.68 ? DARK : PAINT) : PAINT;
-      if (side === 'back') return pane && !corner && Math.abs(x) < W * 0.68 ? GLASS : PAINT;
-      if (fine && (Math.abs(f - door - 0.01) < g || Math.abs(f - rear + 0.01) < g) && y < head + 0.05) return SEAM;
-      return pane && f < door && f > rear ? GLASS : y < y0 + 0.16 ? DARK : PAINT;
-    },
-  }), ...lampUnit(W * 0.76, y0 + 0.28, F + 0.0, W * 0.32, 0.17), ...mirror(W + 0.2, sill + 0.3, F - 0.16, 0.42, [W * 0.96, F - 0.3]),
-  box(W * 1.1, 0.03, 0.03, 0, y0 + 0.52, F + 0.07, SEAM), box(W * 1.1, 0.03, 0.03, 0, y0 + 0.6, F + 0.07, SEAM), box(0.5, 0.11, 0.03, 0, y0 + 0.08, F + 0.075, PLATE),
-  ...[1, -1].flatMap((s) => [box(0.03, 0.03, 0.14, s * W, sill - 0.14, rear + 0.16, SEAM), ...(fine ? [limb([s * 0.7 * W, sill + 0.02, F + 0.02], [s * 0.05, sill + 0.09, F + 0.05], 0.01, DARK)] : [])])];
-}
 /** What sits under and behind the load: frame, tank, side rails, rear lamps, bumper bar and the speed limit every lorry shows. */
 export function frame(F: number, B: number, W: number, y: number, tank: number, rails: [number, number][]) {
   const parts = [...[1, -1].map((s) => box(0.09, 0.2, F - B, s * 0.38, y, (F + B) / 2, DARK)), ...tails(W * 0.82, y - 0.03, B - 0.02, 0.3, 0.15), box(W * 1.7, 0.1, 0.08, 0, y - 0.28, B + 0.06, ['#d9d9d4']), box(0.5, 0.11, 0.03, 0, y + 0.0, B - 0.03, PLATE),

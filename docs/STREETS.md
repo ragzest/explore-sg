@@ -30,6 +30,8 @@ Contains information from LTA datasets accessed on 25 December 2026 from data.go
 
 Where LTA has lane markings but OpenStreetMap has no road yet, such as the second carriageway of Punggol Central, the surface is grown from the markings (`unmapped()` in `streets.py`). Where a mapped road is narrower than its paint, the surface is widened to the paint. LTA also maps what is inside road tunnels: markings, arrows, words and signs that lie in a tunnel and on no surface road are left out (`buried()` in `streets.py`, `below()` in `roadside.py`). Kerbs and guessed verges are left out inside HDB car parks.
 
+Markings are cut at the edge of the tile and end with the asphalt. `python pipeline/streets.py paint` rebuilds only the markings on the stored surface, in three minutes, and cuts kerbs off where a building stands over a driveway. Run it after `streets.py` and again after `kerbs.py`.
+
 Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at 300 m, signs at 450 m, markings at 900 m and posts at 1 km. Surfaces are cut into 500 m squares so that what is out of view is skipped.
 
 ## Beside the road
