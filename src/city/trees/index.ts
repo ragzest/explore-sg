@@ -9,25 +9,34 @@ import { leafSheet } from './leaves';
 import { SHAPES, SIZES, model } from './species';
 
 /** Set in `p_kind` by pipeline/city/trees.py: 128 for a species on record, 64 for four forest trees stored as one. */
-const CLUMP = 64, SHAPE = 63, SPREAD = 5.5;
+const KNOWN = 128, CLUMP = 64, SHAPE = 63, SPREAD = 5.5;
+const [PALM, SMALL, FRANGIPANI, TRAVELLER, ROYAL] = (['palm', 'small', 'frangipani', 'traveller', 'royal'] as const).map((k) => SHAPES.indexOf(k));
 const FOREST = SHAPES.indexOf('forest'), BROAD = SHAPES.indexOf('broad'), CONIFER = SHAPES.indexOf('conifer');
 /** How many trees are drawn in full, and how far they reach in metres. The rest are flat cards. */
 const FULL = [{ most: 26, reach: 38 }, { most: 230, reach: 120 }], STEP = 5, BAND = 12;
 
 const hash = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
 
+/** Some of the palms and small trees whose species nobody recorded are of other kinds that are as common here. An estimate, like the rest. */
+function variety(kind: number, h: number, u: number) {
+  if (kind === SMALL && u < 0.24) return FRANGIPANI;
+  if (kind === PALM) return h <= 9 && u < 0.14 ? TRAVELLER : h >= 11 && u > 0.55 ? ROYAL : PALM;
+  return kind;
+}
 /** Trees of a block, five numbers each: x, z, height, crown radius, shape plus a steady random part. */
 function plant(spots: Spot[], h: ArrayLike<number>, r: ArrayLike<number>) {
   const out: number[] = [];
   for (const s of spots) {
-    const kind = s.kind & SHAPE;
+    const kind = s.kind & KNOWN ? s.kind & SHAPE : variety(s.kind & SHAPE, h[s.i], hash(s.y, s.x));
     // A casuarina is slim. As wide as it is tall, its layers would look like shelves
     if (kind === CONIFER && r[s.i] > h[s.i] * 0.62) { out.push(s.x, -s.y, h[s.i], r[s.i] / 2, BROAD + hash(s.x, s.y) * 0.99); continue; }
     if (!(s.kind & CLUMP)) { out.push(s.x, -s.y, h[s.i], r[s.i] / 2, kind + hash(s.x, s.y) * 0.99); continue; }
     for (let k = 0; k < 4; k++) {
       const a = hash(s.x + k, s.y), b = hash(s.x, s.y + k), c = hash(s.x - k, s.y + k * 3);
       const x = s.x + (k & 1 ? SPREAD : -SPREAD) + (a - 0.5) * 7, y = s.y + (k & 2 ? SPREAD : -SPREAD) + (b - 0.5) * 7;
-      out.push(x, -y, h[s.i] * (0.72 + 0.3 * c), 5.2 + 2.6 * b, (kind === FOREST || kind === BROAD ? (c > 0.5 ? FOREST : BROAD) : kind) + a * 0.99);
+      // One in nine stands above the rest, with a wider crown
+      const giant = hash(s.x * 3 + k, s.y - k) < 0.11 ? 1.32 : 1;
+      out.push(x, -y, Math.min(60, h[s.i] * (0.66 + 0.36 * c) * giant), (4.6 + 3 * b) * giant, (kind === FOREST || kind === BROAD ? (c > 0.5 ? FOREST : BROAD) : kind) + a * 0.99);
     }
   }
   return Float32Array.from(out);
