@@ -15,7 +15,7 @@ const INSIDE = { value: new THREE.Vector4() }, FACING = { value: new THREE.Vecto
 const PLACE = /* glsl */ `
   attribute vec4 aAt, aSize, aCol; uniform float uShow[14];
   vec3 onWall(vec3 p){ float s = sin(aSize.w), c = cos(aSize.w); return vec3(p.z * s - p.x * c, p.y, -p.x * s - p.z * c); }`;
-const VERT = 'transformed = onWall(position * aSize.xyz) + vec3(aAt.x, aAt.y + aAt.w, aAt.z); transformed.y *= uLift;';
+const VERT = 'transformed = onWall(position * aSize.xyz) + vec3(aAt.x, aAt.y + aAt.w, aAt.z); if (aCol.w > 8.5) transformed.y += (aCol.x - 128.) * .01 * position.x; transformed.y *= uLift;';
 const GONE = 'vec2 in_ = aAt.xz - uInside.xy; if (abs(dot(in_, uFacing)) < uInside.z && abs(dot(in_, vec2(-uFacing.y, uFacing.x))) < uInside.w) gl_Position = vec4(0., 0., 2., 1.);';
 const HIDE = 'if (uShow[1] < .5) gl_Position = vec4(0., 0., 2., 1.);';
 const boxes = (skins: ReturnType<typeof wallTextures>) => {
@@ -76,6 +76,15 @@ const boxes = (skins: ReturnType<typeof wallTextures>) => {
         col = mix(col, vec3(.06), (1. - smoothstep(0., px, max(abs(f.x) - .085, abs(f.y - .035) - .008))) * s);
         col = mix(col, vec3(.12, .16, .30), (1. - smoothstep(0., px, max(abs(f.x + .07) - .035, abs(f.y + .02) - .014))) * s);
         col = mix(col, vec3(.75, .68, .45), (1. - smoothstep(.010, .010 + px, length(f - vec2(.10, -.02)))) * s);
+      }
+      else if (vPart == 9) { // a strip of concrete, with a steel grating over the drain in it
+        col = vec3(.44, .42, .38) * (.55 + .9 * texture2D(uPlaster, flat_ / 1.7 + vSeed).b) * (.86 + .2 * vnoise(at.xz * vec2(1.3, 5.) + vSeed * 40.));
+        if (vN.y > .5) {
+          float in_ = max(abs(at.z - .29) - .11, 0.), bar_ = smoothstep(.2, .3, abs(fract(at.x / .036) - .5)), rim_ = 1. - smoothstep(.006, .006 + px, abs(abs(at.z - .29) - .115));
+          col = mix(col, mix(vec3(.030, .031, .030), vec3(.27, .28, .28), mix(bar_, .45, smoothstep(.008, .02, px))), 1. - smoothstep(0., px, in_));
+          col = mix(col, vec3(.30, .31, .31), rim_ * .8);
+          col *= 1. - .3 * (1. - smoothstep(.006, .006 + px, abs(fract(at.x) - .5) * 1.)) * (1. - smoothstep(.01, .05, px));
+        }
       }
       col = mix(col, vec3(dot(col, vec3(.33))), uData);
       diffuseColor.rgb = mix(col, col * mix(vec3(.50, .56, .74), vec3(.60, .58, .56), uStreet), uNight); // as the walls behind`,

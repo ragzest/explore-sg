@@ -350,7 +350,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 45 && b.area > (tiled || domed ? 6 : 2)));
     const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - (height > 9 ? 0.8 : 0.35)) : DECK) : 0, base = open ? land + rise : foot;
     // Whatever goes less than half a metre into the ground shows through it, so posts of canopies end at the lowest ground
-    const stand = style === H.CANOPY ? Math.min(low[i], land) : foot;
+    const stand = style === H.CANOPY ? Math.min(low[i], land) : land; // and the columns of void decks at their floor
     // The corridor side of a slab faces one way, and which way is not on record
     const flip = isHDB(style) ? liftSide(flat, n, b.angle, seed) : seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
 
@@ -399,7 +399,15 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         face = FACE.FLOOR;
         cap3(lip, [], floor);
         face = FACE.CONCRETE;
-        for (let j = 0; j < n; j++) { const k = (j + 1) % n; quad([[lip[j * 2], lip[j * 2 + 1], foot], [lip[k * 2], lip[k * 2 + 1], foot], [lip[k * 2], lip[k * 2 + 1], floor], [lip[j * 2], lip[j * 2 + 1], floor]]); }
+        // Its edge ends at the ground, piece by piece: what goes less than half a metre into it shows through the grass
+        const down = (x: number, y: number) => (lay ? Math.min(lay(x, y), floor) - 0.02 : foot);
+        for (let j = 0; j < n; j++) {
+          const k = (j + 1) % n, x0 = lip[j * 2], y0 = lip[j * 2 + 1], x1 = lip[k * 2] - x0, y1 = lip[k * 2 + 1] - y0, many = lay ? Math.max(1, Math.round(Math.hypot(x1, y1) / 5)) : 1;
+          for (let q = 0; q < many; q++) {
+            const [ax, ay, bx, by] = [x0 + (x1 * q) / many, y0 + (y1 * q) / many, x0 + (x1 * (q + 1)) / many, y0 + (y1 * (q + 1)) / many];
+            quad([[ax, ay, down(ax, ay)], [bx, by, down(bx, by)], [bx, by, floor], [ax, ay, floor]]);
+          }
+        }
         const cores = coresOf(b, flat, n);
         for (const [x, y] of cores.at) box(x, y, cores.w, cores.d, b.angle, floor, base, FACE.CORE);
       }
