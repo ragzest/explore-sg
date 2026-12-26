@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CLOSER, NEARER, patch } from './materials';
 import type { RoadsideData, Spots } from './roadside';
 import { SIGNAL } from './signals';
-import { cellBox, cellOf, iconAtlas, textAtlas } from './sign-atlas';
+import { CELL_ASPECT, cellBox, cellOf, iconAtlas, textAtlas } from './sign-atlas';
 import type { Chunk, Mesh } from './geometry';
 
 /** Instances stand at a height above the sea, which is stretched with the land when drawn. */
@@ -35,7 +35,8 @@ function headModel(kind: number) {
   const disc = (y: number, r: number, l: number) => add(part(new THREE.CircleGeometry(r, 14).translate(0, y, 0.13), '#222'), l);
   const hood = (y: number, r: number) => add(part(new THREE.CylinderGeometry(r * 1.12, r * 1.12, 0.16, 10, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, y, 0.2), '#15171a'), 0);
   if (kind === 4) {
-    add(part(new THREE.SphereGeometry(0.17, 12, 8).translate(0, 0.2, 0), '#e8a21c'), 2);
+    add(part(new THREE.SphereGeometry(0.17, 10, 7).translate(0, 0.2, 0), '#e8a21c'), 2);
+    for (let i = 0; i < 9; i++) add(part(new THREE.CylinderGeometry(0.05, 0.05, 0.33, 7, 1, true).translate(0, 0.165 - 2.9 + i * 0.33, 0), i % 2 ? '#e3b21a' : '#17191c'), 0);
   } else if (kind === 1 || kind === 3) {
     add(part(box(0.32, kind === 1 ? 0.62 : 0.34, 0.2, 0, kind === 1 ? 0.31 : 0.17, 0.02), '#17191c'), 0);
     if (kind === 1) { disc(0.46, 0.11, 1); disc(0.16, 0.11, 3); } else disc(0.17, 0.12, 3);
@@ -66,8 +67,18 @@ const lights = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, s
   vertEnd: beyond(700), fragPars: 'varying vec4 vLit;', fragEnd: 'outgoingLight += vLit.rgb * vLit.a * 1.6;',
 });
 const signs = (map: THREE.Texture | null, key: string, green: boolean) => patch(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, alphaTest: green ? 0 : 0.5 }), key, {
-  vertPars: 'attribute vec4 aCell;', vert: `${STAND} vMapUv = aCell.xy + uv * aCell.zw;`, vertEnd: beyond(450), fragPars: 'uniform float uNight;',
-  frag: green ? `diffuseColor = vec4(mix(vec3(.012, .16, .075), vec3(.85), texture2D(map, vMapUv).a), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.42);`,
+  vertPars: `attribute vec4 aCell; ${green ? 'varying vec4 vPlate;' : ''}`,
+  vert: green
+    // The cell is as high as the plate and wider than most of them, so that letters keep their shape
+    ? `${STAND} vec2 size = vec2(length(instanceMatrix[0]), length(instanceMatrix[1])); vPlate = vec4((uv - .5) * size, size / 2.); vMapUv = aCell.xy + vec2(.5 + (uv.x - .5) * size.x / size.y / ${CELL_ASPECT.toFixed(4)}, uv.y) * aCell.zw;`
+    : `${STAND} vMapUv = aCell.xy + uv * aCell.zw;`,
+  vertEnd: beyond(450), fragPars: `uniform float uNight; ${green ? 'varying vec4 vPlate;' : ''}`,
+  frag: green ? /* glsl */ `
+    vec2 q = abs(vPlate.xy) - vPlate.zw + .11;
+    float edge = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .11, px = fwidth(vPlate.y);
+    if (edge > 0.) discard;
+    float white = max(texture2D(map, vMapUv).a, (1. - smoothstep(.006, .006 + px, abs(edge + .02))) * (1. - smoothstep(.008, .03, px)));
+    diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.42);`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .35;', // reflective film in the light of lamps
 });
 /** Flat things on the road, painted straight after its markings. */
@@ -90,7 +101,7 @@ const mats = () => ({ steel: steel(), lights: lights(), icons: signs(iconAtlas()
 const shapes = () => ({
   lamps: [lampModel(6.5, 1, false), lampModel(10, 2, false), lampModel(10, 2, true)],
   heads: [0, 1, 2, 3, 4].map(headModel),
-  post: part(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), '#8d9396'),
+  post: part(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), '#a7abac'),
   arm: part(new THREE.CylinderGeometry(0.06, 0.06, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), '#8d9396'),
   sheet: new THREE.PlaneGeometry(1, 1), lie: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(Math.PI),
 });

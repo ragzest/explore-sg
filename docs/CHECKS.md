@@ -46,6 +46,7 @@ These compare the files that the app loads with each other, for the whole island
 | `roads-walls`, `paths-walls`, `people-walls` | A road, a rider's path or a footpath runs through a building |
 | `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels |
 | `stops` | A bus shelter stands on a road or in a building |
+| `stops-red` | A bus shelter stands on a red cycling path |
 | `roads-blocked` | A building stands in the middle four fifths of a public road |
 | `traffic-walls`, `buses-walls` | A car or a bus would scrape a building. Bus routes are counted in pieces of 4 m along the line that the bus drives |
 | `traffic-stale` | `traffic.py` has not run since `nav.py`, so lanes belong to the wrong roads |

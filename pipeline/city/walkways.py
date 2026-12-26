@@ -29,6 +29,8 @@ WIDE = {"cycleway": 3.4, "pedestrian": 4.0, "steps": 2.2, "footway": 2.6, "path"
 SKIP = {"helix": 170}                           # landmarks that are drawn by hand, with metres around them
 ROOF, STAIRS, GREEN, OPEN = 1, 2, 4, 8          # bits of p_kind. OPEN has no railing
 FLUSH, WET = .1, 4                              # a path that the map runs over water without a bridge: its deck, and the shortest one drawn
+APPROACH = 64                                   # a slope on the path that leads to a bridge, where the bridge itself has no room to come down
+GENTLE, STEEPEST = 14, 6                        # metres of such a slope for each metre up: what it gets where there is room, and the least
 JOINS = 2.6                                     # no railing this near to another such path
 MARINA = next(a["box"] for a in BOAT_AREAS if a["id"] == "marina")
 # Positions from Wikipedia and Wikidata, not from the map data
@@ -118,6 +120,55 @@ def dry_run(space, at, run, top, least):
     return None
 
 
+def trail(at, back, ground, tree, far):
+    """The path that goes on from the end of a bridge, as straight as it can, for up to `far` metres. `back` is a point on the bridge."""
+    line, used = [np.array(back, float), np.array(at, float)], set()
+    long = 0
+    while long < far:
+        way = line[-1] - line[-2]
+        best = None
+        for i in tree.query(Point(line[-1]), predicate="dwithin", distance=TOUCH):
+            if i in used or ground[i].length < .3:
+                continue
+            g = ground[i]
+            s = g.project(Point(line[-1]))
+            for part in (substring(g, s, g.length), substring(g, s, 0)):
+                if part.geom_type != "LineString" or part.length < .3:
+                    continue
+                ahead = np.array(part.interpolate(min(3, part.length)).coords[0]) - line[-1]
+                straight = ahead @ way / (np.hypot(*ahead) * np.hypot(*way) or 1)
+                if straight > .5 and (best is None or straight > best[0]):
+                    best = straight, i, part
+        if best is None:
+            break
+        used.add(best[1])
+        more = np.array(best[2].coords)
+        long += best[2].length
+        line += list(more[1:] if np.hypot(*(more[0] - line[-1])) < TOUCH else more)
+    return substring(LineString(line[1:]), 0, far) if long > .3 else None
+
+
+def approach(space, at, back, top, ground, tree, crossed):
+    """The line of a slope from the end of a bridge down along its path, or None where a road or a building leaves no room.
+    `crossed` tells for points whether they are on a mapped road."""
+    g = trail(at, back, ground, tree, top * GENTLE)
+    if g is None or not g.is_simple:
+        return None
+    d = np.arange(.5, g.length, .5)
+    hit = d[space.built(shapely.get_coordinates(g.interpolate(d)), 1.)] if len(d) else d
+    room = min([g.length, *(hit[:1] - 1)])
+    if room < top * STEEPEST:
+        return None
+    wet = d[crossed(g.interpolate(d))]
+    for far in np.arange(room, top * STEEPEST - .01, -.5):
+        run = dry_run(space, lambda x: [g.interpolate(x).coords[0]], far, top, top * STEEPEST)
+        if run is None:
+            return None
+        if run == far and not ((wet < far) & (top * (1 - wet / far) < HEAD)).any():
+            return substring(g, 0, far)
+    return None
+
+
 def turned(space, start, heading, top, high):
     """A straight flight from the same landing that ends beside the road, as near to the mapped direction as there is room."""
     for length in (11., 9., STEEP):
@@ -200,6 +251,18 @@ def main():
                 return d
         return g.length * .42
 
+    def onward(g, e, top):
+        """The slope beyond one end of a bridge, if there is room for one."""
+        back = min(3, g.length / 2)
+        return approach(space, np.array(g.coords[e]), g.interpolate(back if e == 0 else g.length - back).coords[0], top, ground, ground_tree, crossed)
+
+    def crossed(points):
+        i, j = road_tree.query(points, predicate="dwithin", distance=8)
+        out = np.zeros(len(points), bool)
+        for a, b in zip(i, j):
+            out[a] |= b not in tunnels and lines[b]["shape"].distance(points[a]) < HALF_WIDTH[lines[b]["class"]] + .8
+        return out
+
     def ends(p):
         """Height at both ends, and how far from each end the full height is reached."""
         g, out = p["shape"], []
@@ -215,7 +278,8 @@ def main():
                 # Runs down to the path as a ramp if there is room before the road, or else ends at a lift and stairs
                 room = clear_run(g, far)
                 on_path = len(ground_tree.query(at, predicate="dwithin", distance=TOUCH)) > 0
-                if on_path and room > p["top"] * 2.6:
+                steep = room < p["top"] * STEEPEST and p["cls"] in ("cycleway", "path")
+                if on_path and room > p["top"] * 2.6 and not (steep and onward(g, e, p["top"])):
                     out.append((.1, min(room, p["top"] * 14), False))
                 else:
                     out.append((p["top"], 0, on_path and p["top"] > 3))
@@ -260,6 +324,12 @@ def main():
                     put(q, lambda t: LOW, [], 12, WIDE[p["cls"]], kind)
         for flag, e in ((ta, 0), (tb, -1)):
             at = np.array(g.coords[e])
+            if flag and p["cls"] in ("cycleway", "path"):
+                down = onward(g, e, top)
+                lifts["slopes" if down else "no room for a slope"] += 1
+                if down:
+                    put(down, lambda t, far=down.length: max(.05, top * (1 - t / far)), [], 12, WIDE[p["cls"]], APPROACH)
+                    continue
             if flag and not any(np.hypot(*(at - t[0])) < 6 for t in towers) and not any(lines[i]["shape"].distance(Point(at)) < HALF_WIDTH[lines[i]["class"]] - 1 for i in road_tree.query(Point(at).buffer(20))):
                 v = at - np.array(g.interpolate(3).coords[0] if e == 0 else g.interpolate(L - 3).coords[0])
                 towers.append((at + v / (np.hypot(*v) or 1) * 1.4, np.arctan2(*v) % (2 * np.pi), top))
@@ -379,7 +449,7 @@ def main():
             replaces=list(replaces), stands="any")
     print(len(jets), "jet bridges left out")
     print(len(pieces), "bridge pieces in", n, "groups;", collections.Counter("road" if p["high"] else "boats" if p["top"] == OVER_BOATS else "raised" if p["top"] > 2 else "low" for p in pieces),
-          "stairs", dict(lifts), "piers", len(piers), "towers", len(towers), "replaced", len(replaces), "km", round(sum(np.hypot(*r[1]) * 2 for r in span_rows) / 1000, 1))
+          "stairs and slopes", dict(lifts), "piers", len(piers), "towers", len(towers), "replaced", len(replaces), "km", round(sum(np.hypot(*r[1]) * 2 for r in span_rows) / 1000, 1))
 
 
 if __name__ == "__main__":

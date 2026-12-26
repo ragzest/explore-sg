@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 import shapely
 from shapely.strtree import STRtree
 
-from placement import CANOPY, CITY, OUT, PUBLIC, SHELTER, asphalt, base, files, footpaths, walls
+from placement import CANOPY, CITY, OUT, PUBLIC, SHELTER, asphalt, base, files, footpaths, red, walls
 from container import unpack
 from space import items
 
@@ -19,6 +19,7 @@ from space import items
 LONG = (0, 4.4, 7.8, 11.4)          # metres of roof along the kerb, by size. Size 0 is a pole without a roof
 DEEP, NARROW = 2.8, 1.9             # metres from the front of the roof to its back, and on a tight pavement
 ENDS = 1.5                          # paving, pole and bin past the ends of the roof, together
+TOUCH = .1                          # overlap with a cycling path that nobody sees
 POLE = .7                           # half the ground kept free around the pole of size 0
 KERB, PAST = .35, .7                # the roof stays this far behind the kerb, and this far past the side of a waiting bus
 LANE_STEP, BESIDE = 8, 1.2          # as in src/data/bus.ts
@@ -83,6 +84,8 @@ def main():
     posts = STRtree(shapely.points(np.concatenate([trees, items("roadside")[0], items("furniture")[0], items("utilities")[0]])))
     exits = STRtree(shapely.buffer(shapely.points(items("exits")[0]), 3.5))
 
+    cycling = STRtree(red())
+
     b, _ = base()
     roofs = STRtree(b["geom"][(b["base"] < 5) & ((b["style"] == CANOPY) | (b["cat"] == SHELTER))])
     paths = STRtree(footpaths()[0])
@@ -90,7 +93,9 @@ def main():
     size, thin, along, off = np.zeros(len(rows), int), np.zeros(len(rows), bool), np.zeros(len(rows)), np.maximum(half + PAST + DEEP / 2, np.minimum(side, half + 6))
     todo = np.ones(len(rows), bool)
     tally = {}
-    for k, depth in ((3, DEEP), (2, DEEP), (1, DEEP), (2, NARROW), (1, NARROW), (0, POLE * 2)):
+    # Beside a red cycling path, on either side of it, and only where nothing fits there, on top of it
+    kinds = ((3, DEEP), (2, DEEP), (1, DEEP), (2, NARROW), (1, NARROW))
+    for k, depth, over in (*((*v, False) for v in kinds), *((*v, True) for v in kinds), (0, POLE * 2, True)):
         i = np.flatnonzero(todo & (want >= k))
         if not len(i):
             continue
@@ -103,6 +108,8 @@ def main():
         ok = np.ones(len(who), bool)
         for tree in (road, solid):
             ok[np.unique(tree.query(shape, predicate="intersects")[0])] = False
+        if not over:
+            ok[np.unique(cycling.query(box(at[:, 0], at[:, 1], heading[who], long, depth - 2 * TOUCH), predicate="intersects")[0])] = False
         # Paths may pass under the roof, but not through the seats and rain screens at the back or the panel across the end
         back = d + depth * .36
         screens = box(bx[who] + ahead[who, 0] * a + left[who, 0] * back, by[who] + ahead[who, 1] * a + left[who, 1] * back, heading[who], np.maximum(long - ENDS, .3), depth * .25)
@@ -122,7 +129,7 @@ def main():
         size[i[fits]], along[i[fits]], off[i[fits]] = k, a[pick][fits], d[pick][fits]
         thin[i[fits]] = depth == NARROW
         todo[i[fits]] = False
-        tally[f"{LONG[k]} by {depth}"] = int(fits.sum())
+        tally[f"{LONG[k]} by {depth}{' on a cycling path' * (over and k > 0)}"] = int(fits.sum())
     # Nowhere beside the road: a pole at the nearest free spot to LTA's own point, or nothing if there is none
     i = np.flatnonzero(todo)
     grid = np.stack(np.meshgrid(np.arange(-12, 12.1, 1), np.arange(-12, 12.1, 1)), -1).reshape(-1, 2)

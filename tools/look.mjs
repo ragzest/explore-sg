@@ -42,15 +42,21 @@ for (const v of views) {
     r.render = draw;
     sg.tick(0.01); sg.tick(0.01); // some parts paint their textures in the first frame that is drawn
     r.info.autoReset = false; r.info.reset(); r.shadowMap.needsUpdate = false;
+    // Whose draw calls they are: the nearest named group above each thing that is drawn
+    const drawn = {}, owner = (o) => { for (let p = o; p; p = p.parent) if (p.userData.part ?? p.name) return p.userData.part ?? p.name; let p = o; while (p.parent && p.parent !== sg.scene) p = p.parent; return `${p.type} ${o.material?.customProgramCacheKey?.().slice(0, 24) ?? ''}`; };
+    const plain = r.renderBufferDirect;
+    r.renderBufferDirect = function (cam, scene, geo, mat, o, group) { const k = owner(o); drawn[k] = (drawn[k] ?? 0) + 1; return plain.call(this, cam, scene, geo, mat, o, group); };
     r.render(sg.scene, sg.camera);
+    r.renderBufferDirect = plain;
     const main = { calls: r.info.render.calls, triangles: r.info.render.triangles, programs: r.info.programs.length };
     r.info.autoReset = true;
-    return { ...main, tiles: sg.tiles.size, parts: sg.city?.cost() ?? [], settled: calm >= 4 };
+    return { ...main, drawn, tiles: sg.tiles.size, parts: sg.city?.cost() ?? [], settled: calm >= 4 };
   }, time);
   const name = v.replace(/[^\w.-]+/g, '_');
   await page.screenshot({ path: `${out}/${name}.png` });
   rows.push({ view: v, ...cost, mb: +(bytes / 1e6).toFixed(2), trouble });
   console.log(`${v.padEnd(16)} ${String(cost.calls).padStart(5)} calls ${(cost.triangles / 1e6).toFixed(2).padStart(6)} M triangles ${String(cost.programs).padStart(4)} programs ${(bytes / 1e6).toFixed(1).padStart(5)} MB${cost.settled ? '' : '  (still loading)'}${trouble.length ? `  ERRORS: ${trouble.join(' | ').slice(0, 400)}` : ''}`);
+  console.log(`    drawn: ${Object.entries(cost.drawn).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   for (const p of cost.parts) if (p.blocks || p.triangles || p.failed) console.log(`    ${p.id.padEnd(14)} ${p.blocks} blocks ${p.meshes} meshes ${(p.triangles / 1e3).toFixed(0)} k triangles${p.failed ? '  FAILED' : ''}`);
   await page.close();
 }
