@@ -475,6 +475,8 @@ def build_buildings(land, landuse):
         if src >= H.SRC_NEIGHBOURS and area[i] < 300:   # kiosks and lift shafts borrow a tower's height otherwise
             height = min(height, 3 + math.sqrt(area[i]))
             levels = min(levels, max(1, round(height / 3.3)))
+            if area[i] < H.HUT_M2 and not attached[i] and r["class"] != "storage_tank":
+                height, levels = H.hut_height(area[i]), 1
         src_count[["hdb", "osm_height", "osm_levels", "neighbours", "type_default", "satellite"][src]] += 1
         cat_count[int(cats[i])] += 1
         name = name_of(r["names"])

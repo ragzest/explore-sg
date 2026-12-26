@@ -27,6 +27,15 @@ def test_known_heights_beat_estimates():
     assert H.choose_height(H.OFFICE, None, None, None, None)[2] == H.SRC_TYPE
 
 
+def test_a_small_hut_has_one_storey():
+    assert 2.5 <= H.hut_height(8) < H.hut_height(H.HUT_M2 - 1) < 3.5
+
+
+def test_no_lone_hut_is_a_tower():
+    import huts
+    assert huts.lower(write=False) == 0, "run python pipeline/huts.py after a tile rebuild"
+
+
 def test_bad_heights_are_clamped():
     assert H.choose_height(H.OFFICE, None, 9000, None, None)[0] == 320
     assert H.choose_height(H.SHELTER, None, 1, None, None)[0] == 2.5
