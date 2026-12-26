@@ -25,7 +25,7 @@ The deck follows the ground below it at a fixed height, so a long bridge over a 
 
 **Checked:** four bridges against the positions in Wikipedia, each within 120 m.
 
-**Gaps:** the Helix is a landmark model and the jet bridges at Changi belong to the airport part, so both are left out here. Special shapes such as Henderson Waves and Alexandra Arch are plain decks. LTA publishes how many overhead bridges there are (553 in 2017), but not where, so completeness is not measured. Pieces inside mapped buildings are cut away.
+**Gaps:** the Helix is a landmark model and the jet bridges at Changi belong to the airport part, so both are left out here. So is the Fort Siloso Skywalk, which `pipeline/city/sentosa.py` draws at its real height. Special shapes such as Henderson Waves and Alexandra Arch are plain decks. LTA publishes how many overhead bridges there are (553 in 2017), but not where, so completeness is not measured. Pieces inside mapped buildings are cut away.
 
 `pipeline/city/spans.py` and `src/city/span.ts` cut lines into short straight spans with mitred corners, for any part made of lines.
 
