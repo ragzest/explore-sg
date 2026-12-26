@@ -92,7 +92,7 @@ export class Planner {
             continue;
           }
           // Nobody is dropped off on an expressway, on a bridge or in a tunnel
-          const odd = (e.cls === 0 ? 160 : craft === 'bicycle' && e.cls < 4 ? 15 : 0) + (e.level < 0 ? 200 : e.flags & F.BRIDGE ? 70 : 0) + (e.flags & F.LINK ? 60 : 0) + (craft === 'car' && e.cls === 6 ? (start ? 60 : 12) : 0) + (e.half < 1.2 && craft === 'car' ? 30 : 0);
+          const odd = (e.cls === 0 ? 160 : craft === 'bicycle' && e.cls < 4 ? 15 : 0) + (e.level < 0 ? 200 : e.flags & F.BRIDGE ? 70 : 0) + (e.flags & F.LINK ? 60 : 0) + (craft === 'car' && e.cls === 6 ? (start ? 60 : 12) : 0) + (e.half < 1.2 ? (craft === 'car' ? 30 : start ? 15 : 0) : 0);
           out.push({ ...spot, extra: (q.dist + odd) * (craft === 'car' ? 0.9 : 1.6), score: q.dist + odd });
         }
       }
