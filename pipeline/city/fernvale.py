@@ -34,10 +34,12 @@ CONDOS = ((5175, 3102), (5102, 3119), (5027, 3126), (5120, 3062), (5023, 3067), 
 LEVEL = 4.4                                             # metres above the sea: the pavement of Buangkok Drive beside the deck
 LAWN, PATH, BED, GREEN, ORANGE, YELLOW, RIM = range(7)    # what a piece of the deck is
 PLAY, SWEEP = (5207., 3235.), 8.6                       # middle and radius of the playground
-TREE, HEDGE, SHRUB, SMALL = range(4)                    # what grows on the deck
+TREE, HEDGE, SHRUB, SMALL, VINE = range(5)                  # what grows on the deck
 STREET = 8                                              # added to these on the median of the road, whose plants stand on the land
 DRIVE = (5126, 3110, 5236, 3190)                        # the part of Buangkok Drive that has a median and was photographed
 GREEN_FROM, HEDGE_FROM = 5160, 5196                     # east of here the median has grass, and hedges
+FRONT = (5076, 3095, 5238, 3170)                        # where the condominium faces that road
+BRIDGE = (5250, 3095, 5330, 3150)                       # the bridge at its eastern end, with a noise barrier on either side
 STOP_AT = ((5172.8, 3171.6), (5172.8, 3151.5))          # its two bus stops
 
 
@@ -228,14 +230,73 @@ def drive(space):
     return floors, grows, np.array(lamps)
 
 
-def clear(shape):
-    """Takes the shopfronts and shop names off the deck, which the map calls shops. shopfronts.py leaves them out by itself when it runs again."""
-    for part in ("shopfronts", "shopnames"):
+def bridge():
+    """The outline of the road decks at the bridge, and the tops of their outer parapets where the noise barrier stands: x, y and metres above the land, from post to post."""
+    _, s = unpack((OUT / "decks.bin").read_bytes())
+    xy, n = s["d_xy"].reshape(-1, 2) / 10, s["d_n"].astype(int)
+    x0, y0, x1, y1 = BRIDGE
+    outline, sides = [], []
+    for a, b in zip(np.cumsum(n) - n, np.cumsum(n)):
+        p = xy[a:b]
+        if not ((p > (x0, y0)) & (p < (x1, y1))).all(1).any() or np.hypot(*(p[-1] - p[0])) < 20:
+            continue
+        way = np.gradient(p, axis=0)
+        way /= np.maximum(np.hypot(*way.T), 1e-6)[:, None]
+        left = np.column_stack([-way[:, 1], way[:, 0]])
+        l, r = s["d_left"][a:b] / 10, s["d_right"][a:b] / 10
+        outline.append(Polygon(np.concatenate([p + left * l[:, None], (p - left * r[:, None])[::-1]])).buffer(0))
+        rail = (s["d_fit"][a:b] & 1 > 0) & (s["d_open"][list(np.cumsum(n)).index(b)] == 1)
+        top = np.column_stack([p + left * (l[:, None] + .17), s["d_lift"][a:b] / 100 + np.where(s["d_lift"][a:b] > 80, .95, .12)])
+        sides += [np.r_[top[k], top[k + 1]] for k in range(len(p) - 1) if rail[k] and rail[k + 1]]
+    return shapely.union_all(outline), np.array(sides)
+
+
+def front(space):
+    """What grows between Buangkok Drive and the wall of the condominium: a trimmed hedge at the path, shrubs, trees, and a tall hedge that hides the wall."""
+    at = lambda part: unpack((DEST / part / f"{TILE[0]}_{TILE[1]}.bin").read_bytes())[1]
+    place = lambda s: s["p_xy"].reshape(-1, 2) * UNIT + (np.array(TILE) + .5) * TILE_M
+    lines, flags, cls, level, _ = network()
+    x0, y0, x1, y1 = FRONT
+    near = shapely.intersects(lines, box(x0, y0, x1, y1)) & (flags & CAR > 0) & (cls == 2) & (level == 0)
+    ends = [shapely.get_coordinates(g)[[0, -1]] for g in lines[near]]
+    road = shapely.line_merge(shapely.union_all([g for g, e in zip(lines[near], ends) if e[1][0] < e[0][0]]))
+    road = max(shapely.get_parts(road), key=lambda g: g.length)
+    wall = place(at("fences"))[at("fences")["p_kind"] == 2]
+    off = shapely.distance(road, shapely.points(wall))
+    wall = wall[(off < 24) & (off > 10) & (wall[:, 0] > x0) & (wall[:, 0] < x1) & (wall[:, 1] < [road.interpolate(road.project(Point(p))).y for p in wall])]
+    wall = LineString(wall[np.argsort(wall[:, 0])])
+    own = Polygon([*wall.coords, *[c for c in road.coords if x0 < c[0] < x1 + 20]]).buffer(0)
+    land = own.difference(shapely.union_all([wall.buffer(.55), *space._streets(TILE)])).difference(shapely.union_all([*shapely.buffer(feet(), 1.15), Point(STOP_AT[1]).buffer(11)]))
+    land = land.difference(shapely.union_all(shapely.buffer(shapely.points(place(at("furniture"))), 1.2))).buffer(-.35)
+    land = max(shapely.get_parts(land.buffer(-.2).buffer(.2)), key=lambda g: g.area) if land.geom_type == "Polygon" else shapely.union_all([g for g in shapely.get_parts(land) if g.area > 30])
+    old = place(at("trees"))
+    clear_of = lambda p, pts, d: not len(pts) or np.hypot(*(np.reshape(pts, (-1, 2)) - p).T).min() > d
+    rng, grows = np.random.default_rng(792415), []
+    for x, y, a in runs(wall.parallel_offset(1.15, "left"), 1.05):
+        if land.contains(Point(x, y)) and clear_of((x, y), old, .8):
+            grows.append((x, y, HEDGE + STREET, rng.uniform(2.3, 3.1), a))
+    trees = [p for p in scatter(land.buffer(-1.4), 5.6, 5000, 3) if clear_of(p, old, 4.2)]
+    grows += [(x, y, (TREE if rng.random() < .75 else SMALL) + STREET, rng.uniform(5, 7.5), 0) for x, y in trees]
+    tall = np.array([g[:2] for g in grows])
+    edge = land.buffer(-.35)
+    for g in shapely.get_parts(shapely.boundary(edge)):
+        for x, y, a in runs(g, 1.85):
+            if road.distance(Point(x, y)) < 9.5 and clear_of((x, y), tall, 1) and clear_of((x, y), old, .8):
+                grows.append((x, y, HEDGE + STREET, .75, a))
+    low = np.array([g[:2] for g in grows])
+    grows += [(x, y, SHRUB + STREET, rng.uniform(.6, 1.3), rng.uniform(0, 6)) for x, y in scatter(land.buffer(-.8), 2, 6000, 5) if clear_of((x, y), low, 1.3) and clear_of((x, y), old, .8)]
+    print(f"in front of the condominium: {land.area:.0f} m2, {len(trees)} trees, {len(grows) - len(trees)} hedges and shrubs")
+    return grows
+
+
+def clear(shape, deck):
+    """Takes trees and plants off the bridge, which trees.py does not know, and the shopfronts and shop names off the deck, which the map calls shops. shopfronts.py leaves them out by itself when it runs again."""
+    for part, area, room in (("shopfronts", shape, 4), ("shopnames", shape, 4), ("trees", deck, .6), ("planting", deck, .3)):
         folder = DEST / part
         f, note = folder / f"{TILE[0]}_{TILE[1]}.bin", folder / "manifest.json"
         meta, s = unpack(f.read_bytes())
         xy = s["p_xy"].reshape(-1, 2) * UNIT + (np.array(TILE) + .5) * TILE_M
-        stay = shapely.distance(shape, shapely.points(xy)) > 4
+        stay = shapely.distance(area, shapely.points(xy)) > room
         if stay.all():
             continue
         size = f.stat().st_size
@@ -244,7 +305,7 @@ def clear(shape):
         m["count"] -= int((~stay).sum())
         m["bytes"] += f.stat().st_size - size
         note.write_text(json.dumps(m, ensure_ascii=False, separators=(",", ":")))
-        print(f"{part}: {(~stay).sum()} taken off the deck")
+        print(f"{part}: {(~stay).sum()} taken away")
 
 
 def main():
@@ -256,8 +317,12 @@ def main():
     tri = np.concatenate([p for p, _ in d["floors"]])
     kinds = np.concatenate([k for _, k in d["floors"]])
     ways, green, lamps = drive(space)
-    g = np.concatenate([d["grows"], green])
-    gz = np.where(g[:, 2] < STREET, d["height"](g[:, :2]), base)
+    over, sides = bridge()
+    vines = [(*(a + (b - a) * f)[:2], VINE + STREET, tall, np.arctan2(*(b - a)[:2]), (a + (b - a) * f)[2]) for a, b in zip(sides[:, :3], sides[:, 3:]) for n in [int(np.hypot(*(b - a)[:2]) // 1.05)]
+             for f, tall in zip((np.arange(n) + .5) / n, np.random.default_rng(int(a[0])).uniform(1.5, 3, n))]
+    wild = np.array([(*q, .13) for q in green + front(space)] + vines)
+    g = np.concatenate([d["grows"], wild[:, :5]])
+    gz = np.concatenate([d["height"](d["grows"][:, :2]), base + wild[:, 5]])
     rings = [shapely.get_coordinates(shapely.orient_polygons(r).simplify(.05).exterior)[:-1] for r in d["roofs"]]
     vz = d["height"]([v[:2] for v in d["vents"]])
 
@@ -300,14 +365,14 @@ def main():
             v_at=("f4", np.column_stack([np.array(d["vents"])[:, :2] - anchor, vz - base, np.array(d["vents"])[:, 2]]).ravel()),
             s_at=("f4", [PLAY[0] - anchor[0], PLAY[1] - anchor[1], LEVEL - base]),
             b_xy=("i2", cm(d["bank"] - np.tile(anchor, 2)).ravel()), l_xy=("f4", link.ravel()),
-            t_xy=("i2", cm(np.concatenate([p for p, _ in ways])[:, :2] - anchor).ravel()), t_kind=("u1", np.concatenate([k for _, k in ways])), p_at=("f4", lamps.ravel()),
+            t_xy=("i2", cm(np.concatenate([p for p, _ in ways])[:, :2] - anchor).ravel()), t_kind=("u1", np.concatenate([k for _, k in ways])), p_at=("f4", lamps.ravel()), n_at=("f4", sides.ravel()),
             h_at=("f4", homes.ravel()))},
         sources=[dict(name="Outlines of the buildings in Overture Maps, from OpenStreetMap", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=release),
                  open_data("HDB Existing Building, for checking", "Housing and Development Board", HDB, seen)],
         measured="the outlines of the deck, its two pavilions and the six buildings of the condominium",
-        estimated="everything on the deck, its height, the retaining wall and covered way, the width, planting and lamps of Buangkok Drive, and the height, roofs, windows and awnings of the condominium. They follow photographs of December 2026",
+        estimated="everything on the deck, its height, the retaining wall and covered way, the width, planting and lamps of Buangkok Drive, the noise barrier on its bridge, and the height, roofs, windows and awnings of the condominium. They follow photographs of December 2026",
         checks=checks, replaces=replaces)
-    clear(d["podium"])
+    clear(d["podium"], over)
 
 
 if __name__ == "__main__":

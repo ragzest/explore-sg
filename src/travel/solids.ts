@@ -6,6 +6,8 @@ export interface Solid {
   /** Across the heading and along it. */
   w: number; l: number;
   z0: number; z1: number;
+  /** Over a path that is up on a bridge. Nobody runs into it, but the camera stays below. */
+  roof?: boolean;
 }
 /** Where a guided trip is about to go, and the answer of the traffic to that. There is one judge of who goes first, so nobody waits for each other. */
 export interface Way {
@@ -57,7 +59,7 @@ export class Solids {
     const mine: [Set<Solid>, Solid][] = [];
     let n = 0;
     for (const s of list) {
-      if (!matters(s.z0, s.z1)) continue;
+      if (!s.roof && !matters(s.z0, s.z1)) continue;
       const r = Math.hypot(s.w, s.l) / 2;
       for (let i = Math.floor((s.x - r) / CELL); i <= Math.floor((s.x + r) / CELL); i++) for (let j = Math.floor((s.y - r) / CELL); j <= Math.floor((s.y + r) / CELL); j++) {
         const k = `${i}_${j}`;

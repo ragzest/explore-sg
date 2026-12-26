@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Builder } from '../city/build';
-import { entrance } from '../city/doorsteps/entrance';
+import { DEEP, entrance } from '../city/doorsteps/entrance';
 import { doorways } from '../city/planting/turf';
 import { parseContainer } from '../data/container';
 
 const DIR = 'public/city/doorsteps/', m = JSON.parse(readFileSync(`${DIR}manifest.json`, 'utf8')) as { tiles: string[] };
 const draw = (near: boolean, rise: number, steps: number, path: number, ramp: number) => {
-  const b = new Builder(0, 0); b.at(0, 0); entrance(b, { x: 0, y: 0, heading: 0, kind: 1, i: 0 }, near, rise, steps, path, ramp);
+  const b = new Builder(0, 0); b.at(0, 0); entrance(b, { x: 0, y: 0, heading: 0, kind: 1, i: 0 }, near, DEEP, rise, steps, path, ramp);
   const size = b.size, g = b.mesh(undefined as never).geometry; g.computeBoundingBox();
   return { size, box: g.boundingBox! };
 };
