@@ -126,7 +126,8 @@ vec3 asphalt(vec2 p, float away){
   float big = vnoise(p * .021) - .5;
   n = mix(n, .5, smoothstep(30., 140., away) * .7);
   vec2 lid = cover(p, away, 23., .4);
-  return mix(vec3(.158, .158, .159) * (1. + 1.15 * (n - .5)) * (1. + 1.7 * w + .8 * w2 + .34 * big), vec3(lid.y), lid.x);
+  // Old asphalt is pale and grey, a new layer dark: as light in the sun as in photos of four streets
+  return mix(vec3(.262, .261, .256) * (1. + 1.05 * (n - .5)) * (1. + 1.25 * w + .7 * w2 + .62 * big), vec3(lid.y), lid.x);
 }
 vec3 paving(vec2 p, float away, bool plain){
   vec4 t = plain ? texture2D(uGrain, p / 2.7) : texture2D(uPaving, p / 1.8);
@@ -346,4 +347,25 @@ export const raised = <T extends THREE.Material>(m: T) => patch(m, `raised-${m.t
 /** Writes depth only. Half a metre low, so wheels never sink into it. */
 export const surfaceMaterial = () => patch(new THREE.MeshBasicMaterial({ colorWrite: false }), 'surface', { vert: 'transformed.y = transformed.y * uLift - .5;' });
 /** Solid shapes whose heights are measured from the sea, stretched with the land. */
+/** Cast concrete of flyovers and bridges: pitted, with darker streaks where rain runs down the sides, as in photos of older ones. */
+export const concreteMaterial = () => patch(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide }), 'bridge-concrete', {
+  vertPars: 'varying vec3 vAt; flat varying vec3 vOut;', vert: 'transformed.y *= uLift; vAt = (modelMatrix * vec4(transformed, 1.)).xyz; vOut = normal;',
+  fragPars: `varying vec3 vAt; flat varying vec3 vOut; uniform float uNight; ${SURFACE}`,
+  frag: /* glsl */ `
+    float away = distance(vAt, cameraPosition), seen = uStreet * (1. - smoothstep(150., 420., away));
+    if (seen > 0.) {
+      bool level = abs(vOut.y) > .75;
+      // In steps, so that both triangles of a panel agree on the direction
+      float way = level ? 0. : floor(atan(vOut.x, -vOut.z) * 24. + .5) / 24.;
+      vec2 at = level ? vAt.xz : vec2(dot(vAt.xz, vec2(cos(way), sin(way))), vAt.y);
+      float n = texture2D(uGrain, at / 2.9).r, w = texture2D(uWear, at / 13.).r - .5;
+      vec3 stone = diffuseColor.rgb * (.72 + .56 * n) * (1. + .7 * w);
+      if (!level) {
+        float run = vnoise(vec2(at.x * .8, at.y * .03)) * .55 + vnoise(vec2(at.x * 2.9, at.y * .11)) * .45;
+        stone *= mix(vec3(1.), vec3(.42, .43, .40), smoothstep(.45, .85, run) * (.45 + .5 * n));
+      }
+      diffuseColor.rgb = mix(diffuseColor.rgb, stone, seen);
+    }`,
+  fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * .5 * uNight * uStreet;',
+});
 export const lifted = <T extends THREE.Material>(m: T) => patch(m, `lifted-${m.type}`, { vert: 'transformed.y *= uLift;' });
