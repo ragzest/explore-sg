@@ -73,7 +73,12 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
-On the user's Mac (M4 Max) a street frame takes about 12 ms, and 60 frames a second needs 16.6. On 2026-12-26 Tampines Avenue 7 was drawn there with extra copies of what stands in it, in a window as large as the screen (1728 x 1080):
+A shader program costs time once, not in every frame. On a fast Mac (M4 Max) the 144 programs of a ride through four places take 1.9 seconds to compile in the background on a first visit, 13 ms each, and one after the other they would take 14 seconds. A computer with fewer cores waits several times longer, and until then the part is missing from the picture. So count them after riding to the same four places: `go=bicycle,12419,-345,0`, `2290,-8135`, `1222,-8440` and `2536,-6543`. The map, the garage and other vehicles add their own, and a count from a long visit says little.
+
+- Two materials that differ only by a number share one program: give both the same key and the number with `own()` from `src/engine/materials.ts`.
+- See-through material with two sides needs `forceSinglePass: true`, or three.js draws it twice, with two programs.
+
+On the test Mac (M4 Max) a street frame takes about 12 ms, and 60 frames a second needs 16.6. On 2026-12-26 Tampines Avenue 7 was drawn there with extra copies of what stands in it, in a window as large as the screen (1728 x 1080):
 
 | Draw calls | Triangles | One frame |
 | --- | --- | --- |
