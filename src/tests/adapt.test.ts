@@ -20,8 +20,9 @@ it('keeps the picture sharp when landing in a new place is slow for a moment', (
 
 it('takes fewer pixels on a device that stays slow', () => {
   const e = judge();
-  run(e, 8, 0.03);
-  expect(e.ratio).toBeLessThan(1.5);
+  // A frame costs what its pixels cost
+  for (let i = 0; i < 200; i++) e.adapt(0.03 * (e.ratio / 1.5) ** 2);
+  expect([e.ratio, e.reach]).toEqual([1.5 * 0.8, 1]);
 });
 
 it('draws the lightest picture on a very slow device', () => {
