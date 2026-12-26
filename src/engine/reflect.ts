@@ -34,7 +34,7 @@ export function mirrorSky(renderer: THREE.WebGLRenderer, dome: THREE.Mesh, groun
   up.frustumCulled = false; up.renderOrder = -30;
   scene.add(up, down);
   U.uStreet.value = 1;
-  const next = maker.fromScene(scene, 0.01, 0.1, 10);
+  const next = maker.fromScene(scene, 0, 0.1, 10);
   U.uStreet.value = street;
   for (const m of mirrors) m.envMap = next.texture;
   sky?.dispose(); sky = next;

@@ -15,7 +15,7 @@ float skyline(vec3 d, vec3 from) {
   float a = atan(d.z, d.x) + dot(from.xz, vec2(.013, .017)), h = .15 + .07 * sin(a * 3.) + .06 * sin(a * 7. + 1.) + .1 * smoothstep(.4, .46, abs(fract(a * .9) - .5) * 1.8);
   return mix(.3, 1., smoothstep(h - .05, h + .07, d.y));
 }`;
-const PARS = { vertPars: 'attribute vec2 aSkin; varying vec2 vSkin; attribute float aDo; attribute vec4 aLook; attribute vec2 aHub; attribute float aRun; varying float vDo; varying float vBrake, vTall, vDust;', vert: ROLL, vertEnd: '#ifdef USE_COLOR\nif (aDo > .5 && aDo < 1.5) vColor.rgb = aLook.rgb;\n#endif', fragPars: `${STREET} varying float vTall, vDust; varying vec2 vSkin; uniform sampler2D uSkin, uCode; varying float vDo; varying float vBrake; uniform float uNight, uTime;`,
+const PARS = { vertPars: 'attribute vec2 aSkin; varying vec2 vSkin; attribute float aDo; attribute vec4 aLook; attribute vec2 aHub; attribute float aRun; varying float vDo; varying float vBrake, vTall, vDust;', vert: ROLL, vertEnd: '#ifdef USE_COLOR\nif (aDo > .5 && aDo < 1.5) vColor.rgb = aLook.rgb;\n#endif', fragPars: `${STREET} varying float vTall, vDust; varying vec2 vSkin; uniform sampler2D uSkin, uCode; varying float vDo; varying float vBrake; uniform float uNight, uTime, uRain;`,
   // Cars wear a skin with their lamps, grilles and gaps, see skins() in car.ts
   frag: /* glsl */ `
     float does = vDo, sleek = 1., lamp = 0., cabin = step(8.5, vDo);
@@ -42,7 +42,7 @@ const skinned = <T extends THREE.Material>(m: T, own?: ReturnType<typeof skins>)
 };
 /** Lamps and lit signs. A parked vehicle, with a brake value below zero, has them off. */
 const LIGHTS = /* glsl */ `
-    float lit = uNight * step(-.5, vBrake);
+    float lit = max(smoothstep(.02, .3, uNight), step(.1, uRain)) * step(-.5, vBrake); // on from dusk, and in the rain
     if (cabin > .5) outgoingLight += vec3(1., .86, .6) * lit * .3;
     if (does > 1.5 && does < 2.5) outgoingLight += vec3(1., .95, .82) * lit * 2.4;
     else if (does > 2.5 && does < 3.5) outgoingLight += vec3(1., .06, .03) * (lit * .7 + max(vBrake, 0.) * 1.3);

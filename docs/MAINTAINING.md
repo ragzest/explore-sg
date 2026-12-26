@@ -30,6 +30,19 @@ Never add a workflow with `pull_request_target`, and never give a workflow that 
 | `codeql.yml` | The same, and `main` once a week | Looks for security mistakes in the code |
 | Dependabot | Once a month | Proposes updates for packages and actions |
 
+### Paused checks
+
+**Since 26 December 2026 everything in this table is paused**, so that the city can be built without waiting. Nothing runs by itself on pull requests or on `main`, and Dependabot opens no pull requests. Vercel still publishes `main`. Until then, whoever makes a change runs the tests first: `npm test`, `npm run build` and `python -m pytest -n auto pipeline`.
+
+`ci.yml` and `codeql.yml` can still be started by hand, under **Actions**, **Run workflow**. `contributions.yml` needs a pull request to look at, so it does nothing when started by hand.
+
+To switch them back on, before asking for contributions:
+
+1. In the three files in `.github/workflows`, remove the `#` in front of the lines under `on:`, and the note at the top.
+2. In `.github/dependabot.yml`, remove the three `open-pull-requests-limit: 0` lines and the note.
+3. Remove this section, the note in [CONTRIBUTING.md](../CONTRIBUTING.md) and the one in [STANDARDS.md](STANDARDS.md#pull-requests).
+4. Import the ruleset, see below. Not earlier: it waits for checks that would never run.
+
 ## Settings on GitHub
 
 These can't be set by a file in the repository.
