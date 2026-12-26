@@ -333,10 +333,9 @@ def ride(job):
     if not good:
         return no, way, None, notes
     r = rows[0]
-    bays = {}
+    bays = []
     for n, (a, b, p, _) in enumerate(good):
-        bays[stops[first + n][0]] = roads.bay(p[0], a)
-        bays[stops[first + n + 1][0]] = roads.bay(p[-1], b)
+        bays += [(stops[first + n][0], roads.bay(p[0], a)), (stops[first + n + 1][0], roads.bay(p[-1], b))]
     trip = dict(no=no, way=way, stops=[s[0] for s in stops[first:first + len(good) + 1]], km=sum(g[3] for g in good) / 1000,
                 lta=stops[first + len(good)][1] - stops[first][1], by=r["Operator"], hours=(r["WD_FirstBus"], r["WD_LastBus"]), bays=bays, guided=line is not None, near=None)
     if line is not None:
@@ -408,15 +407,26 @@ def pack_shapes(shapes):
             "leg_n": ("u2", count), "leg_width": ("u1", width), "leg_road": ("u2", road), "leg_level": ("u1", height)}, list(names)
 
 
+def beside(code, bays):
+    """The place on the road that most buses of a stop pass, facing the same way. Services that loop through an interchange pass it both ways.
+    Elsewhere only places about as near to LTA's point as the nearest one count."""
+    far = [math.dist(b[:2], stop_xy[code]) for b in bays]
+    name = raw[code]["Description"].strip()
+    if not name.endswith((" Int", " Ter")) or name.startswith(("Bef ", "Opp ", "Aft ")):
+        bays = [b for b, d in zip(bays, far) if d < min(far) + 8]
+    return max(bays, key=lambda b: sum(math.dist(b[:2], o[:2]) < 6 and math.cos(b[2] - o[2]) > .8 for o in bays))
+
+
 def write(trips, shapes, bad):
     DEST.mkdir(parents=True, exist_ok=True)
     kinds = {str(s["number"]): s["type"] for s in json.loads((SRC / "raw/bus-services.json").read_text())}
     used = sorted({c for t in trips for c in t["stops"]})
     at = {c: i for i, c in enumerate(used)}
-    bays, (packed, names) = {}, pack_shapes(shapes)
+    seen, (packed, names) = collections.defaultdict(list), pack_shapes(shapes)
     for t in trips:
-        for c, b in t["bays"].items():
-            bays.setdefault(c, b)
+        for c, b in t["bays"]:
+            seen[c].append(b)
+    bays = {c: beside(c, b) for c, b in seen.items()}
     data = {
         "updated": json.loads((SRC / "last-updated.txt").read_text())[:10],
         "stops": [[c, raw[c]["Description"].strip(), raw[c]["RoadName"].strip(), round(stop_xy[c][0], 1), round(stop_xy[c][1], 1), *bays[c]] for c in used],

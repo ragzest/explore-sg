@@ -1,10 +1,13 @@
 import { Builder, type Uv } from '../build';
 import { CELL, PLAIN as NONE, sheet } from '../sheet';
 import type { Open, Spot } from '../types';
+import { litterBin } from './bins';
+import { hydrant } from './hydrant';
 
 /** Street furniture. The kinds are listed in pipeline/city/furniture.py, in this order. */
 type Draw = (b: Builder, s: Spot, near: boolean, n: number, roof: boolean) => void;
-const BIKES = ['#d2452f', '#2f6fb0', '#2b2f33', '#e0a92e', '#3c8d5a', '#d9dcdd'];
+/** Shared bicycles, green or blue, fill many racks. The rest are people's own. */
+const BIKES = ['#3fae49', '#2b2f33', '#3fae49', '#d2452f', '#2f7fc4', '#3fae49', '#d9dcdd', '#2f7fc4', '#e0a92e'];
 const hash = (x: number, y: number) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
 
 /** A box placed relative to the item: `r` metres to the right of the way it faces, `f` metres forward. */
@@ -47,21 +50,14 @@ const DRAW: Draw[] = [
     b.paint('#4b5357');
     for (const r of [-0.65, 0.65]) { if (!near) { part(b, s, r, 0, 0.07, 0.42, 0, 0.41); continue; } for (const f of [-0.18, 0.18]) { part(b, s, r, f, 0.06, 0.06, 0, 0.42); part(b, s, r, f, 0.12, 0.14, 0, 0.03); } part(b, s, r, 0, 0.06, 0.42, 0.36, 0.42, true); part(b, s, r, -0.24, 0.06, 0.05, 0.41, 0.88); part(b, s, r, 0.2, 0.05, 0.05, 0.46, 0.66); part(b, s, r, -0.02, 0.06, 0.48, 0.66, 0.7, true); }
   },
-  /* litter bin */ (b, s, near) => {
-    b.paint('#3d7a52'); part(b, s, 0, 0, 0.5, 0.5, 0.06, 0.92);
-    if (near) { b.paint('#2f6242'); for (let k = -3; k <= 3; k++) { part(b, s, k * 0.066, 0, 0.022, 0.53, 0.12, 0.84); part(b, s, 0, k * 0.066, 0.53, 0.022, 0.12, 0.84); } b.paint('#e9ece9'); part(b, s, 0, 0, 0.545, 0.545, 0.6, 0.74); b.paint('#8d9598'); part(b, s, 0, 0, 0.3, 0.3, 1.14, 1.17); }
-    b.paint('#2a3033'); if (near) part(b, s, 0, 0, 0.42, 0.42, 0.92, 1.08); part(b, s, 0, 0, 0.56, 0.56, 1.08, 1.14, true);
-  },
+  /* litter bin */ litterBin,
   /* post box */ (b, s, near) => {
     b.paint('#f1f1ee'); part(b, s, 0, 0, 0.6, 0.5, 0.12, 1.35);
     b.paint('#d2232a'); part(b, s, 0, 0, 0.62, 0.52, 1.35, 1.52); part(b, s, 0, 0, 0.5, 0.4, 0, 0.12);
     if (near) { b.paint('#22272a'); b.panel(s.x, s.y, s.heading, 0.255, 0.4, 1.12, 1.17, NONE); b.paint('#ffffff'); b.panel(s.x, s.y, s.heading, 0.255, 0.5, 0.62, 0.87, CELL.letters); }
   },
   /* drinking fountain */ (b, s) => { b.paint('#b4babb'); part(b, s, 0, 0, 0.32, 0.32, 0, 0.86); part(b, s, 0, 0.05, 0.44, 0.44, 0.86, 0.94, true); },
-  /* fire hydrant */ (b, s, near) => {
-    b.paint('#c8281e'); part(b, s, 0, 0, 0.2, 0.2, 0, 0.72); part(b, s, 0, 0, 0.28, 0.28, 0.72, 0.84, true);
-    if (near) { part(b, s, 0, 0, 0.46, 0.13, 0.48, 0.61, true); b.paint('#e8c02d'); part(b, s, 0, 0, 0.12, 0.12, 0.84, 0.92); }
-  },
+  /* fire hydrant */ hydrant,
   /* bollard */ (b, s, near) => { b.paint('#5b6468'); part(b, s, 0, 0, 0.13, 0.13, 0, 0.9); if (near) { b.paint('#f0c63a', 0.2); part(b, s, 0, 0, 0.14, 0.14, 0.72, 0.8); } },
   /* notice board */ board(1.3, '#4d5a4a', CELL.notices),
   /* map board */ board(1.7, '#54483a', CELL.map),

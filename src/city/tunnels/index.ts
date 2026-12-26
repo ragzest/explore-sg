@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { patch } from '../../engine/materials';
-import { busBerths } from '../../travel/busroute';
+import { berthServices, busBerths, busNetwork } from '../../travel/busroute';
 import { HALL, HIGH, RAMP, TUNNEL, tunnels } from '../../travel/tunnels';
 import { unpack } from '../blocks';
 import { guests, type Guest } from '../people/guests';
@@ -112,7 +112,7 @@ const open: Open = async (city) => {
   const solid = [RAMP, TUNNEL, HALL].map(concrete), screen = (m: THREE.Material, order: number) => { const o = new THREE.Mesh(full, m); o.frustumCulled = false; o.renderOrder = order; o.visible = false; root.add(o); return o; };
   const some = wipe(false), early = screen(some, EARLY + 0.1), late = screen(some, LATE + 0.1), whole = screen(wipe(true), LATE + 0.05);
   const inner: THREE.Mesh[] = [], hidden: THREE.Object3D[] = [];
-  const sign = numbers(), people = new Map<Berth, Guest[]>();
+  const signs = new Map<string, THREE.Material>(), people = new Map<Berth, Guest[]>();
   let scan = 0, sunk = false, seen = '';
   /** Where the rider's own bus stands, and for how many seconds. */
   let mine: Berth | undefined, since = 0;
@@ -152,7 +152,11 @@ const open: Open = async (city) => {
     };
     q.hole.forEach((pos, i) => add(pos, null, hole, i ? LATE : EARLY));
     q.solid.forEach((b: Batch, i) => { const o = add(b.pos, b.at, solid[i], i === HALL ? LATE + 0.2 : EARLY + 0.2); if (o && i === TUNNEL) inner.push(o); });
-    if (q.berths.length) { const o = new THREE.Mesh(boards(q.berths), sign); o.renderOrder = LATE + 0.25; g.add(o); }
+    for (const code of new Set(q.berths.map((b) => b.code))) {
+      const hang = (sign: THREE.Material) => { const o = new THREE.Mesh(boards(q.berths.filter((b) => b.code === code)), sign); o.renderOrder = LATE + 0.25; g.add(o); }, made = signs.get(code);
+      if (made) hang(made);
+      else void busNetwork(city.roads).then((net) => { if (!signs.has(code)) signs.set(code, numbers(berthServices(net, code))); if (have.get(key) === g) hang(signs.get(code)!); }).catch(() => {});
+    }
     root.add(g); have.set(key, g);
   };
   const drop = (key: string, g: THREE.Group) => {

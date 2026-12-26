@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
@@ -35,10 +36,10 @@ LOT = .05                                   # metres per step in the outlines of
 BODY = .45                                  # room that somebody passing needs beside the middle of a path
 
 
-def trade(seed, bays, k, east, north, span, head):
+def trade(seed, bays, k, east, north, span, head, many=32):
     """tradeOf() in src/engine/facades.ts. East and north are where the wall faces, head is the edge it starts with."""
     bays += 7 * (east * .8 - north * .6 > 0) + 16 * (-north * .8 - east * .6 > 0) + int(span * 2 + .01) * 3 + int(head) % 256 * 37 % 61
-    return (seed * 13 + bays * 5 + k * (5 + seed * 7 % 5 * 2) + 32 * 64) % 32, ((seed * 37 + bays * 11 + k * 61 + 6464) % 101 + .5) / 101
+    return (seed * 13 + bays * 5 + k * (5 + seed * 7 % 5 * 2) + many * 64) % many, ((seed * 37 + bays * 11 + k * 61 + 6464) % 101 + .5) / 101
 
 
 def runs(ring):
@@ -64,8 +65,22 @@ def runs(ring):
     return size, u, span, head
 
 
-def bays():
-    """Every shop bay that lies on one straight piece of wall: middle at the wall, way out, width, trade, own number, block, wall."""
+def named():
+    """Shops with a real name, from shopnames.py: where they are and what they sell. Nothing if that part has not run."""
+    found = [(s["p_xy"].reshape(-1, 2) * UNIT + mid, s["p_slot"]) for mid, s in files(CITY / "shopnames", "[-0-9]*_*.bin")] if (CITY / "shopnames").exists() else []
+    return (np.concatenate([f[0] for f in found]), np.concatenate([f[1] for f in found])) if found else (np.zeros((0, 2)), np.zeros(0, int))
+
+
+def city_shops(s, seed):
+    """Which malls, offices, condominiums and glass buildings have shops at street level, as facades.ts has it, and how tall their ground floor is."""
+    style, cat, top = s["b_style"], s["b_cat"], s["b_top"] / 10
+    mall, office, homes, glass = style == 13, (style == 12) & (cat != 13) & (top < 32) & (seed / 255 > .35), (style == 6) & (cat != 4), (style == 11) & (cat == 7)
+    return mall | office | homes | glass, np.select([mall, office, homes, glass & (top > 60), glass], [5.4, 4.4, 4.2, 8., 5.5], 3.6)
+
+
+def bays(city=False):
+    """Every shop bay that lies on one straight piece of wall: middle at the wall, way out, width, trade, own number, block, wall.
+    With `city` also those of malls and offices, all with the trade of the wall shader, and the height of the ground floor as a tenth column."""
     out, block, corners = [], [], []
     gone = STRtree(base()[0]["geom"])
     for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
@@ -75,9 +90,12 @@ def bays():
         xy = s["b_xy"].reshape(-1, 2) * .1
         ring = lambda k: xy[ends[first[k]] - s["b_n"][first[k]]:ends[first[k]]]
         style, known = s["b_style"], {}
-        for k in np.flatnonzero((s["b_base"] == 0) & ((np.isin(style, HDB) & (s["b_ground"] == 1)) | ((style == CARPARK) & (s["b_ground"] > 0) & (s["b_top"] > 64)) | (style == SHOPS) | (style == SHOPHOUSE))):
+        firsts = xy[(ends[first] - s["b_n"][first]).astype(int)]
+        seeds = np.floor(np.abs(firsts[:, 0] * 12.9898 + firsts[:, 1] * 78.233) * 43.7585 % 1 * 255.99).astype(int)
+        more, tall = city_shops(s, seeds)
+        for k in np.flatnonzero((s["b_base"] == 0) & (more * city | (np.isin(style, HDB) & (s["b_ground"] == 1)) | ((style == CARPARK) & (s["b_ground"] > 0) & (s["b_top"] > 64)) | (style == SHOPS) | (style == SHOPHOUSE))):
             r = ring(k)
-            seed = int(np.floor(np.abs(r[0, 0] * 12.9898 + r[0, 1] * 78.233) * 43.7585 % 1 * 255.99))
+            seed, bay = int(seeds[k]), 8. if style[k] == 13 else BAY
             size, u, span, head = runs(r)
             way = (np.roll(r, -1, 0) - r) / size[:, None]
             blank = np.zeros(len(r), bool)
@@ -88,7 +106,7 @@ def bays():
                 if np.hypot(*c) < 9.2 and np.hypot(*a) > np.hypot(*c) * 1.5:
                     blank = np.abs(way @ a) / np.hypot(*a) > .8
             for j in np.flatnonzero((size > 3.5) & ~blank):
-                n = max(1, int(span[j] / BAY + .5))
+                n = max(1, int(span[j] / bay + .5))
                 w = span[j] / n
                 for b in range(n):
                     at = (b + .5) * w - u[j]
@@ -98,14 +116,22 @@ def bays():
                         parts = np.flatnonzero(s["b_id"] == s["b_id"][k])
                         known[s["b_id"][k]] = len(corners)
                         corners.append(np.concatenate([ring(p) for p in parts]) + mid)
-                        block.append((2 if style[k] == SHOPHOUSE else int((np.isin(style[parts], HDB) | (style[parts] == 5)).any()), s["b_top"][parts].max() / 10))
-                    slot, own = trade(seed, n, b, way[j, 1], -way[j, 0], span[j], head[j])
-                    out.append((*(r[j] + way[j] * at + mid), way[j, 1], -way[j, 0], w, slot, own, known[s["b_id"][k]], seed * 1000 + j))
+                        block.append((2 if style[k] == SHOPHOUSE else 3 if more[k] else int((np.isin(style[parts], HDB) | (style[parts] == 5)).any()), s["b_top"][parts].max() / 10))
+                    slot, own = trade(seed, n, b, way[j, 1], -way[j, 0], span[j], head[j], 16 if style[k] == 13 else 32)
+                    slot += 32 * (style[k] == 13)
+                    out.append((*(r[j] + way[j] * at + mid), way[j, 1], -way[j, 0], w, slot, own, known[s["b_id"][k]], seed * 1000 + j, min(3.8 if style[k] == SHOPHOUSE else tall[k], max(s["b_top"][k] / 10 - 1, 2.6))))
     out = np.array(out)
     # A part of the city may stand here instead of the block, such as a hawker centre
     here = np.zeros(len(out), bool)
     here[gone.query(shapely.points(out[:, :2] - out[:, 2:4] * .5), predicate="intersects")[0]] = True
     here[STRtree(fronts()).query(shapely.points(out[:, :2]), predicate="dwithin", distance=.3)[0]] = False      # stalls of a hawker centre
+    if not city:
+        # A real shop sells what its record says
+        spot, sells = named()
+        if len(spot):
+            far, i = cKDTree(spot).query(out[:, :2])
+            out[far < .1, 5] = sells[i[far < .1]]
+        out = out[:, :9]
     return out, here, corners, block
 
 

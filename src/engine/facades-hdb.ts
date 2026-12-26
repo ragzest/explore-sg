@@ -134,8 +134,13 @@ export const HDB = /* glsl */ `
     float k = floor(fract(tint * 17.9) * 5.);
     if (role == 2) { // blank ends: the accent from edge to edge with two stripes, or a band at the head
       if (k == 1. || k == 3.) return vec2(.85, .9 * band(abs(u - L * .5), L * .30, L * .30 + .7, px));
-      return vec2(k == 2. ? .8 * step(top - 9.5, y) : 0., 0.);
+      return vec2(k == 2. ? .8 * step(top - 9.5, y) : k == 4. ? .5 : 0., 0.);
     }
+    if (top > 78.) { // tall new blocks: a fin in the second colour, a belt every eleven floors, and a tint that starts higher in some columns than in others
+      float from = floor(h21(vec2(floor(bay / 4.), floor(tint * 97.))) * 5.) * 6.;
+      return vec2(mod(id.y, 11.) > 9.5 ? .7 : id.y > from ? .30 : 0., mod(bay, 9.) < .5 ? .65 : 0.);
+    }
+    if (k == 0.) { float r = mod(floor(bay / 2.), 5.); return vec2(r < .5 ? .5 : r > 2.5 && r < 3.5 ? .22 : 0., 0.); }
     if (k == 1.) return vec2(0., .9 * step(mod(bay, 4.), .5) * band(p.x, -.1, .55, px));
     if (k == 2.) return vec2(id.y < 3. ? .5 : 0., y > top - 9.5 ? .55 : 0.);
     if (k == 3.) return vec2(0., .75 * step(mod(id.y, 3.), .5) * (1. - smoothstep(.92, .92 + px, p.y)));

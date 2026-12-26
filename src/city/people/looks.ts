@@ -25,3 +25,13 @@ export const LOOKS: Look[] = [
   { id: 'tourist', share: 4, phone: true, pace: 1.25, tops: BRIGHT, bottoms: ['#5b7391', '#c9b89a', '#e9e6df'], with: ['visitor', 'tourist'] },
   { id: 'girl', share: 3, phone: false, child: true, pace: 1.1, tops: BRIGHT, bottoms: ['#5b7391', '#3b4e6b', '#c97b8b'], with: ['kakak', 'weekend', 'auntie'] },
 ];
+
+/** What cloth() in draw.ts can print: broad stripes, a picture on the chest, checks, flowers, pinstripes, dots, and batik over the whole dress. */
+export const PRINT = { NONE: 0, STRIPES: 1, CHEST: 2, CHECKS: 3, FLOWERS: 4, PINSTRIPES: 5, DOTS: 6, BATIK: 7 } as const;
+const { NONE, STRIPES, CHEST, CHECKS, FLOWERS, PINSTRIPES, DOTS, BATIK } = PRINT;
+/** Which of them each look may wear, all equally often. Made up. */
+export const PRINTS: Record<string, readonly number[]> = {
+  student: [NONE, NONE, CHEST, CHEST, STRIPES], abang: [NONE, NONE, CHEST, STRIPES], uncle: [NONE, NONE, STRIPES, CHECKS], visitor: [NONE, CHEST, CHECKS, STRIPES],
+  office: [NONE, NONE, PINSTRIPES, CHECKS], engineer: [NONE, NONE, PINSTRIPES, CHECKS], elder: [NONE, CHECKS, PINSTRIPES], boy: [CHEST, CHEST, STRIPES, NONE], girl: [CHEST, DOTS, STRIPES, FLOWERS],
+  casual: [NONE, NONE, CHEST, STRIPES, DOTS], executive: [NONE, NONE, NONE, DOTS], kakak: [NONE, NONE, BATIK, BATIK], commuter: [NONE, NONE, STRIPES, FLOWERS], auntie: [NONE, FLOWERS, FLOWERS, DOTS], weekend: [NONE, NONE, FLOWERS, STRIPES], tourist: [NONE, CHEST, FLOWERS, STRIPES],
+};

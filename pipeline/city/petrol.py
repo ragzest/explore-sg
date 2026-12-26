@@ -22,6 +22,7 @@ SHOP = re.compile(r"select|7-eleven|cheers|fairprice|car service|car wash", re.I
 CANOPY = (90, 1700)       # square metres an outline may have to be taken for a canopy
 UNIT = .025
 CHECKS = 14
+BESIDE = 1.8                 # metres from the middle of an island to the middle of a car. src/city/petrol/index.ts has the same number
 
 
 def brand_of(name):
@@ -104,7 +105,7 @@ def main():
     found = find()
     lines, tree = roads()
     sites, xy, heading, kind, replaces = [], [], [], [], []
-    cols = {k: [] for k in ("c_xy", "c_n", "u_xy", "u_n", "f_xy", "f_n", "g_xy", "g_dir", "h_xy", "h_dir")}
+    cols = {k: [] for k in ("c_xy", "c_n", "u_xy", "u_n", "f_xy", "f_n", "g_xy", "g_dir", "h_xy", "h_dir", "u_car")}
     signed, space = [], Space()
     for canopy, brand, _, _ in found:
         if canopy.geom_type != "Polygon":
@@ -150,6 +151,12 @@ def main():
             pumps = [at for at, bad in zip(pumps, space.road(ends.reshape(-1, 2), .6).reshape(-1, 3).any(1)) if not bad]
         if not pumps and not space.road([mid - side * 2.1, mid, mid + side * 2.1], .6).any() and inside.contains(Point(mid)):
             pumps.append(mid)
+        # One bit for each side of an island where a car may fill up: under the canopy, off the lanes and clear of all else
+        cars = []
+        for at in pumps:
+            stand = [at + face * o * BESIDE for o in (1, -1)]
+            fit = [LineString([p - side * 2.4, p + side * 2.4]).buffer(1, cap_style="flat") for p in stand]
+            cars.append(sum(1 << k for k, r in enumerate(fit) if canopy.contains(r) and not busy.buffer(-2.4).intersects(r) and not space.road(shapely.get_coordinates(r.segmentize(1)), .2).any()))
         court = canopy.buffer(5, join_style="mitre").difference(carriageway)
         court = court.difference(shapely.union_all([o.buffer(.05) for o in others]))
         # In pieces of 10 m, so that the concrete can follow the ground
@@ -171,14 +178,14 @@ def main():
         rel = lambda p: np.rint((np.asarray(p, float).reshape(-1, 2) - mid) / UNIT).astype(int).ravel()
         ring = np.array(shapely.geometry.polygon.orient(canopy).exterior.coords)[:-1]
         cols["c_xy"].append(rel(ring)); cols["c_n"].append(len(ring))
-        cols["u_xy"].append(rel(pumps) if pumps else []); cols["u_n"].append(len(pumps))
+        cols["u_xy"].append(rel(pumps) if pumps else []); cols["u_n"].append(len(pumps)); cols["u_car"].append(cars)
         cols["f_xy"].append(rel(np.concatenate(tri)) if tri else []); cols["f_n"].append(len(tri))
         cols["g_xy"].append(rel(sign) if sign is not None else [0, 0]); cols["g_dir"].append(sign is not None)
         cols["h_xy"].append(rel(shop) if shop is not None else [0, 0]); cols["h_dir"].append(shop is not None)
         xy.append(mid); heading.append(np.arctan2(face[0], face[1]) % (2 * np.pi)); kind.append(brand)
         replaces.append(canopy.representative_point().coords[0])
-    kinds = {"c_n": "u2", "u_n": "u1", "f_n": "u2", "g_dir": "u1", "h_dir": "u1"}
-    extra = {"sites.bin": {k: (kinds.get(k, "i2"), np.concatenate(v).astype(int) if k.endswith("_xy") else np.array(v, int)) for k, v in cols.items()}}
+    kinds = {"c_n": "u2", "u_n": "u1", "u_car": "u1", "f_n": "u2", "g_dir": "u1", "h_dir": "u1"}
+    extra = {"sites.bin": {k: (kinds.get(k, "i2"), np.concatenate(v).astype(int) if k.endswith(("_xy", "_car")) else np.array(v, int)) for k, v in cols.items()}}
     # Positions to check against: the places layer, only where the canopy and its name both came from OpenStreetMap
     checks, taken = [], []
     from common import _project
@@ -191,7 +198,7 @@ def main():
     publish("petrol", "Petrol stations", xy, heading=heading, kind=kind, items={"p_ref": ("u2", np.arange(len(xy)))}, extra=extra,
             sources=[OSM, PLACES],
             measured="where each station is, the outline of its canopy, and its brand",
-            estimated="heights, pumps, price sign, shop and forecourt. A few stations have no mapped canopy and are missing",
+            estimated="heights, pumps, price sign, shop, forecourt and the cars that fill up. A few stations have no mapped canopy and are missing",
             checks=checks, replaces=replaces)
     print({b: kind.count(i) for i, b in enumerate(BRANDS)}, "pumps", sum(cols["u_n"]), "signs", sum(cols["g_dir"]), "shops", sum(cols["h_dir"]))
 
