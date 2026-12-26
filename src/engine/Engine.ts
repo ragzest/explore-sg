@@ -136,6 +136,7 @@ export class Engine {
   private halted = false;
   private since = 0;
   private crawling = 0;
+  private lag = 0;
   private behind = 0;
   private pixels = true; // fewer pixels still help
   private tried: { ratio: number; slow: number } | null = null;
@@ -832,17 +833,19 @@ export class Engine {
     if ((this.since += dt) < 1) return;
     this.since = 0;
     const max = Math.min(devicePixelRatio, this.lite || this.travel.active ? 1.5 : 2), low = Math.min(max, this.lite ? 0.75 : 1), late = this.slow > 0.021;
+    // Landing in a new place is slow for a second or two while it loads. Only a device that stays behind needs fewer pixels
+    this.lag = late ? this.lag + 1 : 0;
     let next = Math.min(max, this.ratio);
+    this.calm = late ? 0 : this.calm + 1;
     // Far too slow for three seconds, so more than loading: no time to try things out one by one
     this.crawling = this.slow > 0.07 ? this.crawling + 1 : 0;
     if (this.crawling > 2 && (this.reach > 0.5 || this.ratio > low + 0.02)) { this.reach = 0.5; next = low; this.tried = null; this.pixels = true; }
-    this.calm = late ? 0 : this.calm + 1;
-    if (this.tried) {
+    else if (this.tried) {
       // Fewer pixels that bring nothing only blur the picture
       if (this.slow > this.tried.slow * 0.93) { next = Math.min(max, this.tried.ratio); this.pixels = false; }
       this.tried = null;
-    } else if (late && this.pixels && this.ratio > low + 0.02) { next = Math.max(low, this.ratio * 0.8); this.tried = { ratio: this.ratio, slow: this.slow }; }
-    else if (late && this.reach > 0.5 && ++this.behind > 3) { this.reach = Math.max(0.5, this.reach - 0.25); this.behind = 0; this.pixels = true; }
+    } else if (this.lag > 2 && this.pixels && this.ratio > low + 0.02) { next = Math.max(low, this.ratio * 0.8); this.tried = { ratio: this.ratio, slow: this.slow }; }
+    else if (this.lag > 2 && this.reach > 0.5 && ++this.behind > 3) { this.reach = Math.max(0.5, this.reach - 0.25); this.behind = 0; this.pixels = true; }
     else if (this.slow < 0.0175 && this.calm > 8) next = Math.min(max, this.ratio * 1.1);
     if (Math.abs(next - this.ratio) > 0.02) { this.calm = 0; this.ratio = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
