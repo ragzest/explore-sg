@@ -385,7 +385,7 @@ def cut(key):
         t = np.gradient(xy, axis=0)
         t /= np.maximum(np.hypot(*t.T), 1e-6)[:, None]
         for w, side in ((1, ahead), (-1, back)):
-            if not side:
+            if not side or s["e_level"][i] < 5:      # a tunnel below the junction has no part in its lights
                 continue
             path = shapely.LineString(xy + np.column_stack([-t[:, 1], t[:, 0]]) * np.mean(side))
             halts += [(i, d, w, p, way, k) for d, p, way, k in stops(path, line, w)]
