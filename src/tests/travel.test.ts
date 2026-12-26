@@ -129,6 +129,15 @@ describe('riding and driving', () => {
     expect(rises).toBeGreaterThan(20);
   }, 60000);
 
+  it('drives a calculated trip without corners that the wheels cannot take, or kinks on an expressway', () => {
+    const car = MODES.find((m) => m.id === 'car')!, bike = MODES.find((m) => m.id === 'bicycle')!;
+    // The mapped line steps 8 m aside within 10 m, and the ramp in Punggol Park folds back every 3 m
+    const kink = new Path({ id: 'k', name: '', note: '', speed: 25, trip: true, points: [0, 0, 0, 400, 8, 410, 0, 420, 0, 800], limits: [25, 25, 25, 25, 25] }, car.body);
+    for (let s = 20; s < kink.length - 60; s += 2) expect(kink.at(s).max * 3.6, `${s}`).toBeGreaterThan(44);
+    const fold = new Path({ id: 'f', name: '', note: '', speed: 5, trip: true, points: [-17.5, 6.3, -13.3, 4, -8.8, 0.2, -7.7, -0.4, -5.9, 0.4, -0.3, 6.3, -0.4, 2.8, -2.9, -0.3, 0.3, 1.5, -0.4, -3.4, 1.8, -2.8, 4.3, 0.3, 4.7, -3.7, 2.3, -6.8, 1.7, -7.8, 2.6, -9.6, 4.8, -9.3, 12.5, -0.4, 20.1, 8.5] }, bike.body);
+    for (let s = 2, last = fold.pose(1, 1.06).heading; s < fold.length - 1; s++) { const h = fold.pose(s, 1.06).heading; expect(Math.atan(Math.abs(Math.atan2(Math.sin(h - last), Math.cos(h - last))) * 1.06), `${s}`).toBeLessThan(bike.body.steer); last = h; }
+  });
+
   it('keeps all four wheels of a car on the asphalt, however it is steered', async () => {
     const x = 1500, y = 2100, { net } = around(x, y), course = new NetworkCourse(net, F.CAR, { oneWay: true }), car = MODES.find((m) => m.id === 'car')!.body;
     const asphalt = [0, 1, 2].flatMap((i) => [0, 1, 2].flatMap((j) => [...polygons(read(`streets/${i}_${j}.bin`), 'a', 1 / 40)].map(({ flat, ends }) => {
