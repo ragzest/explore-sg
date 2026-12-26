@@ -241,7 +241,7 @@ def stops():
     x, y, way = np.array([r for r, _ in rows], float).T
     ahead, left = np.column_stack([np.sin(way), np.cos(way)]), np.column_stack([-np.cos(way), np.sin(way)])
     mid = np.column_stack([x, y]) + ahead * np.array([[p[1]] for _, p in rows]) + left * np.array([[p[2]] for _, p in rows])
-    long, deep = np.array([[0, 4.4, 7.8, 11.4][p[0]] + 1.5 for _, p in rows]) / 2, np.array([1.9 if len(p) > 3 else 2.8 for _, p in rows]) / 2
+    long, deep = np.array([[0, 4.4, 7.8, 11.4][p[0]] + 1.5 for _, p in rows]) / 2, np.array([1.9 if len(p) > 3 and p[3] else 2.8 for _, p in rows]) / 2
     return shapely.polygons(np.stack([mid + ahead * (a * long)[:, None] + left * (b * deep)[:, None] for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))], 1))
 
 
