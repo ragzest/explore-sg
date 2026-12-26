@@ -33,6 +33,14 @@ const GameMode = lazy(() => import('./game').catch((e) => { heading('game'); if 
 /** A shared view goes straight to the map; everyone else gets the title screen. */
 const OPENING = !location.hash && !new URLSearchParams(location.search).has('still');
 
+/** Writes where a ride is into the address, so that it can be shared and a new page starts there. */
+const remember = (e: Engine | null) => {
+  const t = e?.travel;
+  if (!t?.active) return;
+  const { x, y, heading } = t.pose, next = `#go=${t.mode!.id},${x.toFixed(0)},${y.toFixed(0)},${heading.toFixed(2)}`;
+  if (location.hash !== next) history.replaceState(null, '', next);
+};
+
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), labels = useRef<HTMLDivElement>(null), engine = useRef<Engine | null>(null);
   const [index, setIndex] = useState<Index | null>(null), [ready, setReady] = useState(false), [error, setError] = useState('');
@@ -76,7 +84,7 @@ export default function App() {
         label: (k, i) => goLabel(ix, k, i),
         status: setStatus, travel: setTrip,
         // Everything that was on the graphics card is gone, and a new start brings it back sooner than anything else
-        lost: () => { heading(landingRef.current || location.hash ? null : 'map'); if (!recover()) setError('The graphics card stopped twice in a row. Closing other tabs with 3D or video can help.'); },
+        lost: () => { remember(engine.current); heading(landingRef.current || location.hash ? null : 'map'); if (!recover()) setError('The graphics card stopped twice in a row. Closing other tabs with 3D or video can help.'); },
       }, { still, base: DATA, city: `${import.meta.env.BASE_URL}${__CITY__}/` });
       engine.current = e; finder.current = new Finder(DATA, ix); planner.current = new Navigator(DATA, `${import.meta.env.BASE_URL}${__CITY__}/`);
       if (still) (window as unknown as { sg: Engine }).sg = e;
@@ -138,7 +146,7 @@ export default function App() {
       const t = engine.current?.travel;
       if (!old) { if (performance.now() - asked > 60000) void look(); return; }
       // Never in the middle of a drive, or while somebody looks around
-      if ((!t?.active || t.pose.speed < 0.3) && (document.hidden || performance.now() - touched > 60000)) { heading(t?.active || location.hash ? null : 'map'); renew(); }
+      if ((!t?.active || t.pose.speed < 0.3) && (document.hidden || performance.now() - touched > 60000)) { remember(engine.current); heading(t?.active || location.hash ? null : 'map'); renew(); }
     }, 2000);
     document.addEventListener('visibilitychange', look); addEventListener('focus', look);
     return () => { clearInterval(every); for (const a of acts) removeEventListener(a, touch); document.removeEventListener('visibilitychange', look); removeEventListener('focus', look); };
@@ -155,13 +163,14 @@ export default function App() {
     const next = home ? location.pathname + location.search : `#${parts.join(',')}`;
     if (location.hash !== next) history.replaceState(null, '', next);
   }, [status]);
-  const place = trip?.mode ? Math.floor(Date.now() / 1000) : 0;
+  // Every few seconds is enough on the way: each new address makes the browser look at the whole page again, about 20 ms
+  const place = trip?.mode ? Math.floor(Date.now() / 5000) : 0;
+  useEffect(() => { if (place && !gameRef.current) remember(engine.current); }, [place]);
   useEffect(() => {
-    const t = engine.current?.travel;
-    if (!place || !t?.active || gameRef.current) return;
-    const { x, y, heading } = t.pose;
-    history.replaceState(null, '', `#go=${t.mode!.id},${x.toFixed(0)},${y.toFixed(0)},${heading.toFixed(2)}`);
-  }, [place]);
+    const leave = () => { if (!gameRef.current) remember(engine.current); };
+    addEventListener('pagehide', leave);
+    return () => removeEventListener('pagehide', leave);
+  }, []);
   useEffect(() => { document.documentElement.dataset.time = time; }, [time]);
   useEffect(() => { if (landing) return; const t = setTimeout(() => setHint(false), 14000); return () => clearTimeout(t); }, [landing]);
 

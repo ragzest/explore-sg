@@ -861,8 +861,11 @@ export class Engine {
     this.sun.position.copy(this.sun.target.position).addScaledVector(storm ? ABOVE : this.sky.dir, r * 2 + 600);
   }
 
+  /** Kept, because asking the page for it in every frame makes the browser lay the page out there and then. */
+  private size = [0, 0];
   private resize = () => {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    this.size = [w, h];
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -997,7 +1000,7 @@ export class Engine {
     this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
     this.draw(now, fixed !== undefined);
     this.guest?.drawn?.();
-    this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
+    this.labels?.update(this.camera, this.size[0], this.size[1], now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
       if (!trip) this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
