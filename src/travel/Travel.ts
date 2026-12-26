@@ -64,7 +64,7 @@ export class Travel {
   /** Height that the camera stays under while the craft is below a low roof. */
   private roof = Infinity;
   /** How hard the last bump still shakes the camera, 0 to 1. */
-  private shake = 0; private nextKnock = 0; private stuck = 0; private lift = 0;
+  private shake = 0; private nextKnock = 0; private stuck = 0; private lift = 0; private pinned = 0; private asked = 0; private held = { x: 0, y: 0 }; private aside: Pose | null = null;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
   private guided: Guided | null = null;
   /** The trip while the craft keeps to its line by itself. */
@@ -378,6 +378,8 @@ export class Travel {
   // ------------------------------------------------------------ each frame
   private surface(x: number, y: number) { return this.rails?.path.route.levels ? this.host.ground(x, y) : this.course?.height?.(x, y) ?? this.host.ground(x, y); }
 
+  /** Hides the moment in which the rider carries or pushes the bicycle. */
+  private fade() { this.lift = 0.45; this.host.canvas.animate?.([{ opacity: 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], 1000); }
   /** The user drives, wherever the course allows. */
   private free(dt: number) {
     const c = this.craft, input = this.input!, mode = this.mode!, course = this.course!;
@@ -387,12 +389,19 @@ export class Travel {
     for (let k = 0; k < n; k++) { const v = Math.abs(c.speed); this.last = step(c, input, mode.body, course, dt / n); if (this.last.struck) knock = Math.max(knock, v - Math.abs(c.speed)); }
     if (knock > 0.35 && this.time > this.nextKnock) { this.knocks++; this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
     // Held at the end of a road: up or down the stairs if there are any, and otherwise, or when steering, turn round there
-    if (this.lift > 0 && (this.lift -= dt) <= 0) { const at = course.carry?.(c); if (at) this.jump(at); }
+    if (this.lift > 0 && (this.lift -= dt) <= 0) { const at = this.aside ?? course.carry?.(c); this.aside = null; if (at) this.jump(at); }
     this.stuck = this.last.end && input.throttle && this.lift <= 0 && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
     if (this.stuck > 0.9) {
       this.stuck = 0;
       if (input.steer || !course.climb?.(c)) this.turn();
-      else { this.lift = 0.45; this.host.canvas.animate?.([{ opacity: 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], 1000); }
+      else this.fade();
+    }
+    // Pinned by something small for a while: off the bicycle and past it on foot
+    if (!input.throttle || input.throttle < 0 || this.last.end || this.lift > 0 || Math.hypot(c.x - this.held.x, c.y - this.held.y) > 0.7) { this.pinned = this.asked = 0; this.held = { x: c.x, y: c.y }; }
+    else if ((this.pinned += dt) > this.asked + 2.5) {
+      this.asked = this.pinned;
+      const past = course.round?.(c, mode.body, this.pinned);
+      if (past) { this.aside = past; this.fade(); } else if (past === null) this.turn();
     }
     if (this.guided) this.along(dt);
   }

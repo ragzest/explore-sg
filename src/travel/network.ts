@@ -182,9 +182,12 @@ const GRASS = 0.4;
 /** The same for a car on a service road, which is drawn wider than the network knows: enough to pass one that is parked half on it. */
 const BESIDE = 0.9;
 
+const NONE = new Set<Edge>();
+
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
   private near: Edge[] = [];
+  private went: { e: Edge; way: number } | null = null;
   /** `bit` picks the edges this craft may use. `oneWay` makes one-way roads binding. */
   constructor(private net: Network, private bit: number, private opts: { oneWay: boolean; reach?: number; prefer?: (e: Edge) => number }) {}
 
@@ -230,6 +233,8 @@ export class NetworkCourse implements Course {
     this.enter(best.e);
     return { x: q.x - q.dy * way * side, y: q.y + q.dx * way * side, heading: wrap(way > 0 ? h : h + Math.PI) };
   }
+  /** Whether to say so and to slow down. A bicycle may go both ways on driveways and through car parks, and on other roads slowly, close to the pavement. */
+  private against(e: Edge, way: number) { return this.wrong(e, way) && (this.bit === F.CAR || e.cls <= 5); }
   /** True against the direction of a one-way road. Cycling paths and footpaths go both ways for whoever may use them. */
   private wrong(e: Edge, way: number) { return this.opts.oneWay && (this.bit === F.CAR || e.cls <= 6) && !(e.flags & (way > 0 ? F.FWD : F.BACK)); }
   /** 1 to follow the line, -1 to go against it. One-way streets decide for themselves. */
@@ -362,7 +367,7 @@ export class NetworkCourse implements Course {
       const room = this.room(n, body, to.heading), s = n.dist - room;
       if (s <= 0) {
         // Of the roads underneath, take the one that points where the craft points
-        const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0) + (e.d[e.d.length - 1] < 10 && !this.goes(e, Math.sign(n.dx * hx + n.dy * hy) || 1) ? 1.5 : 0);
+        const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0) + (e.d[e.d.length - 1] < 10 && !this.goes(e, Math.sign(n.dx * hx + n.dy * hy) || 1) ? 1.5 : 0) + (this.against(e, n.dx * hx + n.dy * hy >= 0 ? 1 : -1) ? 0.8 : 0);
         if (k < score) { score = k; inside = n; }
       } else if (s < over) { over = s; out = n; }
     }
@@ -378,9 +383,10 @@ export class NetworkCourse implements Course {
     }
     this.enter(n.e);
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
-    const wrong = this.wrong(e, forward ? 1 : -1);
-    const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
-    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : e.flags & F.LINK ? 'Slip road' : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.climb(to) ? 'Stairs. Keep going to carry it, or steer to turn round' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
+    const way = forward ? 1 : -1, last = e.d[e.d.length - 1], node = forward ? e.b : e.a, close = (forward ? last - n.at : n.at) < 7, q = close ? along(e, forward ? last : 0) : n;
+    // Nothing goes on here, or only so sharply back that it takes turning round first
+    const end = close && !this.onward(e, node, Math.atan2(q.dx * way, q.dy * way), 0, NONE), ends = end && !this.others(node, e);
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : e.flags & F.LINK ? 'Slip road' : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end, warning: ends ? (this.climb(to) ? 'Stairs. Keep going to carry it, or steer to turn round' : 'The road ends here') : this.against(e, way) ? (this.bit === F.CAR ? 'Wrong way' : 'One-way road. Go on slowly, or turn round') : undefined };
   }
 
   private climbs = new Map<string, (Pose & { edge: Edge; up: number }) | null>();
@@ -427,6 +433,31 @@ export class NetworkCourse implements Course {
     this.enter(to.edge);
     return { x: to.x, y: to.y, heading: to.heading };
   }
+  /**
+   * Where a rider who is pinned by a bench, a pole, a parked car or people gets on again after pushing the bicycle past.
+   * Undefined while waiting is right: at a red light or behind traffic. Null when something large shuts the way for good.
+   */
+  round(at: Pose, body: Body, waited: number): Pose | null | undefined {
+    if (!this.now || this.bit !== F.BIKE || this.light(at, 0, body) !== null) return undefined;
+    const hx = Math.sin(at.heading), hy = Math.cos(at.heading), n = nearest(this.now, at.x, at.y), seen = new Set([this.now]);
+    // Someone who stands facing us waits for us in turn, so nobody would ever go
+    if (waited < 10) for (const m of solids.movers) if ((Math.abs(m.speed) > 0.5 || Math.cos(m.heading - at.heading) > 0.3) && m.id !== 'me' && !m.parked && m.kind !== 'person') { const x = m.x - at.x, y = m.y - at.y, far = x * hx + y * hy; if (far > 0 && far < 5 + m.l / 2 && Math.abs(x * hy - y * hx) < 1 + m.w / 2) return undefined; }
+    let e = this.now, way = this.onto(n, hx, hy), s = n.at;
+    for (let gone = 0.4; gone < 9; gone += 0.4) {
+      s += 0.4 * way;
+      const len = e.d[e.d.length - 1];
+      if (s < 0 || s > len) {
+        const q = along(e, way > 0 ? len : 0), on = this.onward(e, way > 0 ? e.b : e.a, Math.atan2(q.dx * way, q.dy * way), 0, seen);
+        if (!on) return null;
+        e = on.e; way = on.way; s = way > 0 ? 0 : e.d[e.d.length - 1]; seen.add(e);
+      }
+      const q = along(e, s), side = this.lane(e, q.half) * (this.against(e, way) ? -1 : 1), list = this.things(q.x, q.y, 4, body);
+      const pose = (o: number) => ({ x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, heading: Math.atan2(q.dx * way, q.dy * way) });
+      if (list.some((o) => !(o as Partial<Mover>).kind && Math.min(o.w, o.l) > 1 && depth([o], pose(0), body) > 0)) return null;
+      if (gone > 1.5) for (const o of [side, 0, -side]) if (depth(list, pose(o), body, 0.15) <= 0) { this.enter(e); return pose(o); }
+    }
+    return null;
+  }
   private others(node: number, e: Edge) { return (this.net.at.get(node) ?? []).some((o) => o !== e && o.flags & this.bit); }
   /** Metres of road that can be reached from a junction without going back, up to 60. */
   private reach(node: number, from: Edge) {
@@ -443,7 +474,7 @@ export class NetworkCourse implements Course {
     if (g && Math.abs(speed) < 3) for (let look = 2; look > 0.3 && !this.clear(at, g!, body); look /= 2) g = this.follow(at, speed, steer, body, look);
     if (!g) return g;
     // Against the traffic: slowly, just enough to turn off or turn round
-    if (this.now) { const n = nearest(this.now, at.x, at.y); if (this.wrong(this.now, n.dx * Math.sin(at.heading) + n.dy * Math.cos(at.heading) >= 0 ? 1 : -1)) g.maxSpeed = Math.min(g.maxSpeed, 4); }
+    if (this.now) { const n = nearest(this.now, at.x, at.y); if (this.against(this.now, n.dx * Math.sin(at.heading) + n.dy * Math.cos(at.heading) >= 0 ? 1 : -1)) g.maxSpeed = Math.min(g.maxSpeed, 4); }
     const line = this.light(at, speed, body);
     if (line !== null) { g.red = true; g.open = g.maxSpeed; g.maxSpeed = Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.35 * line)); g.hold = true; }
     return steer ? g : this.dodge(at, speed, g, body);
@@ -502,13 +533,15 @@ export class NetworkCourse implements Course {
     return next && { e: next, way };
   }
   private onward(e: Edge, node: number, h: number, steer: number, seen: Set<Edge>) {
-    let next: Edge | null = null, way = 1, score = 3.4;
+    let next: Edge | null = null, way = 1, score = Infinity;
+    // Whoever came against a one-way road, or can't turn round on one, must not be left standing in the middle of it
+    const any = this.bit === F.BIKE || (e.flags & (F.FWD | F.BACK)) !== (F.FWD | F.BACK);
     for (const o of this.net.at.get(node) ?? []) {
       if (o === e || seen.has(o) || !(o.flags & this.bit)) continue;
-      const w = o.a === node ? 1 : -1, d = along(o, w > 0 ? 0.01 : o.d[o.d.length - 1] - 0.01), t = wrap(Math.atan2(d.dx * w, d.dy * w) - h);
-      if (Math.abs(t) > 2.4 || this.wrong(o, w)) continue;
+      const w = o.a === node ? 1 : -1, d = along(o, w > 0 ? 0.01 : o.d[o.d.length - 1] - 0.01), t = wrap(Math.atan2(d.dx * w, d.dy * w) - h), wrong = this.wrong(o, w);
+      if (Math.abs(t) > 2.4 || (wrong && !any)) continue;
       // Prefer straight on along the same street, unless the user leans one way. Bicycles take the cycling path, and quieter roads
-      const k = Math.abs(t - steer * 1.2) + (o.name === e.name ? 0 : 0.25) + Math.abs(o.cls - e.cls) * 0.08 + (steer || this.goes(o, w) ? 0 : 1) + (this.bit !== F.BIKE ? 0 : o.flags & F.CYCLE ? -0.4 : o.cls < 3 ? 0.4 : 0);
+      const k = Math.abs(t - steer * 1.2) + (o.name === e.name ? 0 : 0.25) + Math.abs(o.cls - e.cls) * 0.08 + (steer || this.goes(o, w) ? 0 : 1) + (this.bit !== F.BIKE ? 0 : o.flags & F.CYCLE ? -0.4 : o.cls < 3 ? 0.4 : 0) + (this.against(o, w) ? 4 : 0);
       if (k < score) { score = k; next = o; way = w; }
     }
     return next && { e: next, way };
@@ -539,10 +572,21 @@ export class NetworkCourse implements Course {
     }
     return null;
   }
+  /** Which way along the road the craft goes. Across it, as in a tight bend, it goes on the way it came. */
+  private onto(n: Near, hx: number, hy: number) {
+    const { e } = n, dot = n.dx * hx + n.dy * hy, was = this.went;
+    let way = dot >= 0 ? 1 : -1;
+    if (was && Math.abs(dot) < 0.6) {
+      if (was.e === e) way = was.way;
+      else { const from = was.way > 0 ? was.e.b : was.e.a; if (n.at < 3 && e.a === from) way = 1; else if (e.d[e.d.length - 1] - n.at < 3 && e.b === from) way = -1; }
+    }
+    if (was?.e !== e || was.way !== way) this.went = { e, way };
+    return way;
+  }
   private follow(at: Pose, speed: number, steer: number, body: Body, close?: number): Guide | null {
     if (!this.now) return null;
     const n = nearest(this.now, at.x, at.y), hx = Math.sin(at.heading), hy = Math.cos(at.heading);
-    let e = this.now, way = n.dx * hx + n.dy * hy >= 0 ? 1 : -1, s = n.at;
+    let e = this.now, way = this.onto(n, hx, hy), s = n.at;
     const look = close ?? Math.max(body.wheelbase * 1.6, 3) + Math.abs(speed) * 0.55, far = 12 + (speed * speed) / (body.brake * 0.9);
     // Path speeds are advice, not limits, so a bicycle may keep its pace there
     const cap = (o: Edge) => (o.cls > 5 && this.bit === F.BIKE ? 99 : (o.limit / 3.6) * 1.05);
@@ -561,7 +605,7 @@ export class NetworkCourse implements Course {
       if (turn > 0.03) max = Math.min(max, Math.sqrt((body.grip * 0.5 * Math.max(4, go + body.wheelbase * 1.2)) / turn + 2 * body.brake * 0.35 * Math.max(0, gone - 4)));
       h = nh;
       if (!aim && left <= 0.01) {
-        const o = this.marked(e, way, s, side) ?? this.lane(e, q.half);
+        const o = this.marked(e, way, s, side) ?? this.lane(e, q.half) * (this.bit === F.BIKE && this.against(e, way) ? -1 : 1);
         aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
       if (go >= room - 1e-3) {
         const end = way > 0 ? e.b : e.a;
