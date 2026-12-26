@@ -1,10 +1,12 @@
 import type { Sections } from '../data/schema';
 import type { Decks } from './decks';
 import { Buf, dense, type Mesh } from './geometry';
-import { iconSize, isStreetName } from './sign-sizes';
+import { iconSize, isStreetName, PLATE_HIGH, plateWide } from './sign-sizes';
 import type { Terrain } from './terrain';
 
 const SCALE = 1 / 40;
+/** LTA's codes for the blue sign with a walker. */
+const CROSSING = new Set([3005, 3439]);
 
 /** Things placed many times: x, height of their foot above the sea, z and heading, then whatever `more` holds. */
 export interface Spots { at: Float32Array; more: Float32Array; n: number }
@@ -28,12 +30,14 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
     for (const side of kind === 2 ? [1, -1] : [1]) (s.l_up[i] ? deckPools : pools).add(x + Math.sin(t) * reach * side, z, -(y + Math.cos(t) * reach * side), t, size);
   }
 
+  const names = new TextDecoder().decode(s.names as Uint8Array).split('\n');
+  const globes: number[] = []; // posts of zebra crossings: x, y, height of their foot
   // Lights on one post are stacked: vehicles above pedestrians
   const stack = new Map<string, number>();
   for (let i = 0; i < s.s_turn.length; i++) {
     const x = s.s_xy[i * 2] * SCALE, y = s.s_xy[i * 2 + 1] * SCALE, t = s.s_turn[i] / 1000, kind = s.s_kind[i], z = foot(x, y, s.s_up[i]);
     let high = kind === 2 ? 5.5 : kind === 1 ? 2.1 : 2.75;
-    if (kind === 4) high = 2.9;
+    if (kind === 4) { high = 2.9; globes.push(x, y, z); }
     if (kind === 2) {
       const bx = s.s_base[i * 2] * SCALE, by = s.s_base[i * 2 + 1] * SCALE, dx = bx - x, dy = by - y, l = Math.hypot(dx, dy);
       const b = foot(bx, by, s.s_up[i]);
@@ -42,7 +46,7 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
     } else {
       const key = `${Math.round(x * 1.5)},${Math.round(y * 1.5)},${kind === 1 ? 1 : 0},${Math.round(t)}`, n = stack.get(key) ?? 0;
       stack.set(key, n + 1);
-      posts.add(x, z, -y, 0, 0.055, high + 0.9);
+      if (kind !== 4) posts.add(x, z, -y, 0, 0.055, high + 0.9); // that one comes with its own, in bands
       if (kind === 3 && n) { heads.add(x + Math.cos(t) * 0.34 * n, z + high, -(y - Math.sin(t) * 0.34 * n), t, kind, s.s_phase[i], s.s_group[i]); continue; }
     }
     heads.add(x, z + high, -y, t, kind, s.s_phase[i], s.s_group[i]);
@@ -52,7 +56,7 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
     const code = s.i_code[i], x = s.i_xy[i * 2] * SCALE, y = s.i_xy[i * 2 + 1] * SCALE, t = s.i_turn[i] / 1000, z = foot(x, y, s.i_up[i]);
     const named = isStreetName(code);
     if (named && !s.i_name[i]) continue;
-    const [w, h, low] = named ? [1.5, 0.22, 2.35] : iconSize(code), high = low + (named ? s.i_slot[i] * 0.3 : s.i_slot[i] * (h + 0.05));
+    const [w, h, low] = named ? [plateWide(names[s.i_name[i]]), PLATE_HIGH, 2.4] : iconSize(code), high = low + (named ? s.i_slot[i] * 0.36 : s.i_slot[i] * (h + 0.05));
     const hang = s.i_hang[i];
     if (hang) {
       // Over the road: under the flyover, footbridge or gantry it was surveyed at, or on an arm from a post at the kerb
@@ -64,14 +68,21 @@ export function buildRoadside(s: Sections, land: Terrain, decks: Decks, ox: numb
       signs.add(x, z + 5 + h / 2, -y, t, w, h, code);
       continue;
     }
-    posts.add(x, z, -y, 0, 0.032, high + h * 0.9);
+    if (CROSSING.has(code)) {
+      // The blue sign of a zebra crossing hangs on the banded post, below the globe. They were surveyed as two things
+      let at = -1, near = 4;
+      for (let k = 0; k < globes.length; k += 3) { const d = Math.hypot(globes[k] - x, globes[k + 1] - y); if (d < near) { near = d; at = k; } }
+      if (at >= 0) { signs.add(globes[at] + Math.sin(t) * 0.07, globes[at + 2] + 2.5, -(globes[at + 1] + Math.cos(t) * 0.07), t, w, h, code); continue; }
+    }
+    posts.add(x, z, -y, 0, named ? 0.038 : 0.032, high + h * (named ? 1.15 : 0.9));
     // Clear of the post, on the side that faces the reader
     const fx = x + Math.sin(t) * 0.045, fy = y + Math.cos(t) * 0.045;
-    if (named) for (const a of [t, t + Math.PI]) plates.add(x + Math.sin(a) * 0.04, z + high + h / 2, -(y + Math.cos(a) * 0.04), a, w, h, s.i_name[i]);
+    // A name plate is held at one end and reaches away from the road
+    const px = x + Math.cos(t) * (w / 2 + 0.03), py = y - Math.sin(t) * (w / 2 + 0.03);
+    if (named) for (const a of [t, t + Math.PI]) plates.add(px + Math.sin(a) * 0.012, z + high + h / 2, -(py + Math.cos(a) * 0.012), a, w, h, s.i_name[i]);
     else signs.add(fx, z + high + h / 2, -fy, t, w, h, code);
   }
 
-  const names = new TextDecoder().decode(s.names as Uint8Array).split('\n');
   for (let i = 0; i < s.w_turn.length; i++) {
     const x = s.w_xy[i * 2] * SCALE, y = s.w_xy[i * 2 + 1] * SCALE, text = names[s.w_name[i]];
     // Words of one phrase, such as PICK UP, follow each other closely and are painted smaller. Some words were surveyed twice

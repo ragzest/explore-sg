@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WIDE } from './sign-sizes';
+import { PLATE_HIGH, plateName, plateWide, WIDE } from './sign-sizes';
 
 const N = 12, S = 128;
 /** Arrow heading in degrees for signs that are mostly an arrow, or null for a two-headed one. */
@@ -97,9 +97,11 @@ export function iconAtlas() {
   return t;
 }
 
+const CELL_W = 341, CELL_H = 48;
+export const CELL_ASPECT = CELL_W / CELL_H;
 /** White lettering for one tile: street names, and the words painted on its roads. */
 export function textAtlas(names: string[]) {
-  const c = document.createElement('canvas'), x = c.getContext('2d')!, cols = 3, W = 341, H = 48, rows = Math.max(1, Math.ceil(names.length / cols));
+  const c = document.createElement('canvas'), x = c.getContext('2d')!, cols = 3, W = CELL_W, H = CELL_H, rows = Math.max(1, Math.ceil(names.length / cols));
   c.width = 1024; c.height = rows * H;
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = x.strokeStyle = '#fff'; x.font = '700 38px "Helvetica Neue", Arial, sans-serif';
   names.forEach((n, i) => {
@@ -107,7 +109,12 @@ export function textAtlas(names: string[]) {
     x.save(); x.translate(cx, cy);
     if (n === 'LOOK') { x.font = '700 30px Arial'; x.fillText('← LOOK →', 0, 2, W - 8); }
     // Words on the road fill the cell; their true proportions come from the quad
-    else { x.scale(painted ? (W - 10) / Math.max(w, 1) : Math.min(1, (W - 24) / Math.max(w, 1)), painted ? 1.2 : 1); x.fillText(n, 0, 2); }
+    else if (painted) { x.scale((W - 10) / Math.max(w, 1), 1.2); x.fillText(n, 0, 2); }
+    else {
+      const text = plateName(n), room = (plateWide(n) / PLATE_HIGH) * H - 26;
+      x.font = '700 31px "Helvetica Neue", Arial, sans-serif'; x.letterSpacing = '1px';
+      x.scale(Math.min(1, room / Math.max(x.measureText(text).width, 1)), 1); x.fillText(text, 0, 2); x.letterSpacing = '0px';
+    }
     x.restore();
   });
   const t = new THREE.CanvasTexture(c);

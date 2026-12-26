@@ -12,7 +12,7 @@ import { dense, ribbons, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
 import shapes from './shapes.json';
-import { U, groundMaterial, lifted, lineMaterial, raised, roadMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
+import { U, concreteMaterial, groundMaterial, lifted, lineMaterial, raised, roadMaterial, surfaceMaterial, treeDepth, treeMaterial } from './materials';
 import { loadWater } from './water';
 import { GLYPHS } from './solids';
 import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type Time } from './palette';
@@ -235,7 +235,7 @@ export class Engine {
     split(o.ground, o.groundChunks, this.mat.ground, -17, 8000);
     this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, 5000), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
     // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
-    const body = split(o.deck, o.deckChunks, lifted(new THREE.MeshLambertMaterial({ color: '#cfccc4', side: THREE.DoubleSide })), -9, 2500), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
+    const body = split(o.deck, o.deckChunks, concreteMaterial(), -9, 2500), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
     this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8, 2500));
     o.solids.forEach((s, i) => {

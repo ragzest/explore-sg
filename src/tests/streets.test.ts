@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseContainer } from '../data/container';
 import { Decks } from '../engine/decks';
 import { buildRoadside } from '../engine/roadside';
+import { plateName } from '../engine/sign-sizes';
 import { RED, signal } from '../engine/signals';
 import { STREET, buildStreets } from '../engine/streets';
 import { Terrain } from '../engine/terrain';
@@ -59,6 +60,22 @@ describe('street surfaces', () => {
     expect(Math.max(...above(d.kerbs.position).slice(0, 60000))).toBeLessThan(0.4);
     const high = above(d.deckMarks.position);
     expect(high.filter((h) => h > 1).length / high.length).toBeGreaterThan(0.6);
+  });
+  it('paints some kerbs black and white, in runs that measure true along the stone', () => {
+    const { position: P, aRun: R, index: X } = d.kerbs;
+    let on = 0, all = 0, mixed = 0, wrong = 0;
+    for (let t = 0; t < X.length; t += 6) {
+      const [a, b] = [X[t], X[t + 1]], l = Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 2] - P[b * 3 + 2]);
+      all += l;
+      if (R[a] < 0 !== R[b] < 0) mixed++;
+      else if (R[a] >= 0) { on += l; if (t % 18 === 0 && Math.abs(Math.abs(R[a] - R[b]) - l) > 0.02) wrong++; } // the face, not the top or the back of a bend
+    }
+    expect([mixed, wrong]).toEqual([0, 0]);
+    expect(on / all).toBeGreaterThan(0.2);
+    expect(on / all).toBeLessThan(0.8);
+  });
+  it('shortens street names as their plates do', () => {
+    expect(['Bukit Timah Road', 'New Punggol Road', 'Park Lane', 'Bras Basah Road', 'Broadway'].map(plateName)).toEqual(['Bt Timah Rd', 'New Punggol Rd', 'Park Lane', 'Bras Basah Rd', 'Broadway']);
   });
 });
 
