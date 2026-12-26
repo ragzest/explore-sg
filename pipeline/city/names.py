@@ -32,11 +32,15 @@ WIDTH = .88              # average width of a capital letter, as a share of its 
 BIG = {RETAIL: .15, HOTEL: .08}     # letter height as a share of the building's, where names are meant to be seen from afar
 # A block number, a unit or something that is not the name of a building
 SKIP = re.compile(r"^(blk|block|tower|wing|lot|unit|level|carpark|car park)\b.{0,4}$|^\W*\d+\w?$|#|№|temporary|site office|worksite|\btank\b"
-                  r"|substation|guard ?house|toilet|bin cent|canopy|shelter|\bmscp\b|\bcamp\b|command|air base|military|prison", re.I)
+                  r"|substation|guard ?house|toilet|bin cent|canopy|shelter|\bmscp\b|\bcamp\b|command|air base|military|prison|^former\b|\bmrt exit\b", re.I)
+# What the signs say where the map has a longer name
+SHORT = {"PAYA LEBAR QUARTER RETAIL MALL": "PLQ MALL", "PLQ 1 OFFICE TOWER": "PLQ 1", "PLQ 2 OFFICE TOWER": "PLQ 2", "PLQ 3 OFFICE TOWER": "PLQ 3"}
+# Malls without a name in OpenStreetMap, by its number of the outline. The places layer of Overture Maps has the mall inside that outline
+MALLS = {"w46671408": "VIVOCITY", "w119908505": "KAP MALL", "w451902959": "HOUGANG GREEN", "w802087493": "EAST VILLAGE"}
 # Malls whose name must come out beside this station. LTA surveyed the exits, OpenStreetMap named the malls
 BESIDE = [("NORTHPOINT CITY", 1.4295, 103.8350, "Yishun"), ("TAMPINES MALL", 1.3536, 103.9452, "Tampines"),
           ("CAUSEWAY POINT", 1.4370, 103.7865, "Woodlands"), ("WESTGATE", 1.3333, 103.7422, "Jurong East"),
-          ("PLAZA SINGAPURA", 1.2990, 103.8456, "Dhoby Ghaut")]
+          ("PLAZA SINGAPURA", 1.2990, 103.8456, "Dhoby Ghaut"), ("VIVOCITY", 1.2654, 103.8216, "HarbourFront")]
 
 
 def rings(s, p, scale, origin=(0, 0)):
@@ -70,6 +74,8 @@ def clean(name):
     t = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", "", t)).strip(" ,-").upper()
     if len(t) > LETTERS:
         t = re.sub(r"(,| -| @).*$", "", t).strip()
+    if t in SHORT:
+        return SHORT[t]
     letters = sum(c.isalpha() for c in t)
     return t if 3 <= len(t) <= LETTERS and letters >= 3 and letters > .6 * len(name.replace(" ", "")) - 3 else None
 
@@ -95,7 +101,7 @@ def main():
             mean, high, style = np.concatenate(heights).mean(), max(h.max() for h in heights), {p[4] for p in parts}
             land = max(mean, high + 1.5 - max(p[2] for p in parts), high - .3 if style & DECKED else -np.inf if style & STREET else min(high - .3, mean + 3))
             solids += [(Polygon(r), base, top + land) for r, base, top, *_ in parts]
-            name = clean(meta[b].get("n"))
+            name = clean(meta[b].get("n")) or MALLS.get(meta[b].get("o"))
             if any(len(gone.query(Polygon(r), predicate="intersects")) for r, *_ in parts):
                 continue
             hit = np.concatenate([low.query(Polygon(r), predicate="intersects") for r, *_ in parts])
@@ -114,7 +120,7 @@ def main():
     signs, seen = [], collections.defaultdict(list)
     # Biggest building first: an estate with one name on forty sheds gets it once per 150 m
     for name, parts, land in sorted(found, key=lambda f: -max(Polygon(p[0]).area * p[2] for p in f[1])):
-        cat, best = parts[0][3], None
+        cat, walls = parts[0][3], []
         for ring, base, top, *_ in parts:
             if top < 5 or (cat == CONDO and base > 1):
                 continue
@@ -142,15 +148,20 @@ def main():
                 # A building tucked inside another by overlaps.py hangs its name on the wall that shows
                 hid = any(solids[j][1] <= up and solids[j][2] > land + up for j in tree.query(shapely.points(mid + out * .22), predicate="within"))
                 score = size * (1 + .5 * facing) * (.35 + .65 * np.exp(-gap / 60)) * (1 + (0 if cat == RETAIL else top / 200))
-                if best is None or score > best[0]:
-                    best = (score, mid + out * (.55 if hid else .22), float(np.arctan2(out[0], out[1])) % (2 * np.pi), size, up)
-        if best is None:
+                walls.append((score, mid + out * (.55 if hid else .22), float(np.arctan2(out[0], out[1])) % (2 * np.pi), size, up))
+        if not walls:
             continue
+        best = max(walls, key=lambda w: w[0])
         _, p, heading, size, up = best
         if any(np.hypot(*(p - q)) < 150 for q in seen[name]):
             continue
         seen[name].append(p)
         signs.append((name, p, heading, size, up, land, DOOR if cat == CONDO else HIGH, cat))
+        # A large mall shows its name on a second side
+        if cat == RETAIL and max(Polygon(q[0]).area for q in parts) > 2500:
+            other = max((w for w in walls if np.cos(w[2] - heading) < .5 and np.hypot(*(w[1] - p)) > 25), key=lambda w: w[0], default=None)
+            if other and other[0] > .4 * best[0]:
+                signs.append((name, *other[1:], land, HIGH, cat))
 
     # Once more over the doors of each mall: on the edge of the canopy, or on the frame where there is none
     named = [(name, land, Polygon(p[0])) for name, parts, land in found if parts[0][3] == RETAIL for p in parts if p[1] < 6]
@@ -203,7 +214,9 @@ def main():
         items={"heading": ("u2", np.rint([s[2] / (2 * np.pi) * 65536 for s in signs]).astype(int) % 65536),
                "size": ("u1", np.rint([s[3] * 20 for s in signs])), "up": ("u2", np.rint([s[4] * 10 for s in signs])),
                "land": ("i2", np.rint([s[5] * 10 for s in signs])), "text": ("u1", text)},
-        sources=[dict(name="OpenStreetMap building names, through Overture Maps", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright",
+        sources=[dict(name="Overture Maps places: the names of four malls", publisher="Overture Maps Foundation", url="https://docs.overturemaps.org/attribution/",
+                      licence="CDLA-Permissive-2.0", credit="/licences/CDLA-Permissive-2.0.txt", date="2026-12-16"),
+                 dict(name="OpenStreetMap building names, through Overture Maps", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright",
                       licence="ODbL 1.0", date=re.search(r"\d{4}-\d\d-\d\d", (ROOT / "pipeline" / "config.py").read_text().split("OVERTURE_RELEASE")[1])[0])],
         measured="the name of each building and where it stands",
         estimated="the wall the name is on, and the size, colour and style of the letters",
