@@ -164,6 +164,20 @@ def firm():
     return np.concatenate([asphalt(), *made])
 
 
+@cache
+def flooded():
+    """Pieces of red cycling path that lie on open water, where no path for riders runs: LTA draws its paths straight on over a river,
+    and the bridge that carries this one is drawn beside it. Where riders do follow the strip, it goes along the bank or over a drain."""
+    path, water = red(), base()[1]
+    i, j = STRtree(water).query(path, predicate="intersects")
+    wet = [shapely.intersection(path[k], shapely.union_all(water[j[i == k]])) for k in np.unique(i)]
+    wet = shapely.get_parts(shapely.union_all(np.array(wet, object)))
+    wet = wet[shapely.area(wet) > .5]
+    line, flags, cls, level, _ = network()
+    near = line[(cls == 7) & (flags & BIKE > 0) & (flags & BRIDGE == 0) & (level == 0)]
+    return np.delete(wet, STRtree(near).query(wet, predicate="dwithin", distance=1)[0])
+
+
 def lines(xy, counts):
     return shapely.linestrings(xy, indices=np.repeat(np.arange(len(counts)), counts))
 
@@ -489,6 +503,7 @@ CHECKS = {
     "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), carried()))),
     "stops": ("bus shelters that stand on a road or in a building, over .1 m²", .1, lambda: (stops(), np.maximum(overlap(stops(), asphalt()), overlap(stops(), walls())))),
     "stops-red": ("bus shelters that stand on a red cycling path, over 1 m²", 1, lambda: (stops(), overlap(stops(), red()))),
+    "red-water": ("red cycling paths on open water, over .5 m²", .5, lambda: (flooded(), shapely.area(flooded()))),
     "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], opened_decks(walls()), -SLACK))),
     "people-water": ("footpaths over open water without a deck, over 3 m", 3, lambda: (footpaths()[0], metres_wet(footpaths()[0]))),
     "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),

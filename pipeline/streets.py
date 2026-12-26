@@ -787,6 +787,9 @@ def main():
             done += [f"{tile[0]}_{tile[1]}"] if size else []
             if i % 25 == 0 or len(tiles) < 10:
                 print(i, tile, size // 1000, "KB", round(time.time() - t0), "s", flush=True)
+    if work is repaint:
+        import dry
+        dry.main()
     if len(sys.argv) == 1:
         (OUT / "streets" / "index.json").write_text(json.dumps(sorted(done), separators=(",", ":")))
     print("total", total // 1_000_000, "MB")
