@@ -22,4 +22,5 @@
 - One mesh for each block of 500 m, shown within 200 m, with small things within 60 m. At most 70,000 triangles in the fullest block.
 - Run `shopfronts.py` again after the building tiles, the streets, the car parks, the playgrounds or the footpaths change. It takes about 80 seconds.
 - `src/tests/shopfronts.test.ts` holds the limits and checks that the way in stays free.
-- After a rebuild of the tiles: `sites.py`, `hawkers.py`, `shopfronts.py`, `names.py`.
+- After a rebuild of the tiles: `sites.py`, `hawkers.py`, `shopnames.py`, `shopfronts.py`, `names.py`.
+- Shops with a [real name on record](shopnames.md) sell what that record says, instead of what the wall shader picks.

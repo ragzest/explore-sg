@@ -67,6 +67,7 @@ Photographs that the notes in `docs` link to were only looked at. They are not i
 ## Font and packages
 
 - [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), © 2022 The Bricolage Grotesque Project Authors, [SIL Open Font License 1.1](public/licences/OFL-1.1.txt).
+- `public/textures/letters.webp` holds the shapes of letters from Inter, Liberation Serif and Carlito (all SIL Open Font License 1.1) and WenQuanYi Zen Hei (GPL 2 with font exception), drawn by `pipeline/city/shopnames.py`. No font file is in the repository.
 - three.js, React and earcut, and what they bring along. The build writes their notices to `dist/licences/packages.txt`, which goes out with the site.
 
 ## Names, brands and symbols
