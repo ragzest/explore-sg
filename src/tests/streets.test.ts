@@ -58,13 +58,13 @@ describe('wear', () => {
   const used = buildStreets(bin('streets/1_-5.bin'), land, decks, ox, oy, { nav: bin('nav/1_-5.bin'), lanes });
   it('lies on the lanes, close to the ground, for few triangles', () => {
     const { position: P, aRoad: M, index } = used.detail;
-    let on = 0, all = 0;
+    let on = 0, all = 0, off = 0; // one expect() for all points: one for each took over 5 seconds on a busy machine
     for (let i = 0; i < M.length / 4; i++) {
       if (M[i * 4 + 3] !== 6) continue;
-      expect(Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2]))).toBeLessThan(0.6);
+      off = Math.max(off, Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2])));
       if (i % 40 === 0) { all++; if (kindAt(P[i * 3] + ox, oy - P[i * 3 + 2]) === STREET.ROAD) on++; }
     }
-    expect(all).toBeGreaterThan(50); expect(on / all).toBeGreaterThan(0.85);
+    expect(off).toBeLessThan(0.6); expect(all).toBeGreaterThan(50); expect(on / all).toBeGreaterThan(0.85);
     expect((index.length - d.detail.index.length) / 3).toBeLessThan(40000);
   });
 });
