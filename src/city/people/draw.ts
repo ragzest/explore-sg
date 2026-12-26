@@ -3,6 +3,7 @@ import type { Sections } from '../../data/schema';
 import { patch, U } from '../../engine/materials';
 import { bake, ROWS, WIDTH } from './gait';
 import { UMBRELLA, withUmbrella } from './umbrella';
+import { MODEL, wheels, type Wheels } from './wheels';
 import { corners, jointsOf, metres, picture, slices, smooth } from './rider';
 
 const LEVELS = 4, TEXELS = 4;
@@ -100,7 +101,7 @@ const spot = () => patch(new THREE.MeshBasicMaterial({ transparent: true, depthW
 export interface Pose { /** Two rows of the pose texture within the person, and how far between them. */ a: number; b: number; f: number }
 
 /** One person, ready to be put in the shared buffers. */
-interface Made { q: ReturnType<typeof slices>; made: THREE.BufferGeometry[]; low: THREE.BufferGeometry; data: Float32Array; stride: number; running: number }
+interface Made { made: THREE.BufferGeometry[]; low: THREE.BufferGeometry; data: Float32Array; stride: number; running: number }
 /** Lets the browser draw a frame before going on. */
 const rest = () => new Promise<void>((done) => setTimeout(done, 0));
 
@@ -126,9 +127,13 @@ export class Bodies {
         await rest();
         const joints = jointsOf(s, i), { data, stride, running } = bake(joints);
         for (const [level, l] of levels.entries()) { await rest(); made.push(withUmbrella(geometry(s, l, all.length, level), data, joints)); }
-        all.push({ q: levels, made, low: ordered(made[3]), data, stride, running });
+        all.push({ made, low: ordered(made[3]), data, stride, running });
       }
     }
+    // Prams and wheelchairs are drawn like bodies that never move a limb
+    const still = new Float32Array(ROWS * WIDTH * 4);
+    for (let o = 0; o < still.length; o += 12) still[o] = still[o + 5] = still[o + 10] = 1;
+    for (const kind of Object.keys(MODEL) as Wheels[]) { const g = wheels(kind); all.push({ made: [g], low: ordered(g), data: still, stride: 1, running: 1 }); }
     await rest();
     return new Bodies(all, map, most);
   }
