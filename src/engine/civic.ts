@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { boxOf } from './solids';
 import { M, mesh, Pile, v } from './landmark-kit';
+import { WORSHIP } from './worship';
 import shapes from './shapes.json';
 
 /**
@@ -178,6 +179,11 @@ export function civic(): Place[] {
     const p = new Pile();
     BRIDGES[id](p, Math.hypot(x1 - x0, y1 - y0) / 2);
     put(id, (x0 + x1) / 2, (y0 + y1) / 2, Math.atan2(y1 - y0, x1 - x0), p);
+  }
+  for (const [id, [x, y, east, north]] of Object.entries(shapes.civic.worship)) {
+    const p = new Pile();
+    WORSHIP[id].draw(p);
+    put(id, x, y, Math.atan2(north, east) + WORSHIP[id].turn, p);
   }
   return out;
 }
