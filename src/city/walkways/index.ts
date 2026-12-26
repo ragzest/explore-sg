@@ -4,7 +4,7 @@ import { beam, on, spanOf, strip, wall, type Span } from '../span';
 import type { Open } from '../types';
 
 /** Overhead bridges, footbridges and boardwalks, with their stairs, roofs, piers and lift towers. Kinds are set in walkways.py. */
-const ROOF = 1, STAIRS = 2, GREEN = 4, OPEN = 8, PIER = 16, TOWER = 32;
+const ROOF = 1, STAIRS = 2, GREEN = 4, OPEN = 8, PIER = 16, TOWER = 32, MOUTH = 128;
 const CONCRETE = '#c9c6bd', DECK = '#a59f94', STEEL = '#6f7a7e', TIMBER = '#8a8073', ROOFING = ['#4f86ad', '#c9cfcc', '#5d8f80', '#4f86ad', '#8f9a9d'], SOFFIT = '#eceae2';
 const LEAF = ['#4d7f35', '#5b8f3d', '#426f30'], BLOOM = ['#c63a86', '#d8559b', '#b92f74'];
 const hash = (x: number, y: number) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
@@ -120,7 +120,7 @@ const open: Open = async () => {
           else for (const o of [-1, 1]) b.quad(under(0, o * h), under(1, o * h), on(s, 1, o * h, 0), on(s, 0, o * h, 0), [-s.dir[1] * o, s.dir[0] * o, 0], undefined, true);
           if (!low) b.quad(under(0, -h), under(1, -h), under(1, h), under(0, h), [0, 0, -1], undefined, true);
         }
-        if (!(kind & OPEN)) for (const o of [-1, 1]) { railing(b, s, o * (h - 0.05), near); if (kind & GREEN && high) planter(b, s, o, w, near); }
+        if (!(kind & OPEN)) for (const o of [-1, 1]) { if (kind & MOUTH && o > 0) continue; railing(b, s, o * (h - 0.05), near); if (kind & GREEN && high) planter(b, s, o, w, near); }
         if (kind & ROOF) roof(b, s, w, near);
       }
       return b.size ? b.mesh(material) : null;

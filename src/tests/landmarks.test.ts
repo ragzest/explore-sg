@@ -39,9 +39,10 @@ describe('close-up landmarks', () => {
     const l = list.find((q) => q.id === id)!, { triangles } = measure((g) => build(l, g));
     expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
   });
-  it('the Supertrees are as tall as mapped, and share one budget for all twelve', () => {
-    const l = list.find((q) => q.id === 'supertrees')!, { triangles, box } = measure((g) => supertrees(l, g));
-    expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(90000);
+  it('the Supertrees are as tall as mapped, and share one budget for all eighteen', () => {
+    const l = list.find((q) => q.id === 'supertrees')!, { triangles, box } = measure((g) => supertrees(l, g, () => 0));
+    expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(100000);
+    expect(box.max.x + l.x).toBeGreaterThan(3631); expect(l.y - box.min.z).toBeGreaterThan(-8352); // as far as the Golden and the Silver Garden
     expect(box.max.y).toBeGreaterThan(49); expect(box.max.y).toBeLessThan(52);
   });
   it('the light show comes on and goes off by itself, without a jump', () => {

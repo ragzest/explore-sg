@@ -130,25 +130,40 @@ describe('riding and driving', () => {
     expect(rises).toBeGreaterThan(20);
   }, 60000);
 
+  it('rides up the ramp to an overhead bridge, round its tight bend, without steering', async () => {
+    const bike = MODES.find((m) => m.id === 'bicycle')!;
+    // Over Pan-Island Expressway in MacPherson. The ramp was flat here, and a user was stranded below the bridge
+    const { net } = around(5887, -4142, { ground: () => 0, deck: () => 0 }), course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+    const c: Craft = { ...(await course.place(5868, -4139.8, -Math.PI / 2))!, speed: 0, steer: 0, side: 0 };
+    c.heading = -Math.PI / 2;
+    let up = 0, leap = 0;
+    for (let i = 0; i < 1100; i++) {
+      step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033);
+      const now = course.height(c.x, c.y); leap = Math.max(leap, Math.abs(now - up)); up = now;
+      if (up > 5) break;
+    }
+    expect(up).toBeGreaterThan(5); expect(leap).toBeLessThan(0.1); expect(c.x).toBeGreaterThan(5880);
+  });
   it('carries a bicycle over the stairs where a path ends below a bridge, and back', async () => {
     const bike = MODES.find((m) => m.id === 'bicycle')!;
-    // The overhead bridge over Pan-Island Expressway in MacPherson, where a user was stranded
-    const { net } = around(5887, -4142, { ground: () => 0, deck: () => 0 }), course = new NetworkCourse(net, F.BIKE, { oneWay: true });
-    const c: Craft = { ...(await course.place(5862, -4143, Math.PI / 2))!, speed: 0, steer: 0, side: 0 };
-    c.heading = Math.PI / 2;
+    const { net } = around(-7924, 6307, { ground: () => 0, deck: () => 0 }), course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+    const e = [...net.edges.values()].find((o) => o.cls > 6 && o.up.every((u) => u < 0.1) && [0, o.p.length - 2].some((k) => Math.hypot(o.p[k] + 7923.6, o.p[k + 1] - 6306.8) < 0.3))!;
+    const m = e.p.length, b = Math.hypot(e.p[0] + 7923.6, e.p[1] - 6306.8) > 0.3, near = b ? m - 4 : 2, h = Math.atan2(-7923.6 - e.p[near], 6306.8 - e.p[near + 1]);
+    const c: Craft = { x: -7923.6 - Math.sin(h), y: 6306.8 - Math.cos(h), heading: h, speed: 0, steer: 0, side: 0 };
+    course.track(c);
     let last;
     for (let i = 0; i < 400; i++) last = step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033);
     expect(last!.end).toBe(true); expect(last!.warning).toContain('Stairs'); expect(course.height(c.x, c.y)).toBeLessThan(0.5);
     // Steering there turns round, and the way back is open
-    const back = course.turn(c); expect(Math.sin(back.heading)).toBeLessThan(-0.9);
-    const up = course.climb(c)!; expect(up.up).toBeGreaterThan(4);
+    expect(Math.cos(course.turn(c).heading - c.heading)).toBeLessThan(-0.8);
+    expect(course.climb(c)!.up).toBeGreaterThan(4);
     const ride = () => { let far = 0; for (let i = 0; i < 700; i++) { step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033); far += c.speed * 0.033; } return far; };
     Object.assign(c, course.carry(c), { speed: 0 });
     expect(course.height(c.x, c.y)).toBeGreaterThan(4); expect(ride()).toBeGreaterThan(30);
-    // Across the expressway it goes down again on the other side
-    expect(c.y).toBeLessThan(-4185); expect(course.climb(c)!.up).toBeLessThan(-4);
+    // At the other end of the bridge it goes down again
+    expect(course.climb(c)!.up).toBeLessThan(-4);
     Object.assign(c, course.carry(c), { speed: 0 });
-    expect(course.height(c.x, c.y)).toBeLessThan(0.5); expect(ride()).toBeGreaterThan(30);
+    expect(course.height(c.x, c.y)).toBeLessThan(0.5); expect(ride()).toBeGreaterThan(15);
   });
 
   it('drives a calculated trip without corners that the wheels cannot take, or kinks on an expressway', () => {
