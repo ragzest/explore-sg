@@ -79,6 +79,14 @@ describe('riding and driving', () => {
     expect(missing / points).toBeLessThan(0.02);
   }, 60000);
 
+  it('starts a trip on the street, not in the tunnel below it', async () => {
+    const all = new Tunnels(parse('public/city/tunnels/roads.bin')), x = 6306, y = -2931, { net } = around(x, y), course = new NetworkCourse(net, F.CAR, { oneWay: true });
+    net.below = (a, b, dx, dy) => all.find(a, b, dx, dy);
+    expect(all.find(x, y, -0.86, -0.5)?.cover).toBe(TUNNEL);
+    const p = (await course.place(x, y))!;
+    expect(Math.hypot(p.x - x, p.y - y)).toBeLessThan(60); expect(course.covered(p.x, p.y)).toBe(false);
+  }, 30000);
+
   // Bridges with a gap, a median or a lower road beside them
   const bridges: [string, number, number][] = [['Esplanade Drive', 2310, -7960], ['Dunearn Road', 650, -5150], ['Lornie Viaduct', 250, -2050], ['Bartley Road East', 9550, -1550]];
   for (const mode of MODES.filter((m) => ['car', 'bicycle', 'scooter'].includes(m.id))) for (const [name, x, y] of bridges) {
