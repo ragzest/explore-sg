@@ -7,7 +7,7 @@ import type { Manifest } from '../city/types';
 import { parseContainer } from '../data/container';
 import type { BuildingMeta } from '../data/schema';
 import { polygons } from '../engine/geometry';
-import { extrude } from '../engine/solids';
+import { extrude, rowsOf } from '../engine/solids';
 
 const root = new URL('../../public/', import.meta.url);
 const bin = (f: string) => parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL(f, root)))).buffer as ArrayBuffer);
@@ -43,5 +43,14 @@ describe('city parts', () => {
     expect(t.b_top.length).toBe(t.b_rings.length);
     expect(extrude(t, 0.1, true, meta).start.length).toBe(t.b_id.length + 1);
     expect(cut(s, 0.1, [1e6, 1e6])).toBe(s);
+  });
+  it('lay the ridges of a row of houses along the row, however deep the houses are', () => {
+    const row = (wide: number, deep: number) => {
+      const xy = [0, 1, 2].flatMap((k) => [k * wide, 0, (k + 1) * wide, 0, (k + 1) * wide, deep, k * wide, deep].map((v) => v * 10));
+      return rowsOf({ b_xy: Int16Array.from(xy), b_n: Uint16Array.from([4, 4, 4]), b_rings: Uint8Array.from([1, 1, 1]), b_style: Uint8Array.from([10, 10, 10]), b_top: Uint16Array.from([90, 90, 90]) } as never, 0.1)[1];
+    };
+    expect(row(6, 18)).toBe(1);   // neighbours along the long sides
+    expect(row(12, 14)).toBe(1);
+    expect(row(20, 12)).toBe(-1); // and at the ends
   });
 });

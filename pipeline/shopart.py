@@ -21,6 +21,7 @@ RED, GREEN, BLUE, YELLOW, WHITE, BLACK, ORANGE, TEAL, MAROON, CREAM = "#b5211d",
 BRIGHT = ("#c62820", "#1f7a3c", "#e8861e", "#2a56a8", "#f2c62c", "#e9e6da", "#7a3a90", "#37a0b8", "#e27a9a")
 WOOD, STEEL, PLASTER = "#8a5f3c", "#aab1b4", "#e9e4d8"
 SKIN, SHIRTS = ("#c99a78", "#a8744f", "#7d5238", "#dbb08e"), ("#2f4f78", "#b33a30", "#e4dfd2", "#3d6b4a", "#4a4a50", "#c98a3c", "#7a4a80")
+HAIR = ("#1f1a18", "#2a201c", "#17181c", "#5c5650")
 pick = R.choice
 u = R.uniform
 
@@ -47,19 +48,30 @@ def shelf(d, x0, y0, x1, y1, rows, tones, size=.028, back="#5c5046", fill=.95, r
         d.line((x0, base + h * .09, x1, base + h * .09), fill="#2e2822", width=3)
 
 
-def person(d, x, floor, tall=1.66, shirt=None, back=False):
-    """Someone seen in soft light at the back. Heights in metres of a wall 3.2 m high."""
-    m, s, c = d.h / 3.2, pick(SKIN), shirt or pick(SHIRTS)
+def person(d, x, floor, tall=1.66, shirt=None):
+    """Someone who serves, seen in soft light at the back. Heights in metres of a wall 3.2 m high."""
+    m, s, c, hair = d.h / 3.2, pick(SKIN), shirt or pick(SHIRTS), pick(HAIR)
     y = lambda z: floor - z * m
-    for a in (-.09, .09):
-        d.rounded_rectangle((x + (a - .075) * m, y(.85), x + (a + .075) * m, y(0)), 6, fill="#2c3038")
-    d.rounded_rectangle((x - .22 * m, y(tall - .25), x + .22 * m, y(.8)), .09 * m, fill=rgb(c, .92))
-    for a in (-1, 1):
-        d.rounded_rectangle((x + (a * .27 - .05) * m, y(tall - .3), x + (a * .27 + .05) * m, y(.82)), .05 * m, fill=rgb(s, .9))
-        d.rounded_rectangle((x + (a * .27 - .065) * m, y(tall - .27), x + (a * .27 + .065) * m, y(tall - .55)), .05 * m, fill=rgb(c, .82))
-    d.rectangle((x - .05 * m, y(tall - .2), x + .05 * m, y(tall - .3)), fill=rgb(s, .8))
-    d.ellipse((x - .095 * m, y(tall), x + .095 * m, y(tall - .24)), fill="#1f1a18" if back else s)
-    d.pieslice((x - .105 * m, y(tall + .02), x + .105 * m, y(tall - .22)), 180, 360, fill="#1f1a18")
+    for a in (-.08, .08):
+        d.rounded_rectangle((x + (a - .07) * m, y(.88), x + (a + .07) * m, y(0)), 6, fill="#2c3038")
+    for a in (-1, 1):                       # arms, a little bent
+        d.line([(x + a * .19 * m, y(tall - .32)), (x + a * .25 * m, y(tall - .56)), (x + a * .17 * m, y(tall - .72))], fill=rgb(s, .88), width=int(.075 * m), joint="curve")
+        d.line([(x + a * .18 * m, y(tall - .3)), (x + a * .235 * m, y(tall - .47))], fill=rgb(c, .8), width=int(.11 * m))
+    bust(d, x, y, tall, m, s, c, hair)
+
+
+def bust(d, x, y, tall, m, s, c, hair, waist=.82):
+    """Shirt, neck and head. A head is an eighth of the height."""
+    d.polygon([(x - .2 * m, y(tall - .29)), (x - .07 * m, y(tall - .245)), (x + .07 * m, y(tall - .245)), (x + .2 * m, y(tall - .29)), (x + .165 * m, y(waist)), (x - .165 * m, y(waist))], fill=rgb(c, .95))
+    d.polygon([(x + .06 * m, y(tall - .25)), (x + .2 * m, y(tall - .29)), (x + .165 * m, y(waist)), (x + .08 * m, y(waist))], fill=rgb(c, .8))
+    d.polygon([(x - .045 * m, y(tall - .19)), (x + .045 * m, y(tall - .19)), (x + .05 * m, y(tall - .27)), (x, y(tall - .31)), (x - .05 * m, y(tall - .27))], fill=rgb(s, .78))
+    d.ellipse((x - .083 * m, y(tall - .005), x + .083 * m, y(tall - .225)), fill=s)
+    d.pieslice((x - .092 * m, y(tall + .012), x + .092 * m, y(tall - .17)), 172, 368, fill=hair)
+    d.rectangle((x - .092 * m, y(tall - .07), x - .068 * m, y(tall - .13)), fill=hair)
+    d.rectangle((x + .068 * m, y(tall - .07), x + .092 * m, y(tall - .13)), fill=hair)
+    for a in (-.034, .034):                 # eyes, and a shade for the mouth
+        d.ellipse((x + (a - .011) * m, y(tall - .1), x + (a + .011) * m, y(tall - .122)), fill="#2a1c16")
+    d.line((x - .024 * m, y(tall - .175), x + .024 * m, y(tall - .175)), fill=rgb(s, .6), width=max(2, int(.012 * m)))
 
 
 def counter(d, x0, x1, tone=WOOD, z=1.):
@@ -89,8 +101,8 @@ def goods(tones, rows=5, size=.03, desk=WOOD, wall=PLASTER, clerk=True, boxes=Tr
     return paint
 
 
-def kopitiam(menu=True, tone="#dfe6df", people=3):
-    """Two or three stalls along the back wall, and people at tables in front."""
+def kopitiam(tone="#dfe6df"):
+    """Three stalls along the back wall. The tables before them are in facades.ts."""
     def paint(im, d):
         for x in range(0, d.w, 22):
             for y in range(int(d.h * .1), d.h, 22):
@@ -101,19 +113,25 @@ def kopitiam(menu=True, tone="#dfe6df", people=3):
             d.rectangle((x0, d.h * .1, x1, d.h * .27), fill=c)
             for j in range(3):
                 dish(im, x0 + d.w * (.055 + j * .105), d.h * .185, d.h * .062, " ".join(R.sample(("#e2c188", "#8a4a26", "#6fa04a", "#c5512a", "#f3ecd9", "#d99a35"), 4)), j)
-            d.rectangle((x0, d.h * .29, x1, d.h * .66), fill="#c9cfcb")
+            d.rectangle((x0, d.h * .28, x1, d.h * .66), fill="#8d9590")
+            for q in range(9):              # white tiles behind the stove, and photos of the dishes with their prices
+                for g in range(6):
+                    d.rectangle((x0 + q * d.w * .0356 + 1, d.h * (.4 + g * .042), x0 + (q + 1) * d.w * .0356 - 1, d.h * (.442 + g * .042) - 2), fill=rgb("#d9dcd4", u(.9, 1.05)))
+            for q in range(5):
+                a = x0 + d.w * (.008 + q * .062)
+                d.rectangle((a, d.h * .285, a + d.w * .056, d.h * .385), fill=pick(("#f7f2e2", "#f2d36a", "#f7f2e2")))
+                d.ellipse((a + 6, d.h * .295, a + d.w * .056 - 6, d.h * .35), fill=rgb(pick(("#8a4a26", "#c5512a", "#d99a35", "#6fa04a")), u(.9, 1.1)))
+                d.line((a + 10, d.h * .37, a + d.w * .04, d.h * .37), fill="#a02418", width=6)
+            for q in range(4):              # what hangs over the counter: roast meat, ladles
+                a = x0 + d.w * (.19 + q * .03)
+                d.line((a, d.h * .39, a, d.h * .43), fill="#3a3d3e", width=3)
+                d.ellipse((a - 11, d.h * .42, a + 11, d.h * .5), fill=pick(("#8a3a1c", "#a8501e", "#8f989b")))
             for j in range(4):
                 a = x0 + d.w * (.02 + j * .075)
                 d.rectangle((a, d.h * .5, a + d.w * .055, d.h * .64), fill=rgb(pick(("#8f989b", "#6a6f70", "#b9c0c2")), u(.8, 1.1)))
             person(d, x0 + d.w * u(.1, .22), d.h * 1.02, shirt=pick(("#e8e6de", "#b33a30", "#2f4f78")))
             d.rectangle((x0, d.h * .64, x1, d.h), fill=pick(("#a9b0b2", "#b5493a", "#4a8a78", "#d8cfb6")))
             d.rectangle((x0, d.h * .62, x1, d.h * .655), fill="#d6dbdc")
-        for k in range(people):
-            x = d.w * (.14 + k * .3 + u(-.03, .03))
-            person(d, x - d.w * .07, d.h * 1.13, 1.55, back=True)
-            person(d, x + d.w * .07, d.h * 1.13, 1.5)
-            d.ellipse((x - d.w * .08, d.h * .8, x + d.w * .08, d.h * .86), fill="#e6e1d3")
-            d.rectangle((x - 5, d.h * .85, x + 5, d.h), fill="#7d8486")
     return paint
 
 
@@ -241,7 +259,7 @@ def drums(tone="#dfe5e8", eye="#2b3a44"):
                 d.ellipse((m - e * .82, q - e * .82, m + e * .82, q + e * .82), fill=eye)
                 d.pieslice((m - e * .7, q - e * .7, m + e * .7, q + e * .7), 10, 170, fill=rgb(pick(BRIGHT), .7))
                 d.arc((m - e * .6, q - e * .6, m + e * .6, q + e * .6), 200, 260, fill="#d9e6ea", width=6)
-        person(d, d.w * .55, d.h * 1.03, back=True)
+        person(d, d.w * .55, d.h * 1.03)
     return paint
 
 
@@ -288,7 +306,7 @@ def screens(im, d):
                 d.line((x0 + 4, y0 + q * 2, x0 + d.w * .228, y0 + q * 2), fill=tuple(int(m + (n - m) * q / 60) for m, n in zip(rgb(a), rgb(b, .7))), width=2)
             d.rectangle((x0, y0, x0 + d.w * .23, y0 + 122), outline="#0e1012", width=6)
             d.ellipse((x0 + d.w * .06, y0 + 34, x0 + d.w * .15, y0 + 92), fill=rgb(b, 1.3))
-    person(d, d.w * .5, d.h * 1.03, back=True)
+    person(d, d.w * .5, d.h * 1.03)
 
 
 def cases(tone, gem):
@@ -325,7 +343,7 @@ def desks(im, d):
     person(d, d.w * .55, d.h * .98)
     for k in range(5):
         x = d.w * (.1 + k * .19)
-        person(d, x, d.h * 1.2, 1.4, back=True)
+        person(d, x, d.h * 1.2, 1.4)
         d.rectangle((x - 60, d.h * .86, x + 60, d.h * .89), fill="#c9a070")
 
 
@@ -376,8 +394,6 @@ def cafe(tone="#6a5240"):
         d.rectangle((d.w * .2, d.h * .55, d.w * .46, d.h * .655), fill="#f8ecc8")
         for q in range(18):
             d.ellipse((d.w * (.205 + q % 9 * .028), d.h * (.565 + q // 9 * .045), d.w * (.228 + q % 9 * .028), d.h * (.592 + q // 9 * .045)), fill=pick(("#c98a3c", "#7a4422", "#e8c078", "#d85a5a")))
-        for x in (.06, .94):
-            person(d, d.w * x, d.h * 1.1, 1.5, back=True)
     return paint
 
 
@@ -414,26 +430,26 @@ VEG = ("#4f8a2c", "#e07a22", "#c22a1e", "#dcb932", "#79a83c", "#8a3f7a", "#e8a02
 CLOTH = ("#c8bca8", "#2a4a70", "#a83a3a", "#e4dfd2", "#3a3a40", "#7a9a8a", "#d8a0a8", "#c98a3c")
 # English, other languages, two colours that the signs no longer use, back of the shop, goods in front: kind and colours
 SHOPS = [
-    ("KOPITIAM", "咖啡店", RED, WHITE, kopitiam(), None), ("BAKERY", "面包西饼", YELLOW, MAROON, goods(FOOD, 5, .04, "#c9a070"), ("buns", FOOD)),
+    ("KOPITIAM", "咖啡店", RED, WHITE, kopitiam(), ("diners", SHIRTS)), ("BAKERY", "面包西饼", YELLOW, MAROON, goods(FOOD, 5, .04, "#c9a070"), ("buns", FOOD)),
     ("MINIMART", "迷你市场", GREEN, WHITE, goods(PACKS, 6, .024), ("boxes", PACKS)), ("CLINIC & SURGERY", "诊所", WHITE, BLUE, clinic(), ("film", ("#dfeaec",))),
     ("HAIR SALON", "美发院", MAROON, WHITE, salon, ("film", ("#d8a0a8",))), ("HARDWARE", "五金", BLUE, YELLOW, pegs(("#c62820", "#f0c12c", "#8f989b", "#2a56a8", "#3a3d3f")), ("buckets", BRIGHT)),
     ("LAUNDRY", "洗衣店", WHITE, TEAL, drums(), None), ("FLORIST", "花店", GREEN, YELLOW, crates(("#d83c6a", "#f2d34a", "#f4f0ea", "#c02c3a", "#8a4ab0", "#e88ca0")), ("plants", ("#d83c6a", "#f2d34a", "#f4f0ea"))),
-    ("CHICKEN RICE", "海南鸡饭", ORANGE, WHITE, kopitiam(people=2), None), ("PROVISION SHOP", "杂货店", WHITE, RED, goods(("#c9a25a", "#c62820", "#e9e6da", "#1f7a3c", "#f0c12c", "#8a5a30"), 6, .03), ("sacks", ("#d8c49a", "#b88a4a", "#e6dcc0"))),
+    ("CHICKEN RICE", "海南鸡饭", ORANGE, WHITE, kopitiam(), ("diners", SHIRTS)), ("PROVISION SHOP", "杂货店", WHITE, RED, goods(("#c9a25a", "#c62820", "#e9e6da", "#1f7a3c", "#f0c12c", "#8a5a30"), 6, .03), ("sacks", ("#d8c49a", "#b88a4a", "#e6dcc0"))),
     ("OPTICAL", "眼镜公司", BLUE, WHITE, cases("#26425a", ("#26262a", "#8a5a30", "#b33a30")), ("cards", ("#c9dbe4",))), ("DENTAL SURGERY", "牙科", TEAL, WHITE, clinic("#e4eee9", "#3f9a80", False), ("film", ("#dcece6",))),
-    ("TUITION CENTRE", "补习中心", YELLOW, BLUE, desks, ("film", ("#f0dc8a",))), ("BUBBLE TEA", "珍珠奶茶", BLACK, WHITE, cafe("#c9a78a"), None),
+    ("TUITION CENTRE", "补习中心", YELLOW, BLUE, desks, ("film", ("#f0dc8a",))), ("BUBBLE TEA", "珍珠奶茶", BLACK, WHITE, cafe("#c9a78a"), ("diners", SHIRTS)),
     ("PET SHOP", "宠物店", ORANGE, BLACK, tanks, ("sacks", ("#c8322b", "#2a56a8", "#e8a02c"))), ("BOOKS & STATIONERY", "书局文具", BLUE, WHITE, goods(BRIGHT, 7, .012, boxes=False), ("cards", BRIGHT)),
-    ("MEDICAL HALL", "中药行", RED, YELLOW, drawers, ("jars", ("#c9a25a", "#8a5a30", "#e6d6b0"))), ("NASI LEMAK", "MAKANAN MELAYU", GREEN, WHITE, kopitiam(people=2), None),
-    ("ROTI PRATA", "INDIAN MUSLIM FOOD", TEAL, YELLOW, kopitiam(people=3), None), ("TAILOR", "裁缝 · ALTERATIONS", CREAM, MAROON, rolls, ("jars", CLOTH)),
-    ("MOBILE & REPAIR", "手机配件", BLACK, YELLOW, pegs(("#26262a", "#e27a9a", "#37a0b8", "#e9e6da", "#7a3a90")), ("cards", ("#26262a", "#37a0b8", "#e27a9a"))), ("BICYCLES", "脚车店", RED, WHITE, bikes, ("tyres", ("#26282a",))),
-    ("SEAFOOD RESTAURANT", "海鲜餐馆", MAROON, YELLOW, kopitiam(tone="#e8d6c0", people=3), None), ("FRUITS & VEGETABLES", "水果蔬菜", GREEN, WHITE, crates(VEG), ("crates", VEG)),
-    ("NOODLE HOUSE", "面家", BLACK, WHITE, kopitiam(tone="#d8c4a4", people=2), None), ("TOYS & GIFTS", "玩具礼品", ORANGE, WHITE, goods(BRIGHT, 5, .045), ("boxes", BRIGHT)),
-    ("ELECTRICAL", "电器", YELLOW, RED, goods(("#e9e6da", "#dfe5e8", "#2c3036", "#c62820"), 4, .06), ("fans", ("#dfe5e8", "#37a0b8"))), ("KOPI & TOAST", "咖啡土司", CREAM, RED, cafe("#a8c4b8"), None),
+    ("MEDICAL HALL", "中药行", RED, YELLOW, drawers, ("jars", ("#c9a25a", "#8a5a30", "#e6d6b0"))), ("NASI LEMAK", "MAKANAN MELAYU", GREEN, WHITE, kopitiam(), ("diners", SHIRTS)),
+    ("ROTI PRATA", "INDIAN MUSLIM FOOD", TEAL, YELLOW, kopitiam(), ("diners", SHIRTS)), ("TAILOR", "裁缝 · ALTERATIONS", CREAM, MAROON, rolls, ("jars", CLOTH)),
+    ("MOBILE & REPAIR", "手机配件", BLACK, YELLOW, pegs(("#26262a", "#e27a9a", "#37a0b8", "#e9e6da", "#7a3a90")), ("cards", ("#26262a", "#37a0b8", "#e27a9a"))), ("BICYCLES", "脚车店", RED, WHITE, bikes, ("cycles", BRIGHT)),
+    ("SEAFOOD RESTAURANT", "海鲜餐馆", MAROON, YELLOW, kopitiam(tone="#e8d6c0"), ("diners", SHIRTS)), ("FRUITS & VEGETABLES", "水果蔬菜", GREEN, WHITE, crates(VEG), ("crates", VEG)),
+    ("NOODLE HOUSE", "面家", BLACK, WHITE, kopitiam(tone="#d8c4a4"), ("diners", SHIRTS)), ("TOYS & GIFTS", "玩具礼品", ORANGE, WHITE, goods(BRIGHT, 5, .045), ("boxes", BRIGHT)),
+    ("ELECTRICAL", "电器", YELLOW, RED, goods(("#e9e6da", "#dfe5e8", "#2c3036", "#c62820"), 4, .06), ("fans", ("#dfe5e8", "#37a0b8"))), ("KOPI & TOAST", "咖啡土司", CREAM, RED, cafe("#a8c4b8"), ("diners", SHIRTS)),
     ("TEXTILES", "布庄 · SAREES", MAROON, YELLOW, rolls, ("jars", ("#c22a5a", "#e0a030", "#2a7f8c", "#6a3a90"))), ("TEA HOUSE", "茶庄", GREEN, CREAM, goods(("#7a4422", "#c9a25a", "#a83a2a", "#3d6b4a"), 5, .035, "#5c3420"), ("jars", ("#a83a2a", "#c9a25a", "#3d6b4a"))),
     ("FURNITURE", "家具", WHITE, BLACK, room, None), ("SPICES", "REMPAH · MASALA", ORANGE, WHITE, crates(("#c8641e", "#a8321f", "#e0b030", "#7a4a26", "#8a8a3a")), ("sacks", ("#c8641e", "#e0b030", "#a8321f"))),
     ("DEPARTMENT STORE", "", MAROON, WHITE, clothes(CLOTH, wall="#f1ebe0"), ("models", CLOTH)), ("FASHION", "", BLACK, WHITE, clothes(("#26262a", "#e4dfd2", "#8a8478", "#c98a8a")), ("models", ("#26262a", "#e4dfd2", "#a83a3a"))),
     ("SHOES", "", WHITE, BLACK, shoes, ("pairs", ("#26262a", "#8a4a26", "#c8322b", "#e4dfd2"))), ("BEAUTY", "", "#d98a98", WHITE, goods(("#e27a9a", "#f1d8d0", "#26262a", "#d8b25a", "#f5f3ec"), 6, .016, "#e8d0cc"), ("bottles", ("#e27a9a", "#d8b25a", "#f1d8d0"))),
     ("JEWELLERY", "", MAROON, YELLOW, cases("#4a1c22", ("#e8b83a", "#f3d88a", "#dfe5e8")), ("busts", ("#e8b83a",))), ("SPORTS", "", BLUE, WHITE, clothes(("#c62820", "#2a56a8", "#f2c62c", "#26262a", "#1f7a3c"), wall="#d8dcde"), ("models", ("#c62820", "#2a56a8", "#f2c62c"))),
-    ("CAFE", "", GREEN, WHITE, cafe(), None), ("FOOD HALL", "", ORANGE, WHITE, kopitiam(tone="#efe6d2", people=3), None),
+    ("CAFE", "", GREEN, WHITE, cafe(), ("diners", SHIRTS)), ("FOOD HALL", "", ORANGE, WHITE, kopitiam(tone="#efe6d2"), ("diners", SHIRTS)),
     ("CINEMA", "", RED, WHITE, cinema, None), ("WATCHES", "", BLACK, CREAM, cases("#26323a", ("#dfe5e8", "#d8b25a", "#26262a")), ("busts", ("#d8b25a", "#dfe5e8"))),
     ("SUPERMARKET", "", GREEN, WHITE, goods(PACKS, 6, .02), ("boxes", PACKS)), ("ELECTRONICS", "", BLUE, WHITE, screens, ("cards", ("#26262a", "#2a56a8", "#37a0b8"))),
     ("BOOKSTORE", "", TEAL, WHITE, goods(BRIGHT, 7, .012, boxes=False), ("cards", BRIGHT)), ("HOME & LIVING", "", CREAM, BLACK, room, ("jars", ("#7a9a8a", "#d8a0a8", "#e4dfd2"))),
@@ -447,6 +463,38 @@ def front(d, kind, tones):
     if kind == "film":                      # frosted band with a stripe
         d.rectangle((0, h * .25, w, h * .8), fill=(*rgb(tones[0]), 175))
         d.rectangle((0, h * .72, w, h * .77), fill=(*rgb(tones[0], .6), 230))
+        return
+    if kind == "diners":                    # two people who sit facing the street, each in the middle of a strip 1.75 m wide, up to 1.35 m high
+        k = d.resize_to((1400, 540))
+        for i in range(2):
+            m, x = 400, 350 + i * 700 + u(-60, 60)
+            y = lambda z: 540 - z * m
+            s, c, tall = pick(SKIN), tones[(i * 3 + R.randrange(3)) % len(tones)], u(1.22, 1.3)
+            k.rounded_rectangle((x - .2 * m, y(.62), x + .2 * m, y(.42)), 30, fill="#2c3038")
+            for a in (-1, 1):
+                k.line([(x + a * .13 * m, y(.5)), (x + a * .13 * m, y(.02))], fill="#2c3038", width=50)
+                k.line([(x + a * .19 * m, y(tall - .33)), (x + a * .27 * m, y(.8)), (x + a * .1 * m, y(.78))], fill=rgb(s, .9), width=30, joint="curve")
+                k.line([(x + a * .18 * m, y(tall - .31)), (x + a * .24 * m, y(tall - .47))], fill=rgb(c, .85), width=36)
+            bust(k, x, y, tall, m, s, c, pick(HAIR), .5)
+        d.paste(k)
+        return
+    if kind == "cycles":                    # one bicycle and the front of the next in a strip 2.5 m wide and 1.05 m high
+        k = d.resize_to((1250, 525))
+        for i in range(2):
+            c, x0 = tones[i * 3 % len(tones)], 30 + i * 620
+            at = lambda a, b: (x0 + a * 340, 520 - b * 500)
+            for a in (.33, 1.38):
+                k.ellipse((*at(a - .33 * 1.4, .66), *at(a + .33 * 1.4, 0)), outline="#232527", width=17)
+                for q in range(10):
+                    k.line((*at(a, .33), *at(a + .44 * math.cos(q * .628), .33 + .3 * math.sin(q * .628))), fill="#8f9698", width=2)
+            seat, head, foot = at(.62, .82), at(1.2, .8), at(.78, .3)
+            for a, b in ((foot, at(.33, .33)), (at(.33, .33), seat), (seat, foot), (seat, head), (foot, head), (head, at(1.38, .33))):
+                k.line((*a, *b), fill=c, width=17)
+            k.line((*at(.5, .9), *at(.76, .88)), fill="#1d1d1f", width=24)
+            k.line([seat, at(.6, .9)], fill="#8f9698", width=10)
+            k.line([head, at(1.17, .98), at(1.32, .97)], fill="#8f9698", width=12)
+            k.ellipse((foot[0] - 34, foot[1] - 40, foot[0] + 34, foot[1] + 40), outline="#4a4d50", width=10)
+        d.paste(k)
         return
     x = 0.
     while x < w - 6:
@@ -478,10 +526,6 @@ def front(d, kind, tones):
             for _ in range(70):
                 a, e, s = x + b * u(.08, .86), h * (u(.12, .6) if kind == "plants" else u(.42, .62)), b * u(.05, .1)
                 d.ellipse((a - s, e - s, a + s, e + s), fill=rgb(c if R.random() < .45 or kind == "crates" else pick(("#3d7a34", "#5a9a42", "#2c5f2a")), u(.8, 1.2)))
-        elif kind == "tyres":
-            b, e = w * .1, h * .4
-            d.ellipse((x, h - 2 * e, x + 2 * e, h), outline=rgb(c), width=14)
-            b = 2.1 * e
         elif kind == "fans":
             b, e = w * .12, h * .24
             m = x + b * .45
@@ -521,7 +565,14 @@ def front(d, kind, tones):
 class Pen(ImageDraw.ImageDraw):
     def __init__(self, im):
         super().__init__(im)
-        self.w, self.h = im.size
+        self.im_, (self.w, self.h) = im, im.size
+
+    def resize_to(self, size):
+        """An empty sheet in which a metre is as long across as it is high. paste() squeezes it into this one."""
+        return Pen(Image.new("RGBA", size, (*self.im_.getpixel((0, 0))[:3], 0)))
+
+    def paste(self, pen):
+        self.im_.paste(pen.im_.resize((self.w, self.h), Image.LANCZOS))
 
 
 def board(i, en, zh):
