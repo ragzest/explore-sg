@@ -550,9 +550,13 @@ export class Travel {
     let low = Infinity;
     for (let d = 0; d <= dist; d += 1.5) {
       const x = from.x + dir.x * d, y = -from.z - dir.z * d;
-      for (const s of solids.near(x, y, 3)) if (s.z0 > HEAD && Math.hypot(s.x - x, s.y - y) < 2) low = Math.min(low, this.host.ground(x, y) + s.z0);
+      for (const s of solids.near(x, y, 3)) if (s.z0 > HEAD && Math.hypot(s.x - x, s.y - y) < 2) {
+        // Neither one below the bridge we are on, nor one on a bridge far above
+        const z = this.host.ground(x, y) + s.z0;
+        if (z > from.y + 0.6 && z < from.y + 5) low = Math.min(low, z);
+      }
     }
-    return low < from.y + 0.6 ? Infinity : low - 0.3;
+    return low - 0.3;
   }
   /** Something is overhead on the guided route. */
   /** In a road tunnel or an indoor bus interchange. */

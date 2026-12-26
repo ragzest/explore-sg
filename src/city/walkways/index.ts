@@ -61,6 +61,7 @@ function roof(b: Builder, s: Span, wide: number, near: boolean) {
   beam(b, s, -w, w, z - 0.14, z, { top: false, under: false });
   b.paint(SOFFIT, 0.5); b.quad(q(0, -w, z - 0.14), q(1, -w, z - 0.14), q(1, w, z - 0.14), q(0, w, z - 0.14), [0, 0, -1], undefined, true);
   if (!near) return;
+  const bits = Math.ceil(long / 2.5); for (let k = 0; k < bits; k++) { const [x, y, up] = q((k + 0.5) / bits, 0, z - 0.14); b.shelter(x, y, Math.atan2(s.dir[0], s.dir[1]), w * 2, long / bits, up); }
   const m = Math.max(1, Math.round((s.half * 2) / 6));
   b.paint('#f6f5ec', 1.8); for (let k = 0; k < m; k++) { const [x, y, up] = on(s, (k + 0.5) / m, 0, z); b.at(x, y); b.box(x, y, Math.atan2(s.dir[0], s.dir[1]), 0.14, 1.2, up - 0.22, up - 0.145, true); }
   const n = Math.max(1, Math.round((s.half * 2) / 4));
