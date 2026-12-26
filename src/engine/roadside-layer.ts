@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CLOSER, NEARER, patch } from './materials';
+import { NEARER, patch } from './materials';
 import type { RoadsideData, Spots } from './roadside';
+import { lampHeads } from './halos';
 import { SIGNAL } from './signals';
 import { CELL_ASPECT, cellBox, cellOf, iconAtlas, textAtlas } from './sign-atlas';
 import { batched } from './batch';
@@ -21,6 +22,8 @@ function part(g: THREE.BufferGeometry, colour: string, glow = 0) {
 }
 const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 
+/** Height and length of the arm for each kind of lamp post. The last has two arms. */
+const LAMPS = [[6.5, 1], [10, 2], [10, 2]];
 /** A steel post with an arm over the road, about 10 m on main roads and 6.5 m elsewhere. */
 function lampModel(high: number, reach: number, twin: boolean, fine = true) {
   const steel = '#9aa0a3', parts = [part(new THREE.CylinderGeometry(0.055, 0.1, high, fine ? 7 : 3, 1, true).translate(0, high / 2, 0), steel)];
@@ -84,26 +87,32 @@ const signs = (map: THREE.Texture | null, key: string, green: boolean) => patch(
     diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.33, .345, .36);`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .35;', // reflective film in the light of lamps
 });
+/** Just above the ground, or just above a flyover. A number decides, not the text of the shader, so that both share one shader. */
+const LAID = NEARER.replace('(3. + .004 * L)', 'mix(3. + .004 * L, .3 + .0024 * L, uDeck)');
+const laid = <T extends THREE.Material>(m: T, deck: boolean) => {
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.uniforms.uDeck = { value: deck ? 1 : 0 }; };
+  return m;
+};
 /** Flat things on the road, painted straight after its markings. */
 const flat = (deck: boolean) => {
   const m = new THREE.MeshLambertMaterial({ map: new THREE.Texture(), depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  return patch(m, `roadside-words-${deck}`, {
-    vertPars: 'attribute vec4 aCell; varying float vGone;', vert: `${STAND} vMapUv = aCell.xy + uv * aCell.zw; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`, vertEnd: (deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER) + beyond(400),
+  return laid(patch(m, 'roadside-words', {
+    vertPars: 'uniform float uDeck; attribute vec4 aCell; varying float vGone;', vert: `${STAND} vMapUv = aCell.xy + uv * aCell.zw; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`, vertEnd: LAID + beyond(400),
     fragPars: 'uniform sampler2D uWear; varying float vGone;', frag: `diffuseColor = vec4(vec3(.8, .8, .77), texture2D(map, vMapUv).a * (1. - smoothstep(250., 400., vGone)) * .9);`,
-  });
+  }), deck);
 };
-/** Lamplight brightens what is already there, so the texture of the road stays visible. */
-const pool = (deck: boolean) => patch(new THREE.MeshBasicMaterial({ depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide, toneMapped: false }), `roadside-pool-${deck}`, {
-  vertPars: 'varying vec2 vP; varying float vGone; uniform float uNight;', vert: `${STAND} vP = uv * 2. - 1.; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`,
-  vertEnd: `if (uNight < .02) gl_Position = vec4(0., 0., 2., 1.); else ${deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER} ${beyond(1500)}`,
-  fragPars: 'varying vec2 vP; varying float vGone; uniform float uNight;',
-  frag: `float r = length(vP); if (r > 1.) discard; float f = 1. - r * r; diffuseColor.rgb = vec3(1., .8, .5) * f * f * uNight * (1. - smoothstep(1000., 1500., vGone));`,
-});
+/** Lamplight brightens what is already there, so the texture of the road stays visible. At street level this is for lamps beyond the reach of lamplight.ts. */
+const pool = (deck: boolean) => laid(patch(new THREE.MeshBasicMaterial({ depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide, toneMapped: false }), 'roadside-pool', {
+  vertPars: 'uniform float uDeck; varying vec2 vP; varying float vGone; uniform float uNight;', vert: `${STAND} vP = uv * 2. - 1.; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`,
+  vertEnd: `if (uNight < .02) gl_Position = vec4(0., 0., 2., 1.); else ${LAID} ${beyond(1500)}`,
+  fragPars: 'varying vec2 vP; varying float vGone; uniform float uNight, uStreet;',
+  frag: `float r = length(vP); if (r > 1.) discard; float f = 1. - r * r; diffuseColor.rgb = vec3(1., .8, .5) * f * f * uNight * mix(1., smoothstep(190., 270., vGone), uStreet) * (1. - smoothstep(1000., 1500., vGone));`,
+}), deck);
 
 const mats = () => ({ steel: steel(), lights: lights(), icons: signs(iconAtlas(), 'roadside-icons', false), plates: signs(new THREE.Texture(), 'roadside-plates', true), words: flat(false), deckWords: flat(true), pool: pool(false), deckPool: pool(true) });
 const shapes = () => ({
-  lamps: [lampModel(6.5, 1, false), lampModel(10, 2, false), lampModel(10, 2, true)],
-  farLamps: [lampModel(6.5, 1, false, false), lampModel(10, 2, false, false), lampModel(10, 2, true, false)],
+  lamps: LAMPS.map(([high, reach], i) => lampModel(high, reach, i === 2)), farLamps: LAMPS.map(([high, reach], i) => lampModel(high, reach, i === 2, false)),
   heads: [0, 1, 2, 3, 4].map((k) => headModel(k)), farHeads: [0, 1, 2, 3, 4].map((k) => headModel(k, false)),
   post: part(new THREE.CylinderGeometry(1, 1, 1, 6, 1).translate(0, 0.5, 0), '#a7abac'), farPost: part(new THREE.CylinderGeometry(1, 1, 1, 3, 1, true).translate(0, 0.5, 0), '#a7abac'),
   arm: part(new THREE.CylinderGeometry(0.06, 0.06, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), '#8d9396'),
@@ -129,6 +138,19 @@ export class RoadsideKit {
     return this.m4.compose(this.p.set(x + dx, y, z + dz), this.q.setFromAxisAngle(this.up, Math.PI - t), this.s.set(...scale(i)));
   }
 
+  /** East, ground, south and height of each lit head in a tile. */
+  private lit(d: Pick<RoadsideData, 'lamps'>, at: THREE.Vector3) {
+    const list: number[] = [];
+    d.lamps.forEach((l, kind) => {
+      const [high, reach] = LAMPS[kind], out = reach + 0.2;
+      for (let i = 0; i < l.n; i++) for (const side of kind === 2 ? [out, -out] : [out]) {
+        const [x, y, z, t] = l.at.subarray(i * 4, i * 4 + 4);
+        list.push(at.x + x + Math.sin(t) * side, y, at.z + z - Math.cos(t) * side, high + reach * 0.12 - 0.05);
+      }
+    });
+    return Float32Array.from(list);
+  }
+
   /** Adds what stands in one tile, whose centre is `at` in the scene. What this makes only for the tile goes into `group`. The result takes the rest away again. */
   build(d: Omit<RoadsideData, 'rails'> & { rails: Piece[] }, group: THREE.Group, at: THREE.Vector3, lay: (m: Piece[], material: THREE.Material, order: number, far: number) => void) {
     const { mat, shape } = this, plain: Size = () => [1, 1, 1], gone: (() => void)[] = [], m = (l: Spots, i: number, k: number, w: number) => l.more[i * w + k];
@@ -144,6 +166,7 @@ export class RoadsideKit {
     };
     const steel = { material: mat.steel, reach: 1000, shadow: true, apart: 160 };
     d.lamps.forEach((l, i) => many({ ...steel, near: shape.lamps[i], far: shape.farLamps[i] }, l));
+    gone.push(lampHeads(this.lit(d, at)));
     many({ ...steel, near: shape.post, far: shape.farPost }, d.posts, (i) => { const r = m(d.posts, i, 0, 2); return [r, m(d.posts, i, 1, 2), r]; });
     many({ ...steel, near: shape.arm }, d.arms, (i) => [1, 1, d.arms.more[i]]);
     for (let k = 0; k < 5; k++) many({ material: mat.lights, reach: 600, near: shape.heads[k], far: shape.farHeads[k], apart: 120 }, d.heads, plain, (i) => m(d.heads, i, 0, 3) === k, { name: 'aSignal', size: 3, of: (i) => d.heads.more.subarray(i * 3, i * 3 + 3) });

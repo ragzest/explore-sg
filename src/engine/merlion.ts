@@ -67,18 +67,18 @@ export function merlion(g: THREE.Group) {
   for (let i = 0; i <= L; i++) {
     mid.set(0, 0, 0);
     for (let k = 0; k < Q; k++) mid.addScaledVector(q.fromBufferAttribute(at0, i * (Q + 1) + k), 1 / Q);
-    for (let k = 0; k <= Q; k++) { const o = i * (Q + 1) + k; q.fromBufferAttribute(at0, o).sub(mid).multiplyScalar((0.2 + 0.32 * (i / L)) * (1 + 0.14 * Math.sin(k * 2.7 + i))).add(mid); at0.setXYZ(o, q.x, q.y, q.z); }
+    for (let k = 0; k <= Q; k++) { const o = i * (Q + 1) + k; q.fromBufferAttribute(at0, o).sub(mid).multiplyScalar((0.16 + 0.2 * (i / L)) * (1 + 0.14 * Math.sin(k * 2.7 + i))).add(mid); at0.setXYZ(o, q.x, q.y, q.z); }
   }
   tube.computeVertexNormals();
   const jet = mesh(tube, M.spray);
   // Drops that ride the jet and break into spray where it lands
-  const N = 140, drops = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), M.spray, N), m = new THREE.Matrix4(), at = v(0, 0, 0);
+  const N = 150, drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 5, 3), M.spray, N), m = new THREE.Matrix4(), at = v(0, 0, 0);
   drops.frustumCulled = false;
   const tick = (time: number) => {
     for (let i = 0; i < N; i++) {
       const f = (i * 0.618) % 1, side = Math.sin(i * 12.9), high = Math.sin(i * 7.7), landed = i % 3 === 0, t = (time * 0.75 + f) % 1;
       if (landed) { arc(1, at); at.x += side * t * 2.2; at.z = high * t * 2.2; at.y += 2.4 * t * (1 - t) * (1 + f); } else { arc(t, at); at.y += side * (0.2 + t * 0.7); at.z = high * (0.2 + t * 0.7); }
-      const s = landed ? 0.2 * (1 - t) + 0.02 : 0.08 + 0.1 * t;
+      const s = landed ? 0.09 * (1 - t) + 0.015 : 0.03 + 0.05 * t;
       drops.setMatrixAt(i, m.makeScale(s, s, s).setPosition(at));
     }
     drops.instanceMatrix.needsUpdate = true;

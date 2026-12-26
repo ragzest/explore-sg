@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BALL } from './hoops';
 import { LOOKS } from './looks';
 
 export type Wheels = 'pram' | 'chair';
+/** Things that are drawn like people. */
+export type Thing = Wheels | 'ball';
 /** Their numbers among the bodies, after all the people. */
-export const MODEL: Record<Wheels, number> = { pram: LOOKS.length, chair: LOOKS.length + 1 };
+export const MODEL: Record<Thing, number> = { pram: LOOKS.length, chair: LOOKS.length + 1, ball: LOOKS.length + 2 };
 /** Height of the handle of a pram, and how far it is behind the middle, metres. */
 export const HANDLE = { y: 1, z: 0.42 };
 /** How far in front of the shoulders the hands hold it, and how far whoever pushes is behind the middle of the pram. */
@@ -37,7 +40,8 @@ function tube(a: [number, number, number], b: [number, number, number], r: numbe
 const both = (f: (side: number) => THREE.BufferGeometry[]) => [-1, 1].flatMap(f);
 
 /** Both face -z, stand on the ground and are in metres. Sizes are those of ordinary models. */
-export function wheels(kind: Wheels) {
+export function wheels(kind: Thing) {
+  if (kind === 'ball') { const g = piece(new THREE.SphereGeometry(BALL, 14, 10), [196, 92, 38]); g.computeBoundingBox(); g.computeBoundingSphere(); return g; }
   const parts = kind === 'pram' ? [
     ...both((s) => [
       wheel(0.12, 0.04, s * 0.24, 0.3), hub(0.12, 0.05, s * 0.24, 0.3), wheel(0.09, 0.04, s * 0.2, -0.34), hub(0.09, 0.05, s * 0.2, -0.34),

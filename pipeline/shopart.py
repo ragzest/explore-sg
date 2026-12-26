@@ -412,7 +412,7 @@ FOOD = ("#efe3b4", "#c98a3c", "#e8c078", "#8a4a26", "#f1e2bd")
 PACKS = BRIGHT + ("#f1c84a", "#c8322b")
 VEG = ("#4f8a2c", "#e07a22", "#c22a1e", "#dcb932", "#79a83c", "#8a3f7a", "#e8a02c", "#d83c3c")
 CLOTH = ("#c8bca8", "#2a4a70", "#a83a3a", "#e4dfd2", "#3a3a40", "#7a9a8a", "#d8a0a8", "#c98a3c")
-# English, other languages, board, letters, back of the shop, goods in front: kind and colours
+# English, other languages, two colours that the signs no longer use, back of the shop, goods in front: kind and colours
 SHOPS = [
     ("KOPITIAM", "咖啡店", RED, WHITE, kopitiam(), None), ("BAKERY", "面包西饼", YELLOW, MAROON, goods(FOOD, 5, .04, "#c9a070"), ("buns", FOOD)),
     ("MINIMART", "迷你市场", GREEN, WHITE, goods(PACKS, 6, .024), ("boxes", PACKS)), ("CLINIC & SURGERY", "诊所", WHITE, BLUE, clinic(), ("film", ("#dfeaec",))),
@@ -524,11 +524,11 @@ class Pen(ImageDraw.ImageDraw):
         self.w, self.h = im.size
 
 
-def board(i, en, zh, back, ink):
+def board(i, en, zh):
+    """Only the letters, white on black. The wall shader gives every shop its own colours, see signPaint() in facades.ts."""
+    back, ink = "#000000", "#ffffff"
     im = Image.new("RGB", (256 * K * 2, SIGN * K * 2), back)
     d = Pen(im)
-    for y in range(d.h):
-        d.line((0, y, d.w, y), fill=rgb(back, 1.05 - .14 * y / d.h))
     if zh:
         han = any(ord(c) > 0x3000 for c in zh)
         if han and " · " not in zh:           # large characters beside the English
@@ -540,15 +540,14 @@ def board(i, en, zh, back, ink):
             d.text((d.w / 2, d.h * .79), zh, font=fit(d, zh, HAN if han else LATIN, int(d.h * .26), d.w * .9), fill=ink, anchor="mm")
     else:
         d.text((d.w / 2, d.h * .52), en, font=fit(d, en, SERIF if i % 4 == 0 else LATIN, int(d.h * .6), d.w * .8), fill=ink, anchor="mm")
-    d.rectangle((0, 0, d.w - 1, d.h - 1), outline=rgb(back, .6), width=6)
     return im.resize((256, SIGN), Image.LANCZOS)
 
 
 def main():
     page = Image.new("RGBA", (W, H), (120, 110, 95, 255))
-    for i, (en, zh, back, ink, inside, near) in enumerate(SHOPS):
+    for i, (en, zh, _, _, inside, near) in enumerate(SHOPS):
         x, r = i % 8 * 256, i // 8
-        page.paste(board(i, en, zh, back, ink), (x, r * SIGN))
+        page.paste(board(i, en, zh), (x, r * SIGN))
         im = Image.new("RGB", (256 * K * 2, BACK * K * 2), PLASTER)
         d = Pen(im)
         inside(im, d)

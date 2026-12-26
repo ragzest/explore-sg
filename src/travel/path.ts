@@ -5,6 +5,8 @@ const STEP = 2;
 /** A route made ready to ride: evenly spaced, with rounded corners and a speed for every point. */
 export class Path {
   readonly length: number;
+  /** Metres along the points of the route, before the corners were rounded. */
+  readonly total: number;
   readonly n: number;
   private x: Float32Array; private y: Float32Array; private s: Float32Array; private v: Float32Array;
   private side: Float32Array; private level: Uint8Array; private up: Float32Array; private down: Float32Array; private cover: Uint8Array;
@@ -14,7 +16,7 @@ export class Path {
   constructor(readonly route: Route, body: Body) {
     const p = route.points, at: number[] = [0];
     for (let i = 2; i < p.length; i += 2) at.push(at[at.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
-    const total = at[at.length - 1], n = (this.n = Math.max(2, Math.ceil(total / STEP) + 1)), step = total / (n - 1);
+    const total = (this.total = at[at.length - 1]), n = (this.n = Math.max(2, Math.ceil(total / STEP) + 1)), step = total / (n - 1);
     let X = new Float32Array(n), Y = new Float32Array(n);
     this.limit = new Float32Array(n); this.name = new Uint16Array(n); this.side = new Float32Array(n); this.level = new Uint8Array(n); this.up = new Float32Array(n).fill(-1); this.down = new Float32Array(n); this.cover = new Uint8Array(n).fill(255);
     const names = route.names ?? [];
@@ -92,9 +94,11 @@ export class Path {
     const lift = ctx.deck(x, y, dx, dy, level) || (level ? ctx.deck(x, y, dx, dy, 0) : 0);
     return lift ? ctx.ground(x, y) + lift : ctx.ground(p.x, p.y);
   }
-  nearest(x: number, y: number) {
+  /** The same place in metres along the points of the route. */
+  raw(s: number) { const i = this.find(Math.max(0, Math.min(this.length, s))), f = Math.max(0, Math.min(1, (s - this.s[i - 1]) / (this.s[i] - this.s[i - 1] || 1))); return ((i - 1 + f) * this.total) / (this.n - 1); }
+  nearest(x: number, y: number, from = 0, to = Infinity) {
     let best = Infinity, s = 0;
-    for (let i = 0; i < this.n; i++) { const d = (this.x[i] - x) ** 2 + (this.y[i] - y) ** 2; if (d < best) { best = d; s = this.s[i]; } }
+    for (let i = from > 0 ? this.find(Math.min(from, this.length)) : 0; i < this.n && this.s[i] <= to; i++) { const d = (this.x[i] - x) ** 2 + (this.y[i] - y) ** 2; if (d < best) { best = d; s = this.s[i]; } }
     return { s, distance: Math.sqrt(best) };
   }
 }
