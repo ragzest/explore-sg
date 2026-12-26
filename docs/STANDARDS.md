@@ -101,7 +101,7 @@ How a street view is shared out, at the most:
 
 Nothing passes through anything, and nothing stands where it cannot. One list serves everyone:
 
-- **Placing.** In the pipeline, `Space` in `pipeline/city/space.py` knows the buildings and the asphalt as the app draws them. Use it before `publish()`: `xy[~space.built(xy, .5) & ~space.road(xy)]`. A thing that is recorded on a road, because the map is not exact, moves to the nearest free spot within 5 m. If there is none, leave it out. `python pipeline/city/space.py <id>` counts what is wrong, and `test_space.py` fails when a part gets worse. When you fix some, lower your limit there.
+- **Placing.** In the pipeline, `Space` in `pipeline/city/space.py` knows the buildings and the asphalt as the app draws them. Use it before `publish()`: `xy[~space.built(xy, .5) & ~space.road(xy) & ~space.cycling(xy)]`. `cycling` is a red cycling path or the middle of a mapped cycleway, park connectors included. A thing that is recorded on a road, because the map is not exact, moves to the nearest free spot within 5 m. If there is none, leave it out. `python pipeline/city/space.py <id>` counts what is wrong, and `test_space.py` fails when a part gets worse. When you fix some, lower your limit there.
 - **Solid things** are in `src/travel/solids.ts`: fixed ones from `Builder.box()` or `userData.solids`, moving ones in `solids.movers`. Whoever moves reads this list and stops, waits or steers round. Do not keep a second one.
 - **Where to go.** Each kind of traffic has one network, and its movers never leave it:
 
