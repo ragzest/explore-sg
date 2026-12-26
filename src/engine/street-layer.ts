@@ -42,7 +42,7 @@ float hair(float d, float half_, float px){ return (1. - smoothstep(half_, half_
 vec4 used(vec2 p, float u, float x, float seed, float away){
   float px = max(.006, length(fwidth(p)) * .5), wide = texture2D(uWear, p / 47.).r, mid = texture2D(uWear, p.yx / 11.).r, fine = texture2D(uGrain, p / 1.3).r;
   float rim = 1. - smoothstep(1.1, 1.5, abs(x)), t = (abs(x) - .8) / .3, m = x / .3;
-  vec4 c = vec4(vec3(.05), rim * exp(-t * t) * (.12 + .42 * smoothstep(.3, .75, wide)) * (.75 + .5 * fine));
+  vec4 c = vec4(vec3(.05), rim * exp(-t * t) * (.08 + .3 * smoothstep(.3, .75, wide)) * (.75 + .5 * fine));
   c = lay(c, vec3(.028), exp(-m * m) * smoothstep(.42, .75, mid) * .5);
   // Somebody braked hard here
   float id = floor(u / 37.), h = h21(vec2(id, seed + 2.)), q = u - (id + .5) * 37.;
@@ -90,8 +90,8 @@ function paintMaterial(deck: boolean) {
       // Tyres rub paint away in patches
       vec2 p = vGround;
       float rub = texture2D(uWear, p / 9.).r * .9 + texture2D(uGrain, p / 2.2).r * .8;
-      float worn = mix(1., smoothstep(.55, .84, rub), .62 * (1. - smoothstep(60., 200., vM.w)));
-      vec3 col = vTint < .5 ? vec3(.80, .80, .77) : vTint < 1.5 ? vec3(.80, .50, .06) : vTint < 2.5 ? vec3(.55, .08, .06) : vTint < 3.5 ? vec3(.012) : vTint < 4.5 ? vec3(.235, .23, .22) * (.55 + .9 * texture2D(uGrain, p / 2.).r) : vec3(.12, .118, .115);
+      float worn = mix(1., smoothstep(.56, .9, rub), .72 * (1. - smoothstep(60., 200., vM.w)));
+      vec3 col = vTint < .5 ? vec3(.72, .72, .69) : vTint < 1.5 ? vec3(.76, .47, .06) : vTint < 2.5 ? vec3(.55, .08, .06) : vTint < 3.5 ? vec3(.012) : vTint < 4.5 ? vec3(.29, .285, .27) * (.55 + .9 * texture2D(uGrain, p / 2.).r) : vec3(.12, .118, .115);
       // The channel, 4, and its gratings, 3 and 5, only show from close by and do not wear off
       float solid = vTint > 2.5 ? uStreet * (1. - smoothstep(60., 125., vM.w)) * (vTint > 3.5 && vTint < 4.5 ? .75 : 1.) : worn * mix(.8, .95, uStreet);
       diffuseColor = vec4(col, on * vFade * solid);
