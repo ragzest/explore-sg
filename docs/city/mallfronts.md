@@ -11,8 +11,9 @@ Everything about the entrances is an **estimate**, their places too: nobody publ
 | A glass front over the doors at 185 | At malls over 13 m high. It ends 6.4 m under the roof, where the name of the mall is |
 | 70 screens and the signs that stick out from the wall | Beside the best entrance of a mall over 16 m high. The pictures on them are made up |
 | The name over the doors | The mall's own name in OpenStreetMap, in a plain typeface |
+| ION's glass canopy, Tangs' green roofs and its tower | Drawn by `known.ts` over the outlines on the map. Shapes are estimated from photos |
 
 - Malls are the buildings that are drawn with shop fronts (`MALL` in `pipeline/styles.py`), over 700 square metres and 7 m high.
 - The shops beside the doors belong to the walls of the building. See `docs/city/shopfronts.md`.
 - **Order:** after the building tiles, the streets, the trees, the footpaths, the linkways, `fences.py` and `exits.py`. Then `names.py`. It takes about half a minute.
-- The entrances are checked against the published positions of five malls.
+- The entrances are checked against five station exits beside malls, which LTA surveyed.

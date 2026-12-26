@@ -43,6 +43,38 @@ def garden_walls():
     return shapely.linestrings(np.concatenate(out))
 
 
+def entrance(grounds, lane, at, half, side, stands, sign):
+    """The nearest place for a gate along its lane, from the edge of the grounds inwards and square to the lane. Or None."""
+    d = lane.project(shapely.Point(at))
+    for step in (0, 1.5, 3, 5, 7, 9, 12, 15):
+        for e in (d - step, d + step)[:1 + (step > 0)]:
+            if not 1 < e < lane.length - 1:
+                continue
+            p, q = (np.array(lane.interpolate(e + t).coords[0]) for t in (-.8, .8))
+            m, out = (p + q) / 2, (q - p) / np.hypot(*(q - p))
+            if step and not grounds.contains(shapely.Point(m)):
+                continue
+            if grounds.contains(shapely.Point(m + out * (step + 2))):                   # out is the way to the street
+                out = -out
+            along = np.array([-out[1], out[0]])
+            for more in (0, .5, 1, 1.5, 2):                                             # wider where the kerbs swing out
+                w = half + more + .7
+                leaf = sorted((-side * (w + .35), -side * (w + .35 + min(w - .3, 3.2))))
+                if stands(m, along, out, w - .3, w + .3) and stands(m, along, out, -w - .3, -w + .3) and stands(m, along, out, *leaf, -.6, -.4):
+                    gate = m + along * side * w, out, GATE, 2 * w - .6
+                    if not frame(gate[0], out, gate[3], side).intersects(sign):
+                        return gate
+    return None
+
+
+def frame(at, out, size, side):
+    """The ground that a gate from entrance() takes up: its two posts and the open leaf."""
+    w, along = size / 2 + .3, np.array([-out[1], out[0]])
+    m = at - along * side * w
+    leaf = sorted((-side * (w - .3), -side * (w + .35 + min(size * .5, 3.2))))
+    return shapely.union_all([box(at, along, out, -.4, .4, -.4, .4), box(m, along, out, *leaf, -.7, .4)])
+
+
 def words(name):
     """The name in the capitals that names.py can draw, or None."""
     t = re.sub(r"\(.*?\)", "", name.replace("’", "'")).strip().upper()
@@ -62,12 +94,18 @@ def main():
     walk = footpaths()[0]
     paved = STRtree(np.concatenate([asphalt(), shapely.buffer(line[flat], np.maximum(half[flat], .8), cap_style="flat"), lots()]))
     posts = STRtree(np.concatenate([shapely.buffer(shapely.points(spot), radius + .1, quad_segs=2), fences(), water]))
+    bare = STRtree(np.concatenate([shapely.buffer(shapely.points(spot), radius + .1, quad_segs=2), water]))
     walks, walls, streets = STRtree(walk), STRtree(np.concatenate([boundaries(), garden_walls()])), STRtree(roads)
 
     def free(shape, wall=.0):
         return not (solid.query(shape, predicate="dwithin", distance=.5).size or paved.query(shape, predicate="dwithin", distance=.5).size
                     or walks.query(shape, predicate="dwithin", distance=.9).size or posts.query(shape, predicate="dwithin", distance=.15).size
                     or walls.query(shape, predicate="dwithin", distance=wall).size)
+
+    def stands(at, along, out, a, b, near=-.3, far=.3):
+        """Whether a post or a leaf of a gate stands clear of buildings, asphalt, footpaths and posts. It may touch the fence it belongs to."""
+        shape = box(at, along, out, a, b, near, far)
+        return not any(t.query(shape, predicate="intersects").size for t in (solid, paved, walks, bare))
 
     rows, names, seen = [], [], {}
     for r in pq.read_table(RAW / "land_use.parquet", columns=["class", "names", "geometry"]).to_pylist():
@@ -120,10 +158,14 @@ def main():
             names.append(name)
             seen[name] = 0
             if j is not None and 1.4 < h < 5:
-                rows.append((at, out, GATE, 2 * h + .8, tone + 8 * (s > 0), 0))
+                taken = box(m, along, out, -WALL / 2 - .2, WALL / 2 + .2, -.45, .45)
+                gate = entrance(g, roads[j], at, h, s, stands, taken)
+                if gate:
+                    taken = taken.union(frame(gate[0], gate[1], gate[3], s))
+                    rows.append((*gate, tone + 8 * (s > 0), 0))
                 for o in (h + 2.2, h + 5):
                     c = at - along * s * o - out * 3
-                    if free(box(c, along, out, -1.3, 1.3, -1.3, 1.3), .1):
+                    if free(post := box(c, along, out, -1.5, 1.5, -1.5, 1.5), .1) and not post.intersects(taken):
                         rows.append((c, out, HUT, 2.4, tone, 0))
                         break
             for back in (6, 10, 15, 22, 30):
@@ -143,11 +185,12 @@ def main():
             extra={"signs.bin": {"s_xy": ("i4", np.rint(at[signs] * 40).ravel()), "s_way": ("i2", np.rint(face[signs] * 30000).ravel()), "s_text": ("u1", text)}},
             sources=[OSM], measured="the grounds of each school, its name, and where roads enter",
             estimated="the gates, the walls with the names, the guard posts and the flagpoles: whether they are there, where exactly, and how they look",
-            checks=[dict(name=n, lat=la, lon=lo, within=300, url=f"https://en.wikipedia.org/wiki/{u}") for n, la, lo, u in CHECKS])
+            checks=[dict(name=n, lat=la, lon=lo, within=150, url="https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view") for n, la, lo in CHECKS])
 
 
-CHECKS = [("Raffles Institution", 1.3468, 103.8443, "Raffles_Institution"), ("Hwa Chong Institution", 1.3264, 103.8040, "Hwa_Chong_Institution"),
-          ("Nan Hua High School", 1.3171, 103.7630, "Nan_Hua_High_School"), ("Bedok South Secondary School", 1.3212, 103.9364, "Bedok_South_Secondary_School")]
+# Middle of the plot that URA's Master Plan 2019 keeps for the school
+CHECKS = [("Raffles Institution", 1.34562, 103.83984), ("Frontier Primary School", 1.33684, 103.69963),
+          ("Keming Primary School", 1.34520, 103.75629), ("Bedok South Secondary School", 1.32535, 103.95098)]
 
 if __name__ == "__main__":
     main()
