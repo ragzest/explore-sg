@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { Crowd, K, mayCross, Paths, readPaths, rolls, type Path } from '../city/people/crowd';
 import { bake, BONES, CLIPS, SEAT, WIDTH } from '../city/people/gait';
 import { guests } from '../city/people/guests';
+import { party } from '../city/people/residents';
+import { FURNITURE } from '../engine/estate';
 import { Shoppers } from '../city/people/shoppers';
 import { LOOKS } from '../city/people/looks';
 import { jointsOf, slices } from '../city/people/rider';
@@ -188,6 +190,25 @@ describe('people', () => {
       }
     }
     expect(seen.size).toBeGreaterThan(3); expect(kinds.size).toBe(2); expect(away).toBe(0); expect(close / on).toBeLessThan(0.02); expect(moved / on).toBeGreaterThan(0.6);
+  });
+  it('sit on the stools and benches of a void deck, facing the table', () => {
+    let tables = 0, benches = 0, empty = 0;
+    for (let k = 0; k < 400; k++) {
+      const turned = k * 0.13, r = (k * 0.6180339) % 1, at = party(100, -200, 12, turned, FURNITURE.TABLE, r), on = party(100, -200, 12, turned, FURNITURE.BENCH, r);
+      if (at.length) tables++; else empty++;
+      if (on.length) benches++;
+      expect(at.length === 0 || (at.length >= 2 && at.length <= 4)).toBe(true);
+      for (const g of at) {
+        // As three.js turns the model about the vertical: back to where the stool is in it
+        const x = g.x - 100, z = -(g.y - 200), lx = x * Math.cos(turned) + z * Math.sin(turned), lz = -x * Math.sin(turned) + z * Math.cos(turned);
+        expect(Math.min(...[0, 1, 2, 3].map((i) => Math.hypot(lx - Math.cos((i / 4) * Math.PI * 2 + 0.78) * 0.82, lz - Math.sin((i / 4) * Math.PI * 2 + 0.78) * 0.82)))).toBeLessThan(0.01);
+        expect(Math.hypot(g.x + Math.sin(g.heading) * 0.82 - 100, g.y + Math.cos(g.heading) * 0.82 - 200)).toBeLessThan(0.01);
+        expect(g.up).toBe(12);
+      }
+      for (const g of on) { const x = g.x - 100, z = -(g.y - 200); expect(Math.abs(x * Math.cos(turned) + z * Math.sin(turned))).toBeLessThan(0.7); expect(Math.abs(-x * Math.sin(turned) + z * Math.cos(turned))).toBeLessThan(0.01); }
+      for (const l of [at, on]) l.forEach((a, i) => l.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.8)));
+    }
+    expect(tables).toBeGreaterThan(100); expect(benches).toBeGreaterThan(100); expect(empty).toBeGreaterThan(50);
   });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);

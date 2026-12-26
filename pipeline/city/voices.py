@@ -1,6 +1,6 @@
-"""The sounds themselves, made from sine waves and noise, so nothing here is a recording. Used by sounds.py.
+"""The sounds themselves, made from sine waves and noise, so nothing here is a recording. Used by sounds.py. The real ones are in recordings.py.
 
-To listen: python pipeline/city/voices.py FOLDER writes them as MP3. A recording can take the place of any of them under the same name.
+To listen: python pipeline/city/voices.py FOLDER writes them as MP3.
 """
 import subprocess
 import sys
@@ -11,10 +11,10 @@ from scipy.signal import butter, fftconvolve, lfilter, sosfilt
 
 RATE = 32000
 PAD = .15        # seconds of a loop repeated at both ends, so that the player can cut it anywhere, whatever the MP3 encoder adds
-SOURCES = []
-ESTIMATED = ("the sounds themselves, which are made in code and not recorded: bird calls follow published descriptions. Also which birds call where and how often, "
+ESTIMATED = ("most of the sounds themselves, which are made in code: bird calls follow published descriptions. Only the koel, the hornbill and the cicadas are recordings, "
+             "the last two from Thailand. Also which birds call where and how often, "
              "traffic volume, which crossings have sound, and when planes pass")
-LOOPS = ("road", "waves", "lapping", "cicadas", "crickets", "hawker", "crowd", "site", "fountain", "vents", "roost", "train")
+LOOPS = ("road", "waves", "lapping", "crickets", "hawker", "crowd", "site", "fountain", "vents", "roost", "train")
 PLACES = ("hawker", "site", "fountain", "roost", "train")
 
 
@@ -62,17 +62,6 @@ def outdoors(rng, x, wet=.25, tail=.7):
 
 
 # ---------------------------------------------------------------- birds and other animals. Each returns one bout
-def koel(rng):
-    """ko-EL, again and again, higher each time."""
-    parts, at = [], 0
-    for i in range(7):
-        k = 1 + .045 * i
-        parts += [(at, note(rng, .13, [(0, 820 * k), (1, 900 * k)], .45 + .05 * i, (1, .12))),
-                  (at + .15, note(rng, .42, [(0, 900 * k), (.35, 1250 * k), (.8, 1420 * k), (1, 1300 * k)], .55 + .07 * i, (1, .16, .05), .001))]
-        at += .98 - .02 * i
-    return place(at + .2, parts)
-
-
 def myna(rng):
     parts, at = [], 0
     for _ in range(9):
@@ -214,14 +203,6 @@ def fountain(rng, s=11):
     return circle(rng, s, 500, 7000, 1) + .4 * circle(rng, s, 150, 600) + bubbles(rng, s, 1500, 700, 2600, 1.5)
 
 
-def cicadas(rng, s=19):
-    out = np.zeros(int(s * RATE))
-    for f, rate, turns, a in ((4300, 60, 3, 1), (5200, 84, 2, .7), (3600, 47, 4, .6), (6400, 110, 5, .45)):
-        buzz = circle(rng, s, f * .93, f * 1.07) * (.55 + .45 * np.sign(wave(s, round(rate * s))) * 1)
-        out += a * buzz * (.25 + .75 * (.5 + .5 * wave(s, turns, rng.random())) ** 2)
-    return out
-
-
 def crickets(rng, s=17):
     r = Ring(s)
     for f, n, gap, every, a in ((4450, 3, .045, .72, 1), (4900, 5, .03, 1.13, .6), (3850, 2, .06, .94, .5), (5600, 9, .02, 2.1, .35)):
@@ -329,7 +310,7 @@ def jet(rng, s=24):
     return x * np.minimum(1, t / 2) * np.minimum(1, (s - t) / 3)
 
 
-CALLS = {f.__name__: n for f, n in ((koel, 2), (myna, 4), (bulbul, 3), (oriole, 2), (sunbird, 2), (tailorbird, 1), (dove, 1), (kingfisher, 1), (babbler, 1), (drongo, 2), (nightjar, 1), (bullfrog, 1))}
+CALLS = {f.__name__: n for f, n in ((myna, 4), (bulbul, 3), (oriole, 2), (sunbird, 2), (tailorbird, 1), (dove, 1), (kingfisher, 1), (babbler, 1), (drongo, 2), (nightjar, 1), (bullfrog, 1))}
 
 
 def render(name):

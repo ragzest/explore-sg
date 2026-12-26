@@ -96,6 +96,8 @@ export interface Route {
   limitGuess?: boolean;
   /** Storeys above the ground at each point, for routes over bridges, and how far left of the road's middle the points lie, metres. */
   levels?: ArrayLike<number>; side?: ArrayLike<number>;
+  /** Metres above the ground at each point of a path, on footbridges too. Below 0 on roads, which take their height from `levels`. */
+  up?: ArrayLike<number>;
   /** Street name from each point index on: [[0, 'Orchard Road'], ...] */
   names?: [number, string][];
   stops?: Stop[];

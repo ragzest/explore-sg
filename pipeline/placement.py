@@ -376,6 +376,11 @@ def ground_paths():
     return line[((flags & BRIDGE) == 0) & ~buried()]
 
 
+def trips():
+    from footing import trips
+    return trips()
+
+
 def adrift():
     from footing import adrift        # it builds on this file
     return adrift()
@@ -389,6 +394,7 @@ CHECKS = {
     "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
     "riders-water": ("roads and paths where a rider or driver could get over water, off a deck, or into the stairs or piers of a footbridge, over 3 m", 3, adrift),
+    "trips-deck": ("stretches of the preset trips over water or beside the deck of a bridge, over 3 m", 3, trips),
     "riders-road": ("points, one every 5 m, where a bicycle at the edge of the road is off the asphalt", 0, lambda: uncovered(riding(), asphalt())),
     "traffic-stale": ("tiles where traffic.py has not run since the road network changed", 0, stale),
     "traffic-walls": ("lanes where a car would scrape a building, over .5 m", .5, lambda: (lanes(), metres_in(lanes(), walls(), CAR_HALF - SLACK))),

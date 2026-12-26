@@ -190,6 +190,27 @@ describe('guided routes', () => {
     }, 60000);
   }
 
+  const bike = MODES.find((m) => m.id === 'bicycle')!;
+  it('rides a bicycle trip on the footbridge, at the height free riding has there', () => {
+    const p = new Path(toRoute(all.bicycle.find((t: { id: string }) => t.id === 'marina'), 6), bike.body), flat = { ground: () => 0, deck: () => 0 };
+    // Jubilee Bridge, over the mouth of the Singapore River
+    const start = p.nearest(2338, -8000).s, { net } = around(2338, -8000, flat), course = new NetworkCourse(net, F.BIKE, { oneWay: false });
+    for (let s = start; s < start + 60; s += 3) {
+      const q = p.pose(s, bike.body.wheelbase), up = p.surface(s, flat);
+      expect(up, `${q.x}, ${q.y}`).toBeGreaterThan(4);
+      expect(course.track(q, q.level), `lost at ${q.x}, ${q.y}`).toBe(true);
+      expect(Math.abs(course.height(q.x, q.y) - up), `${q.x}, ${q.y}`).toBeLessThan(0.3);
+    }
+  });
+
+  // The old railway bridges of the Rail Corridor are drawn without a slope at their ends. Lower this, never raise it
+  const steps: Record<string, number> = { railcorridor: 14 };
+  for (const tour of all.bicycle) it(`${tour.name} has no steps up or down on its way`, () => {
+    const p = new Path(toRoute(tour, 6), bike.body), flat = { ground: () => 0, deck: () => 0 }, found: string[] = [];
+    for (let s = 1; s < p.length; s++) if (!(Math.abs(p.surface(s, flat) - p.surface(s - 1, flat)) < 0.5)) found.push(`${s} m`);
+    expect(found.length, found.join(', ')).toBeLessThanOrEqual(steps[tour.id] ?? 0);
+  });
+
   it('knows which road it is on where one runs above another', () => {
     const tour = all.car.find((t: { id: string }) => t.id === 'airport'), car = MODES.find((m) => m.id === 'car')!;
     const p = new Path(toRoute(tour, 13), car.body), start = p.nearest(3217, -7435).s, { net } = around(3217, -7435, { ground: () => 0, deck: (_x, _y, _dx, _dy, level) => level * 6 }), course = new NetworkCourse(net, F.CAR, { oneWay: true });

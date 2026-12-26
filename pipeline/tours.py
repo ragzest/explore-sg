@@ -9,10 +9,12 @@ import json
 import math
 
 import numpy as np
+import shapely
 
 from config import ROOT, TILE_M
 from container import unpack
 from nav import BACK, BIKE, BRIDGE, CAR, CYCLE, FWD, LINK, NAV
+from placement import below
 
 
 def load():
@@ -24,10 +26,13 @@ def load():
         xy, c = s["e_xy"].reshape(-1, 2) / 10 + o, 0
         cols = [s[f"e_{k}"].tolist() for k in ("n", "a", "b", "cls", "half", "limit", "flags", "name", "level")]
         for n, a, b, cls, half, limit, flags, name, level in zip(*cols):
-            p = xy[c:c + n]
+            p, room, up = xy[c:c + n], s["e_room"][c:c + n] / 10, s["e_up"][c:c + n] / 10
             c += n
-            out.append(dict(a=a, b=b, p=p, cls=cls, half=half / 10, limit=limit, flags=flags, level=level - 5, name=ix["names"][name],
+            out.append(dict(a=a, b=b, p=p, room=room, up=up, cls=cls, half=half / 10, limit=limit, flags=flags, level=level - 5, name=ix["names"][name],
                             len=float(np.hypot(*np.diff(p, axis=0).T).sum())))
+    deep = below(shapely.linestrings(np.concatenate([e["p"] for e in out]), indices=np.repeat(np.arange(len(out)), [len(e["p"]) for e in out])), np.array([e["flags"] for e in out]))
+    for e, d in zip(out, deep):
+        e["deep"] = bool(d) and e["level"] < 0
     return out
 
 
@@ -39,19 +44,19 @@ def cost(e, bike):
 
 
 def lane(e, bike):
-    """Metres left of the centre line, as NetworkCourse.lane does in the app."""
-    both = e["flags"] & FWD and e["flags"] & BACK
+    """Metres left of the centre line at each point, as NetworkCourse.lane does in the app."""
+    both, room = e["flags"] & FWD and e["flags"] & BACK, e["room"]
     if e["cls"] > 6:
-        return min(.5, e["half"] * .3)
+        return np.minimum(.5, room * .3)
     if bike:
-        return max(0, e["half"] - 1)
-    return e["half"] * .5 if both else e["half"] * .3 if e["cls"] < 5 and e["half"] > 4 else 0
+        return np.maximum(0, room - 1)
+    return room * .5 if both else np.where(room > 4, room * .3, 0) if e["cls"] < 5 else room * 0
 
 
 def graph(edges, bit):
     g = collections.defaultdict(list)
     for i, e in enumerate(edges):
-        if not e["flags"] & bit:
+        if not e["flags"] & bit or e["deep"]:       # a route has no depth, so it stays out of tunnels
             continue
         w = cost(e, bit == BIKE)
         if bit == BIKE or e["flags"] & FWD:
@@ -147,20 +152,19 @@ def main():
             if not steps:
                 print(f"{r['id']}: no way through")
                 continue
-            pts, limits, names, levels, side = [], [], [], [], []
+            pts, limits, names, levels, side, up = [], [], [], [], [], []
             for i, frm in steps:
                 e = edges[i]
-                p = e["p"] if e["a"] == frm else e["p"][::-1]
+                p, off, high = (v if e["a"] == frm else v[::-1] for v in (e["p"], np.round(lane(e, bit == BIKE), 1), e["up"]))
                 keep = np.r_[True, np.hypot(*np.diff(p, axis=0).T) > .05]
-                p = p[keep]
+                p, off, high = p[keep], off[keep], high[keep]
                 if len(p) < 2:
                     continue
                 d = np.diff(p, axis=0)
                 d /= np.hypot(*d.T)[:, None]
                 n = np.vstack([d[:1], d[:-1] + d[1:], d[-1:]])
                 n /= np.maximum(np.hypot(*n.T), .3)[:, None]
-                off = round(lane(e, bit == BIKE), 1)
-                q = p + np.column_stack([-n[:, 1], n[:, 0]]) * off
+                q = p + np.column_stack([-n[:, 1], n[:, 0]]) * off[:, None]
                 name = e["name"] or ("Service road" if e["cls"] < 7 else "Cycling path" if e["flags"] & CYCLE else "Shared path")
                 if e["name"] == "" and e["flags"] & LINK and names:
                     name = names[-1][1]
@@ -168,14 +172,16 @@ def main():
                     names.append([len(pts), name])
                 level = max(1, e["level"]) if e["flags"] & BRIDGE else max(0, e["level"])
                 levels += [level] * len(q)
-                side += [off] * len(q)
+                side += off.tolist()
+                # Paths know their height, on footbridges too. -1 is a road, which takes it from the deck below it
+                up += np.round(high, 1).tolist() if e["cls"] > 6 else [-1] * len(q)
                 pts += np.round(q, 1).tolist()
                 limits += [e["limit"]] * len(q)
             length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
             share = sum(edges[i]["len"] for i, _ in steps if edges[i]["cls"] == 7) / max(1, sum(edges[i]["len"] for i, _ in steps))
             print(f"{mode:8} {r['id']:12} {length / 1000:5.1f} km, {share:.0%} off the road:", ", ".join(dict.fromkeys(n for _, n in names))[:260])
             out[mode].append(dict(id=r["id"], name=r["name"], note=r["note"], loop=r["via"][0] == r["via"][-1],
-                                  points=[v for p in pts for v in p], limits=limits if mode == "car" else [], names=names, levels=levels, side=side))
+                                  points=[v for p in pts for v in p], limits=limits if mode == "car" else [], names=names, levels=levels, side=side, up=up if max(up) > 0 else []))
     (NAV / "tours.json").write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
 
 

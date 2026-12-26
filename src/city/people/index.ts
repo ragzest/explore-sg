@@ -9,6 +9,7 @@ import { Bodies, type Pose } from './draw';
 import { CLIPS, type Clip } from './gait';
 import { guests, host, MOST_GUESTS, type Guest } from './guests';
 import { LOOKS } from './looks';
+import { Residents } from './residents';
 import { Shoppers } from './shoppers';
 import { CHAIRS, MODEL, RAISED, type Wheels } from './wheels';
 
@@ -24,9 +25,10 @@ type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'p
 /** Cloth of prams and wheelchairs. Made up. */
 const TRIM = ['#23262c', '#2b3448', '#4c4f55', '#6f2b30', '#2f4f4a', '#8c8068'].map((c) => new THREE.Color(c)), FIRST: Pose = { a: 0, b: 0, f: 0 };
 const GROWN = LOOKS.flatMap((l, i) => (l.child ? [] : [i])), part = (v: number, k: number) => (v * k) % 1;
+const OLDER = ['uncle', 'uncle', 'uncle', 'elder', 'elder', 'auntie', 'auntie', 'auntie', 'kakak', 'abang'].map((id) => LOOKS.findIndex((l) => l.id === id));
 /** The looks of somebody whom another part moves. */
-const seen = ({ id, pose }: Guest): Seen => {
-  const look = GROWN[Math.floor(part(id, 7919) * GROWN.length)];
+const seen = ({ id, pose, old }: Guest): Seen => {
+  const list = old ? OLDER : GROWN, look = list[Math.floor(part(id, 7919) * list.length)];
   return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false, runs: false, rides: false, bag: part(id, 53) < 0.5 && !pose };
 };
 /** A way down into a station: the middle of the upper edge of the opening, and the way down. */
@@ -65,7 +67,7 @@ const open: Open = (city) => {
     for (const w of crowd.all) show(w, w.tall, w.up);
     if (city.riding) for (const list of guests.values()) for (const g of list) show(g, 1);
   });
-  const benches = new Benches(city), shoppers = new Shoppers(city);
+  const benches = new Benches(city), shoppers = new Shoppers(city), residents = new Residents(city);
   /** Guests drawn in the last frame. Walkers make room for those above {@link SOME}. */
   let sat = 0;
   let bodies: Bodies | null = null, asked = false, load = 0;
@@ -81,7 +83,7 @@ const open: Open = (city) => {
     if (!bodies) return;
     // Fewer people are out late
     if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, Math.max(most / 2, most - Math.max(0, sat - SOME)), 1 - 0.45 * city.night, vehicles());
-    if (city.riding) { benches.update(dt); shoppers.update(dt, time); } else { benches.clear(); shoppers.clear(); }
+    if (city.riding) { benches.update(dt); shoppers.update(dt, time); residents.update(dt, time); } else { benches.clear(); shoppers.clear(); residents.clear(); }
     // Traffic brakes for whoever is on the road
     afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);
