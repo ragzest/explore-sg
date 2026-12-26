@@ -69,6 +69,8 @@ export class Builder {
     this.quad(q(-1, -1, z1), q(1, -1, z1), q(1, 1, z1), q(-1, 1, z1), [0, 0, 1]);
     if (under) this.quad(q(-1, -1, z0), q(1, -1, z0), q(1, 1, z0), q(-1, 1, z0), [0, 0, -1]);
   }
+  /** Notes a roof high up, over the deck of a bridge, for the camera of whoever rides there. Draws nothing. */
+  shelter(x: number, y: number, heading: number, w: number, l: number, z0: number) { this.solids.push({ x, y, heading, w, l, z0, z1: z0 + 0.3, roof: true }); return this; }
   /** An upright round post of `n` sides, solid for riders like a box. */
   column(x: number, y: number, radius: number, z0: number, z1: number, n = 8, top = false) {
     if (matters(z0, z1)) this.solids.push({ x, y, heading: 0, w: radius * 2, l: radius * 2, z0, z1 });
