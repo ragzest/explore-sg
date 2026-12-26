@@ -341,9 +341,10 @@ const FRAG = /* glsl */ `
     if (shops) bw = st == 13 ? 8. : 5.;
     float bays = max(1., floor(L / bw + .5)), w = L / bays;
     // On a slope the way in follows the pavement: the ground floor of each bay begins at the ground before it, up to 2.2 m under the building's own floor
-    if (ground_ && start < .1 && cityStyle(st) && st != 7) {
+    // Shops under flats do so where the pavement is over half a metre lower. Up to there the shopfronts part builds steps
+    if (ground_ && start < .1 && ((cityStyle(st) && st != 7) || (shops && st != 10))) {
       vec2 mid_ = vWp.xz + T.xz * ((min(floor(u / w), bays - 1.) + .5) * w - u) + vWorldN.xz * .6;
-      float drop = clamp(terra(mid_).x - vFloor + .04, -2.2, 0.);
+      float fall = terra(mid_).x - vFloor + .04, drop = cityStyle(st) ? clamp(fall, -2.2, 0.) : fall < -.5 ? max(fall, -3.4) : 0.;
       y -= drop; gh -= drop; top -= drop;
     }
     float h = ground_ ? gh : fh;
