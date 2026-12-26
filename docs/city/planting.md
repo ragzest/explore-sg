@@ -1,11 +1,11 @@
 # Shrubs, hedges and tree pits
 
-`pipeline/city/planting.py` places them after `trees.py` has run, `src/city/planting/` draws them within 230 m of the camera.
+`pipeline/city/planting.py` places them after `trees.py` has run, `src/city/planting/` draws them within 165 m of the camera, those within 34 m in full. All plants share one pool per kind, whatever block they are in, so a view takes about ten draw calls.
 
 - **Source:** the same [Canopy Height Maps v2](https://registry.opendata.aws/dataforgood-fb-forestsv2/) as the trees (Meta and World Resources Institute, CC BY 4.0, pictures from 2015 to 2019), and the roads, paths and areas of the base map (OpenStreetMap, LTA).
 - **Recorded:** where low plants grow. These are patches 0.9 to 2.6 m high with nothing taller than 3.4 m within 3 m, one plant per 5.5 m square, within 22 m of a road or path.
 - **Estimated:**
-  - What each plant is. Neighbours within 40 m share a kind. A hedge is only drawn within 4 m of a kerb, path or wall, and runs along it.
+  - What each plant is. `src/city/planting/plants.ts` picks from plants that are common in Singapore's roadside beds: ixora, bougainvillea, heliconia, bird's nest fern, red cordyline, spider lily, yellow duranta, green shrubs and trimmed hedges. Neighbours within 14 m share a kind. In mapped forest there are only ferns, bird's nest ferns and green shrubs. A hedge is only drawn within 4 m of a kerb, path or wall, and runs along it.
   - Undergrowth in mapped forest within 11 m of a road or path.
   - Tree pits: a square of soil under every tree that stands on paved ground near a road, on a pavement or on a square.
 - **Gaps:** plants under tall trees cannot be seen from above. Lawns that nobody mapped still count as paved ground, so some trees there get a pit.

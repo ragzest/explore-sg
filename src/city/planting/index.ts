@@ -7,35 +7,19 @@ import { near, tint } from '../trees/materials';
 import { Builder } from '../trees/species';
 import type { Open, Spot } from '../types';
 import { BED, plantsOf } from './bed';
+import { PATCH, PLANTS, kindOf, plant } from './plants';
 
-/** Shapes in the order of pipeline/city/planting.py: tree pit, shrub, hedge, flowering shrub, undergrowth, bougainvillea on a bridge. */
-const BRIDGE = 5;
+/** Kinds in the order of pipeline/city/planting.py: tree pit, shrub, hedge, flowering shrub, undergrowth, bougainvillea on a bridge. */
+const PIT = 0, HEDGE = 2, FERN = 4, BRIDGE = 5;
+/** How many plants are drawn, and how far they reach in metres: in full beside the rider, and simplified across the road. */
+const NEAR = { most: 170, reach: 34 }, FAR = { most: 1500, reach: 165 }, STEP = 4;
+/** Numbers per plant: x, z, height, turn, kind, and a steady random part. */
+const N = 6;
 /** The bed in the median of a bridge lies this far above the road, see decks.ts. */
 const SOIL = 0.55;
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const grey = (v: number) => new THREE.Color(v, v, v);
 
-/** A round shrub one metre high. */
-function bush(cells: [number, number][], n: number, wide: number, seed: number) {
-  const b = new Builder(), r = random(seed);
-  for (let i = 0; i < n; i++) {
-    const y = 1 - (i + 0.5) / n, q = Math.sqrt(1 - y * y), a = i * 2.39996 + r(), out = V(Math.cos(a) * q, y, Math.sin(a) * q), d = 0.6 + 0.35 * r();
-    let u = r(), cell = cells[0][0];
-    for (const [c, share] of cells) { cell = c; if ((u -= share) < 0) break; }
-    b.card(V(out.x * wide * d, 0.12 + out.y * 0.72 * d, out.z * wide * d), out.clone().add(V((r() - 0.5) * 1.2, 0.3, (r() - 0.5) * 1.2)).normalize(), out.clone().add(V(0, 0.5, 0)).normalize(), 0.72 + 0.3 * r(), r() * 6.28, cell, grey(0.5 + 0.5 * y + 0.1 * r()));
-  }
-  return b.done();
-}
-/** Two trimmed metres of hedge, one metre high, running along x. */
-function hedge() {
-  const b = new Builder(), r = random(7);
-  for (let i = 0; i < 32; i++) {
-    const side = i % 5, x = (r() - 0.5) * 5, z = (r() - 0.5) * 0.8, y = 0.1 + 0.8 * r(), up = side < 2;
-    const out = up ? V(0, 1, 0) : V(0, 0.15, side % 2 ? 1 : -1).normalize(), at = up ? V(x, 0.93, z) : V(x, y, side % 2 ? 0.46 : -0.46);
-    b.card(at, out.clone().add(V((r() - 0.5) * 0.6, (r() - 0.5) * 0.4, (r() - 0.5) * 0.6)).normalize(), out.clone().add(V(0, 0.35, 0)).normalize(), 1.15, r() * 6.28, i % 3 ? CELL.BROAD : CELL.GLOSSY, grey(up ? 1.25 : 0.6 + 0.5 * y));
-  }
-  return b.done();
-}
 /** Two metres of a planter full of bougainvillea, running along z. It spills over the sides a little. */
 function bougainvillea() {
   const b = new Builder(), r = random(31);
@@ -43,20 +27,6 @@ function bougainvillea() {
     const x = (r() - 0.5) * 2.5, z = (r() - 0.5) * 2.1, y = 0.66 * (1 - 0.35 * (x / 1.25) ** 2) * (0.75 + 0.25 * r()), out = V(x * 0.5, 0.9, (r() - 0.5) * 0.5).normalize();
     const pink = r() < 0.62, v = 0.62 + 0.6 * y;
     b.card(V(x, y - 0.12, z), out.clone().add(V((r() - 0.5) * 0.9, 0, (r() - 0.5) * 0.9)).normalize(), out, 0.62, r() * 6.28, pink ? CELL.PINK : CELL.LIGHT, pink ? new THREE.Color(v, v * 0.5, v * 0.82) : grey(v));
-  }
-  return b.done();
-}
-/** Arching leaves from one point, as on ferns and gingers. */
-function fern() {
-  const b = new Builder(), r = random(21);
-  for (let i = 0; i < 9; i++) {
-    const a = i * 2.39996, out = V(Math.cos(a), 0, Math.sin(a)), side = V(-out.z, 0, out.x), long = 0.75 + 0.35 * r(), rise = 1.25 - 0.5 * r(), rows: number[][] = [], at = V(0, 0.02, 0);
-    for (let s = 0; s <= 2; s++) {
-      const w = rise - 0.95 * s;
-      rows.push([-1, 0, 1].map((h) => b.put(at.clone().addScaledVector(side, h * long * 0.3).add(V(0, h ? 0 : -0.05, 0)), V(out.x * 0.3, 1, out.z * 0.3).addScaledVector(side, h * 0.4).normalize(), s / 2, (h + 1) / 2, CELL.FROND, grey(0.5 + 0.26 * s), 1)));
-      at.addScaledVector(out, (Math.cos(w) * long) / 2).add(V(0, (Math.sin(w) * long) / 2, 0));
-    }
-    for (let s = 0; s < 2; s++) for (let h = 0; h < 2; h++) { const [p, q] = [rows[s], rows[s + 1]]; b.i.push(p[h], p[h + 1], q[h], q[h], p[h + 1], q[h + 1]); }
   }
   return b.done();
 }
@@ -89,10 +59,17 @@ function pit() {
 }
 
 const open: Open = async (city) => {
-  const { lite } = city;
+  const { lite } = city, root = new THREE.Group();
   const leaf = near(await leafSheet(lite), 0, [1.2, 2.6], false);
-  leaf.userData.ring.value.set(1e6, 1e6); // no second ring: these are gone before they would need one
-  const plants = [bush([[CELL.BROAD, 0.6], [CELL.LIGHT, 0.4]], 19, 0.8, 5), hedge(), bush([[CELL.LIGHT, 0.45], [CELL.PINK, 0.55]], 19, 0.75, 9), fern()];
+  const wide = near(await leafSheet(lite), 1); // the second ring of the trees, so there is no new shader
+  const pools = PLANTS.map((p) => ([1, 0] as const).map((detail) => {
+    const most = lite ? 0.5 : 1, o = new THREE.InstancedMesh(plant(p, detail), detail ? leaf : wide, Math.round((detail ? NEAR : FAR).most * most));
+    o.setColorAt(0, new THREE.Color()); o.count = 0; o.visible = false; o.frustumCulled = false; o.receiveShadow = true;
+    root.add(o);
+    return o;
+  }));
+  const always = near(await leafSheet(lite), 0, [1.2, 2.6], false); // the same shader without a limit, for the bridge
+  always.userData.ring.value.set(1e6, 1e6);
   const bed = bougainvillea(), beds = new Set<{ o: THREE.InstancedMesh; spots: Spot[] }>(), m4 = new THREE.Matrix4();
   // The deck is a few metres above the ground that the shader adds, and rises with the hills
   let lift = NaN;
@@ -106,30 +83,69 @@ const open: Open = async (city) => {
   };
   const square = pit(), ground = grounded(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const hash = (s: Spot) => { const v = Math.sin(s.x * 12.9898 + s.y * 78.233) * 43758.5453; return v - Math.floor(v); }, c = new THREE.Color();
+  const blocks = new Set<{ t: Float32Array; x0: number; x1: number; z0: number; z1: number }>();
+  const last = new THREE.Vector3(Infinity, 0, 0), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const nothing = new THREE.BufferGeometry();
+  let stale = true;
+
+  /** Chooses the plants near the camera. One pool for the whole view takes fewer draw calls than one per block and kind. */
+  const choose = () => {
+    const eye = city.eye, share = lite ? 0.5 : 1, far = FAR.reach * (lite ? 0.6 : 1), found: { d: number; t: Float32Array; i: number }[] = [];
+    for (const b of blocks) {
+      if (eye.x < b.x0 - far || eye.x > b.x1 + far || eye.z < b.z0 - far || eye.z > b.z1 + far) continue;
+      for (let i = 0; i < b.t.length; i += N) {
+        const dx = b.t[i] - eye.x, dz = b.t[i + 1] - eye.z;
+        if (dx * dx + dz * dz > far * far) continue;
+        const d = Math.hypot(dx, dz, city.ground(b.t[i], -b.t[i + 1]) - eye.y);
+        if (d < far) found.push({ d, t: b.t, i });
+      }
+    }
+    found.sort((a, b) => a.d - b.d);
+    const at = (n: number, reach: number) => Math.max(0, Math.min(reach, found[Math.round(n * share) - 1]?.d ?? Infinity) - STEP), x = at(NEAR.most, NEAR.reach), y = at(FAR.most, far);
+    leaf.userData.ring.value.set(x, y); wide.userData.ring.value.set(x, y);
+    const count = pools.map(() => [0, 0]);
+    const put = ({ t, i }: (typeof found)[number], d: 0 | 1) => {
+      const kind = t[i + 4], pool = pools[kind][d], n = count[kind][d], high = t[i + 2];
+      if (n >= pool.instanceMatrix.count) return;
+      // Tall plants are slimmer than low ones. A hedge keeps its length of two metres
+      const w = PLANTS[kind] === 'hedge' ? 1 : 0.5 + 0.4 * high;
+      pool.setMatrixAt(n, m4.compose(p.set(t[i], 0, t[i + 1]), q.setFromAxisAngle(up, -t[i + 3]), k.set(w, high, PLANTS[kind] === 'hedge' ? Math.min(1.2, high) : w)));
+      pool.setColorAt(n, tint(t[i + 5], c)); count[kind][d]++;
+    };
+    for (const f of found) { if (f.d < x + STEP) put(f, 0); if (f.d > x - 12 - STEP && f.d < y + STEP) put(f, 1); }
+    pools.forEach((two, i) => two.forEach((o, d) => { o.count = count[i][d]; o.visible = o.count > 0; o.instanceMatrix.needsUpdate = true; o.instanceColor!.needsUpdate = true; }));
+  };
+
   return {
+    root,
     rings: [70, 230],
     block(all, tile, lod) {
-      // Across the road every second plant is enough, and of the beds along walls the hedges
-      const single = all.filter((s) => s.kind < BED && (!lod || s.kind === 0 || s.kind === BRIDGE || hash(s) < 0.5));
-      const spots: (Spot & { high: number })[] = single.map((s) => ({ ...s, high: tile.p_h[s.i] / 10 }));
-      for (const s of all) if (s.kind >= BED) for (const p of plantsOf(s, tile.p_h[s.i] / 10, lod)) spots.push({ ...s, ...p });
-      const g = new THREE.Group(), of = (k: number) => spots.filter((s) => s.kind === k), high = (s: Spot) => (s as Spot & { high: number }).high;
-      const pits = of(0);
-      if (pits.length) g.add(scatter(square, ground, pits, { shadow: false, scale: high }));
-      plants.forEach((model, k) => {
-        const list = of(k + 1).map((s) => (k === 1 ? s : { ...s, heading: hash(s) * 6.28 }));
-        if (list.length) g.add(scatter(model, leaf, list, { shadow: false, scale: high, colour: (s) => tint(hash(s), c) }));
-      });
-      const raised = of(BRIDGE);
+      const spots: (Spot & { high: number })[] = [];
+      for (const s of all) { const high = tile.p_h[s.i] / 10; if (s.kind >= BED) for (const p of plantsOf(s, high, lod)) spots.push({ ...s, ...p }); else spots.push({ ...s, high }); }
+      const g = new THREE.Group(), pits = spots.filter((s) => s.kind === PIT), raised = spots.filter((s) => s.kind === BRIDGE), green = spots.filter((s) => s.kind !== PIT && s.kind !== BRIDGE);
+      if (pits.length) g.add(scatter(square, ground, pits, { shadow: false, scale: (s) => (s as Spot & { high: number }).high }));
       if (raised.length) {
-        const o = scatter(bed, leaf, raised, { shadow: false, colour: (s) => tint(hash(s), c) }), entry = { o, spots: raised };
+        const o = scatter(bed, always, raised, { shadow: false, colour: (s) => tint(hash(s), c) }), entry = { o, spots: raised };
         raise(entry); beds.add(entry); o.addEventListener('dispose', () => beds.delete(entry)); g.add(o);
+      }
+      if (green.length) {
+        const patch = (s: Spot) => `${Math.floor(s.x / PATCH)},${Math.floor(s.y / PATCH)}`, wild = new Set(green.filter((s) => s.kind === FERN).map(patch));
+        const t = new Float32Array(green.length * N), b = { t, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+        green.forEach((s, i) => {
+          t.set([s.x, -s.y, s.high, s.kind === HEDGE ? s.heading : hash(s) * 6.28, PLANTS.indexOf(kindOf(s.x, s.y, s.kind, wild.has(patch(s)))), hash(s)], i * N);
+          b.x0 = Math.min(b.x0, s.x); b.x1 = Math.max(b.x1, s.x); b.z0 = Math.min(b.z0, -s.y); b.z1 = Math.max(b.z1, -s.y);
+        });
+        // Nothing to see, but it tells when the block is dropped
+        const flag = new THREE.InstancedMesh(nothing, ground, 1);
+        flag.visible = false; blocks.add(b); stale = true; flag.addEventListener('dispose', () => { blocks.delete(b); stale = true; }); g.add(flag);
       }
       return g.children.length ? g : null;
     },
     tick() {
-      if (U.uLift.value === lift) return;
-      lift = U.uLift.value; beds.forEach(raise);
+      if (U.uLift.value !== lift) { lift = U.uLift.value; beds.forEach(raise); stale = true; }
+      if (!stale && last.distanceToSquared(city.eye) < STEP * STEP * 0.6) return;
+      stale = false; last.copy(city.eye);
+      choose();
     },
   };
 };
