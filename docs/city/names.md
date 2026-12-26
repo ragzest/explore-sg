@@ -1,8 +1,8 @@
 # Building names
 
-7,383 names on the walls and over the doors of malls, hotels, offices, factories, schools, civic buildings and condominiums.
+7,598 names on the walls and over the doors of malls, hotels, offices, factories, schools, civic buildings and condominiums.
 
-**Source.** OpenStreetMap building names, as they arrive in `public/data/tiles` through Overture Maps. Four malls without a name there get it from the places layer of Overture Maps, which has them inside the same outline: VivoCity, KAP Mall, Hougang Green and East Village. No name is made up.
+**Source.** OpenStreetMap building names, as they arrive in `public/data/tiles` through Overture Maps. Four malls without a name there get it from the places layer of Overture Maps, which has them inside the same outline: VivoCity, KAP Mall, Hougang Green and East Village. Factories and warehouses without a name there get that of a firm which the places layer has inside the outline, if its name says that it makes, stores, builds or repairs something. With six or more such firms in it, a building stays without a name. No name is made up.
 
 **Which names.** Block, tower and unit numbers, tank numbers, site offices, substations and military sites are left out, and so are names mostly in another script, because the glyph sheet holds capitals, digits and punctuation only. Names longer than 36 letters are cut at a comma or dash, or left out. A name shared by many buildings, such as an industrial estate, appears once per 150 m, on the biggest.
 
