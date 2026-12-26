@@ -6,7 +6,7 @@ import { STYLE, type BuildingMeta, type Index, type SearchEntry } from '../data/
 import { SearchIndex, normalise, slip, type Addresses } from '../search';
 import { toLatLon } from '../data/svy21';
 import { Decks } from '../engine/decks';
-import { dense, ground, packedLines, ribbons } from '../engine/geometry';
+import { chunks, dense, ground, packedLines, ribbons } from '../engine/geometry';
 import { PART, estate } from '../engine/estate';
 import { ROOM, lobbySide, room } from '../engine/facades-hdb';
 import { fittings } from '../engine/fittings';
@@ -130,6 +130,13 @@ describe('terrain', () => {
     let far = -Infinity;
     land.drape([tri, tri, tri], (p) => { for (let i = 0; i < p.length; i += 3) far = Math.max(far, p[i] - x - (p[i + 1] - y + land.step * 8)); });
     expect(far).toBeLessThan(1e-3);
+  });
+  it('keeps water in the same square as the land under it, whichever corner comes first', () => {
+    // One corner lies on the border at 0, the rest west of it. Land in a square that is drawn later covered the water
+    const position = Float32Array.from([0, 0, -30, -30, 0, -10, -30, 0, -50]);
+    for (const order of [[0, 1, 2], [1, 2, 0], [2, 0, 1]]) expect(chunks({ position, index: Uint32Array.from(order) }, 6000)[0].centre[0]).toBe(-15);
+    const both = chunks({ position, index: Uint32Array.from([0, 1, 2, 1, 2, 0]) }, 6000);
+    expect(both).toHaveLength(1);
   });
   it('hides nothing that lies on the ground', () => {
     const { position: P, index: X } = land.surface();
