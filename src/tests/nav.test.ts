@@ -158,6 +158,7 @@ describe('words on the way', () => {
     expect(next(list, 100)).toMatchObject({ turn: { road: 'B' }, left: 400, after: { road: 'C' } });
     expect(next(list, 700)).toMatchObject({ turn: { road: 'D' }, left: 2300, after: undefined });
     expect(words(list[2])).toBe('At the roundabout, take the second exit onto C');
+    expect(words({ at: 0, kind: 'right', road: 'Lorong 6', stay: true })).toBe('Turn right to stay on Lorong 6');
   });
   it('estimates the time from the roads behind and ahead', () => {
     expect(timeAt(list, 3000, 300, 250)).toBe(30); expect(timeAt(list, 3000, 300, 3000)).toBe(300);
