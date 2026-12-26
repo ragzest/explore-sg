@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { BADGES } from '../game/core/badges';
 import { areaShare, island, streak } from '../game/core/count';
-import { currentTasks, left, week } from '../game/core/daily';
+import { currentTasks, left, theme, THEMES, week, weekly } from '../game/core/daily';
 import { AREAS, around, COURSES, course, place, PLACES } from '../game/core/data';
+import { COATS, how, ITEMS, met, prize } from '../game/core/garage';
+import { link, metresAt, pack, rivalOf, secondsAt, STEP, unpack, type Rival } from '../game/core/ghost';
 import { inSeason, medal, medals, mission, MISSIONS, steps, today } from '../game/core/missions';
 import { apply, fresh, levelOf, locked, revive, xpFor, type Happened, type Save } from '../game/core/progress';
 import { advance, begin, targets, type Sample } from '../game/core/session';
@@ -84,7 +86,8 @@ describe('progress', () => {
     const c = course.get('car:orchard')!, [bronze, , gold] = medals(c), m = mission.get('orchard')!;
     const xp = (s: Save, secs: number) => { const r = apply(s, { type: 'done', mission: 'orchard', secs, knocks: 0 }, NOW); return [r.save, r.gains.find((g) => g.kind === 'mission')!.xp] as const; };
     const [s1, x1] = xp(fresh(NOW, 'a'), bronze), [s2, x2] = xp(s1, bronze - 5), [s3, x3] = xp(s2, gold);
-    expect(x1).toBe(Math.round(m.xp * 1.15)); expect(x2).toBe(Math.round(m.xp * 0.1)); expect(x3).toBe(Math.round(m.xp * 0.3));
+    const k = theme(NOW).cats.includes('drive') ? 2 : 1;
+    expect([x1, x2, x3]).toEqual([1.15, 0.1, 0.3].map((f) => k * Math.round(m.xp * f)));
     expect(s3.missions.orchard).toMatchObject({ n: 3, medal: 3, best: gold });
     expect(xp(s3, bronze)[0].missions.orchard).toMatchObject({ medal: 3, best: gold });
   });
@@ -130,6 +133,53 @@ describe('challenges', () => {
     const far = { type: 'moved', mode: 'bicycle', m: 30000 } as const, r = apply(run(fresh(NOW, 'a'), { type: 'moved', mode: 'car', m: 30000 }), far, NOW);
     const again = apply(r.save, far, NOW);
     expect(Object.keys(r.save.tasks).length).toBeGreaterThan(0); expect(again.gains.filter((g) => g.kind === 'task')).toHaveLength(0);
+  });
+});
+
+describe('the week', () => {
+  it('has a theme that pays double, and all of them take turns', () => {
+    const seen = THEMES.map((_, i) => theme(NOW + i * 7 * 86400e3).id);
+    expect(new Set(seen).size).toBe(THEMES.length); expect(theme(NOW)).toBe(theme(NOW - 2 * 86400e3));
+    const garden = NOW + seen.indexOf('garden') * 7 * 86400e3, park = PLACES.find((p) => p.kind === 'park')!.id, xp = (now: number) => apply(fresh(now, 'a'), { type: 'reached', place: park }, now).gains[0].xp;
+    expect(xp(garden)).toBe(2 * xp(garden + 7 * 86400e3));
+  });
+  it('has a route against the clock', () => { for (let w = 0; w < 30; w++) expect(weekly(NOW + w * 7 * 86400e3).goal).toMatchObject({ type: 'route', timed: true }); });
+});
+
+describe('the garage', () => {
+  it('starts with one of each, and everything else can be won', () => {
+    const s = fresh(NOW, 'a');
+    for (const i of ITEMS) { expect(!!s.vehicles[i.id], i.id).toBe(!i.need); if (i.need) expect(how(i.need)).toBeTruthy(); }
+    for (const c of COATS) { expect(met(s, c.need)).toBe(false); if ('badge' in c.need) expect(BADGES.some((b) => b.id === (c.need as { badge: string }).badge)).toBe(true); }
+  });
+  it('gets the prize of a mission, once', () => {
+    const e = { type: 'done', mission: 'faber', secs: 400, knocks: 0 } as const, a = apply(fresh(NOW, 'a'), e, NOW), b = apply(a.save, e, NOW);
+    expect(prize('faber')!.id).toBe('suv'); expect(a.save.vehicles.suv).toBe(NOW); expect(a.gains.some((g) => g.kind === 'vehicle')).toBe(true); expect(b.gains.some((g) => g.kind === 'vehicle')).toBe(false);
+  });
+  it('gets a boat by sailing it, and nothing else that way', () => {
+    const s = run(fresh(NOW, 'a'), { type: 'aboard', vehicle: 'launch' }, { type: 'aboard', vehicle: 'luxury' });
+    expect(s.vehicles.launch).toBe(NOW); expect(s.vehicles.luxury).toBeUndefined();
+  });
+});
+
+describe('ghosts', () => {
+  const c = course.get('bicycle:marina')!, secs = 700, ride = Array.from({ length: secs / STEP }, (_, i) => Math.round((c.m * (i + 1) * STEP) / secs)), rival: Rival = { mission: 'loop', name: 'Tan & Co', avatar: 'cat', colour: '#ff8fa6', secs, run: pack(ride) };
+  it('fit into a short text and come back', () => {
+    expect(unpack(pack(ride))).toEqual(ride); expect(unpack(pack([5, 5, 200, 263, 326]))).toEqual([5, 5, 200, 263, 326]); expect(rival.run.length).toBeLessThan(400); expect(unpack('!!')).toEqual([]);
+  });
+  it('are where they were, and tell when', () => {
+    expect(metresAt(ride, 0, secs, c.m)).toBe(0); expect(metresAt(ride, 350, secs, c.m)).toBeCloseTo(c.m / 2, 0); expect(metresAt(ride, 9999, secs, c.m)).toBe(c.m);
+    for (const s of [10, 333, 690]) expect(secondsAt(ride, metresAt(ride, s, secs, c.m), secs, c.m)).toBeCloseTo(s, 0);
+  });
+  it('travel in a link', () => { expect(rivalOf(link(rival))).toEqual(rival); });
+  it('are refused when nobody can have ridden them', () => {
+    for (const bad of [{ secs: 60, run: pack(ride.slice(0, 30)) }, { mission: 'five' }, { mission: 'none' }, { run: '' }, { run: pack(ride.slice(0, 20)) }, { avatar: 'x"y' }, { colour: '#red' }, { secs: NaN }]) expect(rivalOf(link({ ...rival, ...bad })), JSON.stringify(bad).slice(0, 60)).toBeNull();
+    expect(rivalOf('#race=')).toBeNull(); expect(rivalOf('#race=loop~700~cat~ff8fa6~%E0%A4%A~AAAA')).toBeNull();
+    expect(rivalOf(link({ ...rival, name: ' \u202e' + 'x'.repeat(50) }))!.name).toBe('x'.repeat(20));
+  });
+  it('stay with the best ride only', () => {
+    const done = (secs: number, r: string) => ({ type: 'done', mission: 'loop', secs, knocks: 0, run: r }) as const;
+    expect(run(fresh(NOW, 'a'), done(700, 'A'), done(600, 'B'), done(650, 'C')).missions.loop).toMatchObject({ best: 600, run: 'B', n: 3 });
   });
 });
 

@@ -4,7 +4,7 @@ import { Icon } from '../../ui/icons';
 import { courseOf, medals, MEDALS, mission } from '../core/missions';
 import { KINDS, place } from '../core/data';
 import type { Game } from '../Game';
-import { Bar, clock, far, Glyph } from './parts';
+import { Bar, clock, Face, far, Glyph } from './parts';
 
 function Radar({ game }: { game: Game }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -31,7 +31,8 @@ export function Hud({ game, trip }: { game: Game; trip: TravelState }) {
   useEffect(() => { const i = setTimeout(() => setHelp(false), 12000); return () => clearTimeout(i); }, []);
   // What was reached stays for a moment
   useEffect(() => { if (!live.tick) return; setTick(live.tick); const i = setTimeout(() => { setTick(''); game.live = { ...game.live, tick: undefined }; }, 2200); return () => clearTimeout(i); }, [live.tick, game]);
-  const gain = game.gains[0];
+  const gain = game.gains[0], foe = m && c ? game.foe : null, mug = useRef<HTMLSpanElement>(null);
+  useEffect(() => { const s = mug.current?.querySelector('svg'); if (foe && s) game.face(s); }, [foe, game]);
   useEffect(() => { if (!gain) return; const i = setTimeout(() => game.heardGain(gain.key), game.gains.length > 2 ? 2200 : 3800); return () => clearTimeout(i); }, [gain, game]);
   const hold = (k: string) => ({
     onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); t.pad(k, true); },
@@ -46,6 +47,7 @@ export function Hud({ game, trip }: { game: Game; trip: TravelState }) {
       {m && <section className="task" aria-label="Mission">
         <h3>{m.name}</h3>
         {live.count && <><Bar at={live.count[0] / live.count[1]} label="Mission progress" /><p>{c ? `Gate ${live.count[0]} of ${live.count[1]}` : `${live.count[0]} of ${live.count[1]} places`}{c && <b>{clock(live.secs)}</b>}</p></>}
+        {foe && <p className="pace foe"><span ref={mug}><Face id={foe.avatar} colour={foe.colour} size={26} /></span>{foe.name}{live.gap !== undefined && Math.abs(live.gap) >= 1 && <b className={live.gap > 0 ? 'late' : 'fore'}>{`${live.gap > 0 ? '+' : '−'}${clock(Math.abs(live.gap))}`}</b>}</p>}
         {goals && <p className="pace">{pace ? <><span className={`medal m${pace}`}><Glyph name="medal" size={16} /></span>{MEDALS[pace - 1]} until {clock(goals[pace - 1])}</> : 'Outside the medals, still worth finishing'}</p>}
         {m.goal.type === 'route' && m.goal.clean && <p className="pace"><Glyph name="shield" size={16} />Bump into nothing</p>}
         {off && <p className="pace">Counts only by {m.modes.join(' or ')}</p>}
