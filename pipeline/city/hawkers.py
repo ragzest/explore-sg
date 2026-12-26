@@ -18,19 +18,27 @@ from config import OUT, TILE_M
 from container import unpack
 from mapped import OSM, layer, title
 from obstacles import discs
-from placement import footpaths
+from placement import asphalt, base, footpaths
 from space import Space, polygons
 
 REGISTER, COUNTS = "d_4a086da0a5553be1d89383cd90d07ecd", "d_68a42f09f350881996d83f9cd73ab02f"
+STALLS = "d_227473e811b09731e64725f140b77697"          # has stall numbers such as 02-71, read by hand for FLOORS and UPPER
 STANDALONE = ("Existing", "Interim")
 AREA, TOP = (380, 6500), 9.2           # square metres and metres of a building that can be one open hall
 LOW = {"Maxwell Food Centre (Kim Hua Market)": 7.5}      # one floor under a tall roof, whatever the height on the map says
 # What is on each floor from the ground up, where published descriptions or stall numbers (#01, #02) tell. See docs/city/hawkers.md
 FLOORS = {"Tiong Bahru": ("market", "food"), "Geylang Serai": ("market", "food"), "Hougang Ave 1 Blk 105": ("market", "food", "cars", "cars"),
           "Taman Jurong": ("market", "food", "food", "cars", "cars"),
-          "Amoy Street": ("food", "food"), "Berseh": ("food", "food"), "Golden Mile": ("food", "shops"), "Tekka": ("both", "shops")}
+          "Amoy Street": ("food", "food"), "Berseh": ("food", "food"), "Golden Mile": ("food", "shops"), "Tekka": ("both", "shops"),
+          "Holland Drive Blk 44": ("market", "food"), "Mei Chin Road": ("market", "food"), "Tanjong Pagar Plaza": ("market", "food"),
+          "Toa Payoh Lorong 1 Blk 127": ("market", "food"), "Circuit Road Blk 80": ("market", "food"), "Dunman": ("food", "food"),
+          "Pasir Ris Central": ("food", "food"), "Yishun Park": ("food", "cars", "cars"), "Ci Yuan": ("food", "shops"), "Bukit Panjang": ("food", "shops")}
+# Centres on an upper floor of a building that stays as it is: floors below them, and the height of the first and of every other floor in facades.ts
+UPPER = {"Smith Street Blk 335": (1, 3.6, 3.4), "Shunfu Road": (1, 3.6, 3.4), "Bukit Merah Central Blk 163": (1, 3.6, 3.4), "Upper Cross Street Blk 531A": (1, 3.6, 3.4), "Fernvale": (2, 3.5, 3.5)}
+MOST = 6                               # tables for each cooked food stall, which is 24 seats
+REACH = 1.1                            # metres that their open corridor stands out from the wall
 BELOW = {"Golden Mile": .5}            # share of the stalls in the basement
-TALL = {"Amoy Street": 9., "Taman Jurong": 17.5}      # where the height on the map is too low for the floors
+TALL = {"Amoy Street": 9., "Taman Jurong": 17.5, "Pasir Ris Central": 10.}      # where the height on the map does not suit the floors
 # Other floors above or below, and nothing found that says which floor the stalls are on
 STACKED = re.compile(r"Holland Village|East Coast Lagoon|Bukit Canberra|Tampines Hub")
 STALL, DEEP, BACK = 2.7, 2.6, 5.2      # a cooked food stall is 2.7 m wide and 2.6 m deep, and two stand back to back
@@ -234,6 +242,10 @@ def lay(h, road):
                     if ok(t.buffer(1.05), food) and not blocked.intersects(t.buffer(1.05)) and stand.query(t, predicate="dwithin", distance=1.25).size == 0:
                         items.append((TABLE, u, w, 0))
 
+        # A hall with much room and few stalls: the seats are near the stalls
+        laid, stalls = [i for i in items if i[0] == TABLE], shapely.MultiPoint([i[1:3] for i in mine])
+        items = [i for i in items if i[0] != TABLE] + sorted(laid, key=lambda i: stalls.distance(Point(i[1:3])))[:MOST * len(mine)]
+
     # ---- market: double rows of tiled slabs
     if h["fresh"] and not wet.is_empty and wet.area > 60:
         found = []
@@ -260,7 +272,14 @@ def lay(h, road):
                     break
             found.append(got)
         best = max(found, key=lambda g: min(len(g), h["fresh"]))
-        items += sorted(best, key=lambda s: abs(s[1] - (a0 + a1) / 2) + abs(s[2] - (b0 + b1) / 2))[:h["fresh"]]
+        # Too much room leaves gaps to walk through all over the market, not one bare end. Stalls that stand back to back stay together
+        for spare in (2, 1):
+            left = len(best) - h["fresh"]
+            if left >= spare:
+                n = len(best) // 2
+                drop = {2 * int(i) + k for i in np.linspace(0, n - 1, left // 2 + 2)[1:-1].round() for k in (0, 1)} if spare == 2 else {len(best) - 1 - k for k in range(left)}
+                best = [b for i, b in enumerate(best) if i not in drop]
+        items += best
     items += [(POST, *p, 0) for p in posts]
     count = {k: sum(i[0] == k for i in items) for k in range(5)}
 
@@ -314,6 +333,53 @@ def lay(h, road):
     return file, mid, angle, count, [pack(q) for q in yards]
 
 
+def uppers():
+    """The open corridor in front of the stalls of each centre on an upper floor, wall by wall, where nothing else stands."""
+    centres, _, _ = register()
+    G, A = buildings()
+    tree, road, solid = shapely.STRtree(G), shapely.STRtree(asphalt()), base()[0]
+    out = {k: [] for k in ("n", "mid", "corner", "deck", "top", "walls", "low", "high", "wall", "caps", "name_n", "name")}
+    for key, (below, first, rest) in UPPER.items():
+        c = next(c for c in centres if key in c["name"])
+        near = tree.query(Point(c["at"]).buffer(12), predicate="intersects")
+        i = max(near[A[near, 3] == 0], key=lambda i: G[i].area)
+        parts = [k for k in tree.query(G[i].buffer(200)) if (A[k, :2] == A[i, :2]).all()]
+        mid, z0 = np.array(G[i].centroid.coords[0]), first + rest * (below - 1)
+        other = shapely.STRtree(solid["geom"][(solid["top"] > z0) & ~shapely.equals(solid["geom"], G[i])])
+        ring = np.array(shapely.segmentize(shapely.geometry.polygon.orient(shapely.simplify(G[i], .08)), 6).exterior.coords)[:-1]
+        n, step = len(ring), np.roll(ring, -1, 0) - ring
+        size = np.hypot(*step.T)
+        way = np.column_stack([step[:, 1], -step[:, 0]]) / size[:, None]
+        # Nothing over a road, and nothing through a tower or a wing
+        strip = shapely.polygons([np.array([ring[j] + way[j] * .15, ring[j] + way[j] * REACH, ring[(j + 1) % n] + way[j] * REACH, ring[(j + 1) % n] + way[j] * .15]) for j in range(n)])
+        free = size > .4
+        for t, d in ((road, .2), (other, .05)):
+            free[t.query(strip, predicate="dwithin", distance=d)[0]] = False
+        walls, caps = [], []
+        for j in np.flatnonzero(free):
+            ends = []
+            for a, corner in ((j - 1) % n, j), ((j + 1) % n, (j + 1) % n):     # the outer edge meets that of the next wall in the corner
+                both = way[j] + way[a]
+                turn = both @ way[j]
+                ends.append(ring[corner] + (both / turn if free[a] and turn > .35 else way[j]) * REACH)
+                caps.append(not (free[a] and turn > .35))
+            if walls and free[j - 1] and way[j] @ way[j - 1] > .9999:           # the same wall goes on
+                walls[-1][1::2] = ring[(j + 1) % n], ends[1]
+                caps[-3:] = [caps[-1]]
+            else:
+                walls.append([ring[j], ring[(j + 1) % n], *ends])
+        flat = np.concatenate([shapely.get_coordinates(G[k].exterior)[:-1] for k in parts])
+        name = c["sign"].encode("ascii", "ignore")
+        print(f"{c['sign']}: {size[free].sum():.0f} of {size.sum():.0f} m of wall open on floor {below + 1}")
+        out["n"].append(len(flat)); out["mid"] += list(mid); out["corner"].append(np.rint((flat - mid) * 10)); out["deck"].append(np.isin(A[parts, 4], (1, 2, 3, 4, 5)).any())
+        out["top"].append(A[parts, 2].max()); out["walls"].append(len(walls)); out["low"].append(round(z0 * 20)); out["high"].append(round((z0 + rest) * 20))
+        out["wall"].append(np.rint((np.array(walls) - mid) / UNIT)); out["caps"] += caps; out["name_n"].append(len(name)); out["name"].append(np.frombuffer(name, "u1"))
+    flat = lambda k: np.concatenate(out[k]).astype(int).ravel()
+    return {"n": ("u2", out["n"]), "mid": ("f4", np.array(out["mid"], "f4")), "corner": ("i2", flat("corner")), "deck": ("u1", np.array(out["deck"]).astype(int)), "top": ("u2", out["top"]),
+            "walls": ("u2", out["walls"]), "low": ("u2", out["low"]), "high": ("u2", out["high"]), "wall": ("i2", flat("wall")), "caps": ("u1", np.array(out["caps"]).astype(int)),
+            "name_n": ("u1", out["name_n"]), "name": ("u1", np.concatenate(out["name"]))}
+
+
 def main():
     found, date, older = halls()
     space = Space(without=False)
@@ -349,6 +415,7 @@ def main():
     extra["halls.bin"] = {"n": ("u2", shell["n"]), "xy": ("i2", np.concatenate(shell["xy"])), "ridge": ("i2", np.concatenate(shell["ridge"])), "top": ("u1", shell["top"]),
                           "mid": ("f4", np.array(shell["mid"], "f4").ravel()), "ang": ("f4", np.array(shell["ang"], "f4")), "wet": ("u2", shell["wet"]), "cooked": ("u2", shell["cooked"]), "storeys": ("u1", shell["storeys"]), "open": ("u1", shell["open"]), "dine": ("u1", shell["dine"]),
                           "yards": ("u1", shell["yards"]), "yard_n": ("u2", shell["yard_n"]), "yard_xy": ("i2", np.concatenate(shell["yard_xy"]))}
+    extra["upper.bin"] = uppers()
     # Checked against names in OpenStreetMap, which nobody took from the register
     checks, at = [], np.array(xy)
     from common import _project
@@ -364,9 +431,10 @@ def main():
                 checks.append((dict(name=title(b), lat=round(lat, 5), lon=round(lon, 5), within=60, url=f"https://www.openstreetmap.org/#map=19/{lat:.5f}/{lon:.5f}"), at[k]))
     publish("hawkers", "Hawker centres", xy, heading=heading, items={"p_ref": ("u2", np.arange(len(xy)))}, extra=extra,
             sources=[open_data("Hawker Centres", "National Environment Agency", REGISTER, date),
-                     open_data("List of Government Markets Hawker Centres", "National Environment Agency", COUNTS, older), OSM],
+                     open_data("List of Government Markets Hawker Centres", "National Environment Agency", COUNTS, older),
+                     open_data("List of NEA Licensed Eating Establishments", "National Environment Agency", STALLS, data_gov(STALLS, "eating_places.csv")[1]), OSM],
             measured="where each centre is, its name, its outline, and how many cooked food and market stalls it has",
-            estimated="where the stalls, tables and columns stand, what each stall sells and its sign, roof shapes and colours. Upper floors are open galleries without single stalls, and centres inside larger buildings are not opened up yet",
+            estimated="where the stalls, tables and columns stand, what each stall sells and its sign, roof shapes and colours. Upper floors are open galleries without single stalls, and some centres inside larger buildings are not opened up yet",
             checks=[c for c, _ in checks][:14], replaces=replaces)
 
 

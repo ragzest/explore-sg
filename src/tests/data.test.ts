@@ -10,7 +10,7 @@ import { dense, ground, packedLines, ribbons } from '../engine/geometry';
 import { PART, estate } from '../engine/estate';
 import { ROOM, lobbySide, room } from '../engine/facades-hdb';
 import { fittings } from '../engine/fittings';
-import { blockNumbers, extrude, footing, kin, runs } from '../engine/solids';
+import { FACE, blockNumbers, extrude, footing, kin, runs } from '../engine/solids';
 import { Terrain } from '../engine/terrain';
 
 const read = (f: string) => readFileSync(new URL(`../../public/data/${f}`, import.meta.url));
@@ -223,6 +223,14 @@ describe('fittings', () => {
 });
 
 describe('HDB estates', () => {
+  it('puts shops under a car park whose ground floor has them, and no cars', () => {
+    const park = (g: number) => slab({ b_style: [STYLE.CARPARK], b_top: [157], b_ground: [g], b_year: [90], b_levels: [5], b_src: [0], b_xy: Int16Array.from([0, 0, 800, 0, 800, 320, 0, 320]) }), lowest = (g: number) => { const s = estate(park(g), 0.1, [], 0, 0).stand; let z = Infinity; for (let i = 2; i < s.length; i += 5) z = Math.min(z, s[i]); return z; };
+    expect(lowest(0)).toBeLessThan(0.1);
+    expect(lowest(1)).toBeCloseTo(3.62, 1);
+    const g = extrude(park(1), 0.1, true), walls = Array.from({ length: g.aStyle.length / 4 }, (_, v) => v).filter((v) => g.aStyle[v * 4 + 1] === FACE.SIDE);
+    expect(Math.max(...walls.map((v) => g.position[v * 3 + 1]))).toBeCloseTo(3.6, 1);
+    expect(walls.some((v) => g.aSpan[v * 2] === 80)).toBe(true);
+  });
   const slab = (over = {}) => ({ b_id: [0], b_xy: Int16Array.from([0, 0, 800, 0, 800, 120, 0, 120]), b_n: [4], b_rings: [1], b_base: [0], b_top: [380], b_cat: [0], b_style: [1], b_ground: [0], b_wall: [0], b_flat: [3], ...over }) as never;
   const meta = [{ n: 'Test block', s: 'Test Street', f: 12 }] as never;
   it('gives every home one living room and one service yard', () => {
