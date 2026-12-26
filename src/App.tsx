@@ -7,6 +7,7 @@ import { sunHeight } from './engine/hours';
 import type { DataKind, Mode, Time } from './engine/palette';
 import { Landing, skyNow, type Way } from './landing/Landing';
 import { Logo } from './landing/Logo';
+import { PLACES } from './landing/places';
 import { Card, type Selection } from './ui/Card';
 import { Icon } from './ui/icons';
 import { About, DataLegend, LayersPanel, PlacesPanel } from './ui/Panels';
@@ -24,8 +25,6 @@ const DATA = `${import.meta.env.BASE_URL}${__DATA__}/`;
 
 /** A shared view goes straight to the map; everyone else gets the title screen. */
 const OPENING = !location.hash && !new URLSearchParams(location.search).has('still');
-/** On Esplanade Drive, heading for the Merlion. */
-const MERLION = { x: 2292, y: -8120, heading: -2.95 };
 
 export default function App() {
   const canvas = useRef<HTMLCanvasElement>(null), labels = useRef<HTMLDivElement>(null), engine = useRef<Engine | null>(null);
@@ -164,7 +163,7 @@ export default function App() {
     if (!e.travel.active) { setMode('real'); e.setMode('real'); }
     void e.startTravel(m, near);
   };
-  /** From the title screen: onto the ride they chose, by the Merlion where that can go there, or up above the whole island. */
+  /** From the title screen: onto the ride they chose, in the place they chose, or up above the whole island. */
   const enter = (to: Way) => {
     const e = engine.current;
     if (!e) return;
@@ -175,7 +174,8 @@ export default function App() {
     // The city opens in daylight unless they chose a sky themselves
     if (picked.current) { setTime(sky); setHour(HOURS[sky]); e.setTime(sky); }
     if (to === 'map') { setMode('mini'); e.setMode('mini'); e.rise(); e.reset(); return; }
-    const m = WAYS.find((m) => m.id === to) ?? WAYS[0], at = m.id === 'boat' || m.id === 'cablecar' ? m.home : MERLION;
+    const [ride, where] = to.split('@'), m = WAYS.find((m) => m.id === ride) ?? WAYS[0], place = PLACES.find((p) => p.id === where) ?? PLACES[0];
+    const at = (m.id === 'boat' && place.boat) || (m.id === 'cablecar' && place.cablecar) || (m.id === 'boat' || m.id === 'cablecar' ? m.home : place.start);
     e.flyTo({ x: at.x + 70, y: at.y + 120, dist: 900, polar: 0.75, azimuth: 0.4 }, true);
     start(m, at);
   };

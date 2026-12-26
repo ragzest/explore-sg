@@ -9,7 +9,7 @@ export interface Palette {
 const h = (s: string): RGB => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) as RGB;
 export const P: Record<Sky, Palette> = {
   day: {
-    top: h('#1f8fb0'), mid: h('#6cc3cc'), low: h('#d8f0de'), glow: h('#fffbe0'), glowA: 0.5, cloud: h('#ffffff'), shade: h('#a9d9de'), cloudA: 0.95, stars: 0,
+    top: h('#1487b8'), mid: h('#66c4d6'), low: h('#fff0cd'), glow: h('#fff6cf'), glowA: 0.6, cloud: h('#ffffff'), shade: h('#a9d9de'), cloudA: 0.95, stars: 0,
     water: h('#7fcdcb'), deep: h('#1f8c98'), far: h('#a5d3d4'), near: h('#4d8f9f'), warm: h('#d9cdb2'), edge: 0.12, lit: 0, tree: h('#2f7d55'), tree2: h('#4c9c5f'), white: h('#fbfaf2'), steel: h('#7fb4bf'),
     path: h('#d9cbb0'), line: h('#fff8e6'), verge: h('#3f9a5b'), verge2: h('#23704a'), rail: h('#f7f5ea'), lamp: 0,
   },
