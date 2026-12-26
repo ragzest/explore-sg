@@ -1,4 +1,5 @@
 import earcut from 'earcut';
+import { Color } from 'three';
 import type { Sections } from '../../data/schema';
 import type { Builder } from '../build';
 import { CELL } from '../sheet';
@@ -171,4 +172,24 @@ export function street(b: Builder, s: Sections, x: number, y: number, lod: numbe
   for (const d of [0.7, L - 0.5]) for (const e of [-1.15, 1.15]) { b.paint('#4a5055'); b.post(ax + t[0] * d + t[1] * e, ay + t[1] * d - t[0] * e, heading, 0.16, 0.16, z); }
   const slab = (w: number, z0: number, z1: number, col: string) => { b.paint(col); b.box(ax + (t[0] * L) / 2, ay + (t[1] * L) / 2, heading, w, L + 0.8, z0, z1, true); };
   slab(2.9, z + 0.16, z + 0.22, '#c9cbc8'); if (lod < 2) { slab(0.12, z, z + 0.16, '#4a5055'); for (const e of [-1.35, 1.35]) { b.paint('#4a5055'); b.box(ax + (t[0] * L) / 2 + t[1] * e, ay + (t[1] * L) / 2 - t[0] * e, heading, 0.14, L + 0.8, z, z + 0.24, true); } }
+}
+
+/** Buangkok Drive: grass on the median, concrete slabs and gutters in the bus bays, and lamps. All of it follows the land. */
+export function drive(b: Builder, s: Sections, x: number, y: number, lod: number) {
+  const W = 4, [l, o, r, t] = GRAIN, looks = [['#8fa863', 0.15], ['#c4c1b7', 0.02], ['#96928a', 0.025]] as const;
+  for (let i = 0; i < s.t_kind.length; i++) {
+    const [colour, z] = looks[s.t_kind[i]], q = [0, 1, 2].map((k): P3 => [x + s.t_xy[i * 6 + k * 2] / 100, y + s.t_xy[i * 6 + k * 2 + 1] / 100, z]);
+    const x0 = Math.floor((q[0][0] + q[1][0] + q[2][0]) / 3 / W), y0 = Math.floor((q[0][1] + q[1][1] + q[2][1]) / 3 / W);
+    const map = (c: P3): [number, number] => { const m = c[0] / W - x0, n = c[1] / W - y0; return [l + (r - l) * (x0 & 1 ? 1 - m : m), o + (t - o) * (y0 & 1 ? 1 - n : n)]; };
+    if (s.t_kind[i]) { const slab = Math.abs(Math.sin(Math.floor((q[0][0] + q[1][0] + q[2][0]) / 3 / 8) * 12.9) * 43758.5 % 1); b.paint(new Color(colour).multiplyScalar(0.94 + 0.1 * slab)); b.tri(q[0], q[1], q[2], [0, 0, 1], undefined, true); continue; } // slabs of concrete age differently
+    b.paint(colour); b.tri(q[0], q[1], q[2], [0, 0, 1], [map(q[0]), map(q[1]), map(q[2])], true);
+  }
+  for (let i = 0; i < s.p_at.length; i += 3) {
+    const [px, py, h] = s.p_at.subarray(i, i + 3), f = [Math.sin(h), Math.cos(h)], n = lod ? 5 : 8;
+    b.at(px, py).paint('#9aa0a2'); b.column(px, py, 0.15, 0, 1.2, n, true); b.column(px, py, 0.085, 1.2, 8.6, n);
+    // The arm bends over the road
+    const bend = Array.from({ length: 6 }, (_, k): [number, number] => { const a = (k / 5) * 1.35; return [1.7 * (1 - Math.cos(a)), 8.6 + 1.45 * Math.sin(a)]; });
+    for (let k = 1; k < 6; k++) { const [u0, z0] = bend[k - 1], [u1, z1] = bend[k], p = (u: number, w: number, z: number): P3 => [px + f[0] * u + f[1] * w, py + f[1] * u - f[0] * w, z]; for (const e of [-1, 1]) b.quad(p(u0, e * 0.06, z0 - 0.06), p(u1, e * 0.06, z1 - 0.06), p(u1, e * 0.06, z1 + 0.06), p(u0, e * 0.06, z0 + 0.06), [e * f[1], -e * f[0], 0]); b.quad(p(u0, -0.06, z0 + 0.06), p(u0, 0.06, z0 + 0.06), p(u1, 0.06, z1 + 0.06), p(u1, -0.06, z1 + 0.06), [-0.5 * f[0], -0.5 * f[1], 0.86]); b.quad(p(u0, -0.06, z0 - 0.06), p(u0, 0.06, z0 - 0.06), p(u1, 0.06, z1 - 0.06), p(u1, -0.06, z1 - 0.06), [0.5 * f[0], 0.5 * f[1], -0.86]); }
+    b.paint('#7f8587'); b.box(px + f[0] * 1.75, py + f[1] * 1.75, h, 0.3, 0.75, 9.98, 10.1); b.paint('#f6f1de', 0.9); b.box(px + f[0] * 1.75, py + f[1] * 1.75, h, 0.24, 0.6, 9.94, 9.98, true);
+  }
 }
