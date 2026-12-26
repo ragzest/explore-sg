@@ -183,6 +183,7 @@ const GRASS = 0.4;
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
   private near: Edge[] = [];
+  private went: { e: Edge; way: number } | null = null;
   /** `bit` picks the edges this craft may use. `oneWay` makes one-way roads binding. */
   constructor(private net: Network, private bit: number, private opts: { oneWay: boolean; reach?: number; prefer?: (e: Edge) => number }) {}
 
@@ -537,10 +538,21 @@ export class NetworkCourse implements Course {
     }
     return null;
   }
+  /** Which way along the road the craft goes. Across it, as in a tight bend, it goes on the way it came. */
+  private onto(n: Near, hx: number, hy: number) {
+    const { e } = n, dot = n.dx * hx + n.dy * hy, was = this.went;
+    let way = dot >= 0 ? 1 : -1;
+    if (was && Math.abs(dot) < 0.6) {
+      if (was.e === e) way = was.way;
+      else { const from = was.way > 0 ? was.e.b : was.e.a; if (n.at < 3 && e.a === from) way = 1; else if (e.d[e.d.length - 1] - n.at < 3 && e.b === from) way = -1; }
+    }
+    if (was?.e !== e || was.way !== way) this.went = { e, way };
+    return way;
+  }
   private follow(at: Pose, speed: number, steer: number, body: Body, close?: number): Guide | null {
     if (!this.now) return null;
     const n = nearest(this.now, at.x, at.y), hx = Math.sin(at.heading), hy = Math.cos(at.heading);
-    let e = this.now, way = n.dx * hx + n.dy * hy >= 0 ? 1 : -1, s = n.at;
+    let e = this.now, way = this.onto(n, hx, hy), s = n.at;
     const look = close ?? Math.max(body.wheelbase * 1.6, 3) + Math.abs(speed) * 0.55, far = 12 + (speed * speed) / (body.brake * 0.9);
     // Path speeds are advice, not limits, so a bicycle may keep its pace there
     const cap = (o: Edge) => (o.cls > 5 && this.bit === F.BIKE ? 99 : (o.limit / 3.6) * 1.05);

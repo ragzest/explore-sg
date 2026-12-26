@@ -24,3 +24,17 @@ def test_no_stair_or_ramp_ends_on_a_road():
     points = np.concatenate(points)
     bad = points[Space().road(points, -.3)]
     assert len(bad) == 0, bad[:10].round().tolist()
+
+
+def test_railing_opens_only_where_a_ramp_joins():
+    from walkways import MOUTH, opened
+
+    span = (np.array([0., 0.]), np.array([0., 10.]), 5., 6., .1, .2)            # 20 m to the north, rising
+    for east in (1, -1):
+        cut = opened(span, np.array([0., 2.]), np.array([east, 0.]), 1.3)
+        (door, bit), before, after = cut
+        way = door[1] / np.hypot(*door[1])
+        assert bit == MOUTH and np.dot([-way[1], way[0]], [east, 0]) > .99      # the open side is on the left of the span
+        assert sum(np.hypot(*s[1]) * 2 for s, _ in cut) == 20 and before[1] == after[1] == 0
+        assert sorted(round(v, 2) for v in door[2:4]) == [5.54, 5.66] and before[0][4] == .1 and after[0][5] == .2
+    assert opened(span, np.array([0., 30.]), np.array([1., 0.]), 1.3) is None and opened(span, np.array([4., 2.]), np.array([1., 0.]), 1.3) is None

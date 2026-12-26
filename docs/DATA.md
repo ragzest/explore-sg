@@ -174,9 +174,11 @@ python pipeline/shelters.py           # 1 minute, after buslanes.py, city/linkwa
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/footing.py            # about 5 min, must follow nav.py, decks.py, streets.py, city/walkways.py and city/tunnels.py: keeps riders between the kerbs, off the water and out of footbridge stairs
 python pipeline/tours.py              # about 10 s, must follow footing.py: guided routes
+python pipeline/joins.py              # 30 s, must follow footing.py: short links where a path stops just before the next one
 python pipeline/routing.py            # about 50 s, must follow nav.py: the road map for journeys
 python pipeline/addresses.py          # about 5 s, must follow build.py and nav.py: street addresses and places for the search
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
+python pipeline/city/linkways.py      # again, because it leaves out the roofs over the ramps that walkways.py lays
 python -m pytest pipeline
 ```
 

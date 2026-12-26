@@ -28,9 +28,11 @@ TOUCH = .6
 WIDE = {"cycleway": 3.4, "pedestrian": 4.0, "steps": 2.2, "footway": 2.6, "path": 2.0}
 SKIP = {"helix": 170}                           # landmarks that are drawn by hand, with metres around them
 ROOF, STAIRS, GREEN, OPEN = 1, 2, 4, 8          # bits of p_kind. OPEN has no railing
+MOUTH = 128                                     # the same: no railing on the left, where a ramp joins
 FLUSH, WET = .1, 4                              # a path that the map runs over water without a bridge: its deck, and the shortest one drawn
 APPROACH = 64                                   # a slope on the path that leads to a bridge, where the bridge itself has no room to come down
 GENTLE, STEEPEST = 14, 6                        # metres of such a slope for each metre up: what it gets where there is room, and the least
+FOLD = 9                                        # metres between the two halves of a ramp that turns back beside itself, at the most
 JOINS = 2.6                                     # no railing this near to another such path
 MARINA = next(a["box"] for a in BOAT_AREAS if a["id"] == "marina")
 # Positions from Wikipedia and Wikidata, not from the map data
@@ -169,6 +171,35 @@ def approach(space, at, back, top, ground, tree, crossed):
     return None
 
 
+def folded(at, first, ground, tree, far):
+    """True for a path that leaves the side of a bridge and comes back beside itself. That is how ramps for wheelchairs and bicycles are built."""
+    g = trail(at, at - first, ground, tree, far)
+    if g is None:
+        return False
+    d = np.arange(0, g.length - 1, 1.)
+    p, q = (shapely.get_coordinates(g.interpolate(d + o)) for o in (0, 1))
+    back = (q - p) @ first < -.9
+    return bool((back & (np.abs((p - at) @ [first[1], -first[0]]) < FOLD)).sum() > 8)
+
+
+def opened(s, at, first, half):
+    """A span of a bridge in up to three pieces, [(span, MOUTH or 0)], with the railing open where a ramp leaves in the direction `first`. None if that is elsewhere."""
+    mid, v, za, zb, ja, jb = s
+    long = np.hypot(*v)
+    way = v / long
+    x, off = (at - mid) @ way, (at - mid) @ [-way[1], way[0]]
+    a, b = max(-long, x - WIDE["path"] / 2 - .1), min(long, x + WIDE["path"] / 2 + .1)
+    side = first @ [-way[1], way[0]]
+    if b - a < .2 or abs(off) > half or abs(side) < .5:
+        return None
+    a, b = -long if a + long < .3 else a, long if long - b < .3 else b
+    z = lambda t: za + (zb - za) * (t / long + 1) / 2
+    part = lambda p, q: (mid + way * (p + q) / 2, way * (q - p) / 2, z(p), z(q), ja if p == -long else 0., jb if q == long else 0.)
+    m, h, *zs, j0, j1 = part(a, b)
+    door = (m, h, *zs, j0, j1) if side > 0 else (m, -h, zs[1], zs[0], -j1, -j0)
+    return [(door, MOUTH)] + [(part(p, q), 0) for p, q in ((-long, a), (b, long)) if q - p > .01]
+
+
 def turned(space, start, heading, top, high):
     """A straight flight from the same landing that ends beside the road, as near to the mapped direction as there is room."""
     for length in (11., 9., STEEP):
@@ -197,7 +228,7 @@ def main():
     way = lambda r: {s["record_id"].split("@")[0] for s in r["sources"] if s["record_id"]}
     jets = {w for r in layer("infrastructure", ["class", "source_tags", "sources"], lambda t: pc.equal(t["class"], "bridge"))
             if "jet_bridge" in dict(r["source_tags"] or []).values() for w in way(r)}
-    pieces, steps, ground = [], [], []
+    pieces, steps, ground, covered = [], [], [], []
     for r in rows:
         if way(r) & jets:
             continue
@@ -211,6 +242,7 @@ def main():
             steps.append(dict(shape=r["shape"], cls="steps", roof=bool(roofed), level=0))
         elif not bridge:
             ground.append(r["shape"])
+            covered.append(bool(roofed))
         else:                                    # the parts between the bridges
             at = 0
             for a, b in sorted(bridge) + [(1, 1)]:
@@ -286,6 +318,7 @@ def main():
         return out
 
     span_rows, kinds, widths, towers, lifts = [], [], [], [], collections.Counter()
+    slopes = []                                 # lines from the bridge down, and the height they start at
 
     def put(g, z, breaks, step, wide, kind):
         """Everything outside buildings."""
@@ -328,6 +361,7 @@ def main():
                 down = onward(g, e, top)
                 lifts["slopes" if down else "no room for a slope"] += 1
                 if down:
+                    slopes.append((down, top))
                     put(down, lambda t, far=down.length: max(.05, top * (1 - t / far)), [], 12, WIDE[p["cls"]], APPROACH)
                     continue
             if flag and not any(np.hypot(*(at - t[0])) < 6 for t in towers) and not any(lines[i]["shape"].distance(Point(at)) < HALF_WIDTH[lines[i]["class"]] - 1 for i in road_tree.query(Point(at).buffer(20))):
@@ -337,6 +371,38 @@ def main():
             if o.area < 900 and o.intersection(g.buffer(3.5)).area >= .7 * o.area:
                 q = o.representative_point()
                 replaces[(round(q.x, 1), round(q.y, 1))] = 1
+
+    # ---- ramps that leave a bridge at its side or its end and turn back beside themselves
+    ramps, doors = [], []
+    for k, g in enumerate(ground):
+        for e in (0, -1):
+            at = np.array(g.coords[e])
+            on = [pieces[q] for q in tree.query(Point(at), predicate="dwithin", distance=TOUCH)]
+            top = max((p["top"] for p in on), default=0)
+            if top < 3 or any(np.hypot(*(at - a)) < 3 for a in ramps):
+                continue
+            first = np.array(g.interpolate(min(3, g.length / 2) if e == 0 else g.length - min(3, g.length / 2)).coords[0]) - at
+            first /= np.hypot(*first) or 1
+            if not folded(at, first, ground, ground_tree, 3 * top * GENTLE):
+                continue
+            down = approach(space, at, at - first, top, ground, ground_tree, crossed)
+            lifts["folded ramps" if down else "no room for a folded ramp"] += 1
+            if down:
+                ramps.append(at)
+                slopes.append((down, top))
+                half = max(WIDE[p["cls"]] for p in on) / 2
+                doors.append((at, first, half))
+                z = lambda t, far=down.length, top=top: max(.05, top * (1 - t / far))
+                # On the deck of the bridge it has no railing of its own
+                put(substring(down, 0, half), z, [], 12, WIDE["path"], APPROACH | OPEN)
+                put(substring(down, half, down.length), lambda t, z=z, half=half: z(t + half), [], 12, WIDE["path"], APPROACH | (ROOF if covered[k] else 0))
+
+    for k in range(len(span_rows)):
+        for at, first, half in doors:
+            if not kinds[k] & (STAIRS | APPROACH | MOUTH) and np.hypot(*(at - span_rows[k][0])) < 20 and (cut := opened(span_rows[k], at, first, half)):
+                span_rows[k], kinds[k] = cut[0][0], kinds[k] | cut[0][1]
+                for s, bit in cut[1:]:
+                    span_rows.append(s); kinds.append(kinds[k] & ~MOUTH | bit); widths.append(widths[k])
 
     # ---- low decks where a path runs over water. They lie almost on it, because riders and walkers keep to the ground there
     decks = boardwalks(rows, [p["shape"] for p in pieces])
@@ -432,6 +498,13 @@ def main():
             q = g.interpolate(t + .5)
             piers.append((np.array(at.coords[0]), np.arctan2(q.x - at.x, q.y - at.y) % (2 * np.pi), z))
             last = t
+    for g, top in slopes:
+        for t in np.arange(6, g.length * (1 - 2.2 / top), 12):
+            at, q = g.interpolate(t), g.interpolate(t + .5)
+            c = np.array(at.coords[0])
+            if space.road(c[None], .9)[0] or crossed(np.array([at]))[0] or drawn(at, .5) or len(ground_tree.query(at, predicate="dwithin", distance=1.2)) > 1:
+                continue
+            piers.append((c, np.arctan2(q.x - at.x, q.y - at.y) % (2 * np.pi), top * (1 - t / g.length)))
 
     # A lift tower may stand a little aside, but not in the road
     at, good = settle([t[0] for t in towers], space, reach=2, road=1.6, wall=0)
