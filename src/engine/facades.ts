@@ -265,8 +265,9 @@ const FRAG = /* glsl */ `
     wall *= 1. + fine * .07 * (vnoise(vec2(u, y) * 18.) - .5);
     if (hdb && y > top - 1.1) wall = mix(wall, accent, .5 * ink);
     if (st == 10) {
-      if (!ground_ && role != 3 && upstairs) wall = stucco(way, wall, p, w, h, box, seed, ink, px);
+      if (!ground_ && role != 3 && upstairs) wall = stucco(way, wall, p, w, h, box, seed, terraceTrim(seed, col), ink, px);
       else if (kind == SHOP) wall = mix(wall, pillar(vec3(0., p.y, p.x), wall, seed, px), mid * ink);
+      if (role != 3 && start < .1 && L > 3.) wall = mix(wall, rainpipe(wall, fract(seed * 23.) < .6 ? col : vec3(.72), u, y, px), ink);
     }
     if (st == 17 && vStyle.z > .5 && kind == WINDOW) { // painted shutters, in a rainbow along the wall
       float leaf = (band(p.x, w * .05, box.x - .04, px) + band(p.x, box.z + .04, w * .95, px)) * band(p.y, box.y, box.w, px);
@@ -333,7 +334,8 @@ const FRAG = /* glsl */ `
           } else if (kind == LOUVRE && hdb) {
             view = stairwell(q.xy - vec2(w * .5, 0.), box, id.y, seed, wall, px); sun *= .5;
           } else if (kind == LOUVRE) {
-            vec3 wood = mix(uAccent[int(seed * 7.99)] * .75, vec3(.95, .92, .85), step(.75, fract(seed * 9.)));
+            vec4 paint = terraceTrim(seed, col);
+            vec3 wood = paint.a > .5 && fract(seed * 13.) < .6 ? paint.rgb * 1.1 : mix(uAccent[int(seed * 7.99)] * .75, vec3(.95, .92, .85), step(.75, fract(seed * 9.)));
             float half_ = abs(q.x - (box.x + box.z) * .5), slat = fract(q.y / .11);
             bool open_ = r > .6; view = wood * mix(1., .62 + .5 * slat, fine);
             if (open_ && half_ < (box.z - box.x) * .3) view = pane(q.xy, box, r, .1, T);
