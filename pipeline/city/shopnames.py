@@ -67,7 +67,7 @@ QUARTERS = {"LITTLE INDIA": [(28, "SAREES & TEXTILES", "புடவைகள்
             "CHINATOWN": [(16, "MEDICAL HALL", "中药行"), (29, "TEA MERCHANT", "茶庄"), (9, "DRIED SEAFOOD", "海味"), (24, "NOODLE HOUSE", "面家"), (25, "SOUVENIRS", "手信"), (1, "CONFECTIONERY", "饼家"), (36, "GOLDSMITH", "金铺")]}
 SUBZONES, TAMIL = "d_8594ae9ff96d0c708bc2af633048edfb", "FreeSerif:bold"
 UNIT = re.compile(r"#\s*(B?\d+)|\b(?:level|floor)\s*(\d+)|\b(B\d)-\d", re.I)
-INNER = re.compile(r"\bB[1-5]\d*\b|\b0\d{2}[A-Z]?\d*\b|food (opera|court|hall|republic|junction)|foodcourt|basement|stall|medical|clinic|hospital|healthcare|dental|surgery|physio|laborator|associates|holdings|heart", re.I)      # deep inside a mall, whatever else the address says
+INNER = re.compile(r"\bB[1-5]\d*\b|\b0\d{2}[A-Z]?\d*\b|food (opera|court|hall|republic|junction)|foodcourt|basement|stall|medical|clinic|hospital|healthcare|dental|surgery|physio|laborator|associates|holdings|heart|cancer", re.I)      # deep inside a mall, whatever else the address says
 UPPER = re.compile(r"^\W*\d+[A-D]\b")                    # 30B Temple Street is a floor above the shop
 SKIP = re.compile(r"\b(atm|cdm|closed|former|relocated|carpark|car park|mscp|bus stop|station|temple|church|mosque|escort|office|hq|headquarters|warehouse|stall|home[- ]?based|freelance|void deck|lobby|test)\b|https?|www\.|\.com|@\w|[#$%*=<>{}\[\]^~_\\]|\d{5,}|^(blk|block|no)\b|^\W*\d+\w?\W*$"
                   r"|\b(road|street|avenue|ave|lane|drive|crescent|close|central|link)\b( \d+)?$", re.I)
