@@ -1,7 +1,8 @@
 """What is where: buildings, roads and pavements as the app draws them. For placing things, and for checking that they stand free.
 
     space = Space()
-    xy = xy[~space.built(xy, 0.5) & ~space.road(xy)]
+    xy = xy[~space.built(xy, 0.5) & ~space.road(xy)]        # leave out what stands in the way
+    xy, ok = space.clear(xy, 2.5)                            # or move it a little
 
 Run it to see how many items of every part stand more than a metre inside a building or a road: python pipeline/city/space.py [part...]
 """
@@ -87,6 +88,30 @@ class Space:
         """True for each point on the asphalt that vehicles use, seen from above: also under a flyover."""
         return self._hits(xy, self._streets, margin)
 
+    def clear(self, xy, most, road=.35, built=.3):
+        """Moves each point that stands on the asphalt or in a building to the nearest free spot, at most `most` metres away.
+
+        Returns the points and whether each is free now. Positions are surveyed, but the edge of the asphalt is an estimate
+        where no kerb was surveyed, so a small step puts a post back beside the road. `most` is one number or one per point.
+        """
+        xy = np.array(xy, float).reshape(-1, 2)
+        most, out = np.broadcast_to(most, len(xy)), xy.copy()
+        taken = lambda p: self.road(p, road) | self.built(p, built)
+        left = np.flatnonzero(self.road(xy) | self.built(xy))
+        ok = np.ones(len(xy), bool)
+        ok[left] = False
+        a = np.arange(24) * np.pi / 12
+        star = np.column_stack([np.sin(a), np.cos(a)])
+        r = .4
+        while len(left := left[most[left] >= r]):
+            spots = xy[left, None] + star * r
+            good = ~taken(spots.reshape(-1, 2)).reshape(len(left), -1)
+            hit = good.any(1)
+            out[left[hit]] = spots[hit, good[hit].argmax(1)]
+            ok[left[hit]] = True
+            left, r = left[~hit], r + .4
+        return out, ok
+
 
 def items(part):
     """Positions of everything in a part, in scene metres, with the kind of each. "roadside" is lamps (0), traffic lights (1) and signs (2)."""
@@ -95,8 +120,10 @@ def items(part):
         for f in sorted((OUT / "roadside").glob("*_*.bin")):
             _, s = unpack(f.read_bytes())
             for k, name in enumerate("lsi"):
-                on = s[f"{name}_up"] == 0      # not the ones that stand on a flyover
-                at = "s_base" if name == "s" else f"{name}_xy"      # lights hang over the road, their posts stand beside it
+                on = s[f"{name}_up"] == 0      # not the ones that stand on a flyover, or hang from one
+                if name == "i":
+                    on &= s["i_hang"] != 1
+                at = f"{name}_xy" if name == "l" else f"{name}_base"      # lights and signs hang over the road, their posts stand beside it
                 xy.append((s[at].reshape(-1, 2) / STREET + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[on])
                 kind.append(np.full(on.sum(), k))
         return np.concatenate(xy), np.concatenate(kind)

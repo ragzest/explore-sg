@@ -136,7 +136,7 @@ The browser gets a grid of distances to the nearest obstacle, always rounded dow
 `pipeline/nav.py` turns the OSM roads and paths in Overture into a network: 8,700 km open to cars and 14,600 km open to bicycles. It keeps one-way streets, access rules and names.
 
 - About a quarter of the pieces have a mapped speed limit. The app calls the rest a typical limit, which is a guess from the road class.
-- Tunnels longer than 800 m are left out. Shorter underpasses stay, so that roads connect, but they are drawn on the surface. Bicycles are kept off expressways.
+- Cars can drive the long road tunnels that `pipeline/city/tunnels.py` draws. Tunnels that are not drawn are left out, except short underpasses, which stay so that roads connect and are drawn on the surface. Bicycles are kept off expressways.
 - The network is cut within 0.65 m of a building outline (1.2 m on service roads for cars), so a road that really passes under a building ends there for now. Small low outlines, under 150 m² and 8 m tall, do not close a public road: they stand where a footbridge or covered walkway crosses.
 
 `pipeline/tours.py` plans the guided routes over that network. `pipeline/tours.json` lists the places each one goes through, which are our choice. The way between them follows mapped roads, one-way streets included, and mapped paths.
@@ -164,7 +164,7 @@ python pipeline/bus.py                # about 75 s, independent of the other two
 python pipeline/buslanes.py           # 2 to 3 minutes, after bus.py, nav.py, city/traffic.py and city/tunnels.py
 python pipeline/shelters.py           # 1 minute, after buslanes.py, city/linkways.py, city/walkways.py, city/trees.py, city/people.py and city/fences.py
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
-python pipeline/footing.py            # about 8 min, must follow nav.py, decks.py, streets.py and city/walkways.py: keeps riders off the water and out of footbridge stairs
+python pipeline/footing.py            # about 5 min, must follow nav.py, decks.py, streets.py, city/walkways.py and city/tunnels.py: keeps riders between the kerbs, off the water and out of footbridge stairs
 python pipeline/tours.py              # about 10 s, must follow footing.py: guided routes
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
 python -m pytest pipeline

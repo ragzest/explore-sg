@@ -77,7 +77,7 @@ def asphalt():
 @cache
 def firm():
     """What covers water at street level: roads, pavements, verges, piers, and the footbridges and low decks of the walkways part."""
-    made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[s["p_kind"] > 0] for at, s in files(OUT / "streets")]
+    made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[~np.isin(s["p_kind"], (0, 5))] for at, s in files(OUT / "streets")]
     s = unpack((CITY / "piers" / "decks.bin").read_bytes())[1]
     made.append(polygons(s["d_xy"].reshape(-1, 2) / 10, s["d_n"], s["d_rings"], np.zeros(2)))
     for at, s in files(CITY / "walkways"):
@@ -124,7 +124,7 @@ def lanes():
         # Every lane has its distance from the middle of the road at k even steps
         row = np.repeat(np.cumsum(many * k) - many * k, many) + (np.arange(many.sum()) - np.repeat(np.cumsum(many) - many, many)) * np.repeat(k, many)
         of = np.repeat(np.arange(len(n)), many)
-        use = ((s["e_flags"][of] & BRIDGE) == 0) & (s["e_level"][of] == 5) & (s["e_cls"][of] <= 6) & (long[of] > 1)
+        use = ~below(road, s["e_flags"])[of] & ((s["e_flags"][of] & BRIDGE) == 0) & (s["e_level"][of] == 5) & (s["e_cls"][of] <= 6) & (long[of] > 1)
         row, of = row[use], of[use]
         own = np.repeat(np.arange(len(of)), points[of])
         at = first[of][own] + np.arange(len(own)) - np.repeat(np.cumsum(points[of]) - points[of], points[of])
@@ -298,7 +298,7 @@ def doubled():
 def blocking():
     """Buildings that stand in the middle four fifths of a public road at street level. Square metres."""
     line, flags, cls, level, half = network()
-    use = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0)
+    use = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()
     b, _ = base()
     wall = b["geom"][b["base"] < 4]
     way = shapely.buffer(line[use], half[use] * .8, cap_style="flat")
@@ -308,15 +308,36 @@ def blocking():
     return wall, out
 
 
+@cache
+def tubes():
+    """The tunnels as drawn."""
+    s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
+    return STRtree(shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, s["l_n"].astype(int))[s["l_cover"] > 0], 1.5, quad_segs=2))
+
+
+def below(line, flags):
+    """Which of these roads run in a tunnel, or on the ramp to one, for most of their length."""
+    at = shapely.line_interpolate_point(np.repeat(line, 5), np.tile([.1, .3, .5, .7, .9], len(line)), normalized=True)
+    under = np.zeros(len(at), bool)
+    under[tubes().query(at, predicate="intersects")[0]] = True
+    return (under.reshape(-1, 5).sum(1) > 2) & ((flags & CAR) > 0) & ((flags & BRIDGE) == 0)
+
+
+@cache
+def buried():
+    line, flags, *_ = network()
+    return below(line, flags)
+
+
 def roads(car):
     line, flags, *_ = network()
-    return line[((flags & CAR) > 0) == car]
+    return line[(((flags & CAR) > 0) == car) & ~buried()]
 
 
 def streets():
     """Public roads at street level."""
     line, flags, cls, level, _ = network()
-    return line[((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0)]
+    return line[((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()]
 
 
 @cache
@@ -352,7 +373,7 @@ def uncovered(point, polys):
 
 def ground_paths():
     line, flags, *_ = network()
-    return line[(flags & BRIDGE) == 0]
+    return line[((flags & BRIDGE) == 0) & ~buried()]
 
 
 def adrift():

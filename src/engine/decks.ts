@@ -115,13 +115,14 @@ export class Decks {
         const at = (o: number, h: number) => [x + nx * o, h, y + ny * o];
         const gl = land(x + nx * l, y + ny * l), gr = land(x - nx * r, y - ny * r);
         const zl = Math.max(z, gl + 0.05), zr = Math.max(z, gr + 0.05), up = this.lift[k] > 0.8 ? 0.95 : 0.12;
-        const hl = fit & 1 ? up : 0, hr = fit & 2 ? up : 0;
+        // Where a ramp has come down to the street nothing stands beside it any more
+        const down = !open && this.lift[k] < 0.3, hl = fit & 1 && !down ? up : 0, hr = fit & 2 && !down ? up : 0, low = !open && this.lift[k] < 1, gapl = low ? 0 : this.midl[k], gapr = low ? 0 : this.midr[k];
         // Round the section from the inside of the left parapet, under the deck, to the inside of the right one
         const slab = Math.min(1.9, Math.max(0.3, this.lift[k] * 0.4)), lip = Math.min(0.9, slab);
         // Without a parapet the side is flush, so nothing sticks out into the road beside it
         const wl = hl ? 0.35 : 0.02, wr = hr ? 0.35 : 0.02;
         // A median reaches from the parapet to the middle of the gap
-        const ml = l + wl + this.midl[k], mr = r + wr + this.midr[k], fl = this.midl[k] ? zl + (hl ? hl * 0.6 : 0.14) : zl + hl, fr = this.midr[k] ? zr + (hr ? hr * 0.6 : 0.14) : zr + hr;
+        const ml = l + wl + gapl, mr = r + wr + gapr, fl = gapl ? zl + (hl ? hl * 0.6 : 0.14) : zl + hl, fr = gapr ? zr + (hr ? hr * 0.6 : 0.14) : zr + hr;
         const rim = [
           at(l, zl), at(l, zl + hl), at(l + wl, zl + hl), at(l + wl, fl), at(ml, fl),
           ...(open ? [at(ml, zl - lip), at(l * 0.55, z - slab), at(-r * 0.55, z - slab), at(-mr, zr - lip)] : [at(ml, gl - 1), at(ml, gl - 1), at(-mr, gr - 1), at(-mr, gr - 1)]),

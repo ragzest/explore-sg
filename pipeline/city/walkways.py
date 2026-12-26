@@ -66,7 +66,7 @@ def roadside():
         mid = (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M
         for k in "ap":
             g = polygons(s[f"{k}_xy"].reshape(-1, 2) / STREET, s[f"{k}_n"], s[f"{k}_rings"], mid)
-            out += list(shapely.make_valid(g if k == "a" else g[s["p_kind"] > 0]))
+            out += list(shapely.make_valid(g if k == "a" else g[~np.isin(s["p_kind"], (0, 5))]))
     return np.array(out, object)
 
 

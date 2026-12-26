@@ -152,7 +152,9 @@ export class NetworkCourse implements Course {
     for (const e of this.net.edges.values()) {
       if (!(e.flags & this.bit) || e.d[e.d.length - 1] < 4) continue;
       const n = nearest(e, x, y), s = n.dist + (this.opts.prefer?.(e) ?? 0) + (e.half < 1.2 ? 15 : 0);
-      if (s < score) { score = s; best = n; }
+      // The street, not the tunnel below it
+      const deep = s < score && e.level < 0 && (this.under(e, n)?.cover ?? RAMP) !== RAMP ? 60 : 0;
+      if (s + deep < score) { score = s + deep; best = n; }
     }
     if (!best) return null;
     // Start in the lane, not on a corner, facing the way traffic goes

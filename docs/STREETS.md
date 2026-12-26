@@ -5,11 +5,12 @@
 | What you see | Where it comes from | Measured? |
 | --- | --- | --- |
 | Edge of the road, traffic islands | LTA Road Kerb Line | Measured. Where no kerb was surveyed, a usual width for that class of road |
-| Which ground between kerbs is road | A closed kerb without lane paint inside is an island or a median. Ground behind a kerb is road only if a centreline or lane paint runs there. OpenStreetMap's lines are often a few metres off, so a line on the wrong side of a kerb is left out where the painted road next to it has no line of its own | Worked out |
+| Which ground between kerbs is road | Nothing inside a station entrance, unless a mapped road runs through. A closed kerb without lane paint inside is an island or a median. Ground behind a kerb is road only if a centreline or lane paint runs there. OpenStreetMap's lines are often a few metres off, so a line on the wrong side of a kerb is left out where the painted road next to it has no line of its own | Worked out |
 | Lane lines, yellow boxes, stop lines, bus lanes, crossing lines | LTA Lane Marking | Measured, drawn in the widths and dashes LTA lists for each type |
 | Lane arrows | LTA Arrow Marking | Position, direction and type are measured. The outline is ours |
 | Zebra crossings | OpenStreetMap crossings that have LTA zigzag lines and no traffic light | Position is mapped. The bars are ours |
-| Footpaths | OpenStreetMap, LTA Cycling Path | Mapped. Widths are estimates: 1.7 m, or 2.4 m for cycling paths |
+| Footpaths, park connectors | OpenStreetMap | Mapped, also under roofs and viaducts. Widths are estimates: 1.7 m, or 2.2 m for cycling paths |
+| Red cycling paths with a bicycle mark | LTA Cycling Path, drawn on OpenStreetMap's line where that is within 8 m, because bicycles follow it | Mapped. [LTA](https://lta.gov.sg/content/ltagov/en/newsroom/2024/8/news-releases/enhancing-pedestrian-safety-on-public-paths.html) coats new ones red and makes them 2 m wide. Which older ones are still grey is not recorded, so all are red here. Marks are 50 m apart, as in LTA's standard details; where exactly they are is not recorded |
 | Pavements and grass beside roads without a mapped path | Nothing: a usual verge and pavement for that class of road | **Estimate** (`p_kind` 1 and 2 in the files) |
 | Height of a kerbstone | 13 cm everywhere | **Estimate** |
 | Grain of asphalt and paving | Scans "Asphalt 01" and "Concrete Pavement" from [Poly Haven](https://polyhaven.com), CC0 | Real surfaces, though not from Singapore |
@@ -37,11 +38,13 @@ Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at
 | What you see | Where it comes from | Measured? |
 | --- | --- | --- |
 | Lamp posts | LTA Lamp Post | Position is measured. Heights (10 m on main roads, 6.5 m elsewhere) and the arm towards the nearest road are estimates |
-| Traffic lights | LTA Traffic Signal Aspect | Position, type and direction are measured. The post that carries an overhead light, and the timing, are made up: `signals.ts` |
-| Road signs | LTA Traffic Sign | Position, type and direction are measured. The artwork is drawn from the sign's description in `sign-atlas.ts` |
+| Traffic lights | LTA Traffic Signal Aspect | Position, type and direction are measured. The post that carries an overhead light, and the timing, are made up: `signals.ts`. Lights at a junction are sorted by the way they face: two phases where two roads cross, three where three do (471 of 3,144 junctions) |
+| Road signs | LTA Traffic Sign | Position, type and direction are measured. The artwork is drawn from the sign's description in `sign-atlas.ts`. Height limits and lane signs over the road hang from the bridge they were surveyed at, or from an arm with an estimated post at the kerb |
 | Street name signs | LTA Traffic Sign | Position is measured. The name is that of the nearest mapped road |
-| Words on the road | LTA Word Marking | Position and text are measured |
-| Guard rails | LTA Guardrail | Line is measured, height is a usual 0.75 m |
+| Words on the road | LTA Word Marking | Position and text are measured. Letters are 2.4 m long, or shorter where the next word of a phrase follows closely |
+| Guard rails | LTA Guardrail | Line is measured, height is a usual 0.75 m. One counts as standing on a flyover only where most of it runs along that flyover |
+
+Posts that stood on the asphalt or in a building step aside by at most 3.2 m (8 m for overhead lights, 12 m for overhead signs); what finds no room there is left out. `roadside.py` prints how many
 
 LTA records overhead lights and arrow boards a quarter turn from the way they face. That was found by comparing them with the lane arrows nearby.
 
