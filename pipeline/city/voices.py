@@ -13,9 +13,12 @@ RATE = 32000
 PAD = .15        # seconds of a loop repeated at both ends, so that the player can cut it anywhere, whatever the MP3 encoder adds
 ESTIMATED = ("most of the sounds themselves, which are made in code: bird calls follow published descriptions. Only the koel, the hornbill and the cicadas are recordings, "
              "the last two from Thailand. Also which birds call where and how often, "
-             "traffic volume, which crossings have sound, and when planes pass")
-LOOPS = ("road", "waves", "lapping", "crickets", "hawker", "crowd", "site", "fountain", "vents", "roost", "train")
-PLACES = ("hawker", "site", "fountain", "roost", "train")
+             "traffic volume, which playgrounds and courts are in use, thunder, which crossings have sound, and when planes pass")
+LOOPS = ("road", "waves", "lapping", "crickets", "hawker", "crowd", "site", "fountain", "vents", "roost", "train",
+         "children", "ball", "tyres", "diesel", "motorbike", "rain")
+PLACES = ("hawker", "site", "fountain", "roost", "train", "children", "ball")
+TRAFFIC = ("tyres", "diesel", "motorbike", "airbrake")
+WEATHER = ("rain", "thunder", "thunder1", "thunder2")
 
 
 def t_(seconds):
@@ -160,15 +163,15 @@ def wave(seconds, turns, phase=0.):
 def road(rng, s=26):
     r = Ring(s)
     r.x += .5 * circle(rng, s, 45, 260) + .16 * circle(rng, s, 300, 1100)
-    for _ in range(30):                              # vehicles going by, 5 to 25 m away
-        t, v, d = t_(7) - 3.5, rng.uniform(10, 18), rng.uniform(5, 25)
+    for _ in range(30):                              # vehicles going by, 25 to 70 m away. Nearer ones have a sound of their own
+        t, v, d = t_(7) - 3.5, rng.uniform(10, 18), rng.uniform(25, 70)
         near = d / np.sqrt(d ** 2 + (v * t) ** 2)
         big = rng.random() < .2
         x = band(rng.standard_normal(len(t)), 420, 1500 if not big else 900) * near ** 2 + .5 * band(rng.standard_normal(len(t)), 1500, 5000) * near ** 4
         hz = rng.uniform(28, 42) if big else rng.uniform(45, 80)
         doppler = 1 - v * (v * t) / np.sqrt(d ** 2 + (v * t) ** 2) / 343
         motor = np.tanh(2 * np.sin(2 * np.pi * np.cumsum(hz * doppler) / RATE)) * near ** 2
-        r.add(rng.uniform(0, s), (x + band(motor, 40, 700) * (.9 if big else .3)) * np.hanning(len(t)) ** .3 * (9 / d) ** .7)
+        r.add(rng.uniform(0, s), (x + band(motor, 40, 700) * (.9 if big else .3)) * np.hanning(len(t)) ** .3 * (30 / d) ** .7)
     return r.x
 
 
@@ -217,11 +220,13 @@ def crickets(rng, s=17):
 VOWELS = np.array([(730, 1090, 2440), (530, 1840, 2480), (270, 2290, 3010), (570, 840, 2410), (300, 870, 2240), (640, 1190, 2390)])
 
 
-def talk(rng, s, people):
+def talk(rng, s, people, young=False):
     """Murmur of many voices with no words in it."""
     r = Ring(s)
     for _ in range(people):
         base, tract = (rng.uniform(95, 140), 1) if rng.random() < .5 else (rng.uniform(175, 250), 1.16)
+        if young:
+            base, tract = rng.uniform(270, 400), 1.35
         at, far = rng.uniform(0, s), rng.uniform(.35, 1)
         for _ in range(int(s * 1.1)):                # a phrase, then a rest
             for _ in range(rng.integers(3, 10)):
@@ -238,7 +243,7 @@ def talk(rng, s, people):
             at += rng.exponential(1.1)
             if rng.random() < .3:
                 break
-    return band(np.r_[r.x, r.x], 160, 3800)[r.n:]
+    return band(np.r_[r.x, r.x], 160, 6000 if young else 3800)[r.n:]
 
 
 def clink(rng, f, ring, a):
@@ -299,6 +304,92 @@ def train(rng, s=13):
     return (circle(rng, s, 350, 2400) * .8 + circle(rng, s, 40, 180) * 1.3) * beat + .12 * hum + .15 * circle(rng, s, 2400, 6000)
 
 
+def children(rng, s=22):
+    """Children at a playground: chatter, squeals, feet on the rubber floor, a swing that squeaks."""
+    r = Ring(s)
+    r.x += loud(talk(rng, s, 7, True), .07)
+    for _ in range(9):
+        f, d = rng.uniform(700, 1150), rng.uniform(.25, .7)
+        r.add(rng.uniform(0, s), outdoors(rng, note(rng, d, [(0, f * .8), (.3, f * 1.25), (1, f * rng.uniform(.8, 1.1))], rng.uniform(.06, .2), (1, .6, .45, .25, .1), .006)))
+    for _ in range(40):
+        r.add(rng.uniform(0, s), rng.uniform(.03, .12) * band(rng.standard_normal(3200), 70, 320) * np.exp(-np.arange(3200) / 450))
+    for i in range(round(s / 2.2)):                  # there and back
+        for k, f in ((0, 1900), (1.1, 2250)):
+            r.add(i * 2.2 + k, note(rng, .3, [(0, f), (.5, f * 1.12), (1, f)], .02, (1, .5, .3), .01))
+    return r.x + .008 * circle(rng, s, 200, 3000)
+
+
+def ball(rng, s=19):
+    """Basketball: dribbling, shoes that squeak, the ring, players calling."""
+    r = Ring(s)
+    r.x += loud(talk(rng, s, 3), .025)
+
+    def bounce(at, a):
+        t = t_(.22)
+        r.add(at, a * (np.sin(2 * np.pi * (95 + 60 * np.exp(-t * 60)) * t) * np.exp(-t * 22) + .5 * band(rng.standard_normal(len(t)), 500, 2500) * np.exp(-t * 130)))
+    at = 0
+    while at < s - 2:
+        for _ in range(rng.integers(4, 10)):
+            bounce(at, rng.uniform(.5, .8))
+            at += rng.uniform(.38, .55)
+        if rng.random() < .6:
+            r.add(at + .5, clink(rng, 420, .09, .16))
+        at += rng.uniform(1, 2.2)
+    for _ in range(12):
+        f = rng.uniform(2300, 3300)
+        r.add(rng.uniform(0, s), note(rng, rng.uniform(.06, .14), [(0, f), (1, f * 1.15)], .09, (1, .4), .01))
+    return r.x
+
+
+def tyres(rng, s=9):
+    """A car going by at an even speed, a few metres away: mostly tyres on asphalt."""
+    motor = np.tanh(2 * wave(s, 62 * s)) * .25
+    return circle(rng, s, 500, 1800) + .45 * circle(rng, s, 1800, 6500, 1) + .7 * circle(rng, s, 60, 300) + band(np.r_[motor, motor], 40, 500)[len(motor):]
+
+
+def diesel(rng, s=9):
+    """The engine of a bus or lorry: a deep, slightly uneven knock, and the fan."""
+    knock = sum(a * wave(s, 13 * k * s, rng.random()) for k, a in ((1, .25), (2, 1), (3, .3), (4, .75), (6, .5), (8, .3), (10, .18))) * (.85 + .15 * wave(s, 13 * s))
+    clatter = circle(rng, s, 700, 2600) * np.clip(wave(s, 78 * s), 0, 1) ** 2
+    # The overtones are what small loudspeakers can play
+    rough = band(np.r_[knock, knock], 140, 1200)[len(knock):] + 1.1 * band(np.tanh(3 * np.r_[knock, knock]), 140, 1500)[len(knock):]
+    return .35 * knock + rough + .8 * clatter + .3 * circle(rng, s, 100, 500) + .35 * circle(rng, s, 500, 3000)
+
+
+def motorbike(rng, s=7):
+    """One small cylinder, as most delivery bikes here have."""
+    beat = 58
+    x = np.zeros(int(s * RATE))
+    x[np.rint((np.arange(beat * s) + rng.normal(0, .025, beat * s)) / beat * RATE).astype(int) % len(x)] = rng.uniform(.75, 1.1, beat * s)
+    t = t_(.05)
+    pop = np.exp(-t * 95) * (np.sin(2 * np.pi * 150 * t) + 1.1 * np.sin(2 * np.pi * 410 * t) + .8 * np.sin(2 * np.pi * 980 * t))
+    y = fftconvolve(np.r_[x, x], pop)[len(x):2 * len(x)]
+    return y + .12 * circle(rng, s, 900, 5000)
+
+
+def airbrake(rng):
+    """Air let out by the brakes of a bus that has stopped."""
+    t = t_(.75)
+    return band(rng.standard_normal(len(t)), 1800, 9000) * np.minimum(1, t * 60) * np.exp(-np.maximum(0, t - .28) * 11)
+
+
+def rain(rng, s=21):
+    """Tropical rain on leaves, paving and puddles."""
+    swell = 1 + .12 * wave(s, 2) * wave(s, 5, .3)
+    return (circle(rng, s, 900, 9000, 1) + .35 * circle(rng, s, 150, 900)) * swell + bubbles(rng, s, 2600, 900, 4200, 2.4) + .35 * bubbles(rng, s, 500, 400, 1100, 2)
+
+
+def thunder(rng):
+    """A crack that rolls on, echoing between clouds and buildings. The player takes the crack away when it is far."""
+    t = t_(9)
+    x = np.zeros(len(t))
+    for i, at in enumerate(np.sort(np.r_[.05, rng.uniform(.1, 5.5, 13)])):
+        u = np.maximum(0, t - at)
+        a = np.exp(-at / 2.6) * (1 if i == 0 else rng.uniform(.3, .9))
+        x += a * (t > at) * (band(rng.standard_normal(len(t)), 28, 160) * 2.2 * np.minimum(1, u * 25) * np.exp(-u * 1.5) + band(rng.standard_normal(len(t)), 160, 2500) * np.minimum(1, u * (200 if i == 0 else 7)) * np.exp(-u * (7 if i == 0 else 4)) * .9)
+    return x * np.minimum(1, (9 - t) / 2)
+
+
 def jet(rng, s=24):
     """An airliner passing: the roar swells, then drops in pitch and rumbles away."""
     t = t_(s)
@@ -310,7 +401,7 @@ def jet(rng, s=24):
     return x * np.minimum(1, t / 2) * np.minimum(1, (s - t) / 3)
 
 
-CALLS = {f.__name__: n for f, n in ((myna, 4), (bulbul, 3), (oriole, 2), (sunbird, 2), (tailorbird, 1), (dove, 1), (kingfisher, 1), (babbler, 1), (drongo, 2), (nightjar, 1), (bullfrog, 1))}
+CALLS = {f.__name__: n for f, n in ((myna, 4), (bulbul, 3), (oriole, 2), (sunbird, 2), (tailorbird, 1), (dove, 1), (kingfisher, 1), (babbler, 1), (drongo, 2), (nightjar, 1), (bullfrog, 1), (airbrake, 1), (thunder, 3))}
 
 
 def render(name):
@@ -325,7 +416,7 @@ def render(name):
     out = []
     for i in range(CALLS[name]):
         rng = np.random.default_rng(seed + i)
-        out.append((f"{name}{i or ''}", loud(outdoors(rng, f(rng)), peak=.7)))
+        out.append((f"{name}{i or ''}", loud(f(rng) if name in ("airbrake", "thunder") else outdoors(rng, f(rng)), peak=.7)))
     return out
 
 
@@ -342,10 +433,10 @@ def everything():
 
 
 def files():
-    """Files for publish(): sounds that lie over an area, sounds that belong to a place, and single calls."""
-    out = {"loops.bin": {}, "places.bin": {}, "calls.bin": {}}
+    """Files for publish(): sounds that lie over an area, sounds that belong to a place, vehicles, weather, and single calls."""
+    out = {"loops.bin": {}, "places.bin": {}, "traffic.bin": {}, "weather.bin": {}, "calls.bin": {}}
     for name, x in everything():
-        out["places.bin" if name in PLACES else "loops.bin" if name in LOOPS else "calls.bin"][name] = ("u1", np.frombuffer(mp3(x), "u1"))
+        out["places.bin" if name in PLACES else "traffic.bin" if name in TRAFFIC else "weather.bin" if name in WEATHER else "loops.bin" if name in LOOPS else "calls.bin"][name] = ("u1", np.frombuffer(mp3(x), "u1"))
     return out
 
 

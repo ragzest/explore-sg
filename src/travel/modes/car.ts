@@ -9,7 +9,7 @@ import { engineSound } from '../sounds';
 import { tours } from '../tours';
 import type { Model, TravelMode } from '../types';
 
-const R = 0.325, [FRONT, BACK] = CARS.saloon.axles, REAR = -BACK;
+const R = CARS.saloon.r, [FRONT, BACK] = CARS.saloon.axles, REAR = -BACK;
 
 function wheel() {
   const g = new THREE.Group(), spin = new THREE.Group(), alloy = metal('#c3c8cc', 0.25);
@@ -35,7 +35,7 @@ function model(): Model {
   saloon.setMatrixAt(0, new THREE.Matrix4()); saloon.castShadow = saloon.receiveShadow = true; saloon.frustumCulled = false;
   root.add(saloon);
   const back = plate('SGX 1965 S', 0.52, 0.114), front = back.clone(), tags = new THREE.Group();
-  back.position.set(0, 0.71, 2.315); front.position.set(0, 0.5, -2.325); front.rotation.y = Math.PI;
+  back.position.set(0, 0.69, 2.31); front.position.set(0, 0.4, -2.315); front.rotation.y = Math.PI;
   tags.add(back, front); root.add(tags);
   const wheels = [[-0.78, -FRONT], [0.78, -FRONT], [-0.78, REAR], [0.78, REAR]].map(([x, z]) => { const w = wheel(); w.g.position.set(x * 1.025, R, z); root.add(w.g); return w; });
   const light = beam(9, 24), light2 = light.clone();

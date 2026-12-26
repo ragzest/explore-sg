@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batched } from '../engine/batch';
 import { patch } from '../engine/materials';
 import { matters, type Solid } from '../travel/solids';
 
@@ -66,6 +67,16 @@ export class Builder {
     this.quad(q(-1, -1, z1), q(1, -1, z1), q(1, 1, z1), q(-1, 1, z1), [0, 0, 1]);
     if (under) this.quad(q(-1, -1, z0), q(1, -1, z0), q(1, 1, z0), q(-1, 1, z0), [0, 0, -1]);
   }
+  /** An upright round post of `n` sides, solid for riders like a box. */
+  column(x: number, y: number, radius: number, z0: number, z1: number, n = 8, top = false) {
+    if (matters(z0, z1)) this.solids.push({ x, y, heading: 0, w: radius * 2, l: radius * 2, z0, z1 });
+    const q = (k: number, z: number): V3 => [x + Math.sin((k / n) * Math.PI * 2) * radius, y + Math.cos((k / n) * Math.PI * 2) * radius, z];
+    for (let k = 0; k < n; k++) {
+      const a = ((k + 0.5) / n) * Math.PI * 2;
+      this.quad(q(k, z0), q(k + 1, z0), q(k + 1, z1), q(k, z1), [Math.sin(a), Math.cos(a), 0]);
+      if (top) this.tri([x, y, z1], q(k, z1), q(k + 1, z1), [0, 0, 1]);
+    }
+  }
   /** An upright panel with a picture, facing along the heading, its centre `out` metres in front of the point. */
   panel(x: number, y: number, heading: number, out: number, w: number, z0: number, z1: number, uv: Uv) {
     const f = [Math.sin(heading), Math.cos(heading)], r = [f[1], -f[0]], cx = x + f[0] * out, cy = y + f[1] * out;
@@ -93,11 +104,11 @@ const depth = patch(new THREE.MeshDepthMaterial(), 'built-depth', { vertPars: 'a
  * patches, and streaks down walls. Undersides get the light that a bright ground throws back up at them by day.
  * A shine below 0 is lit by day too, such as lamps under a canopy.
  */
-export const built = (map?: THREE.Texture) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: map ?? null }), map ? 'built-map' : 'built', {
+export const built = (map?: THREE.Texture) => batched(patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: map ?? null }), map ? 'built-map' : 'built', {
   vertPars: 'attribute vec2 aAt; attribute float aGlow; varying float vGlow, vDown, vWall; varying vec3 vAt;',
   vert: `${VERT} vGlow = aGlow; vDown = max(0., -normal.y); vWall = 1. - abs(normal.y); vAt = (modelMatrix * vec4(position, 1.)).xyz;`,
   fragPars: 'varying float vGlow, vDown, vWall; varying vec3 vAt; uniform float uNight;',
   frag: `{ float near = 1. - smoothstep(25., 90., distance(cameraPosition.xz, vAt.xz));
     if (near > 0. && abs(vGlow) < .6) diffuseColor.rgb *= 1. + near * (.2 * (vnoise(vAt.xz * 1.3 + vAt.y) - .5) + vWall * .16 * (vnoise(vec2((vAt.x + vAt.z) * 7., vAt.y * .8)) - .6)); }`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * (vGlow < 0. ? -vGlow : vGlow * uNight + vDown * .2 * (1. - uNight));',
-});
+}));

@@ -1,6 +1,10 @@
 # Building standards
 
-Rules for everyone who adds to the city. The system behind the map is in [ARCHITECTURE.md](ARCHITECTURE.md), the datasets in [DATA.md](DATA.md).
+Rules for everyone who adds to the city. How to send in a change is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+This page began as notes between people who each looked after one area, in "threads". Read "the integration thread", "the streets thread" and so on as whoever maintains that area. From outside the project, ask by opening an issue. "The user's Mac" is the machine the speed is measured on.
+
+The system behind the map is in [ARCHITECTURE.md](ARCHITECTURE.md), the datasets in [DATA.md](DATA.md).
 
 ## Add a city part
 
@@ -61,17 +65,30 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 
 | | One part | Everything |
 | --- | --- | --- |
-| Triangles in any street view | see below; otherwise 150,000 | 4.5 million |
-| Draw calls in any street view | 30 | 550 |
+| Triangles in any street view | see below; otherwise 150,000 | 6.5 million |
+| Draw calls in any street view | 30 | 700 |
 | Shader programs in a ride, shadow variants included | 4 | 130 |
 | Meshes per block | 3 | |
 | Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
-On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **New detail** reuses a material that is there and adds at most 5 draw calls and 100,000 triangles to any street view. More than that has to replace something. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
+On the user's Mac (M4 Max) a street frame takes about 12 ms, and 60 frames a second needs 16.6. On 2026-12-26 Tampines Avenue 7 was drawn there with extra copies of what stands in it, in a window as large as the screen (1728 x 1080):
 
-Six street views were measured on 2026-12-25 at 19:40: 380 to 517 calls, 2.1 to 4.4 million triangles, 111 to 121 programs. Tampines Avenue 7 is the heaviest, so **HDB estates have almost no room left**: detail there has to replace something.
+| Draw calls | Triangles | One frame |
+| --- | --- | --- |
+| 503 | 4.2 million | 11.7 ms |
+| 813 | 5.9 million | 14.3 ms |
+| 824 | 7.3 million | 14.7 ms |
+| 1,134 | 9.0 million | 18.8 ms |
+
+The copies cover the originals, so this says nothing about new see-through layers or heavier materials. Laptops and phones are untested; there the app lowers its resolution first and then its distances.
+
+- **New detail** reuses a material that is there and adds at most 15 draw calls and 250,000 triangles to any street view. More than that has to replace something.
+- **Effects over the whole picture**, such as rain, haze, reflections and image filters, get 2 ms together. They belong to one part, light and weather.
+- **Weather and time of day** change numbers in shaders that are there already. A switch during a ride never compiles anything.
+- **Small things far away** are the first place to save: whatever is under 2 m, or in one large mesh for the whole island, is hidden when nobody can see it.
+- `node tools/ride.mjs` rides through the city and must pass; CI runs it.
 
 How a street view is shared out, at the most:
 
@@ -87,6 +104,7 @@ How a street view is shared out, at the most:
 | Your own vehicle and rider | 80,000 | 35 | |
 | Railways and stations | 300,000 | 35 | |
 | Everything else together | 470,000 | 90 | |
+| Not given out yet: ask the architect | 2,000,000 | 150 | |
 
 - At most 20 people, 15 vehicles and 25 trees are at full detail at once. Phones: half.
 - Aim for: small street object 50 to 300 triangles near, 12 to 50 far. Station or petrol station 5,000. Hand-made landmark 20,000.
@@ -150,14 +168,31 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 | Files | Owner |
 | --- | --- |
-| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
-| `materials.ts` road and ground, `decks`, `palette.ts`, `hours.ts` | Streets |
+| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
+| `materials.ts` road and ground, `decks`, `palette.ts` except its lights | Streets |
+| `air.ts`, `sky.ts`, `hours.ts`, `palette.ts` (lights), the light and shadows in `Engine.ts`, weather | Light and weather |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |
 | `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18), from the void deck up | HDB |
 | The same files: ground floors with shops and markets (`SHOPS`, `MARKET`) in HDB blocks and shophouses, and the part `hawkers` | Hawker centres and shops |
 | The same files: every other style, malls included | Condominiums and commercial |
+| `src/engine/batch.ts`, `gate.ts`, `patch()` in `materials.ts` | Integration |
 
+Where two kinds of thing meet:
+
+| Thing | Owner |
+| --- | --- |
+| Shopfronts, shop interiors and shop names, also in malls and HDB blocks | Hawker centres and shops |
+| Outside walls of malls, offices and condominiums | Condominiums and commercial |
+| Void decks, playgrounds and HDB car parks | HDB |
+| Road signs, lamp posts, kerbs, gratings in the road, and how traffic behaves | Streets |
+| Models and movement of cars, lorries, motorcycles, bicycles, taxis and boats | Vehicles |
+| Buses, bus stops and interchanges | Bus |
+| Benches, bins, bollards, post boxes, notice boards, drain covers on footpaths, and the part `furniture` | Street details |
+| Petrol stations, EV chargers, footbridges, covered walkways, substations | Infrastructure |
+| Sun, sky, clouds, haze, rain, wet ground, reflections: `hours.ts`, `sky.ts`, `reflect.ts` | Light and weather |
+
+- **Batches** (`src/engine/batch.ts`). Meshes that a `block()` returns and that use `built()` or `sheet()` are joined with everything else of that material, over all blocks and parts, and cost one draw call together. You need to do nothing for it. For a material of your own that comes from `patch()`, wrap it in `batched()`. A mesh that you move, hide or change after `block()` has returned must have `userData.batch = false`. What an instanced mesh draws is not joined.
 - The stencil buffer is shared bit by bit. Bit 1 belongs to `canals` and bit 2 to `tunnels`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.

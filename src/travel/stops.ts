@@ -4,7 +4,7 @@ import { sheet } from '../city/sheet';
 import { guests, host, type Guest } from '../city/people/guests';
 import { compareServices, type BusNetwork, type BusStop } from '../data/bus';
 import { busNetwork } from './busroute';
-import { Boards, DEEP, distant, FLOOR, gap, LONG, mast, NARROW, paint, pole, SEAT, seats, shelter } from './shelter';
+import { Boards, DEEP, distant, FLOOR, gap, LONG, mast, NARROW, paint, pole, SEAT, seats, shelter, slab } from './shelter';
 import type { Context } from './types';
 
 const REACH = 480, MOST = 70, PEOPLE = 6, SIGNS = 8;
@@ -28,9 +28,12 @@ function person() {
 
 const hash = (n: number) => { const s = Math.sin(n * 127.1 + 3.7) * 43758.5453; return s - Math.floor(s); };
 
-/** Where a shelter stands, from pipeline/shelters.py: its size (-1 for nothing, 0 for a pole), metres along the road and from its middle, and 1 for a narrow one. */
-export type Place = [size: number, along: number, off: number, narrow?: number];
-interface Shown { stop: BusStop; m: THREE.Matrix4; size: number; /** Metres that the shelter stands past the stop. */ along: number; /** From the middle of the shelter to the side of the bus. */ bus: number }
+/** Which stops have the older kind of shelter is a guess: a third of those at a block of flats. The name says which those are. */
+const old = (stop: BusStop) => /\bblks?\b/i.test(stop.name) && hash(stop.id * 3 + 1) < 0.34;
+
+/** Where a shelter stands, from pipeline/shelters.py: its size (-1 for nothing, 0 for a pole), metres along the road and from its middle, 1 for a narrow one, and which pole it has (see `pole`). */
+export type Place = [size: number, along: number, off: number, narrow?: number, post?: number];
+interface Shown { stop: BusStop; m: THREE.Matrix4; size: number; post: number; /** Metres that the shelter stands past the stop. */ along: number; /** From the middle of the shelter to the side of the bus. */ bus: number }
 
 /** Where people wait at a stop, in the shelter's own metres: some on the seats, the others under the roof. */
 export function spot(id: number, k: number, size: number) {
@@ -51,7 +54,7 @@ export class BusStops {
   private net?: BusNetwork;
   private places: Record<string, Place> = {};
   private serve = new Map<number, string[]>();
-  /** Shelters in full by size, then the simple ones for far away, then the poles. */
+  /** Shelters in full by size, then the simple ones for far away, the poles, the slabs of busy stops, and the old kind of shelter. */
   private models: THREE.InstancedMesh[] = []; private shirts: THREE.InstancedMesh; private rest: THREE.InstancedMesh;
   private boards = new Boards(SIGNS);
   private shown: Shown[] = [];
@@ -71,7 +74,7 @@ export class BusStops {
       for (const t of net.trips) for (const s of t.stops) { const l = this.serve.get(s); if (!l) this.serve.set(s, [t.no]); else if (!l.includes(t.no)) l.push(t.no); }
       for (const l of this.serve.values()) l.sort(compareServices);
       const all = paint((look as THREE.MeshLambertMaterial).map);
-      this.models = [shelter(1), shelter(2), shelter(3), distant(), mast()].map((g) => new THREE.InstancedMesh(g, all, MOST));
+      this.models = [shelter(1), shelter(2), shelter(3), distant(), mast(), slab(), shelter(2, true)].map((g) => new THREE.InstancedMesh(g, all, MOST));
       this.models.forEach(add);
       this.places = places;
       this.net = net;
@@ -79,10 +82,10 @@ export class BusStops {
   }
 
   private stand(stop: BusStop): Shown {
-    const { x, y, heading, half } = stop.bay, [size, along, off, narrow] = this.places[stop.code] ?? [-1, 0, half + 2];
+    const { x, y, heading, half } = stop.bay, [size, along, off, narrow, post] = this.places[stop.code] ?? [-1, 0, half + 2];
     const px = x - Math.cos(heading) * off + Math.sin(heading) * along, py = y + Math.sin(heading) * off + Math.cos(heading) * along, wide = narrow ? NARROW / DEEP : 1;
     const m = new THREE.Matrix4().compose(new THREE.Vector3(px, this.ctx.ground(px, py) + 0.02, -py), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -heading + Math.PI), new THREE.Vector3(wide, 1, 1));
-    return { stop, m, size, along, bus: (off - half) / wide };
+    return { stop, m, size, post: post ?? 0, along, bus: (off - half) / wide };
   }
 
   /** `at` is the code of the stop a bus is waiting at, whose passengers then get on. */
@@ -101,13 +104,15 @@ export class BusStops {
     this.boarding = this.shown.findIndex((s) => s.stop.code === code);
     for (const m of this.models) m.count = 0;
     const put = (model: number, m: THREE.Matrix4) => { const o = this.models[model]; o.setMatrixAt(o.count++, m); }, turn = new THREE.Matrix4();
-    this.shown.forEach(({ m, size }, i) => {
-      if (size > 0 && around[i].d < FULL) put(size - 1, m);
+    // Farthest first, because the glass of one shelter would hide the next one behind it
+    for (let i = this.shown.length - 1; i >= 0; i--) {
+      const { stop, m, size, post } = this.shown[i];
+      if (size > 0 && around[i].d < FULL) put(size === 2 && old(stop) ? 6 : size - 1, m);
       else if (size > 0) put(3, turn.makeScale(1, 1, LONG[size]).premultiply(m));
-      const { x, z } = pole(size);
-      put(4, turn.makeTranslation(x, 0, z).premultiply(m));
+      const { x, z, tall } = pole(size, post);
+      put(size === 3 ? 5 : 4, turn.makeScale(1, tall, 1).setPosition(x, 0, z).premultiply(m));
       this.crowd(i);
-    });
+    }
     this.list();
     this.rest.count = this.shirts.count = this.shown.length * PEOPLE;
     for (const m of [...this.models, this.rest, this.shirts]) m.instanceMatrix.needsUpdate = true;

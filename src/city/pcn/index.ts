@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batched } from '../../engine/batch';
 import { NEARER, SURFACE, patch } from '../../engine/materials';
 import { on, spanOf } from '../span';
 import type { Open } from '../types';
@@ -16,7 +17,7 @@ float stroke(vec2 p, vec2 a, vec2 b){ vec2 q = p - a, d = b - a; return length(q
 `;
 
 /** aPath = metres along, metres to the left of the middle, the width to that side, and 1 on a park connector. */
-const material = patch(new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'pcn', {
+const material = batched(patch(new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }), 'pcn', {
   flat: true,
   vertPars: 'attribute vec4 aPath; uniform float uStreet; varying vec4 vP;',
   vert: 'transformed.y = terra((modelMatrix * vec4(transformed, 1.)).xz).x * uLift; vP = aPath;',
@@ -63,7 +64,7 @@ const material = patch(new THREE.MeshLambertMaterial({ depthWrite: false, side: 
     float blade = .16 * vnoise(p * 1.7) + .05 * vnoise(p * 9.) + .12 * texture2D(uGrass, p / 1.3).r;
     diffuseColor = vec4(col, uStreet * smoothstep(-px, px + .02, rim - blade * step(vP.z, 9.)) * (1. - smoothstep(520., 700., away)));`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
-});
+}));
 
 const open: Open = () => ({
   rings: [700],
