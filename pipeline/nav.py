@@ -20,6 +20,7 @@ from shapely.strtree import STRtree
 
 from config import CRS_SG, CRS_WGS84, ORIGIN_E, ORIGIN_N, OUT, RAW, TILE_M
 from container import pack, unpack
+from openings import opened
 
 TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
 NAV = OUT / "nav"
@@ -40,7 +41,6 @@ TIGHT = .65              # metres: a path whose middle is closer to a wall than 
 CAR_FITS = 1.2           # the same for service roads open to cars
 OFF = 8                  # metres: a road line this close to the surveyed asphalt belongs on it
 EDGE = 1.6               # metres from the middle of a lane to the kerb
-HALL, INTERCHANGE = 2, 56   # city/tunnels.py: a road through a building, and the half width in decimetres of one in a bus interchange
 MIN_ISLAND = 2500        # metres of connected network worth being placed on
 
 
@@ -162,24 +162,6 @@ def below():
     s = unpack(f.read_bytes())[1]
     n = s["l_n"].astype(int)
     return shapely.linestrings(s["l_xy"].reshape(-1, 2) / 10, indices=np.repeat(np.arange(len(n)), n)), s["l_cover"] > 0
-
-
-def opened(walls):
-    """The same buildings with the openings where a public street runs under them, as drawn by city/tunnels.py."""
-    f = OUT.parent / "city" / "tunnels" / "roads.bin"
-    if not f.exists():
-        return walls
-    s = unpack(f.read_bytes())[1]
-    lines, _ = below()
-    pick = (s["l_cover"] == HALL) & (s["l_half"] != INTERCHANGE)
-    if not pick.any():
-        return walls
-    gaps = shapely.buffer(lines[pick], s["l_half"][pick] / 10, cap_style="square")
-    i, j = STRtree(gaps).query(walls, predicate="intersects")
-    out = walls.copy()
-    for k in np.unique(i):
-        out[k] = shapely.difference(walls[k], shapely.union_all(gaps[j[i == k]]))
-    return out
 
 
 def drawn(edges):

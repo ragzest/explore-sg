@@ -19,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE / "city")]
 from config import OUT, TILE_M  # noqa: E402
 from container import unpack  # noqa: E402
+from openings import opened  # noqa: E402
 from space import polygons  # noqa: E402
 from waters import published  # noqa: E402
 
@@ -64,9 +65,9 @@ def base():
 
 @cache
 def walls():
-    """Buildings that block the way at street level."""
+    """Buildings that block the way at street level, with the openings that streets run through."""
     b, _ = base()
-    return b["geom"][(b["base"] < LOW) & (b["style"] != CANOPY) & (b["cat"] != SHELTER) & (b["top"] - b["base"] > 1)]
+    return opened(b["geom"][(b["base"] < LOW) & (b["style"] != CANOPY) & (b["cat"] != SHELTER) & (b["top"] - b["base"] > 1)])
 
 
 @cache
@@ -300,7 +301,7 @@ def blocking():
     line, flags, cls, level, half = network()
     use = ((flags & CAR) > 0) & ((flags & BRIDGE) == 0) & (cls <= 5) & (level == 0) & ~buried()
     b, _ = base()
-    wall = b["geom"][b["base"] < 4]
+    wall = opened(b["geom"][b["base"] < 4])
     way = shapely.buffer(line[use], half[use] * .8, cap_style="flat")
     i, j = STRtree(way).query(wall, predicate="intersects")
     out = np.zeros(len(wall))
