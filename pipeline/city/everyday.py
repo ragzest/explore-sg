@@ -88,6 +88,20 @@ def floors():
     return shapely.make_valid(np.array(out, object))
 
 
+def entrances():
+    """Steps, ramps and new paths of the void decks, see doorsteps.py. They were placed around the last run of this script and may stay."""
+    out = []
+    for mid, s in files(DEST / "doorsteps"):
+        at, turn, ramp = s["p_xy"].reshape(-1, 2) * UNIT + mid, s["p_turn"] / 65536 * 2 * np.pi, s["p_ramp"] / 20
+        way, side = np.column_stack([np.sin(turn), np.cos(turn)]), np.column_stack([np.cos(turn), -np.sin(turn)])
+        reach = np.where(s["p_steps"] > 0, 1.4 + (s["p_steps"] - 1.) * .3, 0.) + s["p_path"] / 20
+        out.append(rectangle(at + way * reach[:, None] / 2, turn, 1.8, np.maximum(reach, .1)))
+        k = ramp != 0
+        long = ramp[k] + np.sign(ramp[k]) * 1.1           # with the landing at its foot
+        out.append(rectangle(at[k] + way[k] * .7 + side[k] * (np.sign(ramp[k]) * .9 + long / 2)[:, None], turn[k], np.abs(long), 1.4))
+    return np.concatenate(out)
+
+
 def ways():
     """Drawn footpaths, then park connectors, red cycling paths and low decks: nothing upright stands on either. The first may be a whole square, see squares()."""
     out, foot = [], []
@@ -211,7 +225,7 @@ def main():
     # What each thing keeps away from, in metres. The last number is for flat things, which people may step on
     keep = [(solid, .5, .3), (STRtree(tar), .45, .25), (STRtree(np.concatenate([ride, drive, lots()])), .4, .2), (STRtree(walk), WALK, .85), (STRtree(narrow), .12, .02), (STRtree(water), .5, .3),
             (STRtree(posts), .35, .05), (STRtree(linear), .5, .2), (STRtree(np.concatenate([strips("plots", .2), strips("walkways", 1.6)])), .4, .2), (STRtree(roofs), .1, .05),
-            (STRtree(stops()), 3.5, .3), (STRtree(floors()), .5, .2), (STRtree(red()), .3, .1), (STRtree(shapely.points(others)), 3.5, 3.5), (STRtree(shapely.points(shops)), 3., 1.8)]
+            (STRtree(stops()), 3.5, .3), (STRtree(floors()), .5, .2), (STRtree(red()), .3, .1), (STRtree(entrances()), .3, .1), (STRtree(shapely.points(others)), 3.5, 3.5), (STRtree(shapely.points(shops)), 3., 1.8)]
     path = (STRtree(foot), .12, .02)
     ground = Ground()
     said, busy, kept = {}, [], []
