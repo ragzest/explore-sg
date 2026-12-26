@@ -9,7 +9,7 @@ import { boxOf, coresOf, deckAt, decksOf, footing, gardenOn, hdbTone, isHDB, lif
  * plants on the corridor, and void deck furniture. Everything on a wall is a box, told apart by PART. All of it is estimated:
  * the walls and floors are real, but nobody records whose washing is out.
  */
-export const PART = { CONCRETE: 0, COOLER: 1, CLOTHES: 2, PIPE: 3, SCREEN: 4, LEAVES: 5, POT: 6, METAL: 7, LETTERS: 8 } as const;
+export const PART = { CONCRETE: 0, COOLER: 1, CLOTHES: 2, PIPE: 3, SCREEN: 4, LEAVES: 5, POT: 6, METAL: 7, LETTERS: 8, DRAIN: 9 } as const;
 /** The last two are not drawn: the middle of the lift doors and of the letterboxes, for whoever stands in front of them. */
 export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3, CAR: 4, PLANTS: 5, MACHINES: 6, CHAIRS: 7, LIFT: 8, LETTERS: 9 } as const;
 
@@ -28,6 +28,8 @@ export interface Estate {
   blocks: Float32Array;
 }
 const CELL = 50;
+/** The floor of a void deck reaches this far beyond the wall. A strip of concrete with a drain runs along it. In metres. */
+const LIP = 0.25, STRIP = 0.5;
 /** Higher up, small things cannot be told apart from the street. */
 const TALL = 42;
 
@@ -120,7 +122,7 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
         }
       }
     }
-    if (!s.b_ground[i] && top > 12) furnish();
+    if (!s.b_ground[i] && top > 12) { furnish(); if (lay) drains(lay); }
 
     /** What sticks out of a wall that is known from photos: ledges over the windows, painted frames, boxes under them, see seen.ts. */
     function photographed(j: number, part: number, x0: number, y0: number, tx: number, ty: number, len: number, L: number, from: number, turn: number) {
@@ -146,6 +148,23 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
         }
       }
       if (boxed && part === EDGE.BLANK && len > 0.8 && j % 2) put(true, len / 2, GROUND - 0.3, 0.12, Math.min(TALL, top - 0.8) - GROUND, 0.14, pale, PART.PIPE);
+    }
+
+    /** Rain runs off along the foot of the block. Each piece slopes with the ground, and its tone holds how far it rises, in centimetres, instead of a colour. */
+    function drains(lay: Lay) {
+      const bend = (j: number) => Math.sin(r.dir[(j + 1) % n] - r.dir[j]); // over 0 at an outer corner
+      for (let j = 0; j < n; j++) {
+        const len = r.len[j], x0 = flat[j * 2], y0 = flat[j * 2 + 1], tx = Math.cos(r.dir[j]), ty = Math.sin(r.dir[j]), a = bend((j + n - 1) % n), z = bend(j);
+        // The strips of two walls meet at a corner without lying over each other
+        const from = a > 0.5 ? -LIP : a < -0.5 ? LIP + STRIP : 0, to = len + (z > 0.5 ? LIP + STRIP : z < -0.5 ? -LIP : 0), many = Math.max(1, Math.round((to - from) / 4)), long = (to - from) / many;
+        if (long < 0.3) continue;
+        const px = (u: number) => x0 + tx * u + ty * (LIP + STRIP / 2), py = (u: number) => y0 + ty * u - tx * (LIP + STRIP / 2);
+        for (let k = 0; k < many; k++) {
+          const u = from + long * k, h0 = lay(px(u), py(u)), h1 = lay(px(u + long), py(u + long)), mid = u + long / 2;
+          if (land + 0.1 < Math.max(h0, h1) || Math.abs(h1 - h0) > 1.2) continue; // the ground reaches the floor
+          set(false, x0 + tx * mid + ty * LIP, y0 + ty * mid - tx * LIP, (h0 + h1) / 2 - land, long, 0.026 + (j % 3) * 0.004, STRIP, Math.atan2(ty, -tx), [128 + Math.round((h1 - h0) * 100), 0, 0], PART.DRAIN);
+        }
+      }
     }
 
     /** Void decks have stone tables, benches, bicycles and a notice board, kept clear of the lift cores that extrude() puts on the middle line. */
