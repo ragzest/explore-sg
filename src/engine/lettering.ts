@@ -31,6 +31,16 @@ export class Lettering {
     for (const k of [0, 1, 2, 0, 2, 3]) { const [s, t, a, b] = q[k]; this.p.push(at[0] + rx * half * s, at[1] + (tall / 2) * t, at[2] + rz * half * s); this.n.push(out[0] / d, 0, out[1] / d); this.u.push(a, b); this.c.push(tint.r, tint.g, tint.b); }
     return this;
   }
+  /** `name` running round an upright cylinder, read from outside, its middle at angle `turn` from +x. */
+  wrap(name: string, r: number, y: number, high: number, turn: number, color = '#f4f5f6') {
+    material();
+    const i = NAMES.indexOf(name), tall = high / 0.66, long = (tall * wide[i]) / H, N = 16, tint = new THREE.Color(color), v0 = 1 - (i + 1) / NAMES.length, v1 = 1 - i / NAMES.length;
+    for (let j = 0; j < N; j++) for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      const f = (j + s) / N, a = turn - ((f - 0.5) * long) / r;
+      this.p.push(Math.cos(a) * r, y + tall * (t - 0.5), Math.sin(a) * r); this.n.push(Math.cos(a), 0, Math.sin(a)); this.u.push((f * (wide[i] + 8)) / W, t ? v1 : v0); this.c.push(tint.r, tint.g, tint.b);
+    }
+    return this;
+  }
   mesh() {
     const g = new THREE.BufferGeometry(), f = (a: number[], k: number) => new THREE.Float32BufferAttribute(a, k);
     g.setAttribute('position', f(this.p, 3)); g.setAttribute('normal', f(this.n, 3)); g.setAttribute('color', f(this.c, 3)); g.setAttribute('uv', f(this.u, 2));
