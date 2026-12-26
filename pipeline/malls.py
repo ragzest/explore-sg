@@ -24,6 +24,9 @@ NOT = {"tanboonliat", "bencoolen"}      # an old factory and a block of flats, e
 # Malls that the places layer files as something else, by their name on the map
 ALSO = {"Ngee Ann City", "Jurong Point", "313@Somerset", "Bugis Junction", "Cathay Cineleisure Orchard", "Compass One", "Eastpoint Mall", "Funan",
         "Lot One, Shoppers' Mall", "Suntec City", "Tiong Bahru Plaza", "Thomson Plaza", "The Paragon"}
+# Closed malls that were drawn as a row of shops under flats, because HDB built them or nothing says more than "shops". Markets and open rows of shops stay as they are
+INDOOR = {"The Clementi Mall", "Bugis Cube Shopping Mall", "The Flow Mall", "Pioneer Mall", "Choa Chu Kang Centre", "Punggol Plaza", "Vista Point", "Rivervale Plaza", "Heartland Mall", "Loyang Point",
+          "Canberra Plaza", "Northshore Plaza I", "Northshore Plaza II", "Parc Point", "Plantation Plaza", "Toa Payoh Mall", "Gek Poh Shopping Centre", "Elias Mall", "Greenridge Shopping Centre", "HDB Hub"}
 # Walls known from photographs: the design, as kin() in src/engine/solids.ts numbers them (51 for each), and the colour. First what is up to LOW_M high, then the towers
 STONE, GLASS, SMALL_WINDOWS, ALL_GLASS = 180, 128, 26, 180
 LOOKS = {"Ngee Ann City": ((S.MALL, H.RETAIL, STONE, (134, 92, 84)), (S.OFFICE_GRID, H.OFFICE, SMALL_WINDOWS, (146, 108, 98))),
@@ -97,11 +100,11 @@ def main():
                         coarse[0][m] = new
         for b, ks in parts.items():
             name = meta[b].get("n")
-            look = LOOKS.get(name)
-            if not name or not look and ("b" in meta[b] or len(key(name)) < 3 or style[ks[0]] in (S.MALL, S.HERITAGE, S.SHOPHOUSE, S.HDB_SHOPS, S.CANOPY)):
+            look, indoor = LOOKS.get(name), name in INDOOR and style[ks[0]] == S.HDB_SHOPS
+            if not name or not look and not indoor and ("b" in meta[b] or len(key(name)) < 3 or style[ks[0]] in (S.MALL, S.HERITAGE, S.SHOPHOUSE, S.HDB_SHOPS, S.CANOPY)):
                 continue
             rings = rings or outer(s, 10, ((tx + .5) * TILE_M, (ty + .5) * TILE_M))
-            if not look and (sum(rings[k].area for k in ks) < 800 or name not in ALSO and not any(places[j][0] == key(name) for k in ks for j in tree.query(rings[k], predicate="dwithin", distance=15))):
+            if not look and not indoor and (sum(rings[k].area for k in ks) < 800 or name not in ALSO and not any(places[j][0] == key(name) for k in ks for j in tree.query(rings[k], predicate="dwithin", distance=15))):
                 continue
             changed = False
             for k in ks:
@@ -111,6 +114,9 @@ def main():
                     new += [rgb565(colour), design]
                     if new == [style[k], cat[k], wall[k], ground[k]]:
                         continue
+                elif indoor:
+                    # HDB's own head office is a tower
+                    new = [*((S.OFFICE_GLASS, H.OFFICE) if top > LOW_M else (S.MALL, H.RETAIL)), wall[k], 0]
                 else:
                     new = mall_style(int(s["b_cat"][k]), name, top)
                     if not new or s["b_cat"][k] == H.RETAIL:
