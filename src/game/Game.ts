@@ -5,8 +5,9 @@ import { GARAGE, type VehicleId } from '../travel/garage';
 import { MODES } from '../travel/modes';
 import type { TravelState, View } from '../travel/types';
 import { vehicle } from '../travel/vehicles';
-import { around, course, KINDS, place, type Course, type Place } from './core/data';
-import { courseOf, mission, type Mission } from './core/missions';
+import { spot as lookout } from './core/air';
+import { around, KINDS, suits, place, type Course, type Place } from './core/data';
+import { clues, courseOf, mission, steps, type Mission } from './core/missions';
 import { ahead, beside, CRAFTS, Guide, measure, spot, type Goal, type Ways } from './core/guide';
 import { metresAt, pack, rivalOf, secondsAt, STEP, unpack, type Rival } from './core/ghost';
 import { apply, fresh, type Gain, type Happened, type Save } from './core/progress';
@@ -19,12 +20,12 @@ import type { Stage } from './stage';
 import { chime } from './sound';
 
 export type Tab = 'play' | 'missions' | 'island' | 'garage' | 'passport';
-export interface Result { mission: Mission; secs: number; gains: Gain[]; medal: number; best: boolean; failed?: string; run?: string; foe?: { name: string; secs: number; own: boolean } }
+export interface Result { mission: Mission; /** What was reached on the way. */ got: string[]; secs: number; gains: Gain[]; medal: number; best: boolean; failed?: string; run?: string; foe?: { name: string; secs: number; own: boolean } }
 /** What the display shows on the move. */
-export interface Live { target?: { name: string; d: number; /** Radians to the right of where the player looks. */ turn: number }; count?: [number, number]; secs: number; /** Seconds behind the ghost. Ahead of it is below zero. */ gap?: number; /** 1 to 3: how near a hidden place is. */ warm: number; tick?: string }
+export interface Live { target?: { name: string; d: number; /** Radians to the right of where the player looks. */ turn: number }; count?: [number, number]; secs: number; /** Seconds behind the ghost. Ahead of it is below zero. */ gap?: number; /** 1 to 3: how near a hidden place is. */ warm: number; tick?: string; /** What the camera sees of a list of pictures to take, or '' when there is nothing in it. */ frame?: string; /** Hints to what still has to be found. */ clues?: string[] }
 
 /** Modes the game plays with. Buses and cable cars go by themselves. */
-export const RIDES = MODES.filter((m) => ['bicycle', 'scooter', 'car', 'boat'].includes(m.id));
+export const RIDES = MODES.filter((m) => ['bicycle', 'scooter', 'car', 'boat', 'helicopter'].includes(m.id));
 /** From here on, radians, the arrow means: turn round. */
 export const ROUND = 2.3;
 const HOUR = 16.6, SHOWN: Place['kind'][] = ['landmark', 'estate', 'park', 'hidden', 'waters'];
@@ -52,7 +53,7 @@ export class Game {
   private fair = 0; private wait = 0; private last = { x: 0, y: 0, knocks: 0 }; private moved = 0; private next = 0; private dirty = false;
   private line: { c: Course; along: Float32Array; s: number; /** Metres beside it. */ off: number } | null = null;
   private guide: Guide; private aimed = '';
-  private shot = ''; private shotIn = 0;
+  private shot = ''; private shotIn = 0; private taken: string[] = []; private roof?: (x: number, y: number, reach: number) => number;
   /** What Explore had chosen, to put back afterwards. */
   private theirs: { mode: string; id: string; colour: string }[] = [];
   private view: View; private auto: boolean;
@@ -61,7 +62,7 @@ export class Game {
     this.guide = new Guide(ways);
     const t = engine.travel;
     this.view = t.view; this.auto = t.auto;
-    for (const m of ['car', 'bicycle']) { const c = t.chosen(m); if (c) this.theirs.push({ mode: m, id: c.vehicle.id, colour: c.colour }); }
+    for (const m of ['car', 'bicycle', 'helicopter']) { const c = t.chosen(m); if (c) this.theirs.push({ mode: m, id: c.vehicle.id, colour: c.colour }); }
     t.auto = false;
   }
   async open(link = '') {
@@ -73,7 +74,7 @@ export class Game {
     if (s.active) { this.follow(mission.get(s.active.id)!); this.foe = this.own(s.active.id); }
     this.engine.setMode('real'); this.engine.setHour(this.hour); this.engine.clearSelection(); this.engine.focusArea(null);
     this.engine.invite((host) => {
-      this.eye = host.camera;
+      this.eye = host.camera; this.roof = host.roof;
       const m = (this.marks = new Markers((x, y) => host.ground(x, y)));
       return (this.guest = { root: m.root, tick: (dt) => { this.floor?.tick(dt); this.tick(dt); }, drawn: () => this.drawn(), dispose: () => m.dispose() });
     });
@@ -104,6 +105,13 @@ export class Game {
   /** The menu opened or closed. Escape rides on from the result too. */
   menu(on: boolean) { if (!on && this.result && this.trip) this.onward(); }
   async photo() {
+    const g = this.mission?.goal;
+    if (this.trip?.mode === 'helicopter' && g?.type === 'air' && g.how === 'photo' && !this.result) {
+      const [id] = this.framed();
+      if (!id) { this.engine.travel.say('Nothing from the list is in the picture'); return; }
+      this.play('step'); this.taken.push(id); this.shot = id; this.shotIn = 2;
+      return;
+    }
     const b = await this.engine.photo();
     if (!b) return;
     const a = document.createElement('a');
@@ -249,16 +257,18 @@ export class Game {
     if ((this.moved += m1) > 25) {
       if (t.mode.id === 'boat') { const hull = aboard(), kind = Object.entries(HULLS).find(([, h]) => h === hull)?.[0]; if (kind && !this.save.vehicles[kind]) this.tell({ type: 'aboard', vehicle: kind }); }
       this.tell({ type: 'moved', mode: t.mode.id, m: this.moved }); this.moved = 0; }
-    const near = around(x, y, 360), here = near.filter(({ p, d }) => d < p.r).map(({ p }) => p), news = here.filter((p) => !this.save.found[p.id]), day = this.save.days;
+    // Whoever flies over a place has not been there. Low and slow counts, and so does landing
+    const air = t.mode.id === 'helicopter' ? t.flight?.air : undefined, up = !!air && (air.above > 45 || t.pose.speed > 12);
+    const near = around(x, y, 360).filter(({ p }) => !air || suits(p, 'helicopter')), here = near.filter(({ p, d }) => !up && d < p.r).map(({ p }) => p), news = here.filter((p) => !this.save.found[p.id]), day = this.save.days;
     const today = Object.keys(day)[0], seen = new Set(day[today]?.seen);
     this.fair = Math.max(0, this.fair - m1);
-    if (goal && this.guide.arrived(goal)) { const p = place.get(goal.id); if (p && !here.includes(p)) { here.push(p); if (!this.save.found[p.id]) news.push(p); } }
+    if (goal && !air && this.guide.arrived(goal)) { const p = place.get(goal.id); if (p && !here.includes(p)) { here.push(p); if (!this.save.found[p.id]) news.push(p); } }
     if (this.fair) here.length = 0;
     for (const p of here) if (!seen.has(p.id)) { this.tell({ type: 'reached', place: p.id }); if (news.includes(p) && SHOWN.includes(p.kind)) { this.shot = p.id; this.shotIn = 2; } }
     if (this.save.active && m) {
       let a = this.save.active;
       if (this.line && (a.run?.length ?? 0) < Math.min(2400, Math.floor(a.secs / STEP))) a = { ...a, run: [...(a.run ?? []), Math.max(a.run?.at(-1) ?? 0, Math.round(this.line.s))] };
-      const r = advance(a, { mode: t.mode.id, x, y, dt: step, m: m1, bumps, here: here.map((p) => p.id), fresh: news.map((p) => p.id) });
+      const r = advance(a, { mode: t.mode.id, x, y, air: air && { z: air.altitude, above: air.above, landed: air.landed, shot: this.taken.splice(0) }, dt: step, m: m1, bumps, here: here.map((p) => p.id), fresh: news.map((p) => p.id) });
       this.save = { ...this.save, active: r.a };
       if (r.tick) this.play('step');
       if (r.tick) this.live = { ...this.live, tick: r.tick };
@@ -269,8 +279,9 @@ export class Game {
     this.next = 0.2;
     const active = this.save.active, aim = goal && this.aim(goal, t.pose.speed, x, y), hidden = near.find(({ p }) => p.kind === 'hidden' && !this.save.found[p.id]);
     this.live = {
-      secs: active?.secs ?? 0, gap: active && this.foe && this.line ? active.secs - secondsAt(this.foe.run, this.line.s, this.foe.secs, this.line.along.at(-1)!) : undefined, tick: this.live.tick, warm: hidden ? (hidden.d < 90 ? 3 : hidden.d < 190 ? 2 : 1) : 0,
-      count: active && m ? [progress(active), m.goal.type === 'ride' ? m.goal.m : m.goal.type === 'route' ? course.get(m.goal.course)!.gates.length : m.goal.type === 'visit' ? m.goal.n ?? m.goal.places.length : m.goal.n] : undefined,
+      secs: active?.secs ?? 0, gap: active && this.foe && this.line ? active.secs - secondsAt(this.foe.run, this.line.s, this.foe.secs, this.line.along.at(-1)!) : undefined, tick: this.live.tick, warm: (air && this.secret(x, y)) ?? (hidden && !up ? (hidden.d < 90 ? 3 : hidden.d < 190 ? 2 : 1) : 0),
+      count: active && m ? [progress(active), steps(m)] : undefined,
+      frame: active && m?.goal.type === 'air' && m.goal.how === 'photo' && air ? lookout.get(this.framed()[0])?.name ?? '' : undefined, clues: active && m && air ? clues(m, active.got).map((p) => p.clue!) : undefined,
       target: aim && this.save.active ? { name: goal.name, d: aim.left, turn: this.turn(Math.atan2(aim.x - x, aim.y - y) - heading) } : undefined,
     };
     this.changed();
@@ -288,19 +299,52 @@ export class Game {
     const a = Math.atan2(Math.sin(by), Math.cos(by)), room = this.engine.travel.road?.room;
     return Math.abs(a) > ROUND && room ? Math.abs(a) * room : a;
   }
+  /** Places on the list of pictures that the camera sees now, the best placed first. */
+  private framed(): string[] {
+    const g = this.mission?.goal, got = this.save.active?.got ?? [], eye = this.eye as THREE.PerspectiveCamera | undefined;
+    if (g?.type !== 'air' || g.how !== 'photo' || !eye) return [];
+    const v = new THREE.Vector3(), out: { id: string; off: number }[] = [], c = eye.position;
+    for (const id of g.places) {
+      if (got.includes(id)) continue;
+      const p = lookout.get(id)!, z = this.ground(p.x, p.y) + p.up, d = Math.hypot(p.x - c.x, p.y + c.z);
+      v.set(p.x, z, -p.y).project(eye);
+      // Near enough to know what it is, and not cut off at the side
+      if (v.z > 1 || Math.abs(v.x) > 0.62 || Math.abs(v.y) > 0.72 || d < 90 || d > (p.r * 3.4) / Math.tan((eye.fov * Math.PI) / 360)) continue;
+      let hid = false;
+      for (let i = 2; i < 26 && !hid; i++) { const f = i / 26; if (d * (1 - f) > p.r * 0.6) hid = (this.roof?.(c.x + (p.x - c.x) * f, -c.z + (p.y + c.z) * f, 0) ?? 0) > c.y + (z - c.y) * f; }
+      if (!hid) out.push({ id, off: Math.hypot(v.x, v.y) });
+    }
+    return out.sort((a, b) => a.off - b.off).map((o) => o.id);
+  }
+  /** 1 to 3: how near something is that is only known by its clue. */
+  private secret(x: number, y: number) {
+    const m = this.mission, a = this.save.active;
+    if (!m || !a || m.goal.type !== 'air' || !m.goal.secret) return undefined;
+    const d = Math.min(...clues(m, a.got).map((p) => Math.hypot(p.x - x, p.y - y) / p.r));
+    return d < 2 ? 3 : d < 5 ? 2 : d < 11 ? 1 : 0;
+  }
+  /** The way through a gate of the route, radians from north. */
+  private through(x: number, y: number) {
+    const { c, along } = this.line!, l = { line: c.line, along }, { s } = beside(l, x, y), a = spot(l, Math.max(0, s - 15)), b = spot(l, s + 15);
+    return Math.atan2(b.x - a.x, b.y - a.y);
+  }
   private ground(x: number, y: number) { return this.marks?.at(x, y) ?? 0; }
 
   private show(goals: ReturnType<typeof targets>, x: number, y: number, raise: number, dt: number) {
-    const marks: Mark[] = goals.slice(0, 4).map((g, i) => ({ x: g.x, y: g.y, colour: '#ffd24a', h: this.line ? 26 : 90, r: this.line ? (this.line.c.mode === 'boat' ? 20 : 9) : 14, faint: !!this.line && i > 0 }));
+    const sky = this.engine.travel.mode!.id === 'helicopter', land = this.mission?.goal, rings = sky && !!this.line?.c.high;
+    if (this.marks) this.marks.root.visible = !this.shot; // not in the player's pictures
+    if (sky) raise = 0;
+    const marks: Mark[] = rings ? [] : goals.slice(0, 4).map((g, i) => (sky ? { x: g.x, y: g.y, colour: '#ffd24a', h: 330, r: land?.type === 'air' && land.how === 'land' ? 24 : 40, faint: i > 0 } : { x: g.x, y: g.y, colour: '#ffd24a', h: this.line ? 26 : 90, r: this.line ? (this.line.c.mode === 'boat' ? 20 : 9) : 14, faint: !!this.line && i > 0 }));
+    this.marks?.hoops(rings ? goals.map((g) => ({ x: g.x, y: g.y, z: g.z ?? 100, turn: this.through(g.x, g.y) })) : [], GATE.helicopter * 0.8);
     const aim = new Set(goals.map((g) => g.id));
-    for (const { p, d } of around(x, y, 900)) if (marks.length < 7 && p.kind !== 'hidden' && !this.save.found[p.id] && !aim.has(p.id) && d > p.r) marks.push({ x: p.x, y: p.y, colour: KINDS[p.kind].colour, h: 38, r: 9, faint: true });
+    if (!sky || (this.engine.travel.flight?.air.above ?? 0) < 130) for (const { p, d } of around(x, y, 900)) if (marks.length < 7 && (!sky || suits(p, 'helicopter')) && p.kind !== 'hidden' && !this.save.found[p.id] && !aim.has(p.id) && d > p.r) marks.push({ x: p.x, y: p.y, colour: KINDS[p.kind].colour, h: 38, r: 9, faint: true });
     this.marks?.show(marks, { x, y }, raise, dt);
     if (this.line && this.save.active && !this.result) { const { s, d } = this.where(x, y); this.line.s = s; this.line.off = d; }
     const way = this.guide.way;
-    if (this.line && this.onCourse) this.marks?.lead(this.line.c.line, this.line.along, this.line.s, this.line.c.mode === 'boat' ? 0.3 : raise);
+    if (this.line && this.onCourse) this.marks?.lead(this.line.c.line, this.line.along, this.line.s, this.line.c.mode === 'boat' ? 0.3 : raise, undefined, this.line.c.z);
     else if (way && goals.length) this.marks?.lead(way.line, way.along, this.guide.s, raise, way.up);
     else this.marks?.lead(null, null, 0, 0);
-    this.marks?.ghost(this.shade(x, y), this.eye!, raise, this.line?.c.mode === 'boat' ? 2.4 : 1);
+    this.marks?.ghost(this.shade(x, y), this.eye!, raise, this.line?.c.mode === 'boat' ? 2.4 : sky ? 6 : 1);
   }
   /** Where the ghost is now. */
   private shade(x: number, y: number) {
@@ -310,7 +354,7 @@ export class Game {
     let i = 1;
     while (i < along.length - 1 && along[i] < s) i++;
     const k = Math.min(1, (s - along[i - 1]) / (along[i] - along[i - 1] || 1)), gx = c.line[i * 2 - 2] + (c.line[i * 2] - c.line[i * 2 - 2]) * k, gy = c.line[i * 2 - 1] + (c.line[i * 2 + 1] - c.line[i * 2 - 1]) * k;
-    return { x: gx, y: gy, d: Math.hypot(gx - x, gy - y) };
+    return { x: gx, y: gy, d: Math.hypot(gx - x, gy - y), z: c.z && c.z[i - 1] + (c.z[i] - c.z[i - 1]) * k };
   }
 
   /** Draws what there is to find over the round map. Things too far away sit on its rim. */
@@ -332,7 +376,7 @@ export class Game {
   private finish(m: Mission, secs: number, knocks: number, failed?: string) {
     const f = this.foe, got = this.save.active?.run, run = got?.length ? pack(got) : undefined;
     const gains = failed ? [] : this.tell({ type: 'done', mission: m.id, secs, knocks, run }, true), own = gains.find((g) => g.kind === 'mission');
-    this.result = { mission: m, secs, gains, medal: own?.medal ?? 0, best: !!own?.best, failed, run, foe: f ? { name: f.name, secs: f.secs, own: f.own } : undefined };
+    this.result = { mission: m, got: this.save.active?.got ?? [], secs, gains, medal: own?.medal ?? 0, best: !!own?.best, failed, run, foe: f ? { name: f.name, secs: f.secs, own: f.own } : undefined };
     this.foe = null;
     this.save = { ...this.save, active: null }; this.line = null; this.live = { secs: 0, warm: 0 };
     this.play(failed ? 'bad' : 'good');

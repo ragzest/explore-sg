@@ -20,7 +20,7 @@ export function Play({ game }: { game: Game }) {
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(i); }, []);
   const active = save.active && mission.get(save.active.id), next = suggest(save, now), tasks = currentTasks(now), days = streak(save, now), event = theme(now), race = weekly(now), mine = save.missions[race.id]?.best;
   const here = riding ? t.pose : save.at, near = around(here.x, here.y, 3000).filter(({ p }) => !save.found[p.id] && p.kind !== 'hidden')[0];
-  const verb = { car: 'Drive', boat: 'Sail' }[mode] ?? 'Ride';
+  const verb = { car: 'Drive', boat: 'Sail', helicopter: 'Fly' }[mode] ?? 'Ride';
   const Task = ({ weekly }: { weekly: boolean }) => <>{tasks.filter((q) => q.weekly === weekly).map((q) => { const have = Math.min(q.need, q.have(save)), done = !!save.tasks[q.key]; return (
     <li key={q.key} className={done ? 'done' : ''}><span>{q.name}</span><b>{done ? <Glyph name="check" size={18} /> : `+${q.xp}`}</b><Bar at={have / q.need} label={q.name} /><small>{done ? 'Done' : `${q.unit ? have.toFixed(1) : Math.floor(have)} of ${q.need}${q.unit ? ' km' : ''}`}</small></li>); })}</>;
   return (

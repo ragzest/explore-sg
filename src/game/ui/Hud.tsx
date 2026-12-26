@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { VIEWS, type TravelState } from '../../travel/types';
+import { AirHud } from '../../ui/AirHud';
 import { Icon } from '../../ui/icons';
 import { courseOf, medals, MEDALS, mission } from '../core/missions';
 import { KINDS, place } from '../core/data';
@@ -42,16 +43,19 @@ export function Hud({ game, trip }: { game: Game; trip: TravelState }) {
   const goals = c && m!.goal.type === 'route' && m!.goal.timed ? medals(c) : null, pace = goals ? goals.filter((s) => live.secs <= s).length : 0;
   const message = trip.warning ?? trip.note, over = trip.limit && trip.mode === 'car' && trip.speed > trip.limit * 1.08, off = m && !m.modes.includes(trip.mode), g = live.target;
   return (
-    <div className="hud">
+    <div className={`hud ${trip.air ? 'air' : ''}`}>
+      {trip.air && <AirHud engine={game.engine} state={trip} coarse={coarse} captions={!m} />}
       <div className="where"><Radar game={game} /><div><strong>{trip.name ?? 'Singapore'}</strong><span>{trip.area}</span></div></div>
       {m && <section className="task" aria-label="Mission">
         <h3>{m.name}</h3>
-        {live.count && <><Bar at={live.count[0] / live.count[1]} label="Mission progress" /><p>{c ? `Gate ${live.count[0]} of ${live.count[1]}` : `${live.count[0]} of ${live.count[1]} places`}{c && <b>{clock(live.secs)}</b>}</p></>}
+        {live.count && <><Bar at={live.count[0] / live.count[1]} label="Mission progress" /><p>{c ? `Gate ${live.count[0]} of ${live.count[1]}` : `${live.count[0]} of ${live.count[1]} ${m.goal.type === 'air' && m.goal.how === 'photo' ? 'pictures' : m.goal.type === 'air' && m.goal.how === 'land' ? 'landings' : 'places'}`}{c && <b>{clock(live.secs)}</b>}</p></>}
         {foe && <p className="pace foe"><span ref={mug}><Face id={foe.avatar} colour={foe.colour} size={26} /></span>{foe.name}{live.gap !== undefined && Math.abs(live.gap) >= 1 && <b className={live.gap > 0 ? 'late' : 'fore'}>{`${live.gap > 0 ? '+' : '−'}${clock(Math.abs(live.gap))}`}</b>}</p>}
         {goals && <p className="pace">{pace ? <><span className={`medal m${pace}`}><Glyph name="medal" size={16} /></span>{MEDALS[pace - 1]} until {clock(goals[pace - 1])}</> : 'Outside the medals, still worth finishing'}</p>}
         {m.goal.type === 'route' && m.goal.clean && <p className="pace"><Glyph name="shield" size={16} />Bump into nothing</p>}
         {off && <p className="pace">Counts only by {m.modes.join(' or ')}</p>}
+        {live.clues && live.clues.length > 0 && <ul className="clues">{live.clues.slice(0, 3).map((q) => <li key={q}>{q}</li>)}</ul>}
       </section>}
+      {live.frame !== undefined && <div className={`finder ${live.frame ? 'on' : ''}`}><button onClick={(e) => { e.currentTarget.blur(); void game.photo(); }} disabled={!live.frame}><Icon name="camera" size={20} />{live.frame ? <>Take the picture of {live.frame}{!coarse && <kbd className="key">F</kbd>}</> : 'Bring one of them into the frame'}</button></div>}
       {g && <div className="aim" aria-live="off"><svg width="34" height="34" viewBox="-12 -12 24 24" style={{ transform: `rotate(${g.turn}rad)` }} aria-hidden><path d="M0-10 7 8 0 4-7 8Z" /></svg><span><b>{g.name}</b>{Math.abs(g.turn) > ROUND ? `Turn round to the ${g.turn > 0 ? 'right' : 'left'}` : far(g.d)}</span></div>}
       {!g && live.warm > 0 && <div className={`aim warm w${live.warm}`}><Glyph name="hidden" size={26} /><span><b>{['Something is hidden near here', 'You are getting warm', 'It is very close'][live.warm - 1]}</b></span></div>}
       {tick && <p className="tick" key={tick}>{tick}</p>}
@@ -66,9 +70,10 @@ export function Hud({ game, trip }: { game: Game; trip: TravelState }) {
         {tool('eye', 'Camera', 'C', () => t.setView(VIEWS[(VIEWS.indexOf(trip.view) + 1) % VIEWS.length]))}
         {tool(trip.sound ? 'sound' : 'mute', trip.sound ? 'Turn sound off' : 'Turn sound on', 'N', () => t.setSound(!trip.sound))}
       </div>
-      <div className={`g-speed ${over ? 'over' : ''}`}><b>{Math.round(trip.speed * 3.6)}</b> km/h{trip.limit ? <small>limit {Math.round(trip.limit * 3.6)}</small> : null}</div>
-      {!coarse && help && <p className="g-keys"><kbd className="key">W</kbd> go <kbd className="key">A</kbd><kbd className="key">D</kbd> steer <kbd className="key">S</kbd> brake <kbd className="key">R</kbd> back on the road</p>}
-      {coarse && <div className="g-pads">
+      {!trip.air && <div className={`g-speed ${over ? 'over' : ''}`}><b>{Math.round(trip.speed * 3.6)}</b> km/h{trip.limit ? <small>limit {Math.round(trip.limit * 3.6)}</small> : null}</div>}
+      {!coarse && help && trip.air && <p className="g-keys"><kbd className="key">W</kbd><kbd className="key">S</kbd> forward, back <kbd className="key">A</kbd><kbd className="key">D</kbd> turn <kbd className="key">Space</kbd> up <kbd className="key">Shift</kbd> down</p>}
+      {!coarse && help && !trip.air && <p className="g-keys"><kbd className="key">W</kbd> go <kbd className="key">A</kbd><kbd className="key">D</kbd> steer <kbd className="key">S</kbd> brake <kbd className="key">R</kbd> back on the road</p>}
+      {coarse && !trip.air && <div className="g-pads">
         <div><button aria-label="Steer left" {...hold('left')}><Icon name="left" size={26} /></button><button aria-label="Steer right" {...hold('right')}><Icon name="right" size={26} /></button></div>
         <div><button aria-label="Brake" {...hold('down')}><Icon name="down" size={26} /></button><button aria-label="Go" {...hold('up')}><Icon name="up" size={26} /></button></div>
       </div>}

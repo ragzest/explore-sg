@@ -60,6 +60,12 @@ await page.waitForSelector('.outcome'); await shot('game-result');
 check((await save()).missions.first?.n === 1 && Object.keys((await save()).found).length >= 3, 'the mission ends, and is saved');
 await page.keyboard.press('Escape'); await page.waitForSelector('.hud');
 await page.keyboard.press('Escape'); await page.waitForSelector('.hub');
+await page.click('.hub header nav button:text-is("Missions")'); await page.click('.missions > nav button:has-text("From the air")');
+await page.click('.missions .list button:has-text("First flight")'); await page.click('.missions article .g-go'); await page.waitForSelector('.hud.air', { timeout: 60000 }); await step(10); await shot('game-air');
+check((await state()).ride === 'helicopter', 'a mission from the air starts by helicopter');
+await page.evaluate(() => { const c = window.sg.travel.flight.c; c.x = 2357; c.y = -8088; c.z = c.hold = 150; }); await step(5);
+check((await save())?.found.merlion !== undefined && /1 of 4/.test(await page.innerText('.task')), 'a sight counts when it is flown past');
+await page.keyboard.press('Escape'); await page.waitForSelector('.hub');
 
 await to('explore');
 await page.waitForFunction(() => window.sg.travel.active, null, { timeout: 60000 });

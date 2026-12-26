@@ -55,8 +55,8 @@ describe('flight of a helicopter', () => {
 
 describe('roofs under a flight', () => {
   it('knows the top of a building and the street beside it', () => {
-    const r = new Roofs(1500), g = new THREE.BoxGeometry(60, 100, 40); r.open(2, -3);
-    r.add(2, -3, g, new THREE.Matrix4().makeTranslation(3500, 50, 3800));
+    const r = new Roofs(1500), g = new THREE.BoxGeometry(60, 100, 40);
+    r.add(g, new THREE.Matrix4().makeTranslation(3500, 50, 3800)); r.work();
     expect(r.top(3500, -3800, 4)).toBeCloseTo(100); expect(r.top(3525, -3785, 2)).toBeCloseTo(100); expect(r.top(3560, -3800, 4)).toBe(0); expect(r.top(3500, -3840, 4)).toBe(0);
   });
 });
