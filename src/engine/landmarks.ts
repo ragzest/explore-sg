@@ -9,6 +9,7 @@ import { cloudforest, esplanade, flowerdome, stadium } from './domes';
 import { bayfront } from './bayfront';
 import { lightLeaves } from './foliage';
 import { lightLetters } from './lettering';
+import { LIT } from './lit';
 import { flyer } from './flyer';
 import { fullerton } from './fullerton';
 import { supertrees } from './gardens';
@@ -22,7 +23,7 @@ import { shoppes } from './shoppes';
  */
 /** Eased by the engine so landmarks light up after dark. */
 export function lightLandmarks(night: number) {
-  lightLeaves(night); lightLetters(night);
+  lightLeaves(night); lightLetters(night); LIT.night.value = night;
   M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34; M.petal.emissiveIntensity = night * 0.16; M.skylight.emissiveIntensity = night * 0.8; M.path.emissiveIntensity = night * 0.5; M.silver.emissiveIntensity = night * 0.2; M.silver.opacity = 0.34 - night * 0.12; M.veil.emissiveIntensity = M.vault.emissiveIntensity = night * 0.6; M.dusk.emissiveIntensity = night * 0.8; M.pillow.emissiveIntensity = night * 0.55;
 }
 

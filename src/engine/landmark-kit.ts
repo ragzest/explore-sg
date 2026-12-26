@@ -93,6 +93,20 @@ export function strut(a: THREE.Vector3, b: THREE.Vector3, r: number, sides = 6) 
 }
 export const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
+/** A thin three-sided rod through some points. */
+export function rod(p: THREE.Vector3[], r: number, closed = false, sides = 3) {
+  const pos: number[] = [], ix: number[] = [], n = p.length, t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  p.forEach((q, i) => {
+    t.subVectors(p[closed ? (i + 1) % n : Math.min(n - 1, i + 1)], p[closed ? (i + n - 1) % n : Math.max(0, i - 1)]).normalize();
+    a.set(0, 1, 0); if (Math.abs(t.y) > 0.9) a.set(1, 0, 0);
+    a.cross(t).normalize(); b.crossVectors(t, a);
+    for (let k = 0; k < sides; k++) { const w = (k / sides) * Math.PI * 2, c = Math.cos(w) * r, s = Math.sin(w) * r; pos.push(q.x + a.x * c + b.x * s, q.y + a.y * c + b.y * s, q.z + a.z * c + b.z * s); }
+    if (closed || i + 1 < n) for (let k = 0; k < sides; k++) { const o = i * sides, m = ((i + 1) % n) * sides, l = (k + 1) % sides; ix.push(o + k, o + l, m + l, o + k, m + l, m + k); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals();
+  return g;
+}
 
 /** Triangles of coated glass, each a slightly different silver-blue. `facets` holds nine numbers a triangle. */
 export function panes(facets: number[]) {

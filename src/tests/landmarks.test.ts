@@ -34,9 +34,15 @@ describe('close-up landmarks', () => {
     expect(triangles).toBeLessThan(20000);
     expect(box.max.y).toBeGreaterThan(8.4); expect(box.max.y).toBeLessThan(8.8);
   });
-  it.each([['flyer', flyer], ['supertrees', supertrees], ['artscience', artscience], ['jewel', jewel], ['mbs', shoppes], ['mbs', bayfront], ['fullerton', fullerton], ['flowerdome', flowerdome], ['cloudforest', cloudforest], ['esplanade', esplanade], ['stadium', stadium]] as const)('%s fits the budget', (id, build) => {
+  it.each([['flyer', flyer], ['artscience', artscience], ['jewel', jewel], ['mbs', shoppes], ['mbs', bayfront], ['fullerton', fullerton], ['flowerdome', flowerdome], ['cloudforest', cloudforest], ['esplanade', esplanade], ['stadium', stadium]] as const)('%s fits the budget', (id, build) => {
     const l = list.find((q) => q.id === id)!, { triangles } = measure((g) => build(l, g));
     expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
+  });
+  it('the Supertrees are as tall as mapped, and share one budget for all twelve', () => {
+    const l = list.find((q) => q.id === 'supertrees')!, { triangles, box } = measure((g) => supertrees(l, g));
+    console.log(triangles);
+    expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(90000);
+    expect(box.max.y).toBeGreaterThan(49); expect(box.max.y).toBeLessThan(52);
   });
   it('the ArtScience Museum is highest in the north, 60 m, and low towards the bay', () => {
     const l = list.find((q) => q.id === 'artscience')!, g = new THREE.Group();
