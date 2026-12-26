@@ -212,7 +212,7 @@ export class Fleet {
 
 /** The detailed boat, joined into one mesh. */
 function weldBoat(kind: BoatKind) {
-  const { root } = buildBoat(kind), parts: Parameters<typeof weld>[0] = [];
+  const { root } = buildBoat(kind, true), parts: Parameters<typeof weld>[0] = [];
   root.updateMatrixWorld(true);
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;

@@ -141,6 +141,18 @@ describe('solid things on a guided trip', () => {
     const r = trip(car, [], queue, 30, (t) => { if (t > 11) queue.speed = 8; else held = t; });
     expect(held).toBeGreaterThan(10); expect(r.deep).toBe(0); expect(r.s).toBeGreaterThan(150);
   });
+  it('sets off round somebody who stands right in front of the bicycle', () => {
+    const r = trip(bike, [], { ...box(0.1, 7.2), w: 0.5, l: 0.4, z1: 1.8, id: 1, kind: 'person', speed: 0 }, 12);
+    expect(r.deep).toBeLessThan(0.02); expect(r.s).toBeGreaterThan(40);
+  });
+  it('squeezes past a post on a narrow path by bicycle, and not through a wall beside it', () => {
+    const post = { ...box(0.3, 60), w: 0.1, l: 0.2, z1: 2.5 }, beside = (room: number) => (p: { x: number }) => Math.max(0, Math.abs(p.x) - room);
+    const r = trip(bike, [post], undefined, 40, undefined, beside(0));
+    expect(r.deep).toBeLessThan(0.02); expect(r.s).toBeGreaterThan(150); expect(Math.abs(r.aside)).toBeLessThan(0.1);
+    undo.pop()!(); undo.pop()!();
+    const wide = trip(bike, [{ ...box(0, 60), w: 1.2, l: 0.2 }], undefined, 30, undefined, beside(0));
+    expect(wide.s).toBeLessThan(60); expect(Math.abs(wide.aside)).toBeLessThan(0.5);
+  });
   it('passes people who walk ahead by bicycle, and a car waits for them', () => {
     const walk = (): Mover => ({ ...box(0.1, 40), w: 0.5, l: 0.4, z1: 1.8, id: 1, kind: 'person', speed: 1.2 });
     const r = trip(bike, [], walk(), 40);
