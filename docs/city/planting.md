@@ -37,3 +37,7 @@ Esplanade Bridge has bougainvillea in its median: 134 beds of 2 m, placed by `br
 ## Blades of grass
 
 `src/city/planting/turf.ts` draws tufts of grass within 19 m of the rider, close together along kerbs, paths and lawn edges and thin inside a lawn. In forest they are taller, darker and stand in clumps. They are drawn with one call and at most 2,600 at a time, and they are an estimate with no data file. Where grass may stand comes from the map the app already has: grass in the street files, and lawns, parks and estates in the ground files and `overview.bin`, less paving, roads, playgrounds, buildings and 2.6 m around each building.
+
+## Concrete planters
+
+The part `everyday` places the planters and draws the concrete. `src/city/planting/planters.ts` reads their positions from its files while the app runs and draws the leaves within 65 m of the camera, from the same pools as all other plants: a clipped hedge, or three ixoras where the precinct has flowers. What grows in a planter, and how high, is an estimate that both parts take from `src/city/everyday/planter.ts`. A small green block stays inside the leaves and is all that is seen farther away.
