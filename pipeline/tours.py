@@ -30,7 +30,7 @@ def load():
         for n, a, b, cls, half, limit, flags, name, level in zip(*cols):
             p, room, up = xy[c:c + n], s["e_room"][c:c + n] / 10, s["e_up"][c:c + n] / 10
             c += n
-            out.append(dict(a=a, b=b, p=p, room=room, up=up, cls=cls, half=half / 10, limit=limit, flags=flags, level=level - 5, name=ix["names"][name],
+            out.append(dict(tile=t, a=a, b=b, p=p, room=room, up=up, cls=cls, half=half / 10, limit=limit, flags=flags, level=level - 5, name=ix["names"][name],
                             len=float(np.hypot(*np.diff(p, axis=0).T).sum())))
     deep = below(shapely.linestrings(np.concatenate([e["p"] for e in out]), indices=np.repeat(np.arange(len(out)), [len(e["p"]) for e in out])), np.array([e["flags"] for e in out]))
     for e, d in zip(out, deep):
@@ -134,8 +134,8 @@ def search(g, src, ends, last):
     return None
 
 
-def main():
-    edges = load()
+def plan(wanted, edges):
+    """Routes by mode for lists of places, in the shape of tours.json."""
     out = {}
     for mode, bit in (("bicycle", BIKE), ("car", CAR)):
         g = graph(edges, bit)
@@ -150,7 +150,7 @@ def main():
                         street.append(e["name"])
         at, street = np.array(at), np.array(street)
         out[mode] = []
-        for r in json.loads((ROOT / "pipeline" / "tours.json").read_text())[mode]:
+        for r in wanted.get(mode, []):
             stops = []
             for place in r["via"]:
                 *name, x, y = place
@@ -202,8 +202,13 @@ def main():
             length = sum(math.dist(a, b) for a, b in zip(pts, pts[1:]))
             share = sum(edges[i]["len"] for i, _ in steps if edges[i]["cls"] == 7) / max(1, sum(edges[i]["len"] for i, _ in steps))
             print(f"{mode:8} {r['id']:12} {length / 1000:5.1f} km, {share:.0%} off the road:", ", ".join(dict.fromkeys(n for _, n in names))[:260])
-            out[mode].append(dict(id=r["id"], name=r["name"], note=r["note"], loop=r["via"][0] == r["via"][-1],
+            out[mode].append(dict(id=r["id"], name=r["name"], note=r.get("note", ""), loop=r["via"][0] == r["via"][-1],
                                   points=[v for p in pts for v in p], limits=limits if mode == "car" else [], names=names, levels=levels, side=side, up=up if max(up) > 0 else []))
+    return out
+
+
+def main():
+    out = plan(json.loads((ROOT / "pipeline" / "tours.json").read_text()), load())
     (NAV / "tours.json").write_text(json.dumps(out, separators=(",", ":"), ensure_ascii=False))
 
 

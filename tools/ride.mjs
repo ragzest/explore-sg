@@ -82,6 +82,9 @@ const ride = async (hash) => {
     // The third longest, because a busy machine can hold up any single step
     [out.script, out.slowest] = steps.sort((a, b) => b[0] - a[0])[2] ?? [0, ''];
     out.landed = landed; out.waited = sg.gate.stalled; out.shadows /= (performance.now() - from) / 1000; out.failed = sg.city.cost().filter((p) => p.failed).map((p) => p.id);
+    // The live site does not look at the driver's messages, so a shader with a mistake only leaves its things out of the picture
+    const gl = r.getContext();
+    out.broken = r.info.programs.filter((p) => !gl.getProgramParameter(p.program, gl.LINK_STATUS)).map((p) => `${p.name} ${p.cacheKey.split(',').pop()}: ${gl.getShaderInfoLog(p.fragmentShader) || gl.getShaderInfoLog(p.vertexShader) || gl.getProgramInfoLog(p.program)}`.trim().slice(0, 200));
     return out;
   }, seconds);
   await page.close();
@@ -89,7 +92,7 @@ const ride = async (hash) => {
   if (got.landed === null || got.landed > 700) over.push(`a jump across the island ended ${got.landed === null ? 'nowhere' : `${Math.round(got.landed)} m off`}`);
   for (const [k, v] of Object.entries(got.live)) for (const who of ['people', 'traffic']) if (v[who] < ALIVE[who]) over.push(`with the rider ${k === 'menu' ? 'in the menu' : 'standing'}, only ${Math.round(v[who] * 100)}% of ${who} move`);
   if (got.frames < 10) over.push(`only ${got.frames} frames`);
-  over.push(...got.failed.map((id) => `part ${id} failed`), ...errors.map((e) => e.slice(0, 200)));
+  over.push(...got.failed.map((id) => `part ${id} failed`), ...got.broken.map((b) => `broken shader ${b}`), ...errors.map((e) => e.slice(0, 200)));
   console.log(`${hash}: ${got.frames} frames, script ${got.script.toFixed(0)} ms in the third longest step (${got.slowest}), ${got.waited} shaders waited for, ${got.shadows.toFixed(1)} shadow redraws a second, ${got.calls} calls, ${got.triangles.toFixed(2)} M triangles; around a rider who stands ${Math.round(got.live.standing.people * 100)}% of people and ${Math.round(got.live.standing.traffic * 100)}% of traffic move, in the menu ${Math.round(got.live.menu.people * 100)}% and ${Math.round(got.live.menu.traffic * 100)}%${over.length ? `\n  TOO MUCH: ${over.join('; ')}` : ''}`);
   return over.length;
 };
@@ -113,11 +116,14 @@ const search = async () => {
   await page.fill('input', '415B Fernvale'); await page.waitForSelector('[role=option]', { timeout: 60000 }); await page.keyboard.press('Enter');
   // The address follows the view: x, y and distance, and then the building
   const there = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v.length === 7 && v[2] < 2000; }, null, { timeout: 60000 }).then(() => true, () => false);
+  // A model made by hand stands here, so the list knows a building that the map does not have
+  await page.fill('input', 'Changi Airport Terminal 1'); await page.waitForSelector('[role=option]:has-text("Changi Airport Terminal 1")', { timeout: 60000 }); await page.keyboard.press('Enter');
+  const model = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v[0] > 15000 && v[2] < 2000 && document.querySelector('.card'); }, null, { timeout: 60000 }).then(() => true, () => false);
   errors.push(...await page.evaluate(() => window.programs.filter(([gl, p]) => gl.isProgram(p) && !gl.getProgramParameter(p, gl.LINK_STATUS))
     .map(([gl, p]) => `shader: ${gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s)).join(' ').trim().slice(0, 120) || gl.getProgramInfoLog(p)}`)));
-  console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
+  console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}, ${model ? 'and to a place with its own model' : 'BUT NOT TO A PLACE WITH ITS OWN MODEL'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
   await page.close();
-  return there && alive && !errors.length ? 0 : 1;
+  return there && model && alive && !errors.length ? 0 : 1;
 };
 /** The graphics card drops the page, as it may on a small computer: the page has to come back in the same place by itself. */
 const lost = async () => {

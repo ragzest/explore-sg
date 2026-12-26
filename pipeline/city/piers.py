@@ -16,7 +16,7 @@ from build import load, name_of
 from config import OVERTURE_RELEASE
 
 # Decks and items. Keep in step with src/city/piers/index.ts
-FIXED, FLOATING, SOLAR = range(3)
+FIXED, FLOATING, SOLAR, FOUNTAIN = range(4)
 PILE, RAIL, MOTOR, SAIL, GUIDE = range(1, 6)
 MARINAS = {"Republic of Singapore Yacht Club", "Pulau Keppel Marina", "Sentosa Jetty @Cove", "Raffles Marina", "SAF Yacht Club", "Marina Country Club"}
 MARINA_M = 330                # piers this close to a marina belong to it
@@ -95,6 +95,7 @@ def main():
     marinas = shapely.union_all([q for r, q in zip(t.to_pylist(), g) if name_of(r["names"]) in MARINAS]).buffer(MARINA_M)
     works = shapely.union_all(WORKS)
     t, g = load("infrastructure", ["class", "names", "source_tags", "geometry"])
+    jets = shapely.STRtree([q for r, q in zip(t.to_pylist(), g) if r["class"] == "fountain"])
     decks, docks, items = [], [], []
     for r, q in zip(t.to_pylist(), g):
         tags = dict(r["source_tags"] or [])
@@ -108,6 +109,9 @@ def main():
             continue
         inside = marinas.intersects(q)
         kind = FLOATING if tags.get("floating") == "yes" or inside and tags.get("floating") != "no" else FIXED
+        # Floats that carry the jets of a light show are no walkway
+        if tags.get("floating") == "yes" and len(jets.query(q.buffer(20 if q.area < 40 else 3), predicate="intersects")):
+            kind = FOUNTAIN
         if "Line" in q.geom_type:
             q = q.buffer(float(tags.get("width") or WIDTH[kind]) / 2, cap_style="flat", join_style="mitre")
         # keep a little on the land, so that the deck joins it
@@ -128,7 +132,7 @@ def main():
     items += boats
     wet = lambda x, y: not land.contains(shapely.Point(x, y))
     for k, p in decks:
-        if k == SOLAR:
+        if k in (SOLAR, FOUNTAIN):
             continue
         inner = p.buffer(-.35)
         for at, face, size in sides(p, 7 if k == FIXED else 18):

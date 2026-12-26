@@ -40,7 +40,7 @@ The complete processed database is in this repository, and `pipeline` holds the 
 
 **OpenStreetMap, through Overture Maps.** © OpenStreetMap contributors, available under the [Open Database License](https://www.openstreetmap.org/copyright). Release 2026-12-16.0 of [Overture Maps](https://docs.overturemaps.org/attribution/), Overture Maps Foundation. Some building outlines in it come from Microsoft ML Buildings (ODbL), Google Open Buildings (CC BY 4.0) and Esri Community Maps (CC BY 4.0).
 
-**Overture places.** Overture Maps Foundation, with records from Meta, Microsoft, Foursquare, Uberall and AllThePlaces, under [CDLA-Permissive-2.0](public/licences/CDLA-Permissive-2.0.txt), [Apache-2.0](public/licences/Apache-2.0.txt) or CC0, record by record. Changed here: selected, matched to buildings and moved to the kerb.
+**Overture places.** Overture Maps Foundation, with records from Meta, Microsoft, Foursquare, Uberall and AllThePlaces, under [CDLA-Permissive-2.0](public/licences/CDLA-Permissive-2.0.txt), [Apache-2.0](public/licences/Apache-2.0.txt) or CC0, record by record. Changed here: selected, matched to buildings and moved to the kerb, and, for the search, the addresses that several records agree on.
 
 **Singapore government data.** Contains information from datasets of HDB, LTA, NEA, NParks, SLA, STB, URA and, for the tests, the Hotels Licensing Board, NHB, the People's Association and SCDF, accessed in December 2026 from [data.gov.sg](https://data.gov.sg) and [LTA DataMall](https://datamall.lta.gov.sg), made available under the terms of the [Singapore Open Data Licence version 1.0](https://data.gov.sg/open-data-licence). Each dataset is named with a link in [docs/DATA.md](docs/DATA.md) and in the manifests. **No agency has checked, approved or endorsed this project.** The licence gives no rights in personal data, trademarks, patents or designs.
 
@@ -58,7 +58,7 @@ The complete processed database is in this repository, and `pipeline` holds the 
 
 ## Scans, models and sounds
 
-- **[Poly Haven](https://polyhaven.com), CC0 1.0:** Asphalt 01, Concrete Pavement, Painted Plaster Wall, Factory Brick, Bark Brown 02, Palm Tree Bark, Forest Leaves 03.
+- **[Poly Haven](https://polyhaven.com), CC0 1.0:** Asphalt 01, Concrete Pavement, Painted Plaster Wall, Factory Brick, Bark Brown 02, Palm Tree Bark, Leafy Grass.
 - **MakeHuman base assets, CC0 1.0:** bodies, skin, hair and clothes, MakeHuman team, from the npm package [ara3d-data](https://www.npmjs.com/package/ara3d-data).
 - **Recordings, CC BY-SA:** Asian koel by Jappalang (3.0), oriental pied hornbill by Rushenb (4.0), cicadas by Amada44 (3.0), all from Wikimedia Commons. Links and changes are in [LICENCE.txt](pipeline/city/recordings/LICENCE.txt).
 

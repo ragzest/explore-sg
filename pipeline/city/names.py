@@ -1,7 +1,7 @@
 """Names on the walls of malls, hotels, offices, factories, schools and condominiums. Usage: python pipeline/city/names.py
 
-Follows the buildings in public/data/tiles and the entrances of mallfronts.py, so run it again whenever build.py, terrain.py or
-mallfronts.py has run.
+Follows the buildings in public/data/tiles and the entrances of mallfronts.py and schools.py, so run it again whenever
+build.py, terrain.py or one of those two has run.
 """
 import collections
 import json
@@ -149,6 +149,8 @@ def main():
         for i, p in enumerate(s["p_xy"].reshape(-1, 2) * UNIT + mid):
             heading, wide, deep, lift, top = (s["p_dir"][i] + s["p_turn"][i] / 100) / 256 * 2 * np.pi, *(s[f"p_{k}"][i] / d for k, d in (("wide", 10), ("deep", 10), ("lift", 20), ("top", 10)))
             out = np.array([np.sin(heading), np.cos(heading)])
+            if not wide:                  # the shape of a well-known mall, not a way in
+                continue
             j = malls.query(shapely.points(p - out * 2), predicate="within")
             if not len(j):
                 continue
@@ -157,6 +159,13 @@ def main():
             size = min(.95 if hung else .6, wide * .86 / (len(name) * WIDTH))
             if size > .3 and doors > CANOPY + 1.2:
                 signs.append((name, p + out * ((deep if hung else .93) - .5 + .04), heading % (2 * np.pi), size, (CANOPY + .5 + size / 2 if hung else doors - .45) - lift, land, DOOR, WAY_IN))
+
+    # On the wall beside the gate of each school
+    _, s = unpack((DEST / "schools" / "signs.bin").read_bytes())
+    for p, way, code in zip(s["s_xy"].reshape(-1, 2) * UNIT, s["s_way"].reshape(-1, 2) / 30000, s["s_text"].reshape(-1, LETTERS)):
+        name = bytes(code[code > 0].astype("u1")).decode("ascii")
+        # Beside the pillar at one end
+        signs.append((name, p + way * .23 + np.array([way[1], -way[0]]) * .3, float(np.arctan2(*way)) % (2 * np.pi), min(.5, 6.7 / (len(name) * WIDTH)), 1.12, float(at(p[None])[0]), DOOR, EDUCATION))
 
     xy = np.array([s[1] for s in signs])
     for name, lat, lon, station in BESIDE:

@@ -247,11 +247,18 @@ export const rampOf = (b: { x: number; y: number; w: number; d: number; angle: n
 export const roundBox = (b: { w: number; d: number }) => [Math.min(511, Math.round(b.w * 4)), Math.min(255, Math.round(b.d * 4))];
 /** Metres from one row of solar panels on an HDB roof to the next. The shader draws their seams at the same distance, see FACE.SOLAR in facades.ts. */
 const SOLAR_ROW = 2.6;
+const SHIFTS = [0, 5, -5].flatMap((f) => [0, 0.35, -0.35, 0.6, -0.6].map((g) => [f, g]));
 /** Lift and stair cores in a void deck, along its middle line, with half their length and width. */
 export const coresOf = (b: { x: number; y: number; w: number; d: number; angle: number }, flat: number[], n: number) => {
   const count = Math.max(1, Math.round(b.w / 16)), w = Math.min(3.4, b.w * 0.3), d = Math.min(2.6, b.d * 0.42), c = Math.cos(b.angle), e = Math.sin(b.angle);
-  const at = Array.from({ length: count }, (_, q) => { const p = ((q + 0.5) / count - 0.5) * 2 * b.w; return [b.x + c * p, b.y + e * p]; });
-  return { w, d, at: at.filter(([x, y]) => [[w, d], [-w, d], [w, -d], [-w, -d], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * c - h * e, y + g * e + h * c))) };
+  const fits = (x: number, y: number) => [[w, d], [-w, d], [w, -d], [-w, -d], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * c - h * e, y + g * e + h * c));
+  const at: number[][] = [];
+  // Blocks bend and step back, so the middle line can lie outside: look to both sides of it, and a little farther along
+  for (let q = 0; q < count; q++) for (const [f, g] of SHIFTS) {
+    const p = ((q + 0.5) / count - 0.5) * 2 * b.w + f, h = g * b.d, x = b.x + c * p - e * h, y = b.y + e * p + c * h;
+    if (fits(x, y) && at.every(([v, z]) => Math.hypot(v - x, z - y) > 2 * w + 3)) { at.push([x, y]); break; }
+  }
+  return { w, d, at };
 };
 export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
@@ -325,7 +332,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const roofed = b_roof?.[i] ?? 0;
     if (roofed >= DOME && !domed) { bulb(roofed, foot, top); continue; }
     const b = boxOf(flat, n), tall = height - b_base[i] / 10;
-    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 15)));
+    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 2)));
     const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
     // Whatever goes less than half a metre into the ground shows through it, so posts of canopies end at the lowest ground
     const stand = style === H.CANOPY ? Math.min(low[i], land) : foot;
@@ -391,7 +398,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       const { count, pitch, shops } = decks, LIP = 1.1, BEAM = 0.45, bottom = land + (shops && deckAt(decks, 1)), ring = (z: number, start: number, end: number, k: number, lower: number, back: boolean) => {
         const j = k + 1 === end ? start : k + 1, a = [flat[k * 2], flat[k * 2 + 1]], c = [flat[j * 2], flat[j * 2 + 1]], len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
         const ix = (-(c[1] - a[1]) / len) * 0.18, iy = ((c[0] - a[0]) / len) * 0.18, d = [c[0] + ix, c[1] + iy], e = [a[0] + ix, a[1] + iy], u = [0, len, len, 0];
-        quad([[...a, z - lower], [...c, z - lower], [...c, z + LIP], [...a, z + LIP]], u);
+        // A negative length tells the shader how high the deck is behind this parapet
+        const was = span; span = land - z; quad([[...a, z - lower], [...c, z - lower], [...c, z + LIP], [...a, z + LIP]], u); span = was;
         if (!back) return;
         quad([[...a, z + LIP], [...c, z + LIP], [...d, z + LIP], [...e, z + LIP]], u);
         quad([[...d, z], [...e, z], [...e, z + LIP], [...d, z + LIP]], u);
