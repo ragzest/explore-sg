@@ -100,6 +100,10 @@ export class Travel {
       see(me);
     });
   }
+  /** Bumps into something since the page opened. */
+  knocks = 0;
+  /** Drawn height of the craft. */
+  get altitude() { return this.height; }
   get active() { return !!this.mode; }
   /** Where the craft is now. */
   get pose(): Pose & { speed: number } { return this.craft; }
@@ -365,7 +369,7 @@ export class Travel {
     const n = Math.max(1, Math.ceil(dt / 0.02));
     let knock = 0;
     for (let k = 0; k < n; k++) { const v = Math.abs(c.speed); this.last = step(c, input, mode.body, course, dt / n); if (this.last.struck) knock = Math.max(knock, v - Math.abs(c.speed)); }
-    if (knock > 0.35 && this.time > this.nextKnock) { this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
+    if (knock > 0.35 && this.time > this.nextKnock) { this.knocks++; this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
     // Held at the end of a road: turn round there
     this.stuck = this.last.end && input.throttle && !input.steer && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
     if (this.stuck > 0.9) { this.stuck = 0; this.turn(); }
