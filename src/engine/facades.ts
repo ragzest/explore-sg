@@ -73,14 +73,30 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     up += .16 * (1. - uNight) * smoothstep(.45, .8, vnoise(r.xz / max(r.y + .25, .1) * 2.2)) * step(0., r.y);
     return mix(uSky * vec3(.42, .46, .44), up, smoothstep(-.06, .05, r.y));
   }
+  /** What a wall of glass mirrors from far away: sky with clouds, and below the horizon the towers around, each pane tilted a little differently. */
+  vec3 cityIn(vec3 r, float seed){
+    float turn = atan(r.x, r.z) * 9., roofs = -.12 + .30 * h21(vec2(floor(turn), floor(seed * 91.))) * h21(vec2(floor(turn * .37), 3.));
+    vec3 blocks = uSky * mix(vec3(.18, .27, .36), vec3(.42, .52, .60), h21(vec2(floor(turn), 7.)));
+    return mix(skyIn(vec3(r.x, max(r.y, -.1) + .22, r.z)), blocks * (1. + .8 * clamp(r.y, -.5, 0.)), 1. - smoothstep(roofs - .05, roofs + .05, r.y));
+  }
+  /** Colour of the glass of an office tower. Which tower has which is made up, unless its colour is on record. */
+  vec3 glassOf(float seed){
+    float k = fract(seed * 7.7) * 6.;
+    return k < 1. ? vec3(.62, .86, 1.12) : k < 2. ? vec3(.60, .96, .94) : k < 3. ? vec3(1.10, 1.14, 1.18) : k < 4. ? vec3(.30, .46, .66) : k < 5. ? vec3(.92, .80, .62) : vec3(.40, .62, .62);
+  }
+  /** How bright a floor of an office is lit in the evening: from a quarter to two thirds of the floors of a tower, mostly several in a row. */
+  float evening(float floor_, float seed){
+    float way = floor(seed * 251.), share = .24 + .40 * fract(seed * 43.), few = h21(vec2(floor(floor_ / 2.), way)), one = h21(vec2(floor_, way + 9.));
+    return step(1. - share, few * .4 + one * .6 + (one - .5) * .25) * (.35 + .65 * fract(one * 23.));
+  }
   /** Whether the room behind this window has its light on, how bright it is, and its colour. Set for each window by rooms(). */
   float lampOn_ = 0.; vec3 lampHue = vec3(1.);
   void rooms(int st, vec2 id, float r, float seed){
     float a = fract(r * 17.31), b = fract(r * 57.7), cool = step(.72, fract(r * 41.));
     if (st == 11 || st == 12) {
-      // Offices after hours: most floors are dark, on the others a tenant's stretch of windows is lit alike
-      float way = floor(seed * 251.), f = h21(vec2(id.y, way)), t = h21(vec2(floor(id.x / (4. + floor(f * 5.))), id.y * 3. + way));
-      lampOn_ = step(.58, f) * step(.45, t) * step(.12, a) * (.35 + .5 * fract(f * 23.)) + step(.965, a) * .5; cool = step(.55, fract(f * 41.));
+      // Offices after hours: whole floors are lit, but for a tenant's stretch here and there that has gone home
+      float way = floor(seed * 251.), f = h21(vec2(id.y, way)), t = h21(vec2(floor(id.x / (6. + floor(f * 7.))), id.y * 3. + way));
+      lampOn_ = evening(id.y, seed) * step(.22, t) * step(.05, a) * (.8 + .2 * b) + step(.975, a) * .4; cool = step(.55, h21(vec2(floor(id.y / 3.), way + 5.)));
     } else {
       // Homes: about a third, from a reading lamp or a television to a bright kitchen
       lampOn_ = step(.68, a) * (.18 + .82 * b * b);
@@ -335,14 +351,25 @@ ${CITY}${WALLS}${HDB}${SEEN_GLSL}${TERRACE}
   // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
   vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
     size *= exp2(level); vec2 g = at / size, id = floor(g), f = abs(fract(g) - .5);
-    if (cool > .4) many *= mix(1., 2.4 * step(.58, h21(vec2(id.y, floor(seed * 251.)))), 1. - min(level * .5, 1.)); // offices light whole floors
     float k = h21(id + seed * 311. + level * 17.), hue = h21(id.yx + seed * 97. + level * 5.);
     float on = smoothstep(1. - many, 1. - many * .75, k) * (.25 + 1.1 * fract(k * 57.));
     return mix(vec3(1., .70, .36), vec3(.80, .90, 1.), step(1. - cool, hue)) * on * (1. - smoothstep(.22, .46, f.x)) * (1. - smoothstep(.22, .46, f.y));
   }
+  /** The same for offices: whole floors, or bands of 2, 4... floors further off, with gaps where a stretch is dark. */
+  vec3 floors(vec2 at, vec2 size, float seed, float level){
+    float tall = size.y * exp2(level), way = floor(seed * 251.), i = floor(at.y / tall), v = abs(fract(at.y / tall) - .5);
+    float wide = size.x * (6. + floor(7. * h21(vec2(i, way)))) * exp2(max(level - 1., 0.)), run = h21(vec2(floor(at.x / wide), i * 3. + way));
+    float lit = level < .5 ? evening(i, seed) : smoothstep(.1, .7, evening(i * exp2(level), seed) * .6 + evening(i * exp2(level) + 1., seed) * .6);
+    vec3 hue = mix(vec3(1., .74, .42), vec3(.84, .92, 1.), step(.55, h21(vec2(floor(at.y / size.y / 3.), way + 5.))));
+    return hue * (lit * step(.22, run) * (.6 + .4 * fract(run * 31.)) * (1. - smoothstep(.22, .40, v)) + .012); // stairs and corridors stay lit
+  }
   vec3 afar(int st, vec2 at, vec2 size, float seed, float px){
-    // Homes: a quarter is lit, mostly warm. Offices: fewer, and cooler. Sheds, factories and schools: hardly any
-    float many = st == 11 || st == 12 ? .30 : st == 13 ? .30 : st == 14 || st == 15 || st == 16 || st == 5 ? .08 : st == 19 || st == 20 ? 0. : .27, cool = st == 11 || st == 12 ? .45 : .25;
+    if (st == 11 || st == 12) {
+      float l = max(0., log2(px * 1.3 / size.y)), a = floor(l);
+      return mix(floors(at, size, seed, a), floors(at, size, seed, a + 1.), smoothstep(.3, .7, l - a)) * .8 * exp2(-.3 * l);
+    }
+    // Homes: a quarter is lit, mostly warm. Malls: more. Sheds, factories and schools: hardly any
+    float many = st == 13 ? .30 : st == 14 || st == 15 || st == 16 || st == 5 ? .08 : st == 19 || st == 20 ? 0. : .27, cool = .25;
     many *= .7 + .6 * fract(seed * 43.);
     float l = max(0., log2(px * 2.4 / min(size.x, size.y))), a = floor(l);
     return mix(lights(at, size, many, cool, seed, a), lights(at, size, many, cool, seed, a + 1.), smoothstep(.3, .7, l - a)) * .95 * exp2(-.35 * l);
@@ -609,7 +636,12 @@ const FRAG = /* glsl */ `
       float shown = 1. - smoothstep(.3, 1.2, px / 1.1), cover = clamp((box.z - box.x) * (box.w - box.y) / (w * h), 0., 1.);
       gGlow += lampHue * uNight * (1. - near) * shown * mask * (kind == WINDOW || kind == CURTAIN || kind == BALCONY ? lampOn_ : step(1. - litFar, fract(r * 17.31))) * .8;
     }
-    if (uNight > 0. && role != 3 && y > start && y < roomTop) gGlow += afar(st, vec2(u, y), vec2(w, h), seed, px) * uNight * smoothstep(.3, 1.2, px / 1.1);
+    if (uNight > 0. && role != 3 && y > start && y < roomTop) {
+      float away = uNight * smoothstep(.3, 1.2, px / 1.1); bool office = (st == 11 || st == 12) && cat != 13;
+      gGlow += afar(st, vec2(u, office ? y - gh : y), vec2(w, h), seed, px) * away * (office ? step(gh, y) : 1.);
+      if (office && top > 60. && start < .1) gGlow += vec3(1., .82, .55) * .55 * away * band(y, .5, gh - .8, px); // the lobby
+      if (office && top > 100. && fract(seed * 9.1) < .4) gGlow += mix(vec3(1., .84, .6), vec3(.75, .88, 1.), step(.2, fract(seed * 9.1))) * .5 * uNight * band(y, top - 4.2, top - 1., px); // some light the screen round their roof
+    }
 
     // ---------------- shop signs and awnings sit on the wall above the opening
     if (shops && fits && near > 0.) {
@@ -632,7 +664,13 @@ const FRAG = /* glsl */ `
     }
     // Soft darkening where walls meet the ground
     gAo *= mix(.72, 1., smoothstep(0., 5., y - start));
-    if (st == 11 && near < 1.) { vec3 rf = skyIn(reflect(V, vWorldN)); col = mix(col, rf * mix(vec3(1.), vBase * 2., .5), .45 * (1. - near) * ink * (kind == 0 ? 0. : mask)); }
+    if (st == 11 && near < 1. && kind != 0) { // from far away a glass tower is mostly what it mirrors
+      float cover = clamp((box.z - box.x) * (box.w - box.y) / (w * h), 0., 1.), shown = 1. - smoothstep(.3, .9, px / 1.1), tilt = 1. - smoothstep(1.5, 5., px);
+      vec3 n = normalize(vWorldN + ((h21(floor(vec2(u / 3., y / h)) + seed * 50.) - .5) * T * .008 + vec3(0., (vnoise(vec2(u, y) * .06 + seed * 70.) - .5) * .10 + (h21(floor(vec2(u / 3., y / h)) + seed * 70.) - .5) * .008, 0.)) * tilt);
+      float slope = 1. - abs(dot(V, n)), k = (1. - near) * ink * mix(cover, mask, shown);
+      vec3 pane_ = cityIn(reflect(V, n), seed) * mix(glassOf(seed), min(vBase * 2., 1.2), .15);
+      col = mix(col, pane_, (.72 + .22 * slope * slope) * k); col *= 1. - .10 * k * (1. - shown) * step(.5, fract(floor(y / h / 4.) * .5));
+    }
     if (st == 11 || st == 6) { float glint = pow(max(dot(reflect(V, vWorldN), uSunDir), 0.), 90.); gGlow += vec3(1., .9, .7) * glint * .6 * (1. - uNight) * ink; }
   } else {
     // ---------------- roofs, columns and rooftop plant
