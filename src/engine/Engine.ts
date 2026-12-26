@@ -233,7 +233,8 @@ export class Engine {
     };
     split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
     split(o.ground, o.groundChunks, this.mat.ground, -17, 8000);
-    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, 5000), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
+    // The dark edge of far roads is thinner than a pixel from the ground, so road trips leave it out: 4 calls and 100,000 triangles
+    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, -Infinity), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
     // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
     const body = split(o.deck, o.deckChunks, concreteMaterial(), -9, 2500), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
