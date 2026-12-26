@@ -5,7 +5,7 @@ import type { Body, Pose } from './types';
 const one: Solid[] = [];
 /** Seconds behind something that waits, before going round it, and before giving up on it so that no trip is stuck for good. */
 const PATIENCE = 15, ENOUGH = 60;
-/** Seconds that a bicycle stands before it uses a hand's breadth more beside a narrow path. */
+/** Seconds of standing before it looks further to the side for a way past what stays there, and before a bicycle uses a hand's breadth more beside a narrow path. */
 const SQUEEZE = 2;
 /** Seconds before it gives up on a post that leaves no room at all, where two covered walkways cross for example. It will not go away. */
 const POST = 20;
@@ -94,7 +94,7 @@ export class Ahead {
       return ok;
     };
     // Things that stay: the smallest step aside that gets past them, first towards the middle of the road
-    const most = this.held < PATIENCE ? (body.width < 1 ? 1.2 : 2.2) + 0.1 : MOST, fixed = (o: Solid) => !waits(o);
+    const most = this.held < SQUEEZE ? (body.width < 1 ? 1.2 : 2.2) + 0.1 : MOST, fixed = (o: Solid) => !waits(o);
     let best = 0, room = free(poses(0), fixed)?.room ?? Infinity;
     for (let k = 0.4; k <= most && room < Infinity; k += 0.4) for (const o of [k, -k]) { if (!road(o)) continue; const r = free(poses(o), fixed)?.room ?? Infinity; if (r > room + 1.4) { room = r; best = o; } }
     // One that waits in the next lane and sticks out a little: a small step aside, rather than waiting for each other

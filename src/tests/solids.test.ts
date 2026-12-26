@@ -141,6 +141,10 @@ describe('solid things on a guided trip', () => {
     const r = trip(car, [], queue, 30, (t) => { if (t > 11) queue.speed = 8; else held = t; });
     expect(held).toBeGreaterThan(10); expect(r.deep).toBe(0); expect(r.s).toBeGreaterThan(150);
   });
+  it('looks further aside for a way past a wide thing as soon as the car stands', () => {
+    const r = trip(car, [{ ...box(0, 60), w: 3.2 }], undefined, 26);
+    expect(r.deep).toBeLessThan(0.05); expect(r.s).toBeGreaterThan(130);
+  });
   it('sets off round somebody who stands right in front of the bicycle', () => {
     const r = trip(bike, [], { ...box(0.1, 7.2), w: 0.5, l: 0.4, z1: 1.8, id: 1, kind: 'person', speed: 0 }, 12);
     expect(r.deep).toBeLessThan(0.02); expect(r.s).toBeGreaterThan(40);
