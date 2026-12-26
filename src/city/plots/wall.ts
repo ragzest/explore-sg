@@ -1,6 +1,7 @@
 import type { Solid } from '../../travel/solids';
-import type { Builder } from '../build';
+import type { Builder, Uv } from '../build';
 import { WALL as PLASTER, fence } from '../fences/fence';
+import { CELL } from '../sheet';
 import { beam, on, type Span } from '../span';
 
 /** The kinds in pipeline/city/plots.py. */
@@ -10,12 +11,39 @@ const STEEL = ['#2f3436', '#5b4636', '#e4e1d8', '#4a5a50', '#7a5c3e'];
 const PILLARS = ['#d8d1c2', '#9a5f48', '#6a6660', '#ece9e1', '#a89f90'], TILES = ['#a8573a', '#5b5f63', '#7d4a38'], FLOWERS = ['#c9417f', '#d96a9f', '#b8433f', '#e6e2ea'];
 /** A number from 0 to 1 that is always the same for the same k. */
 const any = (k: number) => { const v = Math.sin(k * 12.9898) * 43758.5453; return v - Math.floor(v); };
+/** A slow wave over the map from 0 to 1. Pieces of wall that meet get the same value where they do, so planting runs on without a step. */
+const wave = (x: number, y: number, long: number) => 0.5 + 0.25 * Math.sin((x * 0.83 + y * 0.31) * long) + 0.25 * Math.sin((y * 1.27 - x * 0.47) * long);
+/** How far hedges and trees show above the wall at a point, in metres. 0 or less where the wall is bare. */
+export const hedge = (x: number, y: number) => Math.min(1, (wave(x, y, 0.075) - 0.36) * 7) * (0.35 + 0.6 * wave(x, y, 0.21) + 0.25 * wave(x, y, 1.3) + 0.3 * wave(x, y, 5.1));
+
+/** A hedge behind the wall, and in places bougainvillea that hangs over it. Which gardens have them is a guess. */
+function green(b: Builder, s: Span, lod: number) {
+  const long = s.half * 2, n = Math.max(1, Math.round(long / (lod ? 3 : 0.6))), [dx, dy] = s.dir, side = [-dy, dx];
+  b.at(s.x, s.y);
+  if (lod < 2) { b.paint('#8b8578'); beam(b, s, 0.08, 0.085, 0, 0.16, { top: false, under: false }); }   // splashed by rain
+  const at = Array.from({ length: n + 1 }, (_, k) => { const [x, y] = on(s, k / n, 0, 0); return { up: hedge(x, y), over: wave(x + 90, y, 0.11) - 0.66, x, y }; });
+  for (let k = 0; k < n; k++) {
+    const [p, q] = [at[k], at[k + 1]], a = k / n, c = (k + 1) / n;
+    if (Math.max(p.up, q.up) < 0.1) continue;
+    // A picture is about two metres wide, so each short piece shows a third of it
+    const part = ([l, u, r, d]: Uv): Uv => (lod ? [l, u, r, d] : [l + ((r - l) * (k % 3)) / 3, u, l + ((r - l) * ((k % 3) + 1)) / 3, d]), leaves = part(CELL.leaves), blooms = part(CELL.blooms);
+    const z = (e: typeof p) => HIGH + e.up, out = (e: typeof p) => -0.32 + 0.3 * wave(e.y, e.x, 4.3);
+    b.paint(['#83965a', '#768a52', '#919e62'][Math.floor(3 * wave(s.x, s.y, 0.05) * 0.999)]);
+    b.quad(on(s, a, -0.1, HIGH - 0.25), on(s, c, -0.1, HIGH - 0.25), on(s, c, out(q), z(q)), on(s, a, out(p), z(p)), [side[0] * 0.75, side[1] * 0.75, 0.65], leaves, true);
+    b.quad(on(s, a, out(p), z(p)), on(s, c, out(q), z(q)), on(s, c, -0.8, z(q) - 0.12), on(s, a, -0.8, z(p) - 0.12), [0, 0, 1], leaves, true);
+    if (Math.min(p.over, q.over, p.up - 0.2, q.up - 0.2) < 0) continue;
+    const low = (e: typeof p) => HIGH - 0.25 - 0.55 * wave(e.x, e.y, 1.9);
+    b.paint('#e6dcdc');
+    b.quad(on(s, a, 0.24, HIGH + 0.06), on(s, c, 0.24, HIGH + 0.06), on(s, c, -0.2, z(q) + 0.03), on(s, a, -0.2, z(p) + 0.03), [side[0] * 0.6, side[1] * 0.6, 0.6], blooms, true);
+    b.quad(on(s, a, 0.2, low(p)), on(s, c, 0.2, low(q)), on(s, c, 0.24, HIGH + 0.06), on(s, a, 0.24, HIGH + 0.06), side.concat(0) as [number, number, number], blooms, true);
+  }
+}
 /** How the leaves of a gate are made. */
 const SLATS = 0, BARS = 1, PANELS = 2, HALF = 3;
 
 /** One piece of a garden wall, or a closed gate of two leaves between its pillars. `own` picks the colours. */
 export function plot(b: Builder, s: Span, kind: number, own: number, lod: number): Solid | null {
-  if (kind === WALL) return fence(b, s, PLASTER, HIGH, own, lod);
+  if (kind === WALL) { green(b, s, lod); return fence(b, s, PLASTER, HIGH, own, lod); }
   const long = s.half * 2, turn = Math.atan2(s.dir[0], s.dir[1]), make = Math.floor(own / 5) % 4, roofed = own % 7 < 2, pillar = roofed ? 2.55 : HIGH + 0.3, foot = 0.08;
   const end = (t: number, off: number) => on(s, t, off, 0), here = () => b.at(s.x, s.y);
   /** An upright bar at `t` along the gate. */
