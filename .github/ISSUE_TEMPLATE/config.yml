@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/ragzest/explore-sg/security/advisories/new
+    about: Report it in private, please, not as an issue.
+  - name: Mistake on OpenStreetMap
+    url: https://www.openstreetmap.org
+    about: If the map there is wrong too, correct it there. It reaches this project with the next refresh.

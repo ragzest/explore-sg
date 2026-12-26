@@ -96,19 +96,25 @@ def paving():
 
 
 def grass():
-    """Close-cut cow grass, 4 m across."""
-    img = np.zeros((N, N)) + 104 + 16 * noise(26, 1.3)
-    pic = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
+    """Close-cut cow grass, 2 m across: broad short blades that lie over each other, those on top in the light."""
+    pic = Image.new("L", (N, N), 38)
     d = ImageDraw.Draw(pic)
-    for _ in range(26000):
+    count = 70000
+    for i in range(count):
         x, y = rng.uniform(0, N, 2)
-        a, l = rng.uniform(0, 2 * np.pi), rng.uniform(6, 17)
-        t = int(np.clip(rng.normal(128, 34), 40, 225))
-        tiled_blade = [(x, y), (x + l * np.cos(a), y + l * np.sin(a))]
-        d.line(tiled_blade, fill=t, width=2)
-        if x < 20 or y < 20 or x > N - 20 or y > N - 20:
-            tiled(d, tiled_blade, t, 2)
-    save("grass", np.asarray(pic, float) + 5 * noise(2))
+        a, l, w = rng.uniform(0, 2 * np.pi), rng.uniform(9, 30), rng.uniform(1.4, 3.1)
+        t = 42 + 128 * (i / count) ** 1.4 + rng.normal(0, 17)
+        c, q = np.array([np.cos(a), np.sin(a)]), np.array([-np.sin(a), np.cos(a)]) * w
+        bend = q / w * rng.normal(0, l * .16)
+        mid, tip = c * l * .5 + bend, c * l
+        for dx in ((0, N) if x < 35 else (0, -N) if x > N - 35 else (0,)):
+            for dy in ((0, N) if y < 35 else (0, -N) if y > N - 35 else (0,)):
+                o = np.array([x + dx, y + dy])
+                # One half of a blade faces the light, the other half is in its shadow
+                d.polygon([tuple(o - q * .6), tuple(o + mid - q), tuple(o + tip), tuple(o + mid), tuple(o)], fill=int(np.clip(t, 8, 235)))
+                d.polygon([tuple(o + q * .6), tuple(o + mid + q), tuple(o + tip), tuple(o + mid), tuple(o)], fill=int(np.clip(t * .8, 8, 235)))
+    img = np.asarray(pic, float) + 7 * noise(60, 1.2)
+    save("grass", 118 + (img - img.mean()) / img.std() * 40)
 
 
 if __name__ == "__main__":

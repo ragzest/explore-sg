@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Index, SearchEntry } from './data/schema';
 import { SearchIndex, type Hit } from './data/search';
-import { entering, get, heading, outdated, renew } from './data/version';
+import { entering, get, heading, outdated, recover, renew } from './data/version';
 import { Engine, HOME, type Layer, type Status } from './engine/Engine';
 import { sunHeight } from './engine/hours';
 import type { DataKind, Mode, Time } from './engine/palette';
@@ -66,6 +66,8 @@ export default function App() {
         building: (b) => { engine.current?.focusArea(null); setSel(b ? { type: 'building', b } : null); setHint(false); },
         label: (k, i) => goLabel(ix, k, i),
         status: setStatus, travel: setTrip,
+        // Everything that was on the graphics card is gone, and a new start brings it back sooner than anything else
+        lost: () => { heading(landingRef.current || location.hash ? null : 'map'); if (!recover()) setError('The graphics card stopped twice in a row. Closing other tabs with 3D or video can help.'); },
       }, { still, base: DATA, city: `${import.meta.env.BASE_URL}${__CITY__}/` });
       engine.current = e;
       if (still) (window as unknown as { sg: Engine }).sg = e;
@@ -74,7 +76,7 @@ export default function App() {
       if (dead) return;
       setReady(true);
       // Parts of a page that opened during an update may be missing
-      void outdated().then((old) => { if (old && !dead) renew(); });
+      void outdated().then((old) => { if (old === 'files' && !dead) renew(); });
       const go = /^#go=(\w+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), way = go && WAYS.find((m) => m.id === go[1]);
       if (way) { e.flyTo({ x: +go[2], y: +go[3], dist: 500, polar: 1.1 }, true); setMode('real'); e.setMode('real'); void e.startTravel(way, { x: +go[2], y: +go[3], heading: +go[4] }); return; }
       const h = location.hash.slice(1).split(',').map(Number);
@@ -90,14 +92,15 @@ export default function App() {
     return () => { dead = true; engine.current?.dispose(); engine.current = null; };
   }, [goLabel]);
 
-  // Nothing is drawn behind the title screen once the city is in memory
-  const resting = useRef(0);
+  // Nothing is drawn behind the title screen once the city is in memory. Somebody who clicked before that is on the way in
+  // already when it is ready, and the title screen still covers the city for a moment then
+  const resting = useRef(0), inside = useRef(false);
   useEffect(() => {
-    if (!landing || !ready) return;
+    if (!landing || !ready || inside.current) return;
     resting.current = window.setTimeout(() => engine.current?.rest(true), 1200);
     return () => clearTimeout(resting.current);
   }, [landing, ready]);
-  const title = () => { engine.current?.stopTravel(); close(); setPop(''); setLanding(true); };
+  const title = () => { engine.current?.stopTravel(); close(); setPop(''); inside.current = false; setLanding(true); };
   const titleRef = useRef(title);
   titleRef.current = title;
   useEffect(() => {
@@ -106,27 +109,29 @@ export default function App() {
     return () => removeEventListener('explore-sg:title', open);
   }, []);
 
-  // The site may be updated while this page is open, and then nothing more can be loaded into it
+  // The site may be updated while this page is open. It goes on, and loads the new version when nobody is busy with it
   const landingRef = useRef(landing);
   landingRef.current = landing;
   useEffect(() => {
-    let old = 0, asked = -20000;
+    let old = 0, asked = -20000, touched = performance.now();
+    const touch = () => { touched = performance.now(); }, acts = ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const;
+    for (const a of acts) addEventListener(a, touch, { passive: true });
     const look = async () => {
       if (document.hidden || performance.now() - asked < 20000) return;
       asked = performance.now();
       const what = await outdated(), t = engine.current?.travel;
       // Unnoticed behind the title screen. New code alone never interrupts anybody
       if (what && landingRef.current && !t?.active) renew();
-      else if (what === 'files') { old = performance.now(); t?.say('The city has been updated. The new version loads when you stop'); }
+      else if (what === 'files') old ||= performance.now();
     };
     const every = setInterval(() => {
       const t = engine.current?.travel;
       if (!old) { if (performance.now() - asked > 60000) void look(); return; }
-      // A trip goes on where it is, once it stops or after two minutes, before the streets run out
-      if (!t?.active || t.pose.speed < 0.3 || performance.now() - old > 120000) { heading(t?.active || location.hash ? null : 'map'); renew(); }
+      // Never in the middle of a drive, or while somebody looks around
+      if ((!t?.active || t.pose.speed < 0.3) && (document.hidden || performance.now() - touched > 60000)) { heading(t?.active || location.hash ? null : 'map'); renew(); }
     }, 2000);
     document.addEventListener('visibilitychange', look); addEventListener('focus', look);
-    return () => { clearInterval(every); document.removeEventListener('visibilitychange', look); removeEventListener('focus', look); };
+    return () => { clearInterval(every); for (const a of acts) removeEventListener(a, touch); document.removeEventListener('visibilitychange', look); removeEventListener('focus', look); };
   }, []);
   const gone = useCallback(() => { heading(null); setLanding(false); }, []);
 
@@ -153,7 +158,7 @@ export default function App() {
   const openSearch = () => {
     if (searching.current || !index) return;
     searching.current = true;
-    fetch(`${DATA}search.json`).then((r) => r.json()).then((rows: SearchEntry[]) => setSearch(new SearchIndex(index, rows))).catch(() => { searching.current = false; });
+    get(`${DATA}search.json`).then((r) => r.json()).then((rows: SearchEntry[]) => setSearch(new SearchIndex(index, rows))).catch(() => { searching.current = false; });
   };
   const start = (m: TravelMode, near?: { x: number; y: number; heading: number }) => {
     const e = engine.current;
@@ -169,7 +174,7 @@ export default function App() {
     if (!e) return;
     // The page may have been open since before an update. The red dot still covers the screen when this answers
     void outdated().then((old) => { if (old === 'files') renew(); });
-    clearTimeout(resting.current);
+    inside.current = true; clearTimeout(resting.current);
     e.rest(false);
     // The city opens in daylight unless they chose a sky themselves
     if (picked.current) { setTime(sky); setHour(HOURS[sky]); e.setTime(sky); }

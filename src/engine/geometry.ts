@@ -125,6 +125,24 @@ export function chunks(m: { position: Float32Array; index: Uint32Array }, size: 
   }));
 }
 
+/** The same squares, each with corners of its own, for a batch. */
+export interface Piece { mesh: Mesh; centre: [number, number, number]; radius: number }
+export function pieces(m: Mesh, size: number): Piece[] {
+  if (!m.index.length) return [];
+  const all = Object.entries(m).filter(([k]) => k !== 'index') as [string, Float32Array][], corners = m.position.length / 3, now = new Int32Array(corners).fill(-1);
+  return chunks(m, size).map(({ index, centre, radius }) => {
+    const used: number[] = [], at = index.map((v) => { if (now[v] < 0) { now[v] = used.length; used.push(v); } return now[v]; });
+    const mesh = { index: at } as Mesh;
+    for (const [k, a] of all) {
+      const n = a.length / corners, out = new (a.constructor as Float32ArrayConstructor)(used.length * n);
+      used.forEach((v, i) => { for (let j = 0; j < n; j++) out[i * n + j] = a[v * n + j]; });
+      (mesh as unknown as Record<string, unknown>)[k] = out;
+    }
+    for (const v of used) now[v] = -1;
+    return { mesh, centre, radius };
+  });
+}
+
 export interface Line { xy: ArrayLike<number>; cls: number; half: number; y?: number; closed?: boolean }
 
 /** Adds points along long straights, so a ribbon can follow the ground. */
@@ -180,4 +198,30 @@ export function packedLines(s: Sections, p: string, scale: number, read: (i: num
     out.push({ xy: pts, ...read(i) });
   }
   return out;
+}
+
+/**
+ * Puts the largest buildings first, so that from far away the first part of the triangles is enough: the rest is smaller than a pixel
+ * or two. `sizes` is the width or height of each in metres, whichever is more, largest first, and `ends` where its triangles end.
+ */
+export function largestFirst({ position: P, index, start }: { position: Float32Array; index: Uint32Array; start: Uint32Array }) {
+  const n = Math.max(0, start.length - 1), size = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, top = 0;
+    for (let k = start[i]; k < start[i + 1]; k++) {
+      const v = index[k] * 3, x = P[v], z = P[v + 2];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; if (P[v + 1] > top) top = P[v + 1];
+    }
+    size[i] = start[i + 1] > start[i] ? Math.max(Math.hypot(x1 - x0, z1 - z0), top) : 0;
+  }
+  const order = Array.from(size.keys()).sort((a, b) => size[b] - size[a]), out = new Uint32Array(index.length), sizes = new Float32Array(n), ends = new Uint32Array(n);
+  let at = 0;
+  order.forEach((i, j) => { out.set(index.subarray(start[i], start[i + 1]), at); at += start[i + 1] - start[i]; sizes[j] = size[i]; ends[j] = at; });
+  return { index: out, sizes, ends };
+}
+/** How many corners of the index to draw for everything of at least `least` metres. */
+export function upTo({ sizes, ends }: { sizes: Float32Array; ends: Uint32Array }, least: number) {
+  let lo = 0, hi = sizes.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (sizes[mid] >= least) lo = mid + 1; else hi = mid; }
+  return lo ? ends[lo - 1] : 0;
 }

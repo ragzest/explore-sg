@@ -61,7 +61,7 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
   bool lake = kind == 5, pool = kind == 8;
   float near = 1. - smoothstep(60., 700., away), mid = 1. - smoothstep(500., 5000., away);
   // Small water is sheltered: rivers and ponds ripple, the open strait has a chop
-  float open = pool ? .12 : lake ? .30 + .25 * smoothstep(20., 300., s.x) : .5 + .5 * smoothstep(30., 700., s.x);
+  float open = pool ? .12 : lake ? .40 + .20 * smoothstep(20., 300., s.x) : .5 + .5 * smoothstep(30., 700., s.x);
   float gust = .65 + .7 * vnoise(p * .006 + uTime * vec2(.03, .02));
   vec2 a = texture2D(uRipple, p / 61. + uTime * vec2(.011, .017)).rg - .5, b = texture2D(uRipple, vec2(p.y, -p.x) / 23. + uTime * vec2(-.027, .021)).rg - .5, c = texture2D(uRipple, p / 6.7 + uTime * vec2(.071, -.055)).rg - .5;
   slope = (a * .55 + vec2(-b.y, b.x) * .55 + c * .5 * near) * open * gust;
@@ -81,7 +81,7 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
   if (lake) {
     // Wide water is a reservoir: clear and dark green. Narrow water is a river or a canal, and carries silt
     float wide = smoothstep(18., 130., s.x);
-    vec3 map = uAreaCol[5] * mix(vec3(.94, .97, .88), vec3(.86, .97, 1.), wide), eye = mix(vec3(.112, .118, .062), vec3(.030, .068, .050), wide);
+    vec3 map = uAreaCol[5] * mix(vec3(.94, .97, .88), vec3(.86, .97, 1.), wide), eye = mix(vec3(.062, .068, .046), vec3(.026, .062, .048), wide);
     return mix(map, eye, real) * (.92 + .16 * big);
   }
   float edge = exp(-s.x / 120.), bed = clamp(max(edge * .75, s.y * .95), 0., 1.);
@@ -97,12 +97,34 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
 vec3 waterTop(vec3 body, vec2 slope, vec3 at, float away, int kind){
   vec3 V = normalize(cameraPosition - at), N = normalize(vec3(-slope.x, 1., -slope.y));
   float real = max(uGlass, uStreet), up = max(dot(N, V), 0.);
-  // Far waves are smaller than a pixel. They still tilt towards the eye, so distant water never turns into a mirror
-  float rough = smoothstep(80., 2500., away), flat_ = mix(5., 3.9, rough);
-  float F = .02 + mix(.98, .62, rough) * pow(1. - up, flat_);
+  // Far waves are smaller than a pixel. The eye sees only the faces that lean towards it, and those mirror the sky well
+  // above the horizon. Without this, distant water copies the white haze and looks like milk
+  float rough = smoothstep(80., 2500., away), lean = kind == 8 ? 0. : (kind == 5 ? mix(.05, .13, smoothstep(10., 500., away)) : mix(.07, .17, smoothstep(10., 900., away)));
+  float F = mix(.08 + mix(.98, .62, rough) * pow(1. - up, mix(5., 3.9, rough)), .02 + .98 * pow(1. - clamp(up + lean + dot(slope, V.xz) * -.9, 0., 1.), 5.), real);
   vec3 R = reflect(-V, N); R.y = abs(R.y);
-  vec3 zenith = uSky * mix(vec3(.40, .60, .86), vec3(.55, .62, .82), uNight), sky = mix(uSky, zenith, smoothstep(.02, .75, R.y));
-  vec3 col = mix(body, sky, mix(F + .06, F, real) * (1. - .6 * uData));
+  float rise = R.y / max(length(R.xz), .001) + lean * 1.4;
+  vec3 zenith = uSky * mix(vec3(.40, .60, .86), vec3(.55, .62, .82), uNight), sky = mix(uSky, zenith, mix(smoothstep(.02, .75, R.y), pow(smoothstep(0., .75, rise), .62), real));
+  // Trees and buildings on the far bank stand upside down in the water. The map of distances to land leads there in a few steps
+  if (real > .01 && uData < .5 && away < 6000. && kind != 8) {
+    vec2 d = normalize(R.xz + vec2(1e-5, 0.)), hit = at.xz; float tip = dot(slope, d) * 3.5, t = max(shoreAt(at.xz).x, 8.), seen = 0., high = 0., town = 0.;
+    for (int i = 0; i < 6; i++) {
+      vec2 q = at.xz + d * t; vec3 s = texture2D(uShore, shoreUv(q)).rgb;
+      float gap = s.r * s.r * 2000., lit = smoothstep(.15, .7, s.b);
+      // The ground next to the water is lawn or a path more often than trees
+      float tall = mix(9., 42., lit) * mix(.3 + .9 * vnoise(q * .021), 1., .5 * lit);
+      // A single wave is too small to flick a far bank in and out of sight
+      float wave = max(rise + tip / (1. + t / 90.), .01), cover = (1. - smoothstep(.2, 1., gap / (9. + t * .06))) * (1. - smoothstep(.25, 1.6, wave * (t + 6.) / tall)) * (1. - smoothstep(300., 1200., t));
+      if (cover > seen) { seen = cover; hit = q; high = wave * t; town = lit; }
+      t += max(gap, 8.);
+    }
+    vec3 leaf = vec3(.050, .078, .036) * (.6 + .8 * vnoise(hit * .09)), wall = mix(vec3(.13, .15, .16), vec3(.46, .42, .36), smoothstep(.2, .8, vnoise(hit * .033 + 7.))) * (.72 + .5 * smoothstep(.3, .7, abs(fract(high / 3.4) - .5) * 2.));
+    // Below the roofs there is always a band of trees along the water
+    vec3 bank = mix(leaf, wall, town * smoothstep(4., 11., high)) * mix(1., .10, uNight) * mix(vec3(1.), uSky * 1.15, .6);
+    sky = mix(sky, bank, seen * .85 * real * (1. - rough * .5));
+  }
+  // Small waves show in the water itself too: a side that leans to the light is a little brighter
+  body *= 1. + clamp(dot(slope, uSunDir.xz) * -3.2, -.35, .5) * real * (1. - rough);
+  vec3 col = mix(body, sky, F * (1. - .6 * uData));
   // Sun on the wave tops: a hard sparkle close by, a soft sheen far off
   float h = max(dot(normalize(V + uSunDir), normalize(vec3(N.x, 1., N.z))), 0.);
   float glint = mix(pow(h, 900.) * 5., pow(h, 90.) * .30, smoothstep(150., 3500., away)) + pow(h, 160.) * .16;

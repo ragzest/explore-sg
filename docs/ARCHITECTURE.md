@@ -1,5 +1,17 @@
 # Architecture
 
+How the map gets from open data to the screen, and why it is built this way. Rules for adding to it are in [STANDARDS.md](STANDARDS.md).
+
+**New here? Read in this order:**
+
+1. `src/App.tsx`: the panels, and where the engine starts.
+2. `src/engine/Engine.ts`: camera, streaming of tiles, the draw loop.
+3. `src/engine/worker.ts` with `src/data/container.ts`: from a file to shapes.
+4. `src/city/exits`, `pipeline/city/exits.py` and [city/exits.md](city/exits.md): one part of the city from start to end.
+5. `src/travel/Travel.ts`: how a trip takes over the camera.
+
+What happens when somebody opens the site: the page loads the index, the overview of the island and the terrain. The worker turns them into shapes, and the engine draws the first view. Only then do the city parts load, each with its `manifest.json`. From there on everything follows the camera: what comes near is fetched, what is left behind is freed.
+
 ```
 data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (three.js)  <-->  React UI
 (downloads)              (static files)            (geometry)
@@ -64,7 +76,7 @@ Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 
 **Other vessels are one draw call per kind.** `Fleet` draws ships at anchor and small boats as instances, on the map and on trips, under the Moving traffic layer. Small boats more than 2.5 km from the camera are not drawn. `Sailing` moves the boats without graphics: they give way to the traveller and wait outside narrow stretches (`Lane.tight`), and `WaterCourse` stops the traveller from passing through any boat in the shared list (`src/travel/solids.ts`), where `Fleet` puts them.
 
-**Map files get a new address whenever they change.** The build renames `data/` to `data-<hash>/`, so a browser never mixes new code with map files it cached earlier. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
+**Map files get a new address whenever they change.** Pages ask for `data-<hash>/` instead of `data/`, so a browser never mixes new code with map files it cached earlier. Any such address leads to the newest files (`vercel.json`), and a new version takes along the scripts of the last day (`vite.config.ts`), so a page that is open during an update goes on. It loads the new version once nobody has touched it for a minute. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
 
 ## Level of detail
 
