@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { FURNITURE, type Estate } from './estate';
 import { U, patch } from './materials';
 import { wallTextures } from './walls';
+import { stands } from './stands';
 
 /** Small things are drawn this close to the camera, large ones a little further, in metres. */
 const NEAR = 85, REACH = 150, UNDER = 90;
@@ -185,8 +186,8 @@ export class Estates {
     });
     for (const m of [this.walls, ...this.things]) { m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.visible = false; this.root.add(m); }
   }
-  add(id: number, e: Estate) { this.tiles.set(id, e); this.from.x = Infinity; }
-  drop(id: number) { if (this.tiles.delete(id)) this.from.x = Infinity; }
+  add(id: number, e: Estate) { stands.set(id, e.stand); this.tiles.set(id, e); this.from.x = Infinity; }
+  drop(id: number) { stands.delete(id); if (this.tiles.delete(id)) this.from.x = Infinity; }
 
   /** Returns true when what is shown has changed. */
   update(camera: THREE.Camera) {
