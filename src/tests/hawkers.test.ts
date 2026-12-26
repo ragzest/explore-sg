@@ -29,7 +29,7 @@ describe('hawker centres', () => {
     if (process.env.SHOW) console.log(near.join(' '), '|', far.join(' '));
     expect(Math.max(...near)).toBeLessThan(60_500);
     expect(Math.max(...far)).toBeLessThan(12_000);
-  });
+  }, 30000); // builds every hall twice, 3 s and more on a slow runner
   it('draws all roofs together cheaply', () => {
     const b = new Builder(0, 0);
     for (const h of all) { shell(b, h); core(b, h); }

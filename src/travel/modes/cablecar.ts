@@ -15,7 +15,7 @@ const NAMES = [
 const WAIT = 7, REACH = 1500;
 
 let asked: Promise<Line[]> | undefined, ready: Line[] | undefined;
-const load = () => asked ??= loadContainer(new URL('/city/cablecar/lines.bin', location.href).href).then((s) => (ready = readLines(s)), (e) => { asked = undefined; throw e; });
+const load = () => asked ??= loadContainer(`${import.meta.env.BASE_URL}${__CITY__}/cablecar/lines.bin`).then((s) => (ready = readLines(s)), (e) => { asked = undefined; throw e; });
 
 function nearest(x: number, y: number) {
   let best: { line: number; d: number; off: number } | null = null;
