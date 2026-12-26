@@ -45,6 +45,10 @@ export const U = {
   /** Where the camera is, also in shadow passes. Base trees nearer to it than uBare are left to a city part. */
   uEye: { value: new THREE.Vector3() },
   uBare: { value: 0 },
+  /** The sky straight above. uSky is the horizon. Both follow the hour and the weather. */
+  uZenith: { value: new THREE.Color('#a9d3e6') },
+  /** 0 clear to 1 overcast, 0 dry to 1 downpour, 0 dry to 1 soaked ground, and the light of a lightning flash. */
+  uCloud: { value: 0 }, uRain: { value: 0 }, uWet: { value: 0 }, uFlash: { value: 0 },
   /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
   uCover: { value: blank as THREE.Texture },
   /** Fallen leaves, in colour. Also set by `cover`. */
@@ -65,9 +69,9 @@ const LITTER = /* glsl */ `uniform sampler2D uLitter;
 // Fallen leaves with thin grass coming through. Two scales, so the scan does not show as tiles
 vec3 forestFloor(vec2 p, float away){
   vec3 a = texture2D(uLitter, p / 2.3).rgb, b = texture2D(uLitter, vec2(-p.y, p.x) / 5.3).rgb;
-  vec3 leaves = pow(mix(a, b, .35), vec3(1.9)) * 2.4;
-  float green = smoothstep(.42, .72, vnoise(p * .13) * .6 + vnoise(p * .7) * .4);
-  return mix(leaves, lawn(p, away) * vec3(.62, .60, .55), .12 + .6 * green);
+  vec3 leaves = pow(mix(a, b, .35), vec3(2.1)) * .82;
+  float green = smoothstep(.36, .66, vnoise(p * .13) * .6 + vnoise(p * .7) * .4);
+  return mix(leaves, lawn(p, away) * vec3(.74, .74, .7), .1 + .62 * green);
 }`;
 const COVER = /* glsl */ `uniform sampler2D uCover;
 vec3 coverAt(vec2 p){ vec2 uv = vec2((p.x + 26400.) / 55680., 1. - (p.y + 13200.) / 36000.); return texture2D(uCover, uv).rgb * step(abs(uv.x - .5), .5) * step(abs(uv.y - .5), .5); }`;
@@ -136,10 +140,20 @@ vec3 paving(vec2 p, float away, bool plain){
   vec3 tone = mix(vec3(.36, .335, .30), vec3(.40, .385, .36), smoothstep(.35, .65, vnoise(p * .012)));
   return tone * (.42 + 1.16 * n) * (1. + .4 * w);
 }
+// Cow grass, as on most verges and lawns here: broad short blades, yellow where it is dry, worn to the soil in places, with fallen leaves on it
 vec3 lawn(vec2 p, float away){
-  float n = texture2D(uGrass, p / 3.7).r, m = texture2D(uGrass, vec2(p.y, p.x) / 23.).r;
-  float dry = smoothstep(.45, .8, vnoise(p * .06) * .6 + vnoise(p * .31) * .4);
-  return mix(vec3(.105, .175, .045), vec3(.215, .215, .085), dry * .7) * (.35 + 1.3 * n) * (.6 + .8 * m);
+  float n = texture2D(uGrass, p / 2.).r * .6 + texture2D(uGrass, (mat2(.8, .6, -.6, .8) * p) / 3.1).r * .4, m = texture2D(uGrass, vec2(p.y, p.x) / 23.).r;
+  float dry = smoothstep(.45, .8, vnoise(p * .06) * .6 + vnoise(p * .31) * .4), tint = vnoise(p * 1.1 + 40.);
+  vec3 c = mix(mix(vec3(.112, .178, .043), vec3(.158, .205, .05), tint), vec3(.225, .215, .092), dry * .75) * (.16 + 1.75 * n) * (.7 + .62 * m);
+  float bare = smoothstep(.74, .86, vnoise(p * .55 + 9.) * .62 + vnoise(p * 1.9) * .38);
+  c = mix(c, vec3(.19, .145, .095) * (.5 + n), bare * .75);
+  if (away < 45.) {
+    vec2 q = p * 3.2, id = floor(q); vec3 h = fract(sin(vec3(dot(id, vec2(12.9898, 78.233)), dot(id, vec2(39.346, 11.135)), dot(id, vec2(73.156, 52.235)))) * 43758.5453);
+    q = fract(q) - .5 - (h.xy - .5) * .5; float a = h.z * 6.283; q = mat2(cos(a), sin(a), -sin(a), cos(a)) * q;
+    float leaf = step(fract(h.x * 57.31), .05 + .16 * smoothstep(.5, .8, vnoise(p * .09 + 3.))) * (1. - smoothstep(.75, 1.05, length(q / vec2(.2, .105))));
+    c = mix(c, mix(vec3(.2, .115, .05), vec3(.33, .25, .12), fract(h.y * 31.7)) * (.7 + .5 * n), leaf * (1. - smoothstep(25., 45., away)));
+  }
+  return c;
 }`;
 /** True where a point lies on a tile that has its own street surfaces. */
 export const PAVED = /* glsl */ `uniform sampler2D uPaved; bool paved(vec2 xz){ return texture2D(uPaved, (floor(vec2(xz.x, -xz.y) / 1500.) + 32.5) / 64.).r > .5; }`;
@@ -225,7 +239,11 @@ export function groundMaterial() {
           else if (k == 3 || k == 11) real = forestFloor(p, dist);
           else if (k == 7) real = mix(col, lawn(p, dist), .55);
           else if (k == 9) real = paving(p, dist, false);
-          else if (k == 6) real = col * (.8 + .4 * texture2D(uGrain, p / 3.).r);
+          else if (k == 6) {
+            // Imported sand: pale and dry in patches, trodden into small hollows
+            float trod = texture2D(uGrain, p / 1.7).r - .5, dry = smoothstep(.3, .7, vnoise(p * .09) * .6 + vnoise(p * .5) * .4);
+            real = mix(vec3(.43, .335, .215), vec3(.60, .495, .345), dry) * (.86 + .28 * texture2D(uGrain, p / 5.3).r + trod * .5 * (1. - smoothstep(15., 90., dist)));
+          }
           else real = paving(p, dist, true) * .92;
           if (k == 0) {
             real = mix(real, vec3(.34, .25, .165) * (.7 + .6 * texture2D(uGrain, p / 3.).r) * (.8 + .4 * vnoise(p * .15)), grown.b);
