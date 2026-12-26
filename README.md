@@ -23,6 +23,7 @@ Explore Singapore in 3D: fly over the whole island, or travel through it by bicy
 - **Fly over the island.** 245,000 buildings stand on their real footprints, with hills, reservoirs, parks, the MRT and LRT lines and more than thirty hand-made landmarks. HDB blocks carry their real numbers.
 - **Look things up.** Search for a block, street or MRT station, or click a building to see what is on record, including whether its height is recorded or estimated.
 - **Travel through it.** Six ways to get around on real roads, paths, bus routes and waters, freely or on a guided route.
+- **Play, if you like.** Game Mode is a third way to use the city, beside the map and free exploring, which carry nothing of it. It has missions on real routes, more than 300 places to find, daily and weekly challenges, and a passport that fills up. Progress stays in your browser, without an account.
 - **Change the view.** Miniature, realistic or coloured by data such as year built and storeys, by day, at dusk or at night.
 
 | Travel by | Where it goes |

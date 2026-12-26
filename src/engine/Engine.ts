@@ -55,6 +55,8 @@ export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
 interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void; /** The graphics card dropped everything. */ lost?(): void }
+/** Something from outside the city that is drawn and moves with it, such as the markers of Game Mode. */
+export interface Guest { root: THREE.Object3D; tick(dt: number): void; /** Right after the picture is drawn, while it can still be copied. */ drawn?(): void; dispose?(): void }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
 
 const DATA_KINDS: DataKind[] = ['year', 'levels', 'type', 'source'];
@@ -157,6 +159,7 @@ export class Engine {
   /** Riding, driving and sailing. It owns the camera while a mode is active. */
   readonly travel: Travel;
   private busStops?: BusStops; private host: Host;
+  private guest: Guest | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string; city?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -448,6 +451,13 @@ export class Engine {
     this.settle = 1; U.uTraffic.value = this.layers.traffic ? 1 : 0;
     if (this.labels) this.labels.reach = 1;
     this.flyTo({ x, y, dist: 900, polar: 0.95 });
+  }
+
+  /** Lets a guest into the city, or sees it off. There is one at a time, and none in Explore and Map. */
+  invite(make: ((host: Host) => Guest) | null) {
+    if (this.guest) { this.scene.remove(this.guest.root); this.guest.dispose?.(); }
+    this.guest = make?.(this.host) ?? null;
+    if (this.guest) this.scene.add(this.guest.root);
   }
 
   // ------------------------------------------------------------ tiles
@@ -878,6 +888,7 @@ export class Engine {
       if (f.t >= 1) this.flight = null;
     } else this.controls.update();
     if (!trip) this.keepAbove(dt);
+    this.guest?.tick(dt);
     const dist = this.controls.getDistance();
     this.camera.near = trip ? (this.travel.view === 'first' ? 0.12 : 0.4) : Math.max(4, dist * 0.04); this.camera.far = trip ? 30000 : dist * 6 + 45000; this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
@@ -929,6 +940,7 @@ export class Engine {
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
     }
     this.draw(now, fixed !== undefined);
+    this.guest?.drawn?.();
     this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
