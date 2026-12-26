@@ -1,6 +1,6 @@
 {
  "bicycle": [
-  {"id": "marina", "name": "Around Marina Bay", "note": "Merlion, Esplanade, Helix Bridge and Marina Bay Sands", "via": [[2319, -8180], [2500, -7850], [2850, -7700], ["The Helix", 3000, -7900], [2950, -8450], [2750, -8800], [2420, -8600], [2319, -8180]]},
+  {"id": "marina", "name": "Around Marina Bay", "note": "Merlion, Esplanade, Helix Bridge and Marina Bay Sands", "via": [[2319, -8180], [2420, -8600], [2750, -8800], [2950, -8450], ["The Helix", 3000, -7900], [2500, -7850], [2319, -8180]]},
   {"id": "eastcoast", "name": "East Coast Park", "note": "Along the beach from Marine Parade towards Changi", "via": [["East Coast Park", 8122, -6814], ["East Coast Park", 10383, -6153], ["East Coast Park", 12941, -5419], ["East Coast Park", 15681, -4767]]},
   {"id": "punggol", "name": "Punggol Waterway to Coney Island", "note": "Waterside housing, then the wild north-east shore", "via": [[6500, 5300], [7682, 5705], [8251, 5472], [9100, 5600], [9810, 5472]]},
   {"id": "kallang", "name": "Bishan Park to Kallang", "note": "Down the Kallang River, through the heartlands to the basin", "via": [[1100, 250], [1723, 73], [2600, -500], [3300, -3000], [4000, -5000], [4300, -6700]]},

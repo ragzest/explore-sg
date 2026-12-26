@@ -80,9 +80,10 @@ def graph(edges, bit):
         if not e["flags"] & bit or e["deep"] or e["leap"]:       # a route has no depth, so it stays out of tunnels
             continue
         w = cost(e, bit == BIKE)
-        if bit == BIKE or e["flags"] & FWD:
+        path = bit == BIKE and e["cls"] > 6          # paths go both ways, one-way roads bind bicycles too
+        if path or e["flags"] & FWD:
             g[e["a"]].append((e["b"], w, i))
-        if bit == BIKE or e["flags"] & BACK:
+        if path or e["flags"] & BACK:
             g[e["b"]].append((e["a"], w, i))
     return g
 

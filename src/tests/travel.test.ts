@@ -37,7 +37,7 @@ describe('riding and driving', () => {
   const places: [string, number, number][] = [['Marina Bay', 2290, -8135], ['Ang Mo Kio', 1500, 2100], ['Tampines', 13400, 500]];
   for (const mode of MODES.filter((m) => ['car', 'bicycle', 'scooter'].includes(m.id))) for (const [name, x, y] of places) {
     it(`${mode.name} never enters a building in ${name}`, async () => {
-      const { net, walls } = around(x, y), bit = mode.id === 'car' ? F.CAR : F.BIKE, course = new NetworkCourse(net, bit, { oneWay: mode.id === 'car' });
+      const { net, walls } = around(x, y), bit = mode.id === 'car' ? F.CAR : F.BIKE, course = new NetworkCourse(net, bit, { oneWay: true });
       const boxes = walls.map((w) => { let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity; for (let i = 0; i < w.length; i += 2) { a = Math.min(a, w[i]); b = Math.max(b, w[i]); c = Math.min(c, w[i + 1]); d = Math.max(d, w[i + 1]); } return [a, b, c, d]; });
       let seed = 7, far = 0;
       const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -62,6 +62,43 @@ describe('riding and driving', () => {
       expect(far).toBeGreaterThan(600);
     }, 60000);
   }
+
+  it('keeps all four wheels of a car on the asphalt, however it is steered', async () => {
+    const x = 1500, y = 2100, { net } = around(x, y), course = new NetworkCourse(net, F.CAR, { oneWay: true }), car = MODES.find((m) => m.id === 'car')!.body;
+    const asphalt = [0, 1, 2].flatMap((i) => [0, 1, 2].flatMap((j) => [...polygons(read(`streets/${i}_${j}.bin`), 'a', 1 / 40)].map(({ flat, ends }) => {
+      const at = flat.map((v, n) => v + (n % 2 ? j + 0.5 : i + 0.5) * 1500), rings = [...ends].map((e, n) => at.slice((n ? ends[n - 1] : 0) * 2, e * 2));
+      const side = (o: number) => rings[0].filter((_, n) => n % 2 === o), box = [side(0), side(1)].flatMap((v) => [v.reduce((a, b) => Math.min(a, b)), v.reduce((a, b) => Math.max(a, b))]);
+      return { rings, box };
+    })));
+    const paved = (a: number, b: number) => asphalt.some(({ rings, box }) => a > box[0] && a < box[1] && b > box[2] && b < box[3] && rings.every((r, n) => pointInRing(r, r.length / 2, a, b) === !n));
+    let seed = 7, looks = 0, off = 0;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let trip = 0; trip < 12; trip++) {
+      const c: Craft = { ...(await course.place(x + (rnd() - 0.5) * 900, y + (rnd() - 0.5) * 900, rnd() * 6))!, speed: 0, steer: 0, side: 0 };
+      for (let i = 0, steer = 0; i < 1200; i++) {
+        if (i % 40 === 0) steer = rnd() < 0.7 ? 0 : rnd() < 0.5 ? -1 : 1;
+        step(c, { throttle: 1, brake: 0, steer }, car, course, 0.033);
+        if (Math.abs(c.speed) < 0.2 && i % 100 === 99) Object.assign(c, course.turn(c), { speed: 0 });
+        if (i % 5 || !paved(c.x, c.y)) continue;
+        const s = Math.sin(c.heading), k = Math.cos(c.heading), out = car.width / 2 - 0.12;
+        looks++;
+        off += [[1, 1], [1, -1], [-1, 1], [-1, -1]].some(([f, w]) => !paved(c.x + (s * f * car.wheelbase) / 2 + k * w * out, c.y + (k * f * car.wheelbase) / 2 - s * w * out)) ? 1 : 0;
+      }
+    }
+    expect(looks).toBeGreaterThan(2000);
+    // It was 3.9% when only the width of the car counted, not its angle to the road
+    expect(off / looks).toBeLessThan(0.01);
+  }, 60000);
+
+  it('starts a bicycle with the traffic on a one-way road, and keeps it that way', async () => {
+    // Jalan Bukit Merah, the side that goes west
+    const { net } = around(-1811, -8380), bike = MODES.find((m) => m.id === 'bicycle')!, course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+    const road = [...net.edges.values()].filter((e) => e.cls < 5 && e.flags & F.BIKE && !(e.flags & F.FWD && e.flags & F.BACK)).sort((a, b) => nearest(a, -1811, -8380).dist - nearest(b, -1811, -8380).dist)[0];
+    const n = nearest(road, -1811, -8380), out = Math.atan2(n.dx, n.dy) + (road.flags & F.FWD ? 0 : Math.PI);
+    const c: Craft = { ...(await course.place(n.x, n.y, out + Math.PI))!, speed: 0, steer: 0, side: 0 };
+    expect(Math.cos(c.heading - out)).toBeGreaterThan(0.8);
+    for (let i = 0; i < 900; i++) expect(step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033).warning, `at ${c.x}, ${c.y}`).not.toBe('Wrong way');
+  });
 
   it('takes a car through every long road tunnel, between its walls', async () => {
     const all = new Tunnels(parse('public/city/tunnels/roads.bin')), long = all.list.filter((t) => { let l = 0; for (let k = t.from; k < t.from + t.n - 1; k++) l += Math.hypot(all.x[k + 1] - all.x[k], all.y[k + 1] - all.y[k]); return t.cover === TUNNEL && l > 900; });
@@ -91,7 +128,7 @@ describe('riding and driving', () => {
   const bridges: [string, number, number][] = [['Esplanade Drive', 2310, -7960], ['Dunearn Road', 650, -5150], ['Lornie Viaduct', 250, -2050], ['Bartley Road East', 9550, -1550]];
   for (const mode of MODES.filter((m) => ['car', 'bicycle', 'scooter'].includes(m.id))) for (const [name, x, y] of bridges) {
     it(`${mode.name} never gets past the barriers on ${name}`, async () => {
-      const decks = new Decks(read('decks.bin')), { net } = around(x, y, { ground: () => 0, deck: () => 0, barrier: (...a) => decks.room(...a) }), course = new NetworkCourse(net, mode.id === 'car' ? F.CAR : F.BIKE, { oneWay: mode.id === 'car' });
+      const decks = new Decks(read('decks.bin')), { net } = around(x, y, { ground: () => 0, deck: () => 0, barrier: (...a) => decks.room(...a) }), course = new NetworkCourse(net, mode.id === 'car' ? F.CAR : F.BIKE, { oneWay: true });
       const near = decks.stretches.flatMap((s) => Array.from({ length: s.n - 1 }, (_, i) => s.from + i)).filter((k) => Math.hypot(decks.x[k] - x, decks.y[k] - y) < 1200);
       /** Is a point on a bridge of this height, from edge to edge? */
       const carried = (px: number, py: number, up: number) => near.some((k) => {
@@ -196,8 +233,8 @@ describe('guided routes', () => {
   it('rides a bicycle trip on the footbridge, at the height free riding has there', () => {
     const p = new Path(toRoute(all.bicycle.find((t: { id: string }) => t.id === 'marina'), 6), bike.body), flat = { ground: () => 0, deck: () => 0 };
     // Jubilee Bridge, over the mouth of the Singapore River
-    const start = p.nearest(2338, -8000).s, { net } = around(2338, -8000, flat), course = new NetworkCourse(net, F.BIKE, { oneWay: false });
-    for (let s = start; s < start + 60; s += 3) {
+    const start = p.nearest(2338, -8000).s, { net } = around(2338, -8000, flat), course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+    for (let s = start - 60; s < start; s += 3) {
       const q = p.pose(s, bike.body.wheelbase), up = p.surface(s, flat);
       expect(up, `${q.x}, ${q.y}`).toBeGreaterThan(4);
       expect(course.track(q, q.level), `lost at ${q.x}, ${q.y}`).toBe(true);
