@@ -4,6 +4,7 @@ import type { Engine } from '../engine/Engine';
 import type { TravelState } from '../travel/types';
 import type { Experience } from '../ui/ModeSwitch';
 import { Game, type Tab } from './Game';
+import type { Ways } from './core/guide';
 import { levelOf, titleOf, xpFor } from './core/progress';
 import { Garage } from './ui/Garage';
 import { Hud } from './ui/Hud';
@@ -17,18 +18,18 @@ import { Welcome } from './ui/Welcome';
 import './ui/game.css';
 
 const TABS: [Tab, string][] = [['play', 'Play'], ['missions', 'Missions'], ['island', 'Island'], ['garage', 'Garage'], ['passport', 'Passport']];
-export interface GameProps { engine: Engine; canvas: HTMLCanvasElement; index: Index; trip: TravelState | null; /** The switch between Explore, Map and Game. */ switcher: React.ReactNode; onExit(to: Experience): void; /** The address the game was opened with. It may carry a friend's ride. */ link?: string }
+export interface GameProps { engine: Engine; /** Plans ways to the goals. */ ways: Ways; canvas: HTMLCanvasElement; index: Index; trip: TravelState | null; /** The switch between Explore, Map and Game. */ switcher: React.ReactNode; onExit(to: Experience): void; /** The address the game was opened with. It may carry a friend's ride. */ link?: string }
 
 /** Everything Game Mode draws. It lives beside the map and takes nothing from it but the engine. */
-export default function GameMode({ engine, canvas, index, trip, switcher, onExit, link }: GameProps) {
+export default function GameMode({ engine, ways, canvas, index, trip, switcher, onExit, link }: GameProps) {
   const [game, setGame] = useState<Game | null>(null);
   useEffect(() => {
-    const g = new Game(engine, canvas);
+    const g = new Game(engine, canvas, ways);
     void g.open(link).then(() => setGame(g));
     return () => { g.close(); };
     // The link counts only once
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [engine, canvas]);
+  }, [engine, canvas, ways]);
   return <div className="game">{game ? <Inside {...{ game, index, trip, switcher, onExit }} /> : null}</div>;
 }
 
