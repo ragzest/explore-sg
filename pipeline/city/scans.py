@@ -15,7 +15,7 @@ from PIL import Image
 from config import ROOT
 
 SRC = ROOT / "src" / "city"
-TREE, PALM, LITTER = "bark_brown_02", "palm_tree_bark", "forest_leaves_03"
+TREE, PALM, LITTER = "bark_brown_02", "palm_tree_bark", "leafy_grass"
 N = 512
 
 
