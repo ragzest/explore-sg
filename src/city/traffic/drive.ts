@@ -23,6 +23,7 @@ export interface Vehicle extends Thing {
   next: Leg | null; rx: number; ry: number; still: number; gap: number; lead: number; /** Metres to something that stands in the way, not counting whom it lets go first. */ full: number; /** Metres to where it waits for somebody to cross. */ give: number; pace: number;
   /** Metres to the red light or the full junction it stops at. */
   held: number; /** It is a red light. */ red: boolean;
+  /** Metres to the light where it will have to stand, red now or by the time it gets there. */ halt: number;
   /** Points along the way ahead, from the nose on: x, y, direction, rank. `step` metres apart. */
   way: Float32Array; step: number;
   /** Metres to the right of its lane now, and where it wants to be, while it passes something. */
@@ -38,6 +39,12 @@ const slant = (v: Vehicle) => 0.4 + 0.35 * Math.max(0, 1 - v.speed / 3);
 const SHORT = 16;
 
 export interface Land { ground(x: number, y: number): number; deck(x: number, y: number, dx: number, dy: number, level: number): number; /** Metres a road runs below the street there, and whether a roof covers it. */ below?(x: number, y: number, dx: number, dy: number): { down: number; covered: boolean } | null }
+
+/** Metres that a vehicle can still drive before it has to stand: at a light that is red or will be, or behind others that stand there. */
+function free(v: Vehicle, k = 0): number {
+  const o = v.after as Vehicle | null;
+  return Math.min(v.halt, k < 9 && o?.halt && !v.polite ? v.gap + Math.max(0, free(o, k + 1) - 2) : Infinity);
+}
 
 /** Vehicles that keep to the surveyed lanes, follow one another and stop at red lights. Positions are scene metres. */
 export class Traffic {
@@ -103,7 +110,7 @@ export class Traffic {
       const dx = px - v.x, dy = py - v.y, sx = Math.sin(v.heading), sy = Math.cos(v.heading), beside = Math.abs(dx * sy - dy * sx) > 2.7 && Math.abs(sx * at.dx + sy * at.dy) > 0.9, room = (v.length + this.kinds[kind].length) / 2;
       return Math.hypot(dx, dy) < (beside ? 1 : 9 + (dx * sx + dy * sy > 0 ? v.speed * 1.6 : 6)) + room;
     }) || this.others.some((o) => Math.hypot(o.x - px, o.y - py) < 10 + o.speed * 1.6 + (o.length + this.kinds[kind].length) / 2)) return;
-    const v: Vehicle = { after: null, polite: false, bold: -1, kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, give: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, red: false, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false, cap: Infinity };
+    const v: Vehicle = { after: null, polite: false, bold: -1, kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, give: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, red: false, halt: Infinity, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false, cap: Infinity };
     this.extend(v);
     if (v.path.length < W * 2) return;
     if (v.stops.length && v.stops[0].at - v.s < 32) return; // too late to brake for a red light
@@ -164,9 +171,21 @@ export class Traffic {
     }
     if (next.over?.length || (this.net.at.get(now.way > 0 ? now.e.b : now.e.a) ?? []).filter((o) => o.flags & F.CAR && o.cls < 6).length > 2) {
       // Too little room between two of them to wait there: the same junction
-      const last = v.boxes[v.boxes.length - 1];
-      if (last && entry - last.to < v.length + 3) last.to = entry + far; else v.boxes.push({ from: entry, to: entry + far });
+      const last = v.boxes[v.boxes.length - 1], to = entry + far + this.across(now, next);
+      if (last && entry - last.to < v.length + 3) last.to = to; else v.boxes.push({ from: entry, to });
     }
+  }
+  /** Metres from where a bend ends until the lanes of the roads that cross there are passed. */
+  private across(now: Leg, next: Leg) {
+    const way = point(next.e, next.way, 0);
+    let m = 0;
+    for (const o of this.net.at.get(next.way > 0 ? next.e.a : next.e.b) ?? []) {
+      if (o === now.e || o === next.e || !(o.flags & F.CAR) || o.cls > 5) continue;
+      const p = point(o, o.a === (next.way > 0 ? next.e.a : next.e.b) ? 1 : -1, 0), sin = Math.abs(p.dx * way.dy - p.dy * way.dx), cos = Math.abs(p.dx * way.dx + p.dy * way.dy);
+      // Roads that part at a narrow angle run side by side for a while, which is no crossing
+      if (sin > 0.5) m = Math.max(m, (o.half + cos * 1.5) / sin - next.from);
+    }
+    return m;
   }
   /** Only the first line of a junction counts: whoever has passed it on green may leave. */
   private light(v: Vehicle, at: number, q: { group: number; phase: number }) {
@@ -246,7 +265,7 @@ export class Traffic {
     let gap = v.gap, lead = v.lead;
     // Whoever is stopping for a red light goes on stopping, also when the last metres get tight
     const stopping = v.red;
-    v.held = Infinity; v.red = false;
+    v.held = v.halt = Infinity; v.red = false;
     while (v.stops.length && v.stops[0].at < v.s + v.length * 0.1) v.stops.shift();
     for (const q of v.stops) {
       const d = q.at - v.s - v.length * 0.2; // the nose is ahead of the front wheels
@@ -254,10 +273,12 @@ export class Traffic {
       const stop = signal(time, q.group, q.phase) > 0 && (stopping || d > (v.speed * v.speed) / 9 - 1);
       if (stop && d < gap) { gap = Math.max(0.1, d); lead = 0; }
       if (stop) { v.held = Math.min(v.held, d); v.red = true; }
+      if (stop || signal(time + d / Math.max(v.speed, 4), q.group, q.phase) > 0) v.halt = Math.min(v.halt, d);
     }
     // Small roads end somewhere. A main road without an end goes on in a tunnel that is not drawn, so drive on
     while (v.boxes.length && v.boxes[0].from < v.s + v.length * 0.2 - 0.5) v.boxes.shift();
     const box = v.boxes[0];
+    if (box) v.full = Math.min(v.full, free(v));
     if (box && (v.full < Infinity || v.give < Infinity)) {
       const d = box.from - v.s - v.length * 0.2;
       // Nor does anybody wait there for others to cross: three who do that round one spot never get away
@@ -352,12 +373,6 @@ export class Traffic {
     const lead = o.afoot ? 0 : Math.max(0, o.speed * same);
     if (gap < v.gap) { v.gap = gap; v.lead = lead; v.after = o; v.polite = false; }
     if (lead < 2.5 && gap < v.full) v.full = gap;
-    // What still rolls towards a red light will stand before it soon, behind whoever is there already
-    else if ((o as Vehicle).red && same > 0.7) {
-      let room = (o as Vehicle).held;
-      for (let p = (o as Vehicle).after as Vehicle | null, k = 0; p?.red && k < 9; p = p.after as Vehicle | null, k++) room -= p.length + 2;
-      v.full = Math.min(v.full, gap + Math.max(0, room));
-    }
     return true;
   }
   /** Where the ways of two vehicles meet, one of them gives way. */

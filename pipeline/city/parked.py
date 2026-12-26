@@ -44,9 +44,10 @@ def driven():
     return np.array(out, object)
 
 
-def corners(g):
-    """The four corners of the box round each lot."""
-    return shapely.get_coordinates(shapely.minimum_rotated_rectangle(g)).reshape(-1, 5, 2)[:, :4].transpose(1, 0, 2)
+def spots(g):
+    """The corners of the box round each lot, and points about 1.5 m apart between them, where a wall may stick in."""
+    a, b, c, d = shapely.get_coordinates(shapely.minimum_rotated_rectangle(g)).reshape(-1, 5, 2)[:, :4].transpose(1, 0, 2)
+    return [a + (b - a) * s + (d - a) * t for s in np.linspace(0, 1, 5) for t in np.linspace(0, 1, 5)]
 
 
 def main():
@@ -71,7 +72,7 @@ def main():
     print(f"{shut.mean():.1%} of lots stay empty because traffic passes through them")
     # Nothing parks in a wall, nor in a lot that covers another one: the first of the two stays
     space = Space()
-    shut[np.any([space.built(c, -.3) for c in corners(g)], axis=0) | space.built(xy)] = 1
+    shut[np.any([space.built(c, -.3) for c in spots(g)], axis=0)] = 1
     i, j = STRtree(g).query(g, predicate="intersects")
     pick = (i < j) & (shut[i] == 0) & (shut[j] == 0)
     i, j = i[pick], j[pick]

@@ -11,7 +11,7 @@ import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, nearest, type Edge } from '../travel/network';
 import { Path } from '../travel/path';
 import { route as toRoute } from '../travel/tours';
-import { TUNNEL, Tunnels } from '../travel/tunnels';
+import { HALL, TUNNEL, Tunnels } from '../travel/tunnels';
 import type { Route } from '../travel/types';
 
 const DATA = 'public/data/';
@@ -160,7 +160,9 @@ describe('guided routes', () => {
     expect(p.pose(50, 1).heading).toBeCloseTo(0, 2);
   });
 
-  const all = json('nav/tours.json');
+  const all = json('nav/tours.json'), below = new Tunnels(parse('public/city/tunnels/roads.bin'));
+  // Some streets run through an opening in the ground floor of a building
+  const open = (x: number, y: number) => below.find(x, y)?.cover === HALL;
   for (const mode of MODES.filter((m) => all[m.id])) for (const tour of all[mode.id]) {
     it(`${mode.name}: ${tour.name} stays outside buildings`, () => {
       const p = new Path(toRoute(tour, 6), mode.body), cells = new Map<string, number[][]>(), at: number[][] = [];
@@ -183,7 +185,7 @@ describe('guided routes', () => {
         cells.set(key, out);
         return out;
       };
-      const inside = at.filter(([x, y]) => near(x, y).some((w) => pointInRing(w, w.length / 2, x, y)));
+      const inside = at.filter(([x, y]) => !open(x, y) && near(x, y).some((w) => pointInRing(w, w.length / 2, x, y)));
       expect(inside).toEqual([]);
       const jump = Math.max(...Array.from({ length: tour.points.length / 2 - 1 }, (_, i) => Math.hypot(tour.points[i * 2 + 2] - tour.points[i * 2], tour.points[i * 2 + 3] - tour.points[i * 2 + 1])));
       expect(jump).toBeLessThan(720);

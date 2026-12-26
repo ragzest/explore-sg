@@ -42,7 +42,7 @@ def test_stands_free(part, space):
 
 
 # How many stand in the way on a cycling path, found on 26 December 2026. Lower yours when you fix some, never raise it. Roofs on posts, such as linkways, are left out.
-IN_THE_WAY = {"roadside": 4615, "trees": 2, "planting": 63, "furniture": 73, "sites": 97, "shopfronts": 15, "taxistands": 8, "exits": 3, "chargers": 0, "utilities": 0, "carparks": 0, "hawkers": 0}
+IN_THE_WAY = {"roadside": 0, "trees": 2, "planting": 63, "furniture": 73, "sites": 97, "shopfronts": 15, "taxistands": 0, "exits": 3, "chargers": 0, "utilities": 0, "carparks": 0, "hawkers": 0}
 
 
 @pytest.mark.parametrize("part", IN_THE_WAY)
