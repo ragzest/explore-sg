@@ -4,7 +4,7 @@
     xy = xy[~space.built(xy, 0.5) & ~space.road(xy)]        # leave out what stands in the way
     xy, ok = space.clear(xy, 2.5)                            # or move it a little
 
-Run it to see how many items of every part stand more than a metre inside a building or a road: python pipeline/city/space.py [part...]
+Run it to see how many items of every part stand more than a metre inside a building or a road, or in the way on a cycling path: python pipeline/city/space.py [part...]
 """
 import json
 import sys
@@ -19,6 +19,8 @@ from container import unpack
 
 CLEAR = 35          # decimetres: whatever starts higher than this can be walked and driven under
 STREET = 40         # units per metre in public/data/streets
+RED = 5             # p_kind of a red cycling path there
+CAR, BRIDGE, CYCLE = 1, 16, 128      # e_flags in public/data/nav
 
 
 def polygons(xy, n, rings, mid):
@@ -46,6 +48,7 @@ class Space:
         gone = np.concatenate([np.reshape(g, (-1, 2)) for g in gone]) if gone else np.empty((0, 2))
         self.gone = shapely.points(gone)
         self._buildings, self._streets = lru_cache(None)(self._read_buildings), lru_cache(None)(self._read_streets)
+        self._red, self._paths = lru_cache(None)(self._read_red), lru_cache(None)(self._read_paths)
 
     def _read_buildings(self, tile):
         if tile not in self.tiles:
@@ -62,6 +65,22 @@ class Space:
             return np.empty(0, object)
         _, s = unpack(f.read_bytes())
         return polygons(s["a_xy"].reshape(-1, 2) / STREET, s["a_n"], s["a_rings"], (np.array(tile) + .5) * TILE_M)
+
+    def _read_red(self, tile):
+        f = OUT / "streets" / f"{tile[0]}_{tile[1]}.bin"
+        if not f.exists():
+            return np.empty(0, object)
+        _, s = unpack(f.read_bytes())
+        return polygons(s["p_xy"].reshape(-1, 2) / STREET, s["p_n"], s["p_rings"], (np.array(tile) + .5) * TILE_M)[s["p_kind"] == RED]
+
+    def _read_paths(self, tile):
+        f = OUT / "nav" / f"{tile[0]}_{tile[1]}.bin"
+        if not f.exists():
+            return np.empty(0, object)
+        _, s = unpack(f.read_bytes())
+        n = s["e_n"].astype(int)
+        line = shapely.linestrings(s["e_xy"].reshape(-1, 2) / 10 + (np.array(tile) + .5) * TILE_M, indices=np.repeat(np.arange(len(n)), n))
+        return line[((s["e_flags"] & (CAR | BRIDGE | CYCLE)) == CYCLE) & (s["e_level"] == 5)]
 
     def _hits(self, xy, find, margin):
         xy = np.asarray(xy, float).reshape(-1, 2)
@@ -113,6 +132,11 @@ class Space:
         return out, ok
 
 
+    def cycling(self, xy):
+        """True for each point in the way of a bicycle on a path: over 30 cm inside a red cycling path, or within 50 cm of the middle of a mapped cycleway, park connectors included."""
+        return self._hits(xy, self._red, -.3) | self._hits(xy, self._paths, .5)
+
+
 def items(part):
     """Positions of everything in a part, in scene metres, with the kind of each. "roadside" is lamps (0), traffic lights (1) and signs (2)."""
     if part == "roadside":
@@ -141,6 +165,6 @@ if __name__ == "__main__":
         xy, kind = items(part)
         if not len(xy):
             continue
-        built, road = space.built(xy, -1), space.road(xy, -1)
+        built, road, cycling = space.built(xy, -1), space.road(xy, -1), space.cycling(xy)
         worst = lambda bad: ", ".join(f"kind {k}: {(bad & (kind == k)).sum()}" for k in sorted(np.unique(kind), key=lambda k: -(bad & (kind == k)).sum())[:4] if (bad & (kind == k)).any())
-        print(f"{part:11} {len(xy):8} items  {built.sum():6} in buildings ({worst(built)})  {road.sum():6} on roads ({worst(road)})", flush=True)
+        print(f"{part:11} {len(xy):8} items  {built.sum():6} in buildings ({worst(built)})  {road.sum():6} on roads ({worst(road)})  {cycling.sum():6} on cycling paths ({worst(cycling)})", flush=True)
