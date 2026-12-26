@@ -17,6 +17,7 @@ from shapely.ops import substring
 from common import publish
 from config import BOAT_AREAS, OUT, ROOT, TILE_M
 from container import unpack
+from heights_at import ground as ground_level
 from mapped import HALF_WIDTH, OSM, drawn, layer, roads, settle
 from space import STREET, Space, polygons
 from spans import items, spans
@@ -26,7 +27,8 @@ OVER_ROAD, OVER_BOATS, LOW = 6.1, 4.8, .45      # metres from the ground, or the
 STOREY = 6.0                                    # one more level: over a flyover
 TOUCH = .6
 WIDE = {"cycleway": 3.4, "pedestrian": 4.0, "steps": 2.2, "footway": 2.6, "path": 2.0}
-BROAD = {"Cavenagh Bridge": 7.0}                # old road bridges that only people on foot use now
+BROAD = {"Cavenagh Bridge": 7.0, "Henderson Waves Bridge": 6.0}               # old road bridges that only people on foot use now, and one wide footbridge
+STRAIGHT = {"Henderson Waves Bridge"}                  # crosses a valley from bank to bank in one line, and brings its own piers (src/engine/civic.ts)
 SKIP = {"helix": 170}                           # landmarks that are drawn by hand, with metres around them
 ELSEWHERE = {"Fort Siloso Skywalk"}             # bridges that another part draws: city/sentosa.py
 ROOF, STAIRS, GREEN, OPEN = 1, 2, 4, 8          # bits of p_kind. OPEN has no railing
@@ -252,7 +254,7 @@ def main():
         for a, b in bridge:
             g = substring(r["shape"], a, b, normalized=True)
             if g.length > 1 and not g.intersects(skip) and drawn(g.centroid, 400):
-                (steps if r["class"] == "steps" else pieces).append(dict(shape=g, cls=r["class"], wide=BROAD.get((r["names"] or {}).get("primary"), WIDE[r["class"]]), roof=any(s < (a + b) / 2 < e for s, e in roofed), level=level(r, a, b)))
+                (steps if r["class"] == "steps" else pieces).append(dict(shape=g, cls=r["class"], wide=BROAD.get((r["names"] or {}).get("primary"), WIDE[r["class"]]), straight=(r["names"] or {}).get("primary") in STRAIGHT, roof=any(s < (a + b) / 2 < e for s, e in roofed), level=level(r, a, b)))
         if r["class"] == "steps" and not bridge and not flags(r, "is_tunnel"):
             steps.append(dict(shape=r["shape"], cls="steps", roof=bool(roofed), level=0))
         elif not bridge:
@@ -364,7 +366,7 @@ def main():
         on = space.road(shapely.get_coordinates(g.interpolate(d)), .5) if len(d) else np.zeros(0, bool)
         return g.difference(shapely.union_all(shapely.points(shapely.get_coordinates(g.interpolate(d[on])))).buffer(.3)) if on.any() else g
 
-    replaces = {}
+    replaces, land = {}, ground_level()
     for p in pieces:
         g, top = p["shape"], p["top"]
         (za, ra, ta), (zb, rb, tb) = ends(p)
@@ -372,6 +374,17 @@ def main():
         if ra + rb > L:
             ra, rb = ra * L / (ra + rb), rb * L / (ra + rb)
         z = lambda t, za=za, zb=zb, ra=ra, rb=rb, L=L, top=top: za + (top - za) * t / ra if t < ra - 1e-3 else zb + (top - zb) * max(0, L - t) / rb if L - t < rb - 1e-3 else top
+        if p["straight"]:
+            # An end without stairs comes in level with its path
+            za, zb = (.1 if flag else v for v, flag in ((za, ta), (zb, tb)))
+            # and starts beyond a narrow lane that it would cross on the ground
+            first = max((t + 1 for t in np.arange(0, 20, .5) if space.road(np.array(g.interpolate(t).coords), .5)[0]), default=0)
+            g = substring(g, first, L)
+            L = g.length
+            low, far = land(np.array([g.coords[0], g.coords[-1]])) + (za, zb)
+            z = lambda t, g=g, L=L: max(.05, low + (far - low) * t / L - land(np.array(g.interpolate(t).coords))[0])
+            put(g, z, [], 5, p["wide"], 0)
+            continue
         kind = (ROOF if p["roof"] else 0) | (GREEN if p["high"] and not p["cls"] == "cycleway" else 0)
         if top > LOW:
             put(g, z, [ra, L - rb], 12, p["wide"], kind)
@@ -506,6 +519,8 @@ def main():
     carriage = shapely.STRtree([r["shape"] for r in lines])
     piers = []
     for p in high:
+        if p["straight"]:
+            continue
         g = p["shape"]
         (za, ra, _), (zb, rb, _) = ends(p)
         tries = np.arange(1.5, g.length - 1, 1.5)

@@ -69,7 +69,7 @@ export class Weather {
         uniform vec3 uSky; uniform float uNight, uFlash; varying vec2 vAt; varying float vPower;
         void main(){
           float a = (1. - vAt.x * vAt.x) * smoothstep(0., .3, vAt.y) * (1. - smoothstep(.5, 1., vAt.y));
-          gl_FragColor = vec4(uSky * mix(1.45, 4., uNight) + uFlash * .5, a * vPower * mix(.95, .6, uNight));
+          gl_FragColor = vec4(uSky * mix(1.2, 3.4, uNight) + uFlash * .5, a * vPower * mix(.62, .5, uNight));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

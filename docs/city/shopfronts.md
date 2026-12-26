@@ -26,4 +26,6 @@
 - After a rebuild of the tiles: `sites.py`, `hawkers.py`, `shopnames.py`, `shopfronts.py`, `names.py`.
 - **Inside a place to eat** (`tables()` in `src/engine/facades.ts`) round tables with stools stand in two rows with people at some of them, before stalls or a counter, and a menu hangs on the side wall. All of it is made up and drawn by the wall shader.
 - **Inside other shops without shelves** (`fittings()` in the same file) the side walls carry what the trade needs: chairs to wait on in clinics and tuition centres, places with mirrors at hairdressers, washing machines, glass cases at opticians and jewellers, fish tanks and sofas. All of it is made up.
+- **Fronts of malls and offices without a name on record** show a plain board. Under flats and in shophouses they keep the sign with their trade, as many real shops there have.
+- **Roofs of deep shophouses and terraces** come in two or three low gables one behind the other (`src/engine/solids.ts`), because such houses have an air well between their blocks. How many a house has follows from its depth and is a guess.
 - Shops with a [real name on record](shopnames.md) sell what that record says, instead of what the wall shader picks.

@@ -26,6 +26,7 @@ MOST = {
     "buses-road": 1176,        # the same, and ramps count as road
     "stops": 0,
     "stops-red": 1,            # no room beside the path there
+    "red-water": 0,
     "people-walls": 0,
     "people-water": 0,
     "people-road": 22,
