@@ -15,11 +15,13 @@
 
 What the shop sells comes from its name, or else from its kind (`BY_NAME`, `KIND` and `BY_KIND`). For a plain "restaurant" nothing says what they cook, so it gets one of five rooms. The part writes the trades of the shops near the rider into a small map (`src/engine/trades.ts`), and the wall shader looks there first. So the goods behind the glass suit the name. `shopfronts.py` reads the same trades for what stands outside.
 
-**A shop front without a name on record** keeps a plain sign with its trade, in one of 16 pairs of colours (`signPaint()` in `src/engine/facades.ts`).
+**Old quarters.** In Little India, Kampong Glam and Chinatown (URA's subzones), four in five shophouse fronts without a name on record get a plain sign with a trade that the quarter is known for, such as sarees, spices, carpets or dried seafood (`QUARTERS`), with a second line in Tamil or Chinese. Which front sells what is made up, and no such sign names a shop.
+
+**Any other shop front without a name on record** keeps a plain sign with its trade, in one of 16 pairs of colours (`signPaint()` in `src/engine/facades.ts`).
 
 ## How it is drawn
 
-- `public/textures/letters.webp` holds distance fields of the letters: Latin in Inter, Liberation Serif and Carlito, and the Chinese characters that at least two signs need in WenQuanYi Zen Hei. Letters stay sharp up close.
+- `public/textures/letters.webp` holds distance fields of the letters: Latin in Inter, Liberation Serif and Carlito, and the Chinese characters that at least two signs need in WenQuanYi Zen Hei. Tamil letters join, so whole words in FreeSerif are cut into cells side by side. Letters stay sharp up close.
 - One mesh for each block of 500 m, all letters within 110 m, plain boards to 260 m.
 
 ## How it runs
