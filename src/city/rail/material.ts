@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { patch } from '../../engine/materials';
 
 /** What a face of the track is made of. */
-export const FACE = { CONCRETE: 0, SLAB: 1, BALLAST: 2, TROUGH: 3, GUIDEWAY: 4, GRASS: 5, PANEL: 6, PIPE: 7 } as const;
+export const FACE = { CONCRETE: 0, SLAB: 1, BALLAST: 2, TROUGH: 3, GUIDEWAY: 4, GRASS: 5, PANEL: 6, PIPE: 7, RAILING: 8 } as const;
 
 /** Like grounded(), but heights stretch with the land and the flyovers, so what clears a road in one map style clears it in all. */
 const TALL = /* glsl */ `
@@ -18,7 +18,8 @@ export const tall = <T extends THREE.Material>(m: T) => patch(m, `tall-${m.type}
  * on. A tunnel ramp is a flat strip on the ground: the shader follows the view down to its walls and floor, because the
  * ground itself cannot be cut open.
  *
- * aAt: metres across from the middle of the track, metres along, face, and for a ramp its depth.
+ * aAt: metres across from the middle of the track, metres along, face, and metres above the rail. For a ramp the last is its
+ * depth, and for a railing it runs from 0 at its foot to 1 at its top.
  * aSide: for a ramp, how far its walls are from the middle of the track, and the unit vector across it.
  */
 export function trackMaterial() {
@@ -60,11 +61,18 @@ export function trackMaterial() {
         // Streaks where rain runs down, joints between the segments it was built from, and wider ones between spans
         bool pier = abs(vAt.y - 4.) < .001; vec3 out_ = normalize(cross(dFdx(vWp), dFdy(vWp)));
         float walk = pier ? vWp.x + vWp.z : vAt.y, close = 1. - smoothstep(40., 220., d), stain = vnoise(vec2(walk * 1.9, vWp.y * .22)) * vnoise(vec2(walk * .23, 7.));
+        // Black growth on the parapet, heaviest at its top, that thins out on the way down
+        if (!pier) diffuseColor.rgb *= 1. - .62 * smoothstep(-.7, .8, vAt.w) * smoothstep(.22, .72, vnoise(vec2(vAt.y * .7, vWp.y * 1.3)) * .6 + vnoise(vec2(vAt.y * .06, 3.)) * .5) * (1. - .75 * smoothstep(60., 500., d));
         diffuseColor.rgb *= 1. - .34 * smoothstep(.2, .75, stain) * close * (1. - abs(out_.y));
         if (!pier) {
           diffuseColor.rgb *= 1. - .22 * strip(fract(vAt.y / 3.2) - .5, .004, grain.y / 3.2) * (1. - smoothstep(.02, .12, grain.y));
           diffuseColor.rgb *= 1. - .35 * strip(fract(vAt.y / 32.) - .5, .0016, grain.y / 32.) * (1. - smoothstep(.1, .5, grain.y));
         }
+      } else if (face > 7.5) {
+        // Posts and two bars. They grow to the width of a pixel with distance, then thin out
+        float far = distance(cameraPosition, vWp), y = vAt.w, bar = max(.05, fwidth(y) * .6), post = max(.02, grain.y * .35);
+        if ((y < 1. - bar && abs(y - .5) > bar * .5 && abs(fract(vAt.y / 1.9) - .5) * 1.9 > post) || smoothstep(110., 220., far) > h21(floor(gl_FragCoord.xy))) discard;
+        diffuseColor.rgb = vec3(.62, .62, .59);
       } else if (face > 6.5) diffuseColor.rgb = vec3(.50, .51, .50);
       else if (face > 5.5) {
         // Grey metal slats between posts

@@ -46,7 +46,7 @@ SERVICES = [
 
 # Noise barriers beside elevated MRT track. LTA's releases of 2018 and 2019 name these stations and two stretches in full,
 # but give no positions, so the 450 m to either side of a named station are an estimate
-QUIET, QUIET_FAR, QUIET_GAP = ["NS1", "NS5", "NS8", "NS10", "NS11", "NS16", "NS17", "EW7", "EW23", "EW26", "EW28"], 450, 76
+QUIET, QUIET_FAR, QUIET_GAP = ["NS1", "NS5", "NS8", "NS10", "NS11", "NS16", "NS17", "EW7", "EW23", "EW26", "EW28"], 450, 140
 QUIET_WHOLE = [("NS15", "NS16"), ("EW26", "EW27")]
 
 
