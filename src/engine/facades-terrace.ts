@@ -5,6 +5,27 @@
  */
 export const TERRACE = /* glsl */ `
   int terraceKind(float seed){ float k = fract(seed * 5.31); return k < .38 ? 0 : k < .74 ? 1 : 2; }
+  /**
+   * The second colour of a house: cream, a darker shade of its walls, or a strong colour that is far from them. The last value is how much
+   * of the mouldings it covers. It goes by the plain wall colour, before any dirt, or it would change from pixel to pixel.
+   */
+  vec4 terraceTrim(float seed, vec3 base){
+    float k = fract(seed * 17.31); if (k < .34) return vec4(.92, .90, .85, 0.);
+    if (k > .82) return vec4(base * .42, 1.);
+    vec3 far = base; float best = -1.; int first = int(fract(seed * 41.7) * 5.99);
+    for (int i = 0; i < 2; i++) {
+      int c = (first + i * 2) % 6;
+      vec3 t = c == 0 ? vec3(.03, .27, .27) : c == 1 ? vec3(.62, .13, .04) : c == 2 ? vec3(.04, .16, .09) : c == 3 ? vec3(.24, .045, .035) : c == 4 ? vec3(.05, .12, .30) : vec3(.68, .38, .06);
+      float d = distance(t / (t.r + t.g + t.b), base / max(base.r + base.g + base.b, .01)) + distance(t, base) * .3; if (d > best) { best = d; far = t; }
+    }
+    return vec4(far, 1.);
+  }
+  /** The rain pipe from the gutter to the ground beside the party wall, painted with the house. */
+  vec3 rainpipe(vec3 wall, vec3 paint, float u, float y, float px){
+    float x = (u - .13) / .055, round_ = sqrt(max(0., 1. - x * x)), clip_ = step(fract(y / 1.7), .035);
+    wall *= 1. - .3 * band(u, .17, .25, px);
+    return mix(wall, paint * (.55 + .5 * round_) * (1. - .3 * clip_), band(u, .075, .185, px) * (1. - smoothstep(.08, .3, px)));
+  }
   /** The opening at p in a bay w wide and h high: three shutters side by side, or one wide window. */
   vec4 terraceBox(int way, vec2 p, float w, float h, out float depth){
     float b = w / 3., i = clamp(floor(p.x / b), 0., 2.) * b; depth = way == 2 ? .2 : .18;
@@ -20,8 +41,8 @@ export const TERRACE = /* glsl */ `
     wall *= 1. - .38 * smoothstep(a - drop - px, a, y) * step(y, a);
     return mix(wall, trim * mix(.86, 1.08, smoothstep(a, b, y)), band(y, a, b, px));
   }
-  vec3 stucco(int way, vec3 wall, vec2 p, float w, float h, vec4 box, float seed, float ink, float px){
-    float near = 1. - smoothstep(.03, .14, px), b = w / 3.; vec3 bare = wall, trim = mix(wall, vec3(.92, .90, .85), way == 1 ? .8 : .5);
+  vec3 stucco(int way, vec3 wall, vec2 p, float w, float h, vec4 box, float seed, vec4 paint, float ink, float px){
+    float near = 1. - smoothstep(.03, .14, px), b = w / 3.; vec3 bare = wall, trim = mix(wall, paint.rgb, paint.a > .5 ? .95 : way == 1 ? .8 : .5);
     vec2 at = vec2(mod(p.x, b), p.y);
     if (way == 2) {
       for (int k = 0; k < 3; k++) wall = ledge(wall, trim, p.y, .28 + .2 * float(k), .36 + .2 * float(k), .04, px);
@@ -45,6 +66,7 @@ export const TERRACE = /* glsl */ `
         float frame = band(p.x, box.x - .08, box.z + .08, px) * band(p.y, box.y - .08, box.w + .1, px); wall = mix(wall, trim, frame);
       }
     }
+    if (paint.a > .5) wall = mix(wall, trim * .9, band(p.y, h - .34, h, px)); // the frieze is painted too
     // Under the roof: a cornice in two steps, with small blocks between them
     wall = ledge(wall, trim, p.y, h - .34, h - .24, .06, px);
     wall = mix(wall, wall * .62, near * band(p.y, h - .22, h - .12, px) * step(.5, fract(p.x / .16)) * float(way != 2));

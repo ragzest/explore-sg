@@ -72,7 +72,7 @@ export function front(b: Builder, f: Front, near: boolean): Solid[] {
     b.paint('#ffffff', 0.5); b.panel(x, y, side, 0.065, wide, z, z + up, uv); b.panel(x, y, side + Math.PI, 0.065, wide, z, z + up, uv);
   }
   if (f.kind & BLIND) { // canvas or bamboo blinds hang between the pillars
-    const [main, second] = f.own < 0.5 ? ['#b99a64', '#a88954'] : CLOTH[f.wall % CLOTH.length], z = f.floor + f.opening, low = z - 0.55 - 0.2 * pick(4, 5), w = h - 0.26, parts = near ? 10 : 1;
+    const [main, second] = f.own < 0.2 ? ['#a08a63', '#93805c'] : f.own < 0.6 ? ['#1f5b45', '#2f7a5c'] : CLOTH[f.wall % CLOTH.length], z = f.floor + f.opening, low = z - 0.55 - 0.2 * pick(4, 5), w = h - 0.26, parts = near ? 10 : 1;
     for (let k = 0; k < parts; k++) {
       const a = -w + (2 * w * k) / parts, c = -w + (2 * w * (k + 1)) / parts, p = (q: number, up: number): V3 => [...at(q, 0.05), up];
       b.paint(k % 2 ? second : main, 0.05); b.quad(p(a, low), p(c, low), p(c, z), p(a, z), [dir[0], dir[1], 0]);
