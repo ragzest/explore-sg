@@ -35,4 +35,4 @@ Esplanade Bridge has bougainvillea in its median: 134 beds of 2 m, placed by `br
 
 ## Blades of grass
 
-`src/city/planting/turf.ts` draws tufts of grass within 19 m of the rider, close together along kerbs, paths and lawn edges and thin inside a lawn. They are drawn with one call and at most 2,600 at a time, and they are an estimate with no data file. Where grass may stand comes from the map the app already has: grass in the street files, and lawns, parks and estates in the ground files and `overview.bin`, less paving, roads, playgrounds, buildings and 2.6 m around each building.
+`src/city/planting/turf.ts` draws tufts of grass within 19 m of the rider, close together along kerbs, paths and lawn edges and thin inside a lawn. In forest they are taller, darker and stand in clumps. They are drawn with one call and at most 2,600 at a time, and they are an estimate with no data file. Where grass may stand comes from the map the app already has: grass in the street files, and lawns, parks and estates in the ground files and `overview.bin`, less paving, roads, playgrounds, buildings and 2.6 m around each building.
