@@ -116,11 +116,14 @@ const search = async () => {
   await page.fill('input', '415B Fernvale'); await page.waitForSelector('[role=option]', { timeout: 60000 }); await page.keyboard.press('Enter');
   // The address follows the view: x, y and distance, and then the building
   const there = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v.length === 7 && v[2] < 2000; }, null, { timeout: 60000 }).then(() => true, () => false);
+  // A model made by hand stands here, so the list knows a building that the map does not have
+  await page.fill('input', 'Changi Airport Terminal 1'); await page.waitForSelector('[role=option]:has-text("Changi Airport Terminal 1")', { timeout: 60000 }); await page.keyboard.press('Enter');
+  const model = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v[0] > 15000 && v[2] < 2000 && document.querySelector('.card'); }, null, { timeout: 60000 }).then(() => true, () => false);
   errors.push(...await page.evaluate(() => window.programs.filter(([gl, p]) => gl.isProgram(p) && !gl.getProgramParameter(p, gl.LINK_STATUS))
     .map(([gl, p]) => `shader: ${gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s)).join(' ').trim().slice(0, 120) || gl.getProgramInfoLog(p)}`)));
-  console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
+  console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}, ${model ? 'and to a place with its own model' : 'BUT NOT TO A PLACE WITH ITS OWN MODEL'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
   await page.close();
-  return there && alive && !errors.length ? 0 : 1;
+  return there && model && alive && !errors.length ? 0 : 1;
 };
 /** The graphics card drops the page, as it may on a small computer: the page has to come back in the same place by itself. */
 const lost = async () => {

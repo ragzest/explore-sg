@@ -653,9 +653,10 @@ export class Engine {
     if (this.highlight) { this.highlight.parent?.remove(this.highlight); (this.highlight.material as THREE.Material).dispose(); this.highlight = null; }
   }
 
-  async selectBuilding(tile: number, id: number, fly = false): Promise<Picked | null> {
+  /** Null when the map has no such building, for example because a model made by hand stands there. Undefined when something else was picked meanwhile. */
+  async selectBuilding(tile: number, id: number, fly = false): Promise<Picked | null | undefined> {
     const token = ++this.pickToken, t = await this.loadTile(tile);
-    if (token !== this.pickToken) return null;
+    if (token !== this.pickToken) return undefined;
     const { solids, ids, meta } = t.data, idx: number[] = [], box = new THREE.Box3(), p = new THREE.Vector3();
     let first = -1;
     for (let i = 0; i < ids.length; i++) {
@@ -815,8 +816,11 @@ export class Engine {
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.sky.dir, r * 2 + 600);
   }
 
+  /** Kept, because asking the page for it in every frame makes the browser lay the page out there and then. */
+  private size = [0, 0];
   private resize = () => {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    this.size = [w, h];
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -937,7 +941,7 @@ export class Engine {
     }
     this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
     this.draw(now, fixed !== undefined);
-    this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
+    this.labels?.update(this.camera, this.size[0], this.size[1], now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
       if (!trip) this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
