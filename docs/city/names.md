@@ -1,6 +1,6 @@
 # Building names
 
-5,638 names on the walls of malls, hotels, offices, factories, schools, civic buildings and condominiums.
+7,238 names on the walls and over the doors of malls, hotels, offices, factories, schools, civic buildings and condominiums.
 
 **Source.** OpenStreetMap building names, as they arrive in `public/data/tiles` through Overture Maps. No other list is used and no name is made up.
 

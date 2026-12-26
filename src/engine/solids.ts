@@ -167,6 +167,7 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
     const reach = home ? 120 : style === STYLE.FACTORY ? 60 : 30;
     // Everything else picks its own colour: a row of shophouses changes from door to door
     if (!SHARED.includes(style)) { out[i] = hash(`${Math.round((x - dx) / 3)},${Math.round((y - dy) / 3)},${top}`) % 256; continue; }
+    if (s.b_ground?.[i]) { out[i] = s.b_ground[i]; continue; } // a design known from photographs, see LOOKS in pipeline/malls.py
     let l = heads.get(style);
     if (!l) heads.set(style, (l = []));
     let h = l.find((o) => Math.hypot(o.x - x, o.y - y) < reach && (!home || Math.abs(o.top - top) < 0.25 * o.top));
@@ -333,8 +334,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const roofed = b_roof?.[i] ?? 0;
     if (roofed >= DOME && !domed) { bulb(roofed, foot, top); continue; }
     const b = boxOf(flat, n), tall = height - b_base[i] / 10;
-    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 2)));
-    const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
+    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 45 && b.area > (tiled || domed ? 6 : 2)));
+    const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - (height > 9 ? 0.8 : 0.35)) : DECK) : 0, base = open ? land + rise : foot;
     // Whatever goes less than half a metre into the ground shows through it, so posts of canopies end at the lowest ground
     const stand = style === H.CANOPY ? Math.min(low[i], land) : foot;
     // The corridor side of a slab faces one way, and which way is not on record
@@ -360,7 +361,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
         X.push(a, a + 1, a + 2, a, a + 2, a + 3);
         if (open && !from) {   // columns, set just inside the edge
-          const gap = style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
+          const high = style === H.CANOPY && height > 9, gap = high ? 9 : style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = high ? 0.4 : tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
           const c = Math.max(1, Math.round(len / gap));
           if (len > 1.6) for (let q = 0; q < c; q++) {
             const f = (q + 0.08) / c, px = x0 + (x1 - x0) * f + inx * 0.45, py = -z0 - (z1 - z0) * f + iny * 0.45;
