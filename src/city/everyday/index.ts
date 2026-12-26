@@ -2,11 +2,11 @@ import { Builder, type Uv } from '../build';
 import { litterBin } from '../furniture/bins';
 import { hydrant } from '../furniture/hydrant';
 import { at, round } from '../furniture/round';
-import { BOARD_BLUE, CELL, LETTERS, sheet } from '../sheet';
+import { BOARD_BLUE, CELL, LETTERS, PLAIN, sheet } from '../sheet';
 import type { Open, Spot } from '../types';
 
 /** Everyday things between HDB blocks. The kinds are listed in pipeline/city/everyday.py, in this order. */
-const [BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const [BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET, SLAB, SORTED, FINGER, WHEELIE] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 const UNIT = 1 / 40;
 const hash = (x: number, y: number, k = 0) => { const s = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
 /** The same for a whole precinct, because each was fitted out at one time. */
@@ -143,6 +143,47 @@ DRAW[CABINET] = (b, s, near) => {
     b.paint('#3a3f41'); part(b, s, r + 0.07, 0.21, 0.03, 0.02, z * 0.6, z * 0.6 + 0.12); for (let k = 0; k < 4; k++) part(b, s, r - w * 0.24, 0.202, w * 0.3, 0.008, 0.28 + k * 0.045, 0.295 + k * 0.045);
   }
 };
+/** A long seat of polished granite, as on squares in town. */
+DRAW[SLAB] = (b, s, near) => {
+  b.paint(['#8d8b88', '#a39d95', '#74767a'][Math.floor(precinct(s, 5) * 3)]);
+  part(b, s, 0, 0, 2.1, 0.5, 0.34, 0.45, true); for (const r of [-0.72, 0.72]) part(b, s, r, 0, 0.34, 0.42, 0, 0.34);
+  if (!near) return;
+  b.paint('#5b5d5f'); for (const r of [-0.35, 0.35]) part(b, s, r, 0, 0.012, 0.504, 0.335, 0.452); // joints
+  b.paint('#b9bec0'); for (const r of [-0.7, 0, 0.7]) part(b, s, r, 0.24, 0.05, 0.03, 0.45, 0.47); // studs against skateboards
+};
+/** Bins on wheels: the body tapers down, the lid overhangs and slopes to the front. */
+function wheelie(b: Builder, s: Spot, r: number, colour: string, lid: string, near: boolean, label?: Uv, hole = false) {
+  const q = (i: number, j: number, w: number, d: number, z: number): [number, number, number] => [...at(s, r + (i * w) / 2, (j * d) / 2), z];
+  const [fx, fy, c, n] = [Math.sin(s.heading), Math.cos(s.heading), Math.cos(s.heading), Math.sin(s.heading)];
+  b.paint(colour);
+  for (const [i, j, k, m, x, y] of [[1, 1, -1, 1, fx, fy], [-1, -1, 1, -1, -fx, -fy], [1, -1, 1, 1, c, -n], [-1, 1, -1, -1, -c, n]] as const)
+    b.quad(q(i, j, 0.44, 0.46, 0.06), q(k, m, 0.44, 0.46, 0.06), q(k, m, 0.56, 0.6, 0.94), q(i, j, 0.56, 0.6, 0.94), [x, y, 0]);
+  part(b, s, r, 0, 0.42, 0.44, 0.04, 0.9); // the core that riders run into
+  b.paint(lid); part(b, s, r, 0, 0.6, 0.64, 0.94, 1.0, true);
+  const roof = (i: number, j: number, z: number): [number, number, number] => q(i, j, 0.54, 0.56, z);
+  b.quad(roof(1, 1, 1), roof(-1, 1, 1), roof(-1, -1, 1.07), roof(1, -1, 1.07), [fx * 0.12, fy * 0.12, 0.99]);
+  if (!near) return;
+  b.paint('#1b1e20'); part(b, s, r, -0.24, 0.5, 0.16, 0, 0.17); part(b, s, r, -0.36, 0.46, 0.05, 0.92, 0.97, true);
+  const front = (w: number, z0: number, z1: number, uv: Uv) => { const o = (z: number) => 0.235 + ((z - 0.06) / 0.88) * 0.07; b.quad([...at(s, r + w / 2, o(z0)), z0], [...at(s, r - w / 2, o(z0)), z0], [...at(s, r - w / 2, o(z1)), z1], [...at(s, r + w / 2, o(z1)), z1], [fx, fy, 0], uv); };
+  if (hole) { b.paint('#101214'); front(0.2, 0.74, 0.86, PLAIN); }
+  if (label) { b.paint('#ffffff'); front(0.34, 0.36, 0.68, label); }
+}
+/** Yellow for cans, red for plastic, blue for paper, under a shared roof, as in a photo of Orchard Road. */
+DRAW[SORTED] = (b, s, near) => {
+  (['#dcae1b', '#c02f2b', '#2a62ad'] as const).forEach((c, i) => wheelie(b, s, (1 - i) * 0.64, c, c, near, near ? CELL.recycle : undefined, true));
+  b.paint('#9db8a3'); for (const r of [-0.98, 0.98]) part(b, s, r, 0, 0.05, 0.7, 0, 1.2); b.paint('#eceae4'); part(b, s, 0, 0, 2.06, 0.8, 1.2, 1.28, true);
+  if (near) { b.paint(BOARD_BLUE); part(b, s, 0, 0.402, 1.1, 0.006, 1.195, 1.285); b.paint('#ffffff', 0.2); line(b, { ...s, x: s.x + Math.sin(s.heading) * 0.376, y: s.y + Math.cos(s.heading) * 0.376 }, 'RECYCLING BINS', 1.202, 0.07, 0.076, 1); }
+};
+/** Arms that point to the station and to sights around, each with its real name. */
+DRAW[FINGER] = (b, s, near, arms) => {
+  b.paint('#6f777a'); round(b, s.x, s.y, near ? [[0.13, 0], [0.13, 0.03], [0.045, 0.04], [0.045, 2.95], [0.06, 2.96], [0.02, 3.04]] : [[0.06, 0], [0.05, 3]], near ? 10 : 5);
+  arms.filter(Boolean).forEach((t, i) => {
+    const [name, way] = t.split('@'), a = (Number(way) * Math.PI) / 180, long = name.length * 0.078 + 0.16, z = 2.66 - i * 0.24, x = s.x + Math.sin(a) * (0.05 + long / 2), y = s.y + Math.cos(a) * (0.05 + long / 2);
+    b.paint(BOARD_BLUE); b.box(x, y, a, 0.045, long, z, z + 0.2, true);
+    if (near) { b.paint('#ffffff', 0.25); for (const o of [Math.PI / 2, -Math.PI / 2]) line(b, { ...s, x, y, heading: a + o }, name, z + 0.03, 0.078, 0.14, long - 0.08); }
+  });
+};
+DRAW[WHEELIE] = (b, s, near) => { wheelie(b, s, 0.36, '#2f86c9', '#3a94d6', near, CELL.recycle); wheelie(b, s, -0.36, '#1f5134', '#285f3e', near); };
 
 const open: Open = async (city) => {
   const [material, texts] = await Promise.all([sheet(), city.load('boards.bin')]);
@@ -151,7 +192,7 @@ const open: Open = async (city) => {
     rings: [85, 260],
     block(spots, tile, lod) {
       const b = new Builder(spots[0].x, spots[0].y);
-      for (const s of spots) { b.at(s.x, s.y); DRAW[s.kind](b, s, lod === 0, s.kind === BOARD ? boards[tile.p_a[s.i]] ?? ['', ''] : [], [tile.p_a[s.i] * UNIT, tile.p_b[s.i] * UNIT]); }
+      for (const s of spots) { b.at(s.x, s.y); DRAW[s.kind](b, s, lod === 0, s.kind === BOARD || s.kind === FINGER ? boards[tile.p_a[s.i]] ?? ['', ''] : [], [tile.p_a[s.i] * UNIT, tile.p_b[s.i] * UNIT]); }
       return b.size ? b.mesh(material) : null;
     },
   };

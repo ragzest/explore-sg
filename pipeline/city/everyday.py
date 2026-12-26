@@ -1,4 +1,4 @@
-"""Everyday things in HDB neighbourhoods: benches, stone tables, litter bins, block boards, path barriers, drains, covers and hydrants.
+"""Everyday things beside paths: benches, stone tables, bins, planters, block boards, direction signs, path barriers, drains, covers and hydrants.
 
     python pipeline/city/everyday.py
 
@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
+from PIL import Image
 from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 
@@ -19,6 +20,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 from common import DEST, UNIT, publish  # noqa: E402
 from config import OUT, TILE_M  # noqa: E402
 from container import unpack  # noqa: E402
+from cover import CELL, X0 as COVER_X, Y1 as COVER_Y  # noqa: E402
 from decks import Ground  # noqa: E402
 from gardens import chance  # noqa: E402
 from keepclear import PATHS, spans  # noqa: E402
@@ -28,17 +30,21 @@ from obstacles import boundaries, discs, fences as hoardings  # noqa: E402
 from placement import BRIDGE, CAR, asphalt, base, files, footpaths, lines, lots, network, red, stops  # noqa: E402
 from space import CYCLE, items as placed, polygons  # noqa: E402
 
-BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET = range(12)     # p_kind. src/city/everyday/index.ts has the same list
-NAMES = ["benches", "tables with a bench", "round tables", "litter bins", "block boards", "path barriers", "bollards", "hydrants", "covers", "drains", "planters", "cabinets"]
-SIZE = {BENCH: (1.9, .8), SEAT: (1.9, 1.9), TABLE: (2.5, 2.5), BIN: (.6, .6), BOARD: (1.5, .4), HOOP: (1.3, .12), BOLLARD: (.2, .2), HYDRANT: (.5, .4), COVER: (1.3, .8), PLANTER: (1.8, .8), CABINET: (1.7, .6)}   # metres across and along the way it faces
-APART = {BENCH: 34., SEAT: 75., TABLE: 60., BIN: 32., PLANTER: 7., CABINET: 95., BOARD: 90., HOOP: 1.3, BOLLARD: 1.2, HYDRANT: 105., COVER: 34.}         # metres between two of a kind
+BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET, SLAB, SORTED, FINGER, WHEELIE = range(16)     # p_kind. src/city/everyday/index.ts has the same list
+NAMES = ["benches", "tables with a bench", "round tables", "litter bins", "block boards", "path barriers", "bollards", "hydrants", "covers", "drains", "planters", "cabinets", "granite seats", "recycling stations", "direction signs", "wheeled bins"]
+SIZE = {BENCH: (1.9, .8), SEAT: (1.9, 1.9), TABLE: (2.5, 2.5), BIN: (.6, .6), BOARD: (1.5, .4), HOOP: (1.3, .12), BOLLARD: (.2, .2), HYDRANT: (.5, .4), COVER: (1.3, .8), PLANTER: (1.8, .8), CABINET: (1.7, .6), SLAB: (2.3, .6), SORTED: (2.1, .8), FINGER: (.5, .5), WHEELIE: (1.5, .75)}   # metres across and along the way it faces
+APART = {BENCH: 34., SEAT: 75., TABLE: 60., BIN: 32., PLANTER: 7., CABINET: 95., SLAB: 13., SORTED: 130., FINGER: 110., WHEELIE: 3., BOARD: 90., HOOP: 1.3, BOLLARD: 1.2, HYDRANT: 105., COVER: 34.}         # metres between two of a kind
 HOMES = (1, 2, 3, 4, 5)                                 # b_style of blocks of flats
+MALL = 13
+PLAZA = 9                                               # a_kind of paved squares
+TOWN = (11, 12, MALL)                                     # b_style of offices and malls
 ESTATE = 38.                                            # metres around a block that belong to its estate
 WALK = .95                                              # metres from the middle of a footpath that stay free
 ROWS = 3                                                # rows of numbers on a board
 SHORT = {"Street": "St", "Avenue": "Ave", "Road": "Rd", "Drive": "Dr", "Crescent": "Cres", "Lorong": "Lor", "Jalan": "Jln", "Bukit": "Bt", "Central": "Ctrl", "Close": "Cl", "Place": "Pl",
          "Upper": "Upp", "North": "Nth", "South": "Sth", "Terrace": "Ter", "Link": "Link"}
 PLAY = .05                                              # metres per step in the shapes of the part `play`
+LRT = ("BP", "SE", "SW", "PE", "PW")
 LONGEST = 18                                            # letters of a street's name on a board
 
 
@@ -79,15 +85,34 @@ def floors():
 
 
 def ways():
-    """Drawn footpaths, park connectors and low decks: nothing upright stands on them."""
-    out = []
+    """Drawn footpaths, then park connectors, red cycling paths and low decks: nothing upright stands on either. The first may be a whole square, see squares()."""
+    out, foot = [], []
     for f in sorted((OUT / "streets").glob("*_*.bin")):
         tile = tuple(int(v) for v in f.stem.split("_"))
         s = unpack(f.read_bytes())[1]
-        out.append(polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], (np.array(tile) + .5) * TILE_M)[np.isin(s["p_kind"], PATHS)])
+        g = polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], (np.array(tile) + .5) * TILE_M)
+        foot.append(g[s["p_kind"] == PATHS[0]])
+        out.append(g[s["p_kind"] == PATHS[1]])
         out.append(spans("pcn", tile, lambda s: (np.ones(len(s["p_kind"]), bool), np.maximum(s["p_la"], s["p_lb"]) / 50, np.maximum(s["p_ra"], s["p_rb"]) / 50)))
-    g = np.concatenate(out)
-    return g[~shapely.is_empty(g)]
+    return [g[~shapely.is_empty(g)] for g in (np.concatenate(foot), np.concatenate(out))]
+
+
+def squares(foot):
+    """Paved squares of the map with drawn pavements that are much wider than a path, and all areas that are drawn as anything else."""
+    out, other = [foot], []
+    for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
+        s = unpack((OUT / "tiles" / f"{i}.bin").read_bytes())[1]
+        g = polygons(s["a_xy"].reshape(-1, 2) / 10, s["a_n"], s["a_rings"], (np.array(t[:2]) + .5) * TILE_M)
+        out.append(g[s["a_kind"] == PLAZA])
+        other.append(g[(s["a_kind"] > 1) & (s["a_kind"] != PLAZA)])
+    g = shapely.get_parts(shapely.buffer(shapely.make_valid(np.concatenate(out)), -1.9))
+    return shapely.simplify(g[shapely.area(g) > 12], .1), np.concatenate(other)
+
+
+def paved(at):
+    """Is blank land drawn as paving there? The ground shader reads the same picture, see cover.py."""
+    a = np.asarray(Image.open(DEST / "cover" / "cover.webp").convert("RGB")).astype(int).sum(2) < 70
+    return a[((COVER_Y - at[:, 1]) // CELL).astype(int).clip(0, len(a) - 1), ((at[:, 0] - COVER_X) // CELL).astype(int).clip(0, a.shape[1] - 1)]
 
 
 def strips(part, wide):
@@ -111,6 +136,21 @@ def along(line, step, skip=1.5):
     q = shapely.get_coordinates(shapely.line_interpolate_point(line[e], np.minimum(t + .5, size[e])))
     o = shapely.get_coordinates(shapely.line_interpolate_point(line[e], t - .5))
     return p, unit(q - o), e
+
+
+def signpost(at, target, names):
+    """The arms of a direction sign: the nearest station, then malls around, each in a direction of its own."""
+    out, taken = [], []
+    for far, near, most, xy, label in ((700, 25, 1, *target), (450, 45, 3, *names)):
+        d = np.hypot(*(xy - at).T)
+        for i in np.argsort(d):
+            if d[i] > far or len(out) >= most:
+                break
+            way = np.degrees(np.arctan2(*(xy[i] - at))) % 360
+            if d[i] > near and all(abs((way - t + 180) % 360 - 180) > 25 for t in taken):
+                taken.append(way)
+                out.append(f"{label[i]}@{way:.0f}")
+    return out
 
 
 def numbers(blocks):
@@ -148,29 +188,32 @@ def main():
     linear = np.concatenate([hoardings(), boundaries()])
     roofs = strips("linkways", 1.45)
     solid = STRtree(b["geom"])
+    foot, narrow = ways()
     posts = shapely.buffer(shapely.points(spot), radius, quad_segs=2)
     # What each thing keeps away from, in metres. The last number is for flat things, which people may step on
-    keep = [(solid, .5, .3), (STRtree(tar), .45, .25), (STRtree(np.concatenate([ride, drive, lots()])), .4, .2), (STRtree(walk), WALK, .85), (STRtree(ways()), .12, .02), (STRtree(water), .5, .3),
+    keep = [(solid, .5, .3), (STRtree(tar), .45, .25), (STRtree(np.concatenate([ride, drive, lots()])), .4, .2), (STRtree(walk), WALK, .85), (STRtree(narrow), .12, .02), (STRtree(water), .5, .3),
             (STRtree(posts), .35, .05), (STRtree(linear), .5, .2), (STRtree(np.concatenate([strips("plots", .2), strips("walkways", 1.6)])), .4, .2), (STRtree(roofs), .1, .05),
-            (STRtree(stops()), .6, .3), (STRtree(floors()), .5, .2), (STRtree(red()), .3, .1), (STRtree(shapely.points(others)), 3.5, 3.5), (STRtree(shapely.points(shops)), 3., 1.8)]
+            (STRtree(stops()), 3.5, .3), (STRtree(floors()), .5, .2), (STRtree(red()), .3, .1), (STRtree(shapely.points(others)), 3.5, 3.5), (STRtree(shapely.points(shops)), 3., 1.8)]
+    path = (STRtree(foot), .12, .02)
     ground = Ground()
     said, busy, kept = {}, [], []
 
-    def free(shape, thin=False):
+    def free(shape, thin=False, square=False):
         ok = np.ones(len(shape), bool)
-        for tree, gap, less in keep:
+        for tree, gap, less in keep if square else [*keep, path]:
             left = np.flatnonzero(ok)
             ok[left[np.unique(tree.query(shape[left], predicate="dwithin", distance=less if thin else gap)[0])]] = False
         return ok
 
-    def add(kind, at, turn, rank, near=None, ref=None):
-        """Keeps what stands free, the lowest rank first, and not closer to its own kind than usual. `near` are more points to keep away from."""
+    def add(kind, at, turn, rank, near=None, ref=None, square=False):
+        """Keeps what stands free, the lowest rank first, and not closer to its own kind than usual. `near` are more points to keep away from.
+        On a `square` things may stand on the paving, but still off the lines that people walk."""
         turn = np.asarray(turn) % (2 * np.pi)
         shape = rectangle(at, turn, *SIZE[kind])
-        ok = free(shape, kind == COVER)
+        ok = free(shape, kind == COVER, square)
         if busy:
             ok[np.unique(STRtree(np.concatenate(busy)).query(shape, predicate="dwithin", distance=.25)[0])] = False
-        if kind in (SEAT, TABLE, BENCH, BOARD, PLANTER, CABINET):         # they are level, so the ground has to be too
+        if kind in (SEAT, TABLE, BENCH, BOARD, PLANTER, CABINET, SLAB, SORTED):         # they are level, so the ground has to be too
             c = shapely.get_coordinates(shape).reshape(-1, 5, 2)
             ok &= np.ptp(np.column_stack([ground.at(c[:, k]) for k in range(4)]), 1) < .16
         i = np.flatnonzero(ok)
@@ -301,6 +344,92 @@ def main():
     # Grey cabinets of the power and telephone companies stand at the same kerbs, with their doors to the pavement
     add(CABINET, at[ok], np.arctan2(*(at[ok] - to[ok, 1]).T), np.floor(chance(at[ok], 11) * 9) + d[ok])
 
+    # ---- squares and pavements in front of malls and offices and around MRT exits: granite seats, planters, sorted recycling, direction signs
+    gates = placed("exits")[0]
+    busy_front = b["geom"][np.isin(b["style"], TOWN) & (b["top"] - b["base"] > 6)]
+    town = walk[sort == 0]
+    town = town[np.unique(np.concatenate([STRtree(busy_front).query(town, predicate="dwithin", distance=20)[0], STRtree(shapely.points(gates)).query(town, predicate="dwithin", distance=45)[0]]))]
+    tp, tway, _ = along(town, 4.)
+    toff = np.column_stack([tway[:, 1], -tway[:, 0]])
+    tp, toff = np.concatenate([tp, tp]), np.concatenate([toff, -toff])
+    tluck, tturn = chance(tp + toff, 12), np.arctan2(*-toff.T)
+    old = {k: np.concatenate([a for a, _, kind, _ in kept if len(kind) and kind[0] == k] or [np.empty((0, 2))]) for k in (BENCH, BIN, PLANTER)}
+
+    def front(use, gaps):
+        """Places, headings and ranks beside those paths."""
+        g = np.flatnonzero(use)
+        return np.concatenate([tp[g] + toff[g] * v for v in gaps]), np.tile(tturn[g], len(gaps)), np.concatenate([tluck[g] + .25 * i for i in range(len(gaps))])
+
+    stations = [s for s in json.loads((OUT / "stations.json").read_text()) if s.get("open")]
+    target = (np.array([[s["x"], s["y"]] for s in stations], float), [f"{s['name']} MRT".upper() if not s["codes"][0][:2] in LRT else f"{s['name']} LRT".upper() for s in stations])
+    sights = [r for r in json.loads((OUT / "search.json").read_text()) if r[0] in "l" and len(r[1]) <= 20 and re.fullmatch(r"[A-Za-z][A-Za-z &-]*", r[1])]
+    inside = np.unique(STRtree(b["geom"][b["style"] == MALL]).query(shapely.points([r[2:4] for r in sights]), predicate="dwithin", distance=3)[0])
+    sights = [sights[i] for i in inside]                # malls only: the list has small firms as well
+    names = (np.array([r[2:4] for r in sights], float), [r[1].upper() for r in sights])
+    at, turn, rank = front(tluck < .3, (1.5, 2.4))
+    close = cKDTree(gates).query(at)[0]
+    use = np.flatnonzero((close > 6) & (close < 160))
+    use = np.delete(use, np.unique(solid.query(shapely.points(at[use]), predicate="dwithin", distance=1.9)[0]))      # room for the arms
+    arms = [signpost(at[i], target, names) for i in use]
+    good = np.array([len(v) > 0 for v in arms], bool)
+    use, arms = use[good], [v for v in arms if v]
+    k = add(FINGER, at[use], turn[use], rank[use] + close[use] / 100, ref=np.zeros((len(use), 2), int))
+    kept[-1][3][:, 0] = len(texts) + np.arange(len(k))
+    texts += [(arms[i][0], arms[i][1:]) for i in k]
+    print("such as", [arms[i] for i in k[:: max(1, len(k) // 10)]])
+    at, turn, rank = front(tluck < .4, (1.6, 2.6))
+    add(SORTED, at, turn, rank)
+    at, turn, rank = front(chance(np.floor(tp / 55), 13) < .5, (1.6, 2.8, 4.5))
+    add(SLAB, at, turn, rank, near=old[BENCH])
+    at, turn, rank = front(chance(np.floor(tp / 45), 14) < .36, (1.7, 3., 4.8))
+    add(PLANTER, at, turn, rank, near=old[PLANTER])
+    at, turn, rank = front(tluck < .6, (1.4, 2.4))
+    add(BIN, at, turn, rank, near=np.concatenate([old[BIN], had[kinds == 1]]))
+
+    # ---- squares and wide pavements: things stand along the edges and look inwards. Large ones have a second row farther in.
+    # Most squares in front of malls and offices are not mapped as such: there they stand in rows along the walls, on ground that is drawn as paving
+    g, other = squares(foot)
+    inner = shapely.get_parts(shapely.buffer(g, -7))
+    edge = shapely.get_rings(np.concatenate([g, inner[shapely.area(inner) > 60]]))
+    edge = edge[shapely.length(edge) > 8]
+    at, way, _ = along(edge, 4.)
+    side = np.column_stack([-way[:, 1], way[:, 0]])
+    inside = np.zeros(len(at), bool)
+    inside[STRtree(g).query(shapely.points(at + side * .3), predicate="within")[0]] = True
+    side[~inside] *= -1
+    town = np.unique(np.concatenate([estate.query(shapely.points(at), predicate="dwithin", distance=ESTATE)[0], STRtree(busy_front).query(shapely.points(at), predicate="dwithin", distance=45)[0]]))
+    at, side = at[town], side[town]
+    rows = np.concatenate([shapely.get_exterior_ring(shapely.get_parts(shapely.simplify(shapely.buffer(busy_front, v, join_style="mitre", mitre_limit=2), .3))) for v in (4.5, 11.)])
+    p, _, _ = along(rows, 4.)
+    fit = paved(p)
+    fit[np.unique(STRtree(other).query(shapely.points(p), predicate="within")[0])] = False
+    fit[np.unique(STRtree(walk).query(shapely.points(p), predicate="dwithin", distance=2.2)[0])] = False
+    p = p[fit]
+    n = STRtree(busy_front).query_nearest(shapely.points(p), all_matches=False)[1]
+    out = p - shapely.get_coordinates(shapely.shortest_line(shapely.points(p), busy_front[n])).reshape(-1, 2, 2)[:, 1]
+    at, side = np.concatenate([at, p]), np.concatenate([side, out])
+    away = np.minimum(cKDTree(gates).query(at)[0] - 3, cKDTree(placed("mallfronts")[0]).query(at)[0]) > 4      # people pour out there
+    at, side = at[away], side[away]
+    luck, turn, block = chance(at, 17), np.arctan2(*side.T), chance(np.floor(at / 34), 18)
+    old = {k: np.concatenate([a for a, _, kind, _ in kept if len(kind) and kind[0] == k]) for k in (SORTED, SLAB, PLANTER, BIN)}
+    for kind, use in ((SORTED, luck < .1), (SLAB, (block < .55) & (luck < .7)), (PLANTER, (block > .5) & (luck < .7)), (BIN, luck < .5)):
+        add(kind, at[use], turn[use], luck[use], near=old[kind], square=True)
+        print(NAMES[kind], len(kept[-1][0]), "on squares")
+
+    # ---- landed houses have a blue and a green bin on wheels, outside the wall and away from the gate
+    at, turn = [], []
+    for mid, s in files(DEST / "gardens"):
+        on = np.flatnonzero(s["p_kind"] & 1 > 0)
+        h = (s["p_dir"][on] + s["p_turn"][on] / 100) / 256 * 2 * np.pi
+        way, u = np.column_stack([np.sin(h), np.cos(h)]), np.column_stack([-np.cos(h), np.sin(h)])
+        middle, wide, deep = s["p_xy"].reshape(-1, 2)[on] * UNIT + mid, s["p_wide"][on, None] / 20, s["p_deep"][on, None] / 20
+        side = np.where(chance(middle, 1) < .5, 1, -1)[:, None]                # bayOf() in src/city/gardens/yard.ts puts the gate on the other side
+        at.append(middle + u * side * np.maximum(0, wide - 1.) + way * (deep + .55))
+        turn.append(h)
+    at, turn = np.concatenate(at), np.concatenate(turn)
+    use = chance(at, 15) < .55
+    add(WHEELIE, at[use], turn[use], chance(at[use], 16))
+
     # ---- the narrow drain with a grating that runs along one side of many paths
     left = chance(shapely.get_coordinates(shapely.line_interpolate_point(own, .5, normalized=True)), 8)
     g = np.flatnonzero((left < .46) & (shapely.length(own) > 9))
@@ -329,7 +458,7 @@ def main():
     text = "\n".join("|".join(r) for r in letters).encode("ascii", "replace")
     publish("everyday", "Benches, bins, block boards", at, heading=turn, kind=kind, items={"p_a": ("i2", more[:, 0]), "p_b": ("i2", more[:, 1])}, extra={"boards.bin": {"text": ("u1", np.frombuffer(text, np.uint8))}},
             sources=[OSM, HDB], measured="the HDB blocks, their numbers and streets, the footpaths and roads, and the entrances of the car parks",
-            estimated="where every bench, table, litter bin, planter, block board, barrier, hydrant, cabinet, drain and cover stands, and how it looks. They follow photos of HDB estates and stand only where there is room",
+            estimated="where every bench, table, bin, planter, direction sign, block board, barrier, hydrant, cabinet, drain and cover stands, and how it looks. They follow photos and stand only where there is room",
             checks=CHECKS)
 
 
