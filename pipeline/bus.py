@@ -31,6 +31,9 @@ GUIDE = 22          # a road this close to LTA's own route line is on the route
 OFF_GUIDE = 4       # how much longer any other road feels
 STEP = 1
 REACH = 50          # how far from the kerb a stop may be mapped
+# Interchanges whose yard the map draws as a solid building: Shenton Way, Bukit Panjang, Serangoon. Buses stay on the street there
+SOLID = {"03239", "45009", "66009"}
+YARD = 10           # metres around the mapped outline of an interchange that still belong to it
 SCALE = 0.25        # metres per stored unit
 # Buses keep to main roads: metres on these classes feel longer
 FEEL = {"motorway": 0.95, "trunk": 0.95, "primary": 1, "secondary": 1, "tertiary": 1.02, "residential": 1.15,
@@ -157,15 +160,16 @@ class Roads:
             if (self.seg[i], self.fwd[i], c, self.seg[j], self.fwd[j]) not in self.ban:
                 yield j
 
-    def near(self, p, cost, most=6):
-        """Stretches a stop may stand on: (penalty, stretch, metres along). Buses board on the left."""
+    def near(self, p, cost, yard=None, most=6):
+        """Stretches a stop may stand on: (penalty, stretch, metres along). Buses board on the left, and at an interchange in its yard, not on the street beside it."""
         out = []
         for i in self.tree.query(p, predicate="dwithin", distance=REACH):
             g = self.shape[i]
             at, d = g.project(p), g.distance(p)
             a, b = g.interpolate(max(0, at - 1)), g.interpolate(min(g.length, at + 1))
             left = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)
-            out.append((d + (0 if left >= 0 else 25) + 8 * (cost[i] / self.len[i] - 1), i, at))
+            street = yard is not None and not shapely.dwithin(yard, g.interpolate(at), YARD)
+            out.append((d + (0 if left >= 0 else 25) + 60 * street + 8 * (cost[i] / self.len[i] - 1), i, at))
         out.sort()
         return [c for c in out[:most] if c[0] < out[0][0] + 45]
 
@@ -287,7 +291,19 @@ def follow(roads, cost, spots, stops):
     return out[::-1]
 
 
-stop_xy, raw, roads, lines = {}, {}, None, {}
+stop_xy, raw, roads, lines, yards = {}, {}, None, {}, []
+
+
+def ends_here(code):
+    """Whether a stop is an interchange or a terminal, by its name."""
+    name = raw[code]["Description"].strip()
+    return name.endswith((" Int", " Ter")) and not name.startswith(("Bef ", "Opp ", "Aft "))
+
+
+def yard(code):
+    """The outline of the interchange that a stop stands for, from OpenStreetMap, if there is one."""
+    p = shapely.Point(stop_xy[code])
+    return min((g for g in yards if ends_here(code) and code not in SOLID and shapely.dwithin(g, p, 40)), key=lambda g: g.distance(p), default=None)
 
 
 def drawn(no, way):
@@ -312,7 +328,7 @@ def ride(job):
         c = r["BusStopCode"]
         if c not in stop_xy or (stops and stops[-1][0] == c):
             continue
-        spots[c] = spots.get(c) or roads.near(shapely.Point(stop_xy[c]), cost)
+        spots[c] = spots.get(c) or roads.near(shapely.Point(stop_xy[c]), cost, yard(c))
         if spots[c]:
             stops.append((c, float(r["Distance"] or 0)))
         else:
@@ -357,6 +373,8 @@ def main():
     for f in (SRC / "raw/services").rglob("*-?.geojson"):
         no, way = f.stem.rsplit("-", 1)
         lines[no, int(way)] = f
+    t = pq.read_table(RAW / "infrastructure.parquet", columns=["class", "geometry"], filters=[("class", "=", "bus_station")])
+    yards.extend(g for g in project(shapely.from_wkb(t["geometry"].to_numpy(zero_copy_only=False))) if shapely.get_dimensions(g) == 2)
     with multiprocessing.get_context("fork").Pool() as pool:   # workers share the graph by forking
         done = pool.map(ride, sorted(patterns().items())[::STEP], chunksize=4)
     trips, shapes, ids, bad = [], [], {}, []
@@ -411,8 +429,7 @@ def beside(code, bays):
     """The place on the road that most buses of a stop pass, facing the same way. Services that loop through an interchange pass it both ways.
     Elsewhere only places about as near to LTA's point as the nearest one count."""
     far = [math.dist(b[:2], stop_xy[code]) for b in bays]
-    name = raw[code]["Description"].strip()
-    if not name.endswith((" Int", " Ter")) or name.startswith(("Bef ", "Opp ", "Aft ")):
+    if not ends_here(code):
         bays = [b for b, d in zip(bays, far) if d < min(far) + 8]
     return max(bays, key=lambda b: sum(math.dist(b[:2], o[:2]) < 6 and math.cos(b[2] - o[2]) > .8 for o in bays))
 
