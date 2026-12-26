@@ -29,7 +29,7 @@ void main() {
   c = mix(c, uEdge, uArrows * smoothstep(0.0, f, t) * (1.0 - smoothstep(0.16, 0.16 + f, t)) * step(across, 0.72) * (1.0 - smoothstep(0.15, 0.4, f)));
   float a = smoothstep(uDone, uDone + uFade, vRun) * (1.0 - smoothstep(uEnd - uFade * 6.0, uEnd, vRun)) * (1.0 - smoothstep(1.0 - soft, 1.0, across));
   if (a < 0.01) discard;
-  gl_FragColor = vec4(c, a * 0.92);
+  gl_FragColor = vec4(c, a * mix(0.92, 0.78, uArrows));
   #include <colorspace_fragment>
 }`;
 
@@ -73,7 +73,7 @@ export class RouteLine {
     this.path = route && body ? new Path(route, body) : null;
     this.laid = -Infinity; this.done = 0;
     this.road.mesh.visible = !!this.path;
-    if (body) this.road.u.uWide.value = Math.max(0.32, body.width * 0.42);
+    if (body) this.road.u.uWide.value = Math.max(0.27, body.width * 0.27);
   }
   /** Drawn height of the ground. */
   height(x: number, y: number) { return this.ctx.ground(x, y); }

@@ -25,6 +25,7 @@ from config import OUT  # noqa: E402
 from gardens import chance, rectangle  # noqa: E402
 from obstacles import boundaries, discs, fences as hoardings  # noqa: E402
 from placement import base, files, footpaths, lots, network, stops  # noqa: E402
+from shopfronts import bays  # noqa: E402
 from space import items as placed, polygons  # noqa: E402
 
 HEDGE, SHRUBS, BED, COVER = range(4)       # added to RUN in p_kind, see runOf() in src/city/planting/bed.ts: a trimmed hedge; a row of one shrub; a hedge with flowers in front; low ground cover
@@ -124,12 +125,15 @@ def main():
     walk, sort = footpaths()
     spot, radius, leaves = discs()
     old = plants((RUN, 256))
+    shop = bays()
+    shop = shop[0][shop[1]]                            # nobody plants a hedge before the door of a shop, where its goods and tables stand
     shelter = np.concatenate([np.ravel(np.asarray(s, object)) for s in stops()])
     for what, gap in ((b["geom"], .9), (paths, .55), (tarmac, .6), (paving[kind != GRASS], .45), (ride, .5), (walk[sort == 0], .9), (walk[(sort > 0) & (sort < 9)], 5.), (walk[sort == 9], 1.5),
                       (lots(), .8), (water, 1.), (np.concatenate([hoardings(), boundaries(), walls()]), .5), (shelter, 6.), (shapely.points(old[old[:, 3] > 0, :2]), 1.),
                       (shapely.buffer(shapely.points(spot[~leaves]), radius[~leaves], quad_segs=2), .25),
                       (shapely.points(np.concatenate([placed(p)[0] for p in ("everyday", "furniture", "roadside", "carparks", "taxistands")])), 1.2),
-                      (shapely.points(np.concatenate([placed(p)[0] for p in ("utilities", "tanks", "petrol", "chargers", "sites", "gardens", "pools", "exits", "play")])), 4.), (kept.geometries, .8)):
+                      (shapely.points(np.concatenate([placed(p)[0] for p in ("utilities", "tanks", "petrol", "chargers", "sites", "gardens", "pools", "exits", "play")])), 4.), (kept.geometries, .8),
+                      (shapely.points(shop[:, :2] + shop[:, 2:4] * 2), 2.6)):
         what = what[~shapely.is_empty(what) & ~shapely.is_missing(what)]
         left = np.flatnonzero(ok)
         ok[left[np.unique(STRtree(what).query(bed[left], predicate="dwithin", distance=gap)[0])]] = False
