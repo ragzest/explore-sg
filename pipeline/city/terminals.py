@@ -15,44 +15,49 @@ ALONG = np.array([np.sin(TURN), np.cos(TURN)])
 ACROSS = np.array([ALONG[1], -ALONG[0]])
 MIDDLE = np.array([17000., -600.])
 # Wall and roof looks. Keep in step with LOOKS in src/city/airport/terminals.ts
-PIER, FRONT, PANEL, FINS, FASCIA, SEAMS, SKYLIGHTS, FLAT, SOFFIT, GLASS, STEEL, PLANT, LETTERS = range(13)
+PIER, FRONT, PANEL, DARK, FASCIA, SEAMS, SKYLIGHTS, FLAT, SOFFIT, GLASS, STEEL, PLANT, LETTERS, BANDS, EDGE, GREEN, RED, TEAL, BLUE, TIMBER, CANOPY, WHITE = range(22)
 UNDER, OVER = 5.6, 12.        # underside of a building over a road on the ground, and over one on a deck. Halls keep their kerb open up to the roof
 
 # Box in the turned frame (v0, u0, v1, u1), height, wall towards the city, roof, how far the eaves reach out.
 # The first box that holds a spot wins. Heights: Terminals 3 and 4 are published, the rest come from satellite heights
 PARTS = {
     "Changi Airport Terminal 1": [
-        ((-100, 985, 262, 1040), 16, PANEL, SEAMS, 1),        # gate lounges along the north side
-        ((-90, 895, 10, 985), 23, PANEL, FLAT, .6),           # west block
-        ((258, 860, 345, 985), 22, PANEL, FLAT, .6),          # east block
+        ((-100, 985, 262, 1040), 16, BANDS, SEAMS, 1),        # gate lounges along the north side
+        ((-90, 895, 10, 985), 16, BANDS, FLAT, 1),            # west block, as high as its neighbours on a photo
+        ((258, 860, 345, 985), 22, BANDS, FLAT, 1),          # east block
         ((10, 855, 258, 985), 19, FRONT, SEAMS, 1.5),         # check-in hall
         ((-20, 770, 262, 855), 0, FRONT, FLAT, 0),            # forecourt towards Jewel: roads and Jewel itself
-        ((-100, 600, -40, 895), 19, PANEL, SEAMS, 1),         # link to Terminal 3
-        ((300, 600, 350, 860), 20, PANEL, SEAMS, 1),          # link to Terminal 2
-        ((-300, 1040, 700, 1700), 16, PANEL, SEAMS, 1.2)],    # piers C and D
+        ((-100, 600, -40, 895), 16, BANDS, SEAMS, 1),         # link to Terminal 3
+        ((300, 600, 350, 860), 20, BANDS, SEAMS, 1),          # link to Terminal 2
+        ((-300, 1040, 700, 1700), 16, BANDS, SEAMS, 1.2)],    # piers C and D
     "Changi Airport Terminal 2": [
         ((205, 110, 375, 400), 20, FRONT, SEAMS, 2),          # check-in hall
-        ((205, -10, 350, 110), 24, PANEL, FLAT, .6),
-        ((205, 400, 308, 600), 21, PANEL, FLAT, .6),
-        ((300, 400, 350, 700), 20, PANEL, SEAMS, 1),          # link to Terminal 1
-        ((200, -600, 352, -10), 17, PANEL, SEAMS, 1),         # south wing
-        ((340, -400, 1100, 700), 17, PANEL, SEAMS, 1.2)],     # piers E and F
+        ((205, -10, 350, 110), 24, BANDS, FLAT, 1),
+        ((205, 400, 308, 600), 21, BANDS, FLAT, 1),
+        ((300, 400, 350, 700), 20, BANDS, SEAMS, 1),          # link to Terminal 1
+        ((200, -600, 352, -10), 17, BANDS, SEAMS, 1),         # south wing
+        ((340, -400, 1100, 700), 17, BANDS, SEAMS, 1.2)],     # piers E and F
     "Changi Airport Terminal 3": [
-        ((-125, 36, 90, 345), 25, FRONT, SKYLIGHTS, 5),       # check-in hall
+        ((-125, 36, 90, 345), 25, FRONT, SKYLIGHTS, 1),       # check-in hall
         ((-200, 345, -80, 460), 21, PANEL, SEAMS, 1.5),
         ((-200, -80, -80, 36), 21, PANEL, SEAMS, 1.5),
         ((-80, 345, 60, 520), 18, PANEL, FLAT, .6),
         ((-80, -110, 30, 36), 20, PANEL, FLAT, .6),
         ((-600, -1000, 90, 800), 17, PANEL, SEAMS, 1.2)],     # piers A and B
     "Changi Airport Terminal 4": [
-        ((340, -1950, 505, -1600), 25, FINS, SEAMS, 3),       # check-in hall
+        ((340, -1950, 505, -1600), 25, FRONT, SEAMS, 1.5),       # check-in hall
         ((505, -1950, 640, -1600), 20, PANEL, SEAMS, 1.5),
         ((300, -2200, 1100, -1100), 17, PANEL, SEAMS, 1.2)],  # piers G and H
 }
 
 # Letters as strokes on a grid 4 wide and 6 high
 STROKES = {"T": "0646 2620", "E": "0006 0646 0343 0040", "R": "0006 0636 3645 4544 4433 3303 2340", "M": "0006 0623 2346 4640", "I": "2026", "N": "0006 0640 4046",
-           "A": "0026 2640 1232", "L": "0600 0040", "1": "2026 2615 1030", "2": "0516 1636 3645 4544 4400 0040", "3": "0646 4623 2343 4341 4130 3010 1001", "4": "3036 3602 0242"}
+           "A": "0026 2640 1232", "L": "0600 0040", "1": "2026 2615 1030", "2": "0516 1636 3645 4544 4400 0040", "3": "0646 4623 2343 4341 4130 3010 1001", "4": "3036 3602 0242",
+           "S": "4536 3616 1605 0504 0413 1333 3342 4241 4130 3010 1001", "G": "4536 3616 1605 0501 0110 1030 3041 4143 4323", "C": "4536 3616 1605 0501 0110 1030 3041",
+           "P": "0006 0636 3645 4544 4433 3303", "O": "0105 0516 1636 3645 4541 4130 3010 1001", "H": "0006 4046 0343",
+           "e": "0232 3233 3324 2414 1403 0301 0110 1030", "r": "0004 0314 1424", "m": "0004 0424 2420 2444 4440", "i": "0003 0506", "n": "0004 0424 2433 3330", "a": "0424 2433 3330 3000 0002 0232", "l": "0006"}
+FLOORS = [(8., 10.2), (13.4, 15.6), (18.8, 21.)]      # panelled bands that stand out from the older wings, metres above the ground
+EAVE = 3.2                                            # depth of their roof edge
 
 
 # Boxes that belong to one terminal: middle (v, u), heading, width, length, from, to, look. Sizes of the canopy of Terminal 1
@@ -111,10 +116,95 @@ def parts(name, outline, roads, decks, keep):
         kerb = opened(q.intersection(bridges), .4) if high > OVER + 2 else shapely.Polygon()
         lane = opened(q.intersection(lanes).difference(kerb), .4)
         # Of a hall only the hall itself stays. What the outline has beyond the kerb is roof
-        body = opened(q.difference(shapely.union_all([bridges, lanes])), 5 if wall in (FRONT, FINS) else 1.5)
-        out += [(p.simplify(.15), high, z0, wall, roof, eaves) for z0, s in ((0, body), (UNDER, lane), (high - 1.6 if wall in (FRONT, FINS) else OVER, kerb)) for p in polygons(s, 25)]
+        body = opened(q.difference(shapely.union_all([bridges, lanes])), 5 if wall == FRONT else 1.5)
+        out += [(p.simplify(.15), high, z0, wall, roof, eaves) for z0, s in ((0, body), (UNDER, lane), (high - 1.6 if wall == FRONT else OVER, kerb)) for p in polygons(s, 25)]
     print(name, "parts", len(out), "left over", round(rest.area))
     return out
+
+
+def write(sheets, word, middle, right, z, size, look=LETTERS, bold=.07):
+    """Letters from strokes, standing upright. `right` is where a reader's right hand is."""
+    wide = [max([int(q[k]) for q in STROKES.get(c, "00 10").split() for k in range(0, len(q), 2)]) + 1.8 for c in word]
+    at = np.array(middle) - right * sum(wide) / 12 * size
+    for c, w in zip(word, wide):
+        for stroke in STROKES.get(c, "").split():
+            a, b = (np.array([int(stroke[k]), int(stroke[k + 1])], float) / 6 * size for k in (0, 2))
+            f = (b - a) / np.hypot(*(b - a)) * size * bold
+            n = np.array([-f[1], f[0]])
+            q = [np.append(at + right * (e[0] + .15 * size), z + e[1]) for e in (a - f - n, b + f - n, b + f + n, a - f + n)]
+            sheets += [(*np.ravel([q[k] for k in t]), look, 1) for t in ((0, 1, 2), (0, 2, 3))]
+        at = at + right * w / 6 * size
+
+
+def red_letters(sheets, boxes):
+    """The airport's name on the roof between gates C3 and B10, on a steel frame. Place, colour and size are read off a photo."""
+    top = 16.5
+    write(sheets, "SINGAPORE CHANGI AIRPORT", [-78.6, 926.], np.array([0, -1.]), top + .9, 2.3, RED, .1)
+    boxes += [(-78.2, 926, 0, .1, 46, z, z + .1, STEEL) for z in (top + 1.1, top + 2.9)]
+    boxes += [(-78.2, 926 + k * 3.8, 0, .12, .12, top, top + 3.2, STEEL) for k in range(-6, 7)]
+
+
+def arches(sheets, boxes, edge):
+    """Glass roofs over the kerb of Terminal 2, bent like a bow from a round column out over the drive. Seen on a photo from before the
+    expansion of 2023, sizes by eye."""
+    reach, half, low, rise = 21., 6.5, 13.2, 3.6
+    t = np.linspace(-1, 1, 11)
+    v, z = edge - 1.5 - reach * (1 - t) / 2, low + .3 + rise * (1 - t ** 2)
+    for u in np.arange(138, 345, 20):
+        for i in range(10):
+            c = [(v[i], u - half, z[i]), (v[i + 1], u - half, z[i + 1]), (v[i + 1], u + half, z[i + 1]), (v[i], u + half, z[i])]
+            sheets += [(*np.ravel([c[k] for k in q]), CANOPY, up) for q in ((0, 1, 2), (0, 2, 3)) for up in (1, -1)]
+        # Straight chords below the bow, with struts
+        for s in (-half, 0, half):
+            boxes.append((edge - 1.5 - reach / 2, u + s, 0, reach + 2, .18, low, low + .3, STEEL))
+            boxes += [(v[i], u + s, 0, .14, .14, low + .3, z[i], STEEL) for i in (2, 4, 6, 8)]
+        boxes += [(x, u, 0, .3, 2 * half + .3, low, low + .3, STEEL) for x in (v[0], v[-1])]
+        boxes += [(edge - 2, u, 0, 1.3, 1.3, 0, low, STEEL), (edge - .9, u, 0, 1.8, .5, low - .5, low, STEEL)]
+
+
+def grille(halls, high, boxes):
+    """Terminal 3's roof ends in an open grille of louvres on steel beams. How far it reaches is read off a photo. Returns its outer edge."""
+    v0, u0, v1, u1 = halls.bounds
+    out, side = 12., 7.
+    z = high - .5
+    for v in np.arange(v1 + 1.6, v1 + out, 1.3):
+        boxes.append((v, (u0 + u1) / 2, 0, .4, u1 - u0 + 2 * side, z, z + .14, STEEL))
+    for u in (*np.arange(u1 + 1.6, u1 + side, 1.3), *np.arange(u0 - 1.6, u0 - side, -1.3)):
+        boxes.append(((v0 + v1) / 2 + 20, u, 0, v1 - v0 - 40, .4, z, z + .14, STEEL))
+    for v in (v1 + out, v1 + out * .5):
+        boxes.append((v, (u0 + u1) / 2, 0, .5, u1 - u0 + 2 * side, z - .45, z + .3, STEEL))
+    for u in (u1 + side, u0 - side):
+        boxes.append(((v0 + v1) / 2 + 20 + out / 2, u, 0, v1 - v0 - 40 + out, .5, z - .45, z + .3, STEEL))
+    for u in np.arange(u0 + 3, u1, 9):
+        boxes.append((v1 + out / 2, u, 0, out, .25, z - .3, z, STEEL))
+    # Trusses from the glass out over the drive
+    for u in np.arange(u0 + 12, u1, 18):
+        boxes += [(v1 - .5, u, 0, 17, .5, z - 3.4, z - 2.9, STEEL), (v1 + 8, u, 0, .5, .5, z - 3.4, z - .3, STEEL), (v1 + .5, u, 0, .5, .5, z - 3.4, z - .3, STEEL)]
+    return v1 + out + .25
+
+
+# Terminal 4's roof over the kerb: the mapped outline in the turned frame, and its top. The top is read off an artist's impression
+CANOPY_4 = box(349, -1928, 370, -1656), 16.
+KERB_4 = back(CANOPY_4[0])
+
+
+def kerb_4(walls, sheets, boxes):
+    """The roof over the kerb of Terminal 4 and the wall of living plants that stands before it."""
+    (v0, u0, v1, u1), top = CANOPY_4[0].bounds, CANOPY_4[1]
+    low, thin = top - 3.4, top - .5
+    def face(look, up, *c):
+        sheets.extend((*np.ravel([c[k] for k in q]), look, up) for q in ((0, 1, 2), (0, 2, 3)))
+    face(SEAMS, 1, (v0, u0, top), (v1, u0, top), (v1, u1, top), (v0, u1, top))
+    face(SOFFIT, -1, (v0, u0, thin), (v1, u0, low), (v1, u1, low), (v0, u1, thin))
+    face(FASCIA, 1, (v0, u0, thin), (v1, u0, low), (v1, u0, top), (v0, u0, top))
+    face(FASCIA, 1, (v1, u1, low), (v0, u1, thin), (v0, u1, top), (v1, u1, top))
+    walls.append((v0, u1, v0, u0, thin, top, FASCIA))
+    # Plants in a silver frame, up to the corner of the hall, with timber beside them
+    end, high = -1627.5, 19.
+    boxes += [(v1 - 1.7, (u1 + end) / 2, 0, 3.4, end - u1, 0, high, STEEL)]
+    walls.append((v1 - 3.5, end - 1.2, v1 - 3.5, u1 + 1.2, 6.8, high - 1.2, GREEN))
+    write(sheets, "Terminal 4", [v1 - 3.75, (u1 + end) / 2], np.array([0, -1.]), 11.4, 4., WHITE)
+    walls.append((v1 - .7, u1, v1 - .7, u1 - 14, 6, low + .2, TIMBER))
 
 
 def terminals(rows, roads, stands, keep):
@@ -144,7 +234,7 @@ def terminals(rows, roads, stands, keep):
         tree = shapely.STRtree([p for p, *_ in mine])
         for i, (p, high, z0, city, roof, eaves) in enumerate(mine):
             others = [(mine[j][0], mine[j][1], mine[j][2]) for j in tree.query(p, "dwithin", distance=.3) if j != i]
-            lid = .9          # depth of the edge of the roof
+            lid = EAVE if city == BANDS else .9          # depth of the edge of the roof
             for ring in (p.exterior, *p.interiors):
                 c = shapely.get_coordinates(ring if ring.is_ccw == (ring is p.exterior) else ring.reverse())
                 for a, b in zip(c, c[1:]):
@@ -164,11 +254,20 @@ def terminals(rows, roads, stands, keep):
                                 continue
                             if h < high and z <= z0:
                                 low = h
-                        look = PIER if air.distance(spot) < 45 and city != FINS else city
+                        look = PIER if air.distance(spot) < 45 and city != BANDS else city
                         if beside and low > z0:
                             look = PANEL
+                        if beside and low > z0 and city == BANDS:
+                            look = BANDS
+                        if look == FRONT and name.endswith("3") and abs(out[0]) < .5:
+                            look = DARK       # its ends are dark, finned glass
+                        if look == FRONT and name.endswith("4"):
+                            wall(s, e, CANOPY_4[1], high - lid, PANEL)
+                            wall(s, e, low, CANOPY_4[1], FRONT)
+                            continue
                         # Under a raised part the wall is that of the floors below, without service doors
-                        wall(s, e, low, high - lid, look)
+                        if high - lid > low + .1:
+                            wall(s, e, low, high - lid, look)
                     if z0 and not any(q.distance(shapely.Point((a + b) / 2 + out * .4)) < .15 for q, *_ in others):
                         for t in np.arange(1, long, 12):
                             at = a + (b - a) * t / long - out * .7
@@ -177,18 +276,44 @@ def terminals(rows, roads, stands, keep):
             if z0:
                 sheet(p, SOFFIT, lambda c: np.full(len(c), z0), -1)
 
+        # Bands of panels between the rows of windows. They stand out .8 m, so each has an underside and a top
+        every = shapely.union_all([p for p, *_ in mine])
+        for high in sorted({h for _, h, _, city, *_ in mine if city == BANDS}):
+            whole = shapely.union_all([p.buffer(.05, join_style="mitre") for p, h, _, city, *_ in mine if h == high and city == BANDS])
+            for z0, z1 in FLOORS:
+                if z1 > high - EAVE:
+                    break
+                for p in polygons(whole.buffer(.8, join_style="mitre", mitre_limit=2).simplify(.1), 25):
+                    for ring in (p.exterior, *p.interiors):
+                        c = shapely.get_coordinates(ring if ring.is_ccw == (ring is p.exterior) else ring.reverse())
+                        for a, b in zip(c, c[1:]):
+                            if every.distance(shapely.Point((a + b) / 2)) > .3:
+                                wall(a, b, z0, z1, EDGE)
+                    rim = shapely.union_all(polygons(p.difference(every), .1))
+                    sheet(rim, STEEL, lambda c: np.full(len(c), z0), -1)
+                    sheet(rim, STEEL, lambda c: np.full(len(c), z1))
+
         # Roofs of neighbours with the same height and look are one, so that no seam shows where a road runs under
-        for key in sorted({(h, r, e) for _, h, _, _, r, e in mine}):
-            high, roof, eaves = key
-            whole = shapely.union_all([p.buffer(.05, join_style="mitre") for p, h, _, _, r, e in mine if (h, r, e) == key])
+        for key in sorted({(h, r, e, w == BANDS) for _, h, _, w, r, e in mine}):
+            high, roof, eaves, old = key
+            lid = EAVE if old else .9
+            whole = shapely.union_all([p.buffer(.05, join_style="mitre") for p, h, _, w, r, e in mine if (h, r, e, w == BANDS) == key])
             taller = shapely.union_all([p for p, h, *_ in mine if h > high] or [shapely.Polygon()])
             for p in polygons(whole.buffer(eaves, join_style="mitre", mitre_limit=2).difference(taller).simplify(.1), 25):
                 for ring in (p.exterior, *p.interiors):
                     c = shapely.get_coordinates(ring if ring.is_ccw == (ring is p.exterior) else ring.reverse())
                     for a, b in zip(c, c[1:]):
                         if taller.distance(shapely.Point((a + b) / 2)) > .1:
-                            wall(a, b, high - .9, high + (.5 if roof == FLAT else 0), FASCIA)
-                sheet(p.difference(whole.buffer(-.1)), SOFFIT, lambda c: np.full(len(c), high - .9), -1)
+                            top = high + (.5 if roof == FLAT else 0)
+                            if old:
+                                # Panels with a stripe under the coping: green towards the aircraft, blue on the other side
+                                stripe = TEAL if air.distance(shapely.Point((a + b) / 2)) < 60 or name.endswith("2") else BLUE
+                                wall(a, b, high - lid, top - .8, EDGE)
+                                wall(a, b, top - .8, top - .45, stripe)
+                                wall(a, b, top - .45, top, FASCIA)
+                            else:
+                                wall(a, b, high - lid, top, FASCIA)
+                sheet(p.difference(whole.buffer(-.1)), SOFFIT, lambda c: np.full(len(c), high - lid), -1)
                 if roof == SEAMS:
                     # Metal roofs rise from the edge in two gentle steps, and are level in the middle
                     ring = p
@@ -220,24 +345,22 @@ def terminals(rows, roads, stands, keep):
                     boxes.append((*at, 0, w, l, top, top + up, PLANT))
         if name.endswith("1"):
             sheet(box(32, 845.5, 236, 861.5), SOFFIT, lambda c: np.full(len(c), 12.15), -1)      # under the canopy below
-        # The name over the kerb, read from the city side. Its place is a guess, the wording is that of the signs
-        halls = shapely.union_all([p for p, _, _, city, *_ in mine if city in (FRONT, FINS)]).bounds
-        tall = max(h for _, h, _, city, *_ in mine if city in (FRONT, FINS))
-        if name.endswith("1"):
-            corner, right, z, size = np.array([134., 845.3]), np.array([1., 0]), 13., 3.
-        elif name.endswith("3"):
-            corner, right, z, size = np.array([halls[2] + 4.6, 190.]), np.array([0, 1.]), tall + .1, 4.
-        else:
-            corner, right, z, size = np.array([halls[0] - 1.6, (halls[1] + halls[3]) / 2]), np.array([0, -1.]), tall + .1, 4.
+        # The name over the kerb, read from the city side. Its place is a guess but at Terminal 4, the wording is that of the signs
+        halls = shapely.union_all([p for p, _, _, city, *_ in mine if city == FRONT])
+        tall = max(h for _, h, _, city, *_ in mine if city == FRONT)
+        north, south = np.array([0, 1.]), np.array([0, -1.])
         word = f"TERMINAL {name[-1]}"
-        for i, c in enumerate(word):
-            for stroke in STROKES.get(c, "").split():
-                a, b = (np.array([int(stroke[k]), int(stroke[k + 1])], float) / 6 * size for k in (0, 2))
-                f = (b - a) / np.hypot(*(b - a)) * size * .07
-                n = np.array([-f[1], f[0]])
-                q = [np.append(corner + right * (e[0] + (i - len(word) / 2) * size * .95), z + e[1]) for e in (a - f - n, b + f - n, b + f + n, a - f + n)]
-                for t in ((0, 1, 2), (0, 2, 3)):
-                    sheets.append((*np.ravel([q[k] for k in t]), LETTERS, 1))
+        if name.endswith("1"):
+            write(sheets, word, [134., 845.3], np.array([1., 0]), 13., 3.)
+            red_letters(sheets, boxes)
+        elif name.endswith("2"):
+            write(sheets, word, [halls.bounds[0] - 1.6, (halls.bounds[1] + halls.bounds[3]) / 2], south, tall + .1, 4.)
+            arches(sheets, boxes, halls.bounds[0])
+        elif name.endswith("3"):
+            edge = grille(halls, tall, boxes)
+            write(sheets, word, [edge + .1, 190.], north, tall + .1, 4.)
+        else:
+            kerb_4(walls, sheets, boxes)
         boxes += EXTRAS.get(name, [])
         places.append((centre, len(walls) - first[0], len(sheets) - first[1], len(boxes) - first[2]))
 
