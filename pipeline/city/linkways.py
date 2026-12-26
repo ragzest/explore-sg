@@ -14,6 +14,7 @@ from spans import UNIT, items, spans
 STATIONS = [("Tampines", 1.35253, 103.94530), ("Woodlands", 1.43701, 103.78648), ("Clementi", 1.31516, 103.76524), ("Punggol", 1.40531, 103.90238), ("Bishan", 1.35083, 103.84813)]
 APART, WIDE = 3.6, 2.7        # metres between pairs of posts, and the width of the roof. src/city/linkways/index.ts has the same numbers
 REACH = 12                    # metres a roof may span without a post
+WALK = .9                     # metres to each side of the middle of any path that no post may stand in. A post is 1.03 m from the middle of its own
 KERB = 16                     # metres from the middle of a public road that count as beside it
 SHORTEST = 2.0      # metres left after cutting away buildings and roads
 
@@ -81,8 +82,8 @@ def beside(lines, tree):
     return out
 
 
-def posts(rows, over):
-    """For each span, one bit for each post that would stand on the asphalt. Bit 2k is the right post of pair k, bit 2k + 1 the left one."""
+def posts(rows, over, paths):
+    """For each span, one bit for each post that would stand on the asphalt, or in the middle of another walkway or path. Bit 2k is the right post of pair k, bit 2k + 1 the left one."""
     mid, half = np.array([r[0] for r in rows]), np.rint(np.array([r[1] for r in rows]) / UNIT) * UNIT
     long = np.hypot(*half.T)
     n = np.where(np.array(over) == 0, np.maximum(1, np.floor(long * 2 / APART + .5)), 0).astype(int)
@@ -91,10 +92,22 @@ def posts(rows, over):
     d = half[i] / long[i, None]
     at = mid[i] + half[i] * ((k + .5) / n[i] * 2 - 1)[:, None]
     space, off = Space(), np.zeros(len(n), int)
-    for bit, o in ((0, -1), (1, 1)):
-        bad = space.road(at + np.column_stack([-d[:, 1], d[:, 0]]) * o * (WIDE / 2 - .32), .15)
-        np.bitwise_or.at(off, i[bad], 1 << (2 * k[bad] + bit))
-        print("posts", len(bad), "left out on asphalt", bad.sum())
+    walks = shapely.STRtree(np.concatenate([shapely.linestrings(np.stack([mid - half, mid + half], 1)), paths]))
+    road, way = np.zeros((2, len(i)), bool), np.zeros((2, len(i)), bool)
+    for side, o in enumerate((-1, 1)):
+        spot = at + np.column_stack([-d[:, 1], d[:, 0]]) * o * (WIDE / 2 - .32)
+        road[side] = space.road(spot, .15)
+        way[side, walks.query(shapely.points(spot), predicate="dwithin", distance=WALK)[0]] = True
+    # Beside another walkway all along, a roof still needs posts: where three pairs in a row would go, those off the road stay
+    bare = (road | way).all(0)
+    run = np.zeros(len(i), bool)
+    for q in np.flatnonzero(bare[2:] & bare[1:-1] & bare[:-2] & (i[2:] == i[:-2])):
+        run[q:q + 3] = True
+    way &= ~run
+    for side in (0, 1):
+        bad = road[side] | way[side]
+        np.bitwise_or.at(off, i[bad], 1 << (2 * k[bad] + side))
+    print("posts", 2 * len(i), "left out on asphalt", road.sum(), "in the way of walkers", (way & ~road).sum(), "kept to hold a roof", run.sum())
     return off
 
 
@@ -143,7 +156,7 @@ def main():
     for k in ("p_za", "p_zb"):
         del s[k]
     s["p_look"] = ("u1", np.array(look, int))
-    s["p_off"] = ("u2", posts(rows_out, over))
+    s["p_off"] = ("u2", posts(rows_out, over, np.array([r["shape"] for r in rows if not any(flags(r, k) for k in hidden) and r["shape"].geom_type == "LineString"])))
     publish("linkways", "Covered walkways", [r[0] for r in rows_out], kind=over, items=s, sources=[OSM],
             measured="the line of every covered walkway in the open", estimated="the width, the height and the look of the roof and posts",
             checks=[dict(name=f"{n} MRT station", lat=a, lon=o, within=150, url=f"https://en.wikipedia.org/wiki/{n}_MRT_station") for n, a, o in STATIONS], stands="any")

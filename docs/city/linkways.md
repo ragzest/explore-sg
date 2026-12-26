@@ -11,3 +11,5 @@
 - **Beside roads:** no post stands on the asphalt, so many roofs have posts on one side only. 110 walkways would have hung free for more than 12 m: 48 moved aside by up to 5 m, the others lost the part that hangs (2 km).
 
 **Close up:** Lamps, gutters, post bases and paving are made up. Roofs are drawn up to 750 m away. The pictures come from one sheet drawn in `src/city/sheet.ts`, shared by petrol stations, chargers, walkways and furniture.
+
+**Crossings:** no post stands within 0.9 m of the middle of another walkway or mapped path, so that people and bicycles get through where walkways meet. The exception is a roof beside another walkway all along, which would lose three pairs in a row: it keeps its posts.
