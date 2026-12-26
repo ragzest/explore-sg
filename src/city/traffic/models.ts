@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { DARK, DO, FRONT, GLASS, PAINT, PLATE, REAR, RIM, TYRE, box, detail, limb, look, pair, pebble, rolls, solid, wheels, type Look } from './shapes';
 import { CARS, carBody, decal, type Car } from './car';
 import { cityBus } from './coach';
-import { cab, frame, heavyWheels } from './heavy';
+import { frame, heavyWheels, hull } from './heavy';
+import { cab, lettering } from './truck';
 export { DO };
 
 /** Something on each side of a vehicle. */
@@ -21,8 +22,8 @@ const police = () => [...saloon(), ...lamps(1.58, -0.3), ...band(0.905, 0.66, 0.
 const ambulance = () => [...van(), ...lamps(2.08, 1.0), box(1.24, 0.1, 2.9, 0, 2.06, -0.75, PAINT), ...lamps(2.08, -2.05), ...both((side, s) => [...decal('chequers', 3.6, 0.3, s * 0.889, 0.82, -0.55, side, 6), ...decal('ambulance', 1.3, 0.2, s * 0.862, 1.44, -1.37, side, 1, 0.13)]), ...decal('ambulance', 0.9, 0.14, 0, 0.98, -2.365, 'back')];
 
 /** Cab, chassis and wheels of a working lorry, with its load bed behind. `back` is where the frame ends. */
-function truck(front: number, back: number, axles: number[], rails: [number, number][]) {
-  return [...cab(front, front - 1.75, 1.13, 0.55, 2.78), ...heavyWheels(1.2, 0.5, 0.3, axles, 1.16), ...frame(front - 1.7, back, 1.15, 0.92, axles[0] - 1.5, rails)];
+function truck(front: number, back: number, axles: number[], rails: [number, number][], colour = PAINT) {
+  return [...cab(front, true, colour), ...heavyWheels(1.2, 0.5, 0.3, axles, 1.16), ...frame(front - 1.7, back, 1.15, 0.92, axles[0] - 1.5, rails)];
 }
 const STEEL: Look = ['#8a8d8e'];
 function mixer() {
@@ -32,41 +33,64 @@ function mixer() {
   return [...truck(4.1, -3.9, [3.1, -1.7, -3.0], [[1.7, -1.0]]), look(tilt(drum), ['#e8e7e2']), ...bands, look(new THREE.CylinderGeometry(0.34, 0.34, 1.7, n).rotateZ(Math.PI / 2).translate(0, 1.75, -1.75), ['#d8dad6']), box(1.5, 1.3, 0.16, 0, 1.65, -2.75, DARK), ...pair(0.1, 1.5, 0.12, 0.7, 2.1, -3.2, STEEL),
     look(new THREE.CylinderGeometry(0.62, 0.3, 0.7, n, 1, true).translate(0, 3.55, 3.55), STEEL), look(new THREE.CylinderGeometry(0.24, 0.2, 1.3, 10, 1, true).rotateX(-0.9).translate(0, 1.95, 4.1), STEEL), ...(detail.fine ? [0, 1, 2, 3, 4] : []).map((i) => box(0.42, 0.03, 0.05, 0.86, 1.3 + i * 0.4, -3.35, STEEL)), ...pair(0.03, 2.1, 0.03, 0.86, 2.2, -3.35, STEEL)];
 }
+/** A refuse lorry: a smooth body with the hopper and its lifting arms at the back. */
+const compactor = () => [...truck(4, -3.3, [3.0, -1.6, -2.9], [[1.6, -0.9]]), hull({ F: 1.9, B: -2.95, W: 1.17, rf: 0.12, rb: 0.05, y: [0.98, 1.15, 2.7, 3.02, 3.12], along: detail.fine ? [0.6, -0.9, -2.0] : [], inward: [[0.98, 0.1], [1.15, 0], [2.7, 0], [3.02, 0.12], [3.12, 0.3]], skin: () => PAINT }),
+  ...pair(0.05, 0.1, 4.5, 1.17, 1.24, -0.5, ['#c9ccca']), ...(detail.fine ? pair(0.03, 0.03, 4.4, 1.18, 2.62, -0.5, DARK) : []), ...pair(0.09, 1.9, 0.85, 1.12, 1.95, -3.3, DARK), box(2.2, 0.8, 0.8, 0, 2.55, -3.3, ['#33383b']), box(2.16, 0.5, 0.95, 0, 1.1, -3.3, ['#26292b']), box(2.0, 0.9, 0.1, 0, 1.75, -2.98, ['#0c0d0e']), ...pair(0.08, 0.08, 1.0, 0.95, 1.38, -3.55, ['#c5a51f']), ...tails(-3.8),
+  ...(detail.fine ? [0, 1, 2, 3, 4].map((i) => box(0.3, 0.03, 0.04, -0.7, 1.4 + i * 0.32, -3.74, STEEL)) : []), box(0.22, 0.12, 0.16, 0, 3.02, -3.2, ['#e08a1c', DO.flash])];
 const tipper = () => [...truck(4, -3.7, [3.0, -1.6, -2.9], [[1.6, -0.9]]), box(2.34, 0.16, 5.6, 0, 1.15, -0.95, DARK), ...pair(0.08, 1.35, 5.6, 1.15, 1.85, -0.95, PAINT), box(2.3, 1.35, 0.08, 0, 1.85, -3.72, PAINT), box(2.3, 1.7, 0.08, 0, 2.02, 1.82, PAINT), box(2.3, 0.08, 0.7, 0, 2.86, 2.1, PAINT),
   ...pair(0.13, 0.09, 5.65, 1.16, 2.52, -0.95, PAINT), box(2.2, 0.9, 5.5, 0, 1.85, -0.95, ['#6f5b41']), ...(detail.fine ? [[0.5, 0.5], [-1.2, -0.35], [-2.6, 0.3]].map(([f, x]) => look(new THREE.SphereGeometry(1, 14, 8).scale(0.95, 0.42, 1.1).translate(x * 0.4, 2.2, -f), ['#7d6749'])) : []), ...(detail.fine ? [-3.6, -2.7, -1.8, -0.9, 0, 0.9, 1.7] : [-2.7, -0.9, 0.9]).flatMap((f) => pair(0.07, 1.3, 0.1, 1.22, 1.84, f, PAINT)), ...pair(0.05, 0.08, 0.05, 1.1, 1.22, -3.8, STEEL)];
 /** A tractor with a 20 or 40 foot container: ribbed steel, corner castings and doors with their locking bars. */
 const trailer = () => {
   const L = 9.6, mid = -1.85, ribs = detail.fine ? 34 : 6, end = mid - L / 2;
-  return [...truck(7, 1.6, [6, 3.4], []), ...heavyWheels(1.17, 0.5, 0.3, [-4, -5.2], 0, true), box(0.9, 0.24, L, 0, 1.12, mid, DARK), ...tails(-6.67), box(2.44, 2.59, L, 0, 2.62, mid, ['#ffffff', DO.paint]),
+  return [...truck(7, 1.6, [6, 3.4], [], ['#c4c7c7']), ...heavyWheels(1.17, 0.5, 0.3, [-4, -5.2], 0, true), box(0.9, 0.24, L, 0, 1.12, mid, DARK), ...tails(-6.67), box(2.44, 2.59, L, 0, 2.62, mid, ['#ffffff', DO.paint]),
     ...Array.from({ length: ribs }, (_, i) => pair(0.03, 2.3, (L - 0.4) / ribs / 2, 1.225, 2.62, end + 0.2 + ((i + 0.5) * (L - 0.4)) / ribs, PAINT)).flat(), ...(detail.fine ? [end + 0.09, mid + L / 2 - 0.09] : []).flatMap((f) => [1.4, 3.84].flatMap((y) => pair(0.05, 0.13, 0.18, 1.215, y, f, PAINT))),
     ...(detail.fine ? [-0.9, -0.35, 0.35, 0.9] : []).flatMap((x) => [box(0.035, 2.4, 0.04, x, 2.62, end - 0.03, STEEL), box(0.2, 0.03, 0.03, x + 0.08, 2.3, end - 0.05, STEEL)]), box(0.02, 2.45, 0.02, 0, 2.62, end - 0.005, DARK), ...pair(0.09, 0.75, 0.09, 0.95, 0.62, 1.0, DARK), box(2.0, 0.1, 0.08, 0, 0.62, end + 0.05, ['#d9d9d4'])];
 };
 const tails = (f: number) => [...pair(0.42, 0.14, 0.05, 0.9, 1.06, f, REAR), box(0.5, 0.11, 0.03, 0, 1.06, f, PLATE)];
 /** The light lorry under both kinds of load. */
-const light = () => [...cab(3.1, 1.45, 0.93, 0.42, 2.2), ...heavyWheels(1.0, 0.4, 0.24, [2.2, -1.5], 1.14), ...frame(1.4, -3.12, 1.0, 0.74, 0.75, [[-0.0, -0.95]]), box(2.02, 0.12, 4.5, 0, 0.98, -0.86, ['#74777a'])];
+const light = () => [...cab(3.1, false), ...heavyWheels(1.0, 0.4, 0.24, [2.2, -1.5], 1.14), ...frame(1.4, -3.12, 1.0, 0.74, 0.75, [[-0.0, -0.95]]), box(2.02, 0.12, 4.5, 0, 0.98, -0.86, ['#74777a'])];
 /** An open lorry with a canopy, taking people to work. */
 const crew = () => [...light(), ...pair(0.05, 0.45, 4.5, 0.99, 1.26, -0.86, PAINT), box(2.0, 0.45, 0.05, 0, 1.26, -3.1, PAINT), box(2.0, 0.5, 0.05, 0, 1.3, 1.36, PAINT), box(2.1, 0.05, 4.6, 0, 2.62, -0.86, ['#3d6d9b']), ...pair(0.03, 0.2, 4.6, 1.05, 2.52, -0.86, ['#36608a']), ...[1.3, -0.1, -1.6, -3.05].flatMap((f) => pair(0.05, 1.5, 0.05, 0.97, 1.86, f, RIM)), ...pair(0.04, 0.04, 4.4, 0.98, 1.85, -0.86, RIM), ...(detail.fine ? pair(0.04, 0.04, 4.4, 0.98, 1.62, -0.86, RIM) : []),
   ...[0.7, -0.1, -0.9, -1.7, -2.5].flatMap((f, i) => [1, -1].flatMap((s) => { const k = (i + (s > 0 ? 1 : 0)) % 3; if (!detail.fine) return [box(0.3, 0.6, 0.3, s * 0.7, 1.5, f, [['#c8d43f', '#e07f28', '#4b6f94'][k]]), box(0.24, 0.3, 0.24, s * 0.68, 1.95, f, [['#d8b020', '#ecebe6', '#d8b020'][k]])]; return [look(new THREE.CapsuleGeometry(0.15, 0.3, 2, 10).translate(s * 0.7, 1.55, -f), [['#c8d43f', '#e07f28', '#4b6f94'][k]]), limb([s * 0.7, 1.3, f], [s * 0.35, 1.32, f], 0.09, cloth), look(new THREE.SphereGeometry(0.12, 12, 8).translate(s * 0.68, 1.97, -f), ['#8a5a3c']), look(new THREE.SphereGeometry(0.145, 12, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(s * 0.68, 1.99, -f), [['#f0c419', '#ecebe6', '#f0c419'][k]])]; }))];
 const lorry = () => [...light(), box(2.04, 2.0, 4.46, 0, 2.05, -0.86, ['#dcddd9']), ...[1.05, 3.04].flatMap((y) => pair(0.05, 0.07, 4.5, 1.01, y, -0.86, STEEL)), ...[1.36, -3.08].flatMap((f) => pair(0.06, 2.02, 0.06, 1.0, 2.05, f, STEEL)), ...(detail.fine ? [0.6, -0.15, -0.9, -1.65, -2.4] : [-0.1, -1.6]).flatMap((f) => pair(0.02, 1.9, 0.05, 1.025, 2.05, f, ['#b9bbb8'])),
-  box(0.03, 1.86, 0.03, 0, 2.05, -3.1, ['#8b8d8b']), ...pair(0.03, 1.86, 0.04, 0.42, 2.05, -3.11, STEEL), ...pair(0.24, 0.03, 0.05, 0.5, 1.6, -3.12, STEEL)];
+  box(0.03, 1.86, 0.03, 0, 2.05, -3.1, ['#8b8d8b']), ...pair(0.03, 1.86, 0.04, 0.42, 2.05, -3.11, STEEL), ...pair(0.24, 0.03, 0.05, 0.5, 1.6, -3.12, STEEL), ...both((side, s) => [lettering('names', 3.1, 0.31, s * 1.042, 2.45, -0.86, side)])];
 const bus = () => cityBus(2);
 const single = () => cityBus(1);
-/** A delivery rider: the same motorcycle, with a big insulated box in the colour of the rider's shirt. */
-const courier = () => [...bike(), ...rider(), box(0.5, 0.5, 0.48, 0, 1.2, -0.72, PAINT), box(0.51, 0.04, 0.49, 0, 1.3, -0.72, ['#e9e9e6'])];
+/** A delivery rider: a scooter, with a big insulated box in the colour of the rider's shirt. */
+const courier = () => [...scooter(), ...rider(), box(0.5, 0.5, 0.48, 0, 1.15, -0.76, PAINT), box(0.51, 0.04, 0.49, 0, 1.25, -0.76, ['#e9e9e6'])];
 const cloth: Look = ['#3a4148'], tee: Look = ['#ffffff', DO.paint], skin: Look = ['#a87855'];
+/** A big scooter with a step-through floor, as many ride here now, with a box on its rack. */
+function scooter() {
+  const r = 0.27, sides = [1, -1], fine = detail.fine, plastic: Look = ['#1a1c1e'];
+  const wheel = (f: number) => [look(new THREE.TorusGeometry(r - 0.062, 0.062, fine ? 8 : 4, fine ? 22 : 11).rotateY(Math.PI / 2).translate(0, r, -f), TYRE), look(new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.05, fine ? 14 : 7).rotateZ(Math.PI / 2).translate(0, r, -f), DARK),
+    ...(fine ? [...[0, 1, 2, 3, 4].map((k) => look(new THREE.BoxGeometry(0.07, 0.17, 0.03).translate(0, 0.09, 0).rotateX((k * 2 * Math.PI) / 5).translate(0, r, -f), RIM)), look(new THREE.TorusGeometry(r * 0.56, 0.02, 5, 18).rotateY(Math.PI / 2).translate(0, r, -f), RIM), look(new THREE.RingGeometry(0.05, 0.1, 14).rotateY(Math.PI / 2).translate(0.052, r, -f), ['#777c80'])] : [])].map((g) => rolls(g, r, f));
+  // Rings from the ground up: height, metres back, half width, half depth
+  return [...wheel(0.66), ...wheel(-0.63),
+    // Nose, leg shield and floor
+    loft([[0.4, -0.42, 0.12, 0.1], [0.6, -0.5, 0.19, 0.13], [0.8, -0.52, 0.2, 0.14], [0.95, -0.47, 0.15, 0.12], [1.03, -0.42, 0.1, 0.07]], PAINT), loft([[0.36, -0.32, 0.15, 0.06], [0.7, -0.36, 0.17, 0.07], [0.98, -0.36, 0.13, 0.06]], plastic), pebble(0.36, 0.1, 0.56, 0, 0.33, 0.08, plastic), ...(fine ? [pebble(0.17, 0.14, 0.4, 0, 0.47, 0.1, PAINT)] : []),
+    // Body below the seat and the tail
+    loft([[0.34, 0.2, 0.13, 0.22], [0.5, 0.26, 0.17, 0.3], [0.66, 0.34, 0.17, 0.42], [0.76, 0.4, 0.14, 0.44]], PAINT), pebble(0.27, 0.13, 0.42, 0, 0.8, -0.12, plastic), pebble(0.25, 0.14, 0.38, 0, 0.84, -0.46, plastic),
+    // Lamps, screen, mudguards
+    ...sides.flatMap((s) => [pebble(0.13, 0.065, 0.1, s * 0.085, 0.86, 0.6, FRONT, -s * 0.5), pebble(0.09, 0.05, 0.05, s * 0.07, 0.75, -0.86, REAR, s * 0.4)]), look(new THREE.CylinderGeometry(0.17, 0.2, 0.34, fine ? 12 : 5, 1, true, Math.PI * 0.68, Math.PI * 0.64).rotateX(0.5).translate(0, 1.15, -0.34), GLASS), pebble(0.13, 0.05, 0.44, 0, 0.55, 0.68, PAINT), ...(fine ? [pebble(0.13, 0.05, 0.34, 0, 0.55, -0.72, plastic), pebble(0.12, 0.2, 0.46, -0.11, 0.34, -0.42, ['#54585b'] as Look), pebble(0.2, 0.1, 0.22, 0, 0.74, -0.76, PAINT)] : []),
+    ...sides.flatMap((s) => [limb([s * 0.075, r, 0.66], [s * 0.075, 0.7, 0.54], 0.02, RIM), limb([s * 0.1, r, -0.63], [s * 0.12, 0.66, -0.52], 0.02, ['#a5762c']), limb([0, 1.0, 0.42], [s * 0.33, 1.03, 0.36], 0.018, DARK), ...(fine ? [limb([s * 0.24, 1.02, 0.38], [s * 0.33, 1.2, 0.44], 0.007, DARK), pebble(0.13, 0.08, 0.03, s * 0.35, 1.22, 0.44, DARK)] : [])]),
+    limb([0.13, 0.34, -0.2], [0.17, 0.4, -0.5], 0.026, RIM), limb([0.17, 0.4, -0.48], [0.18, 0.46, -0.86], 0.052, ['#6d7276']),
+    limb([0, 0.66, -0.78], [0, 0.5, -0.92], 0.025, DARK), box(0.2, 0.155, 0.012, 0, 0.54, -0.918, DARK), lettering('plates', 0.19, 0.145, 0, 0.54, -0.932, 'back', -0.2), box(0.2, 0.02, 0.26, 0, 0.88, -0.74, DARK)];
+}
+/** What is carried on the rack: a rounded lockable box with a red reflector. */
+const crate = () => [!detail.fine ? pebble(0.42, 0.34, 0.38, 0, 1.05, -0.8, ['#1b1d1f']) : loft([[0.89, 0.8, 0.17, 0.15], [0.97, 0.8, 0.2, 0.185], [1.07, 0.8, 0.205, 0.19], [1.16, 0.79, 0.19, 0.175], [1.21, 0.78, 0.12, 0.11], [1.215, 0.78, 0.01, 0.01]], ['#1b1d1f']), pebble(0.26, 0.05, 0.04, 0, 1.08, -0.98, REAR)];
 /** A small motorcycle of the kind most people ride here: step-through frame, painted tank and tail, box on the rack. */
 function bike() {
   const hoop = (f: number) => [look(new THREE.TorusGeometry(0.25, 0.05, detail.fine ? 8 : 4, detail.fine ? 24 : 12).rotateY(Math.PI / 2).translate(0, 0.3, -f), TYRE), ...(detail.fine ? [look(new THREE.TorusGeometry(0.2, 0.014, 5, 18).rotateY(Math.PI / 2).translate(0, 0.3, -f), RIM), look(new THREE.CylinderGeometry(0.05, 0.05, 0.11, 8).rotateZ(Math.PI / 2).translate(0, 0.3, -f), RIM),
     ...[0, 1, 2, 3, 4].map((k) => look(new THREE.BoxGeometry(0.02, 0.2, 0.035).translate(0, 0.1, 0).rotateX((k * 2 * Math.PI) / 5).translate(0, 0.3, -f), RIM))] : [look(new THREE.CylinderGeometry(0.17, 0.17, 0.04, 8).rotateZ(Math.PI / 2).translate(0, 0.3, -f), RIM)])].map((g) => rolls(g, 0.3, f));
   const sides = [1, -1];
   return [...hoop(0.64), ...hoop(-0.62), pebble(0.2, 0.26, 0.38, 0, 0.44, 0.02, ['#4a4d50']), pebble(0.17, 0.24, 0.5, 0, 0.74, 0.22, PAINT), pebble(0.2, 0.17, 0.62, 0, 0.7, -0.4, PAINT), pebble(0.25, 0.1, 0.66, 0, 0.82, -0.26, ['#141516']),
-    pebble(0.26, 0.24, 0.16, 0, 0.92, 0.5, PAINT), pebble(0.16, 0.12, 0.09, 0, 0.92, 0.58, FRONT), pebble(0.12, 0.05, 0.3, 0, 0.6, 0.64, PAINT), pebble(0.15, 0.08, 0.06, 0, 0.72, -0.73, REAR), box(0.17, 0.12, 0.02, 0, 0.58, -0.78, PLATE),
+    pebble(0.26, 0.24, 0.16, 0, 0.92, 0.5, PAINT), pebble(0.16, 0.12, 0.09, 0, 0.92, 0.58, FRONT), pebble(0.12, 0.05, 0.3, 0, 0.6, 0.64, PAINT), pebble(0.15, 0.08, 0.06, 0, 0.72, -0.73, REAR), lettering('plates', 0.19, 0.145, 0, 0.56, -0.795, 'back', -0.2), box(0.2, 0.155, 0.012, 0, 0.56, -0.782, DARK),
     ...sides.flatMap((s) => [limb([s * 0.08, 0.3, 0.66], [s * 0.08, 0.86, 0.46], 0.022, RIM), limb([s * 0.09, 0.3, -0.62], [s * 0.1, 0.66, -0.46], 0.018, DARK), limb([0, 0.98, 0.44], [s * 0.33, 1.02, 0.36], 0.016, DARK), ...(detail.fine ? [limb([s * 0.25, 1.01, 0.38], [s * 0.3, 1.2, 0.42], 0.007, DARK), pebble(0.1, 0.07, 0.03, s * 0.32, 1.22, 0.42, DARK)] : [])]),
     limb([0, 0.42, 0.5], [0, 0.74, -0.1], 0.035, DARK), limb([0.13, 0.36, -0.05], [0.15, 0.42, -0.72], 0.04, RIM), box(0.24, 0.02, 0.3, 0, 0.84, -0.7, DARK), pebble(0.38, 0.3, 0.34, 0, 1.01, -0.72, ['#1d1f21'])];
 }
 /** A body through ellipses: [height, metres back, half width, half depth], from the bottom up. */
 function loft(rings: number[][], k: Look) {
-  const n = detail.fine ? 14 : 7, pos: number[] = [], kind: Look[] = [], at = ([y, z, w, d]: number[], i: number) => { const a = (i / n) * Math.PI * 2; return [w * Math.sin(a), y, z + d * Math.cos(a)]; };
+  const n = detail.fine ? 14 : 6, pos: number[] = [], kind: Look[] = [], at = ([y, z, w, d]: number[], i: number) => { const a = (i / n) * Math.PI * 2; return [w * Math.sin(a), y, z + d * Math.cos(a)]; };
   for (let r = 1; r < rings.length; r++) for (let i = 0; i < n; i++) {
     const a = at(rings[r - 1], i), b = at(rings[r - 1], i + 1), c = at(rings[r], i + 1), d = at(rings[r], i);
     pos.push(...a, ...b, ...c, ...a, ...c, ...d); kind.push(k, k);
@@ -88,7 +112,7 @@ function rider() {
 }
 
 /** Front at -z, tyres on y = 0, middle of the wheels at the origin. */
-export const MODELS = { hatch: car('hatch'), saloon, fast: car('fast'), suv: car('suv'), cross: car('cross'), mpv: car('mpv'), taxi, van, lorry, bus, bike: () => [...bike(), ...rider()], parked: bike, courier, single, crew, tipper, mixer, trailer, police, ambulance } as const;
+export const MODELS = { hatch: car('hatch'), saloon, fast: car('fast'), suv: car('suv'), cross: car('cross'), mpv: car('mpv'), taxi, van, lorry, bus, bike: () => [...bike(), ...rider()], scooter: () => [...scooter(), ...crate(), ...rider()], parked: bike, stood: () => [...scooter(), ...crate()], courier, single, crew, tipper, compactor, mixer, trailer, police, ambulance } as const;
 export function model(name: keyof typeof MODELS, close = false) {
   detail.fine = close;
   const g = mergeGeometries(MODELS[name]());
