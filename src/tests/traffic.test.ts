@@ -33,6 +33,27 @@ describe('buses', () => {
 });
 
 describe('traffic', () => {
+  it('goes round a small roundabout, never across the middle', () => {
+    // Hillview Avenue
+    const x = -7633, y = 265, { net, flow } = streetWorld(x, y, KINDS, 7, 200), edges = [...net.edges.values()].filter((e) => Math.hypot(e.p[0] - x, e.p[1] - y) < 40 && flow.round(e));
+    expect(edges.length).toBeGreaterThan(3);
+    const r = edges.reduce((n, e) => n + e.d[e.d.length - 1], 0) / (2 * Math.PI);
+    let near = 0, across = 0;
+    for (let i = 0; i < 4000; i++) { flow.update(0.05, i * 0.05, x, y, 180, 45); if (i % 20) continue; for (const v of flow.all) { const d = Math.hypot(v.x - x, v.y - y); if (d < r + 6) near++; if (d < r * 0.5) across++; } }
+    expect(near).toBeGreaterThan(50); expect(across).toBe(0);
+  }, 30000);
+  it('obeys a sign that forbids a turn', () => {
+    const { net, flow } = city(), e = [...net.edges.values()].find((q) => q.cls < 5)!, [o, p] = [...net.edges.values()].filter((q) => q !== e), id = (q: { id: string }) => q.id.split(/[_:]/).map(Number);
+    flow.forbid([...id(e), ...id(o)]);
+    expect(flow.forbidden(e, [], o)).toBe(true); expect(flow.forbidden(p, [e], o)).toBe(true); expect(flow.forbidden(o, [], e)).toBe(false);
+  });
+  it('never blocks a waiting user for good, and nobody stands on their nose', () => {
+    // The slip road from Jalan Ahmad Ibrahim to the Ayer Rajah Expressway
+    const x = -17232, y = -4109, { flow } = streetWorld(x, y, KINDS, 11, 260), me = { x, y, heading: 1.49, speed: 0, length: 4.5, width: 1.8, mine: true };
+    let steep = 0, still = 0;
+    for (let i = 0; i < 4500; i++) { flow.update(0.05, i * 0.05, x, y, 200, 45, [me]); if (i % 20) continue; for (const v of flow.all) { if (Math.abs(v.pitch) > 0.25) steep++; if ((v.after as object | null) !== me) still = Math.max(still, v.still); } }
+    expect(steep).toBe(0); expect(still).toBeLessThan(145);
+  }, 30000);
   it('has lanes on the left of the centre line in every two-way road', () => {
     const { net, flow } = city();
     let two = 0, left = 0;
