@@ -33,4 +33,4 @@ The deck follows the ground below it at a fixed height, so a long bridge over a 
 - Drains and streams that the map knows only as a line do not count. In the tiles they are water too, but the verge or the pavement of a road is usually drawn over them, so a deck would stand on dry land.
 - Paths over water that boats use get no deck, because it would block them: 26 stretches, nearly all in Marina Bay. The script prints them. It reads `public/data/waters.bin`, so run it after `waters.py`.
 
-**Close up:** Flowers, lamps, paving and lift doors are made up. Bridges are drawn up to 700 m away. The pictures come from one sheet drawn in `src/city/sheet.ts`, shared by petrol stations, chargers, walkways and furniture.
+**Close up:** Flowers, lamps, paving, stains on the concrete, tiles and lift doors are made up, and so is the colour of a roof, which changes every 900 m. The look follows photos of real bridges. Bridges are drawn up to 700 m away. The pictures come from one sheet drawn in `src/city/sheet.ts`, shared by petrol stations, chargers, walkways and furniture.

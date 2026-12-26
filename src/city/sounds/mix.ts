@@ -1,4 +1,5 @@
 import type { Sections } from '../../data/schema';
+import type { Mover } from '../../travel/solids';
 import type { LiveTrain } from '../live';
 
 export const FIELDS = ['traffic', 'sea', 'water', 'forest', 'garden', 'marsh', 'homes', 'shops', 'works'] as const;
@@ -19,18 +20,19 @@ export function field(s: Sections) {
 /** Parts of the day from the darkness of the sky, which is 0 by day, 0.3 at dusk and 1 at night. They add up to 1. */
 export const hours = (night: number) => { const day = Math.max(0, 1 - night / 0.3), dark = Math.max(0, (night - 0.3) / 0.7); return { day, dusk: 1 - day - dark, night: dark }; };
 
-export type Loop = 'road' | 'waves' | 'lapping' | 'cicadas' | 'crickets' | 'vents' | 'crowd';
+export type Loop = 'road' | 'waves' | 'lapping' | 'cicadas' | 'crickets' | 'vents' | 'crowd' | 'rain';
 /** Loudness of the sounds that lie over an area. Traffic at night is 7 dB lower, as surveys in Singapore found. */
-export function mix(a: Around, night: number): Record<Loop, number> {
+export function mix(a: Around, night: number, rain = 0): Record<Loop, number> {
   const t = hours(night), db = 35 + a.traffic * 50 - 7 * t.night, nature = Math.max(a.forest, a.garden * 0.45);
   return {
-    road: db < 40 ? 0 : Math.min(0.75, 0.5 * 10 ** ((db - 75) / 26)),
+    road: db < 40 ? 0 : Math.min(0.75, 0.5 * 10 ** ((db - 75) / 26) * (1 + 0.4 * rain)), // wet asphalt is louder
     waves: 0.7 * Math.max(0, a.sea - 0.03),
     lapping: 0.16 * a.water,
-    cicadas: 0.3 * a.forest * (0.7 * t.day + t.dusk) + 0.03 * a.garden * t.dusk,
-    crickets: 0.22 * nature * (t.night + 0.4 * t.dusk) + 0.02 * a.homes * t.night,
+    cicadas: (0.3 * a.forest * (0.7 * t.day + t.dusk) + 0.03 * a.garden * t.dusk) * (1 - rain),
+    crickets: (0.22 * nature * (t.night + 0.4 * t.dusk) + 0.02 * a.homes * t.night) * (1 - 0.8 * rain),
     vents: 0.12 * a.shops + 0.16 * a.works,
-    crowd: 0.16 * a.shops * (1 - 0.6 * t.night),
+    crowd: 0.16 * a.shops * (1 - 0.6 * t.night) * (1 - 0.6 * rain),
+    rain: rain > 0.01 ? 0.55 * rain ** 0.7 : 0,
   };
 }
 
@@ -42,9 +44,9 @@ export function hornbill(list: ArrayLike<number>, x: number, y: number) {
 }
 
 /** Bouts per minute that someone standing there would notice, for each kind of call. */
-export function calls(a: Around, night: number, hornbills = 0): Record<string, number> {
+export function calls(a: Around, night: number, hornbills = 0, rain = 0): Record<string, number> {
   const { day, dusk, night: dark } = hours(night), town = Math.max(a.homes, a.shops * 0.6), green = a.garden * (1 - 0.7 * a.forest), light = day + dusk;
-  return {
+  const out: Record<string, number> = {
     koel: (0.5 * day + 1.6 * dusk + 0.12 * dark) * Math.max(green, town * 0.8),
     myna: 2.6 * light * Math.max(town, green * 0.8),
     bulbul: 1.5 * light * green,
@@ -58,6 +60,24 @@ export function calls(a: Around, night: number, hornbills = 0): Record<string, n
     drongo: 1.2 * light * a.forest,
     nightjar: 1.3 * dark * Math.max(a.forest, green * 0.6),
     bullfrog: 1.4 * dark * Math.max(a.marsh, a.water * a.garden * 0.8),
+  };
+  for (const k in out) out[k] *= (1 - rain) ** 2;
+  // Bullfrogs call from puddles and drains when it pours, everywhere there is grass
+  out.bullfrog += 3 * rain * (1 - day) * Math.max(a.marsh, a.garden);
+  return out;
+}
+
+/** What is heard of a vehicle: which sound, how loud, and how much higher or lower. x, y is the listener. A bus or lorry also hums while it waits. */
+export function passing(m: Mover, x: number, y: number) {
+  const dx = x - m.x, dy = y - m.y, d = Math.hypot(dx, dy, m.z0), pace = Math.min(1, m.speed / 15), heavy = m.kind === 'bus' || (m.kind === 'car' && m.l > 6), light = m.kind === 'cycle';
+  if (m.id === 'me' || m.parked || !(heavy || light || m.kind === 'car')) return null;
+  // Bicycles make no noise. Nobody pedals faster than this, so whoever does has an engine
+  if (light && m.speed < 7.5) return null;
+  const towards = d > 1 ? (m.speed * (Math.sin(m.heading) * dx + Math.cos(m.heading) * dy)) / d : 0;
+  return {
+    sound: heavy ? 'diesel' : light ? 'motorbike' : 'tyres', distance: d,
+    level: fade(d, 4, 95) * (heavy ? 0.16 + 0.34 * pace : 0.42 * pace),
+    rate: (heavy ? 0.75 + 0.5 * pace : light ? 0.7 + 0.6 * pace : 0.8 + 0.3 * pace) * (343 / (343 - towards)),
   };
 }
 

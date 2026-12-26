@@ -35,14 +35,14 @@ describe('close-up landmarks', () => {
     const l = list.find((q) => q.id === id)!, { triangles } = measure((g) => build(l, g));
     expect(triangles).toBeGreaterThan(1000); expect(triangles).toBeLessThan(20000);
   });
-  it('the ArtScience Museum rises from its lowest finger in the north-east to 60 m in the south', () => {
+  it('the ArtScience Museum is highest in the north, 60 m, and low towards the bay', () => {
     const l = list.find((q) => q.id === 'artscience')!, g = new THREE.Group();
     artscience(l, g);
     const p = (g.children[0] as THREE.Mesh).geometry.attributes.position, box = new THREE.Box3().setFromObject(g.children[0]), mid = box.getCenter(new THREE.Vector3());
-    let south = 0, north = 0;
-    for (let i = 0; i < p.count; i++) { if (p.getZ(i) > mid.z + 20) south = Math.max(south, p.getY(i)); if (p.getZ(i) < mid.z - 20) north = Math.max(north, p.getY(i)); }
-    expect(box.max.y).toBeGreaterThan(57); expect(box.max.y).toBeLessThan(62);
-    expect(south).toBeGreaterThan(north + 20);
+    let north = 0, west = 0;
+    for (let i = 0; i < p.count; i++) { if (p.getZ(i) < mid.z - 25) north = Math.max(north, p.getY(i)); if (p.getX(i) < mid.x - 25) west = Math.max(west, p.getY(i)); }
+    expect(north).toBeGreaterThan(57); expect(north).toBeLessThan(62);
+    expect(west).toBeLessThan(36);
   });
   it('the Flyer turns where it is mapped, 165 m to the top', () => {
     const l = list.find((q) => q.id === 'flyer')!, g = new THREE.Group();

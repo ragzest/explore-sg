@@ -244,6 +244,10 @@ const FRAG = /* glsl */ `
         if (bold) wall = mix(wall, deep, .92 * ink * step(.24, p.y)); else wall = mix(wall, accent, hdbAccent(st, type, scheme, id.y, floor(bay / (homes < .5 ? 4. : homes + 1.))) * ink);
         if (st == 4 && type == 4) wall = mix(wall, vec3(.36, .38, .40), .7 * ink);
       }
+      if (!bold && !ground_ && side != 1) {
+        vec2 more = hdbSecond(tint, role, id, p, bay, u, L, top, y, px) * ink;
+        wall = mix(mix(wall, accent, more.x), uAccent[int(tint * 7.99) == 3 ? 2 : int(mod(floor(tint * 7.99) + 3., 8.))], side == 0 && p.y > 1.08 ? 0. : more.y);
+      }
     }
     else if (st == 5) { kind = DECK; box = vec4(.25, 1.05, w - .25, 2.62); depth = 7.; }
     else if (cityStyle(st)) {
@@ -338,11 +342,10 @@ const FRAG = /* glsl */ `
             else if (f > .5 && f < 1.45 && q.y < 2.1) { view = mix(vec3(.30, .19, .12), .25 + .3 * cos(6.283 * (d + vec3(0., .33, .67))), step(.6, d)); view = mix(view, vec3(.55), .55 * step(.6, fract(f * 9.)) * fine); }
             else if (f > 2. && f < 2. * w - .5 && q.y > .95 && q.y < 2.15) { view = mix(vec3(.12, .14, .15), vec3(.5, .55, .57), .5 * step(.5, fract(q.y * 8.))); gGlow += vec3(1., .75, .45) * uNight * step(.6, d) * .5; }
           } else if (kind == BALCONY) {
-            view = hdb ? mix(wall * .8, vec3(.12, .14, .15), step(box.x + .5, q.x) * step(q.x, box.z - .5) * step(q.y, 2.3)) : pane(q.xy, box, r, .12, T);
+            view = hdb ? yard(q.xy, box, h21(id + floor(seed * 255.) + 7.), wall, px) : pane(q.xy, box, r, .12, T);
             bool home = (st == 8 || st == 9) && id.y < .5;
             if (home && start < .1 && fract(rc * 5.) < .55) { view = frontDoor(q.xy - vec2(w * .5, 0.), .8, fract(rc * 31.), wall, px); gGlow = keepGlow; }
             else if (!hdb) { float m = abs(q.x - (box.x + box.z) * .5); view = mix(view, vec3(.3), 1. - smoothstep(.03, .03 + px, m)); }
-            else if (r > .45) { float cl = floor(q.x / .35), dye = h21(vec2(cl, r * 90.)); view = mix(view, dye < .45 ? vec3(.58, .57, .54) : pow(.50 + .17 * cos(6.283 * (dye * 7.3 + vec3(0., .33, .67))), vec3(2.)), step(1.45, q.y) * step(q.y, 2.25) * step(.15, fract(q.x / .35)) * fine); }
           } else if (kind == DECK) {
             view = vec3(.10); float c = fract(q.x / 2.5), k = h21(vec2(floor(q.x / 2.5) + id.x * 3., id.y + seed * 60.));
             if (k > .3 && c > .12 && c < .88 && q.y < 1.45) view = mix(vec3(.55), .4 + .35 * cos(6.283 * (k * 3. + vec3(0., .33, .67))), .6) * step(.35, q.y) * (q.y > .95 ? .25 : 1.) * .5;
@@ -466,10 +469,21 @@ const FRAG = /* glsl */ `
         gGlow += col * uNight * .04;
       }
       if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
-        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float tiled = step(.4, fract(seed * 3.1));
-        if (y > .14 && y < 1.36) { col = mix(mix(accent, vec3(dot(accent, vec3(.33))), .25) * .8, vec3(.42, .36, .30), tiled); col *= 1. - tiled * .3 * close * step(.46, max(t.x, t.y)); }
+        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float way = fract(seed * 3.1), tiled = step(.62, way);
+        if (way < .45) { // one colour from floor to ceiling, over a dark skirting
+          float k = fract(seed * 5.7); vec3 warm = k < .4 ? vec3(.74, .66, .47) : k < .6 ? vec3(.72, .44, .22) : k < .75 ? vec3(.62, .68, .62) : k < .88 ? vec3(.50, .60, .68) : vec3(.74, .73, .69);
+          col = mix(col, warm, .85); if (y < .30) col *= .5;
+        } else if (y > .14 && y < 1.36) { col = mix(mix(accent, vec3(dot(accent, vec3(.33))), .25) * .8, vec3(.42, .36, .30), tiled); col *= 1. - tiled * .3 * close * step(.46, max(t.x, t.y)); }
         col *= skin(uPlaster, at, 1.4, 1.2, T, close) * (1. - .35 * smoothstep(.5, .0, y - .14 - .25 * vnoise(at * 6.)));
         gSun = 1. - smoothstep(1.9, 2.4, y);
+        float pick = h21(floor(vWp.xz / 3.1) + floor(vWorldN.xz * 2.5) + seed * 9.);
+        if (pick < .16 && vSpan > .5) { // a notice, or a sign that says what not to do here
+          vec2 q = vec2(u - vSpan * .5, y - 1.72); float in_ = 1. - smoothstep(0., px, max(abs(q.x) - .15, abs(q.y) - .21));
+          vec3 sheet = pick < .06 ? vec3(.80) : mix(vec3(.80, .79, .74), paint(pick * 6.), step(.02, q.y) * .8);
+          sheet *= 1. - .5 * close * step(q.y, .0) * step(.5, fract(q.y / .035)) * step(abs(q.x), .12);
+          if (pick < .06) { float r_ = length(q - vec2(0., .07)); sheet = mix(sheet, vec3(.62, .03, .03), max(line(r_, .095, .022, px), step(r_, .095) * line(q.x + q.y - .07, 0., .018, px))); }
+          col = mix(col, sheet, in_);
+        }
       }
     }
     else if (role == 14) {
@@ -489,6 +503,12 @@ const FRAG = /* glsl */ `
         vec2 l = abs(fract(g / vec2(6., 5.)) - .5) * vec2(6., 5.); float strip = band(l.x, -1., .62, w2) * band(l.y, -1., .06, w2);
         col = mix(col, vec3(.92), strip); gGlow += vec3(1., .96, .86) * strip * mix(.25, 1.6, uNight);
         float pipe = abs(fract(g.y / 10. + .33) - .5) * 10.; col *= 1. - .22 * close * band(pipe, .035, .07, w2);
+        if (hdb) { // gas in yellow, water in white, clipped under the slab
+          float gas = abs(g.y - room_.y * .38), water = abs(abs(g.x) - room_.x * .55); if (!placed) gas = water = 9.;
+          vec3 yellow = vec3(.70, .47, .05); float a = 1. - smoothstep(.035, .035 + w2, gas), b2 = 1. - smoothstep(.05, .05 + w2, water);
+          col *= 1. - .35 * mid * max(band(gas, .03, .14, w2 + .03), band(water, .04, .17, w2 + .03));
+          col = mix(col, vec3(.80, .80, .77), b2); col = mix(col, yellow, a); gGlow = mix(gGlow, col * (uNight * .25 + (1. - uNight) * (.06 + .15 * day)), max(a, b2));
+        }
       }
     }
     else if (role == 15) {
@@ -498,6 +518,11 @@ const FRAG = /* glsl */ `
         if (placed) { col *= 1. - .16 * smoothstep(4.6, 5.6, rim) * (1. - smoothstep(9., 11., rim)); col = mix(col, vec3(.86), lots(in_, room_, w2)); }
       } else {
         vec2 t = abs(fract(g / .6) - .5); col = vec3(.50, .48, .45) * (.92 + .14 * grain) * (1. - .14 * close * step(.475, max(t.x, t.y)));
+        if (hdb && seed < .72) { // smooth screed, or pale tiles, in most decks
+          bool screed = seed < .48; vec2 s2 = abs(fract(g / (screed ? 6. : .4)) - .5);
+          col = (screed ? vec3(.46, .46, .44) : vec3(.58, .53, .45)) * (.93 + .12 * grain) * (1. - (screed ? .3 : .16) * close * step(screed ? .4975 : .485, max(s2.x, s2.y)));
+          if (screed) col *= mix(1., .90 + .20 * vnoise(xz * 1.1), close);
+        }
         if (hdb) col *= mix(1., (.5 + texture2D(uPlaster, g / 2.6).b) * (.93 + .14 * h21(floor(g / .6))) * (1. - .22 * smoothstep(.55, .8, vnoise(xz * .7))), close);
       }
       gAo = .8; gGlow += col * vec3(1., .88, .66) * uNight * .4;

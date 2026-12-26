@@ -145,15 +145,19 @@ vec3 lawn(vec2 p, float away){
 export const PAVED = /* glsl */ `uniform sampler2D uPaved; bool paved(vec2 xz){ return texture2D(uPaved, (floor(vec2(xz.x, -xz.y) / 1500.) + 32.5) / 64.).r > .5; }`;
 
 export type Patch = { flat?: boolean; vertPars?: string; vert?: string; /** changes `slope`, the tilt of a flat layer, before it is lit */ normal?: string; vertEnd?: string; fragPars?: string; frag?: string; fragEnd?: string };
+/** In a batch (src/engine/batch.ts) each piece has a matrix of its own as well. */
+const placed = (glsl = '') => (glsl.includes('batchingMatrix') ? glsl : glsl.replace(/\bmodelMatrix\b/g, 'PLACED'));
+const PLACED = '#ifdef USE_BATCHING\n#define PLACED (modelMatrix * batchingMatrix)\n#else\n#define PLACED modelMatrix\n#endif\n';
+
 export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${TERRA}${p.flat ? 'varying vec2 vGround;' : ''}\n${p.vertPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\n${PLACED}${TERRA}${p.flat ? 'varying vec2 vGround;' : ''}\n${p.vertPars ?? ''}`)
       // Ground layers carry no normals: the fragment shader reads the slope instead
       .replace('#include <beginnormal_vertex>', p.flat ? 'vec3 objectNormal = vec3(0., 1., 0.);' : '#include <beginnormal_vertex>')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${p.vert ?? ''}`)
-      .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (modelMatrix * vec4(transformed, 1.)).xz;' : ''}\n${p.vertEnd ?? ''}`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${placed(p.vert)}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (PLACED * vec4(transformed, 1.)).xz;' : ''}\n${placed(p.vertEnd)}`);
     if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''}\n#ifdef GRAINED\nslope += gGrain;\n#endif\nvec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
@@ -221,7 +225,11 @@ export function groundMaterial() {
           else if (k == 3 || k == 11) real = forestFloor(p, dist);
           else if (k == 7) real = mix(col, lawn(p, dist), .55);
           else if (k == 9) real = paving(p, dist, false);
-          else if (k == 6) real = col * (.8 + .4 * texture2D(uGrain, p / 3.).r);
+          else if (k == 6) {
+            // Imported sand: pale and dry in patches, trodden into small hollows
+            float trod = texture2D(uGrain, p / 1.7).r - .5, dry = smoothstep(.3, .7, vnoise(p * .09) * .6 + vnoise(p * .5) * .4);
+            real = mix(vec3(.43, .335, .215), vec3(.60, .495, .345), dry) * (.86 + .28 * texture2D(uGrain, p / 5.3).r + trod * .5 * (1. - smoothstep(15., 90., dist)));
+          }
           else real = paving(p, dist, true) * .92;
           if (k == 0) {
             real = mix(real, vec3(.34, .25, .165) * (.7 + .6 * texture2D(uGrain, p / 3.).r) * (.8 + .4 * vnoise(p * .15)), grown.b);

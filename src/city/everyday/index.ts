@@ -25,7 +25,7 @@ function tiled(b: Builder, s: Spot, r: number, f: number, w: number, d: number, 
   part(b, s, r, f, w, d, z0, z1, true);
   if (!near) return;
   const n = Math.max(1, Math.round(w / d)), q = (i: number, j: number): [number, number, number] => [...at(s, r + (i - 0.5) * w, f + (j - 0.5) * d), z1 + 0.004];
-  for (let k = 0; k < n; k++) b.quad(q(k / n, 0), q((k + 1) / n, 0), q((k + 1) / n, 1), q(k / n, 1), [0, 0, 1], CELL.tiles);
+  for (let k = 0; k < n; k++) b.quad(q(k / n, 0), q((k + 1) / n, 0), q((k + 1) / n, 1), q(k / n, 1), [0, 0, 1], CELL.glazed);
 }
 /** One line of text on a board, centred. Figures and letters come from cells of their own, small letters are set smaller. */
 function line(b: Builder, s: Spot, text: string, z: number, wide: number, high: number, most: number) {
@@ -99,7 +99,7 @@ DRAW[COVER] = (b, s, near) => {
   if (!near) return;
   const q = (i: number, j: number): [number, number, number] => [...at(s, i, j), 0.042];
   b.paint('#b5b1a6'); b.post(s.x, s.y, s.heading, 1.25, 0.72, 0.036);
-  b.paint('#ffffff'); for (const r of hash(s.x, s.y) < 0.5 ? [0] : [-0.29, 0.29]) b.quad(q(r - 0.27, -0.27), q(r + 0.27, -0.27), q(r + 0.27, 0.27), q(r - 0.27, 0.27), [0, 0, 1], CELL.plate);
+  b.paint('#ffffff'); for (const r of hash(s.x, s.y) < 0.5 ? [0] : [-0.29, 0.29]) b.quad(q(r - 0.27, -0.27), q(r + 0.27, -0.27), q(r + 0.27, 0.27), q(r - 0.27, 0.27), [0, 0, 1], CELL.cover);
 };
 /** A narrow drain beside the path. Every corner lies on its own ground, so that it follows a slope. */
 DRAW[DRAIN] = (b, s, near, _, [dx, dy]) => {
@@ -119,7 +119,7 @@ DRAW[PLANTER] = (b, s, near) => {
   const h = hash(s.x, s.y), high = 0.72 + precinct(s, 3) * 0.3 + h * 0.08, bloom = precinct(s, 2) < 0.45, [l, o, r, t] = bloom ? CELL.blooms : CELL.leaves;
   if (near) {
     b.paint('#8f8a7f'); part(b, s, 0, 0, 1.76, 0.76, 0.42, 0.47); b.paint(TILES[Math.floor(precinct(s, 1) * TILES.length)]);
-    for (const o of [0, Math.PI]) for (let k = 0; k < 4; k++) { const [x, y] = at(s, (k - 1.5) * 0.425, 0); b.panel(x, y, s.heading + o, 0.354, 0.425, 0, 0.42, CELL.tiles); }
+    for (const o of [0, Math.PI]) for (let k = 0; k < 4; k++) { const [x, y] = at(s, (k - 1.5) * 0.425, 0); b.panel(x, y, s.heading + o, 0.354, 0.425, 0, 0.42, CELL.glazed); }
   }
   // A clipped shrub: its sides lean in, and the top is rounded a little
   const at3 = (i: number, j: number, w: number, d: number, z: number): [number, number, number] => [...at(s, (i * w) / 2, (j * d) / 2), z];

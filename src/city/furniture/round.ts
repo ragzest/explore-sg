@@ -1,5 +1,6 @@
 import type { Builder } from '../build';
 import type { Spot } from '../types';
+import { matters } from '../../travel/solids';
 
 type P3 = [number, number, number];
 
@@ -13,6 +14,8 @@ export function round(b: Builder, x: number, y: number, rings: readonly (readonl
     const [r0, z0] = rings[i], [r1, z1] = rings[i + 1], l = Math.hypot(r0 - r1, z1 - z0) || 1, out = (z1 - z0) / l, up = (r0 - r1) / l;
     for (let k = 0; k < sides; k++) { const a = turn + ((k + 0.5) / sides) * Math.PI * 2; b.quad(p(r0, z0, k), p(r0, z0, k + 1), p(r1, z1, k + 1), p(r1, z1, k), [Math.sin(a) * out, Math.cos(a) * out, up]); }
   }
-  const [r, z] = rings[rings.length - 1];
+  const [r, z] = rings[rings.length - 1], wide = Math.max(...rings.map((q) => q[0]));
+  // Hidden inside: what a rider runs into
+  if (matters(rings[0][1], z)) b.column(x, y, wide * 0.6, rings[0][1], z - 0.05, 3);
   for (let k = 1; k + 1 < sides; k++) b.tri(p(r, z, 0), p(r, z, k), p(r, z, k + 1), [0, 0, 1]);
 }

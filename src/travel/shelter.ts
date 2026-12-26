@@ -17,41 +17,45 @@ export const DEEP = 2.8, NARROW = 1.9;
 export const FLOOR = 0.12;
 export const SEAT = 1.0;
 const APART = 1.5, BOLLARDS = -1.12, APRON = 0.3; // paving in front of the roof
-const STEEL = '#767f82', DARK = '#3d484c', EDGE = '#2f5c4c';
+const STEEL = '#6b7276', DARK = '#33393c', EDGE = '#4d5458', BLUE = '#1c6d94', TILE = '#a5d8ae';
 
 /** Where the seats are along the kerb. One bench for each length of roof that is left beside the panels. */
 export const seats = (size: number) => (size === 1 ? [-0.6] : size === 2 ? [-1.95, 0.75] : [-3.9, -1.2, 1.5]);
 /** The gap between two bollards that is nearest to a place along the kerb. */
 export const gap = (z: number, size: number) => { const n = Math.floor(LONG[size] / 2 / APART); return THREE.MathUtils.clamp(Math.round(z / APART), -n, n) * APART; };
-/** Where the pole with the numbers of the services stands: past the end of the roof that buses reach last. */
-export const pole = (size: number) => (size > 0 ? { x: -1.1, z: LONG[size] / 2 + 0.45 } : { x: 0, z: 0 });
+/**
+ * Where the pole with the numbers of the services stands: past the end of the roof that buses reach last. `post` is 1 where a
+ * covered walkway leaves room at the other end only, and 2 where there is one at both ends, so that the pole has to be low.
+ */
+export const pole = (size: number, post = 0) => (size > 0 ? { x: -1.1, z: (LONG[size] / 2 + 0.45) * (post === 1 ? -1 : 1), tall: post < 2 ? 1 : size === 3 ? 0.92 : 0.75 } : { x: 0, z: 0, tall: 1 });
 
-type Look = { uv?: Uv; glow?: number };
+type Look = { uv?: Uv; glow?: number; /** How much of the light glass stops: 1 for everything else. */ solid?: number };
 class Kit {
-  private parts: THREE.BufferGeometry[] = [];
-  add(g: THREE.BufferGeometry, colour: string, { uv = PLAIN, glow = 0 }: Look = {}) {
+  private parts: THREE.BufferGeometry[] = []; private glass: THREE.BufferGeometry[] = [];
+  add(g: THREE.BufferGeometry, colour: string, { uv = PLAIN, glow = 0, solid = 1 }: Look = {}) {
     if (g.index) g = g.toNonIndexed();
-    const c = new THREE.Color(colour), n = g.getAttribute('position').count, col = new Float32Array(n * 3), t = g.getAttribute('uv');
-    for (let i = 0; i < n; i++) { c.toArray(col, i * 3); t.setXY(i, uv[0] + (uv[2] - uv[0]) * t.getX(i), uv[1] + (uv[3] - uv[1]) * t.getY(i)); }
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const c = new THREE.Color(colour), n = g.getAttribute('position').count, col = new Float32Array(n * 4), t = g.getAttribute('uv');
+    for (let i = 0; i < n; i++) { c.toArray(col, i * 4); col[i * 4 + 3] = solid; t.setXY(i, uv[0] + (uv[2] - uv[0]) * t.getX(i), uv[1] + (uv[3] - uv[1]) * t.getY(i)); }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 4));
     g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
-    this.parts.push(g);
+    (solid < 1 ? this.glass : this.parts).push(g);
     return this;
   }
   box(w: number, h: number, d: number, x: number, y: number, z: number, colour: string, look?: Look) { return this.add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), colour, look); }
   tube(r: number, h: number, x: number, y: number, z: number, colour: string, look?: Look, sides = 10) { return this.add(new THREE.CylinderGeometry(r, r, h, sides).translate(x, y, z), colour, look); }
   /** A picture that faces the way `turn` points: 0 towards +z, -π/2 towards the road. */
   picture(w: number, h: number, x: number, y: number, z: number, turn: number, uv: Uv, glow: number) { return this.add(new THREE.PlaneGeometry(w, h).rotateY(turn).translate(x, y, z), '#ffffff', { uv, glow }); }
-  done() { return mergeGeometries(this.parts); }
+  /** Glass comes last, so that it does not hide the rest. */
+  done() { return mergeGeometries([...this.parts, ...this.glass]); }
 }
 
 /** Height of the underside of the roof. It rises towards the road. */
 const under = (x: number) => 2.72 - x * 0.09;
 
 /** The roof as a slab that curves down at the back, with its underside, edges and ends. */
-function roof(k: Kit, long: number) {
+function roof(k: Kit, long: number, old = false) {
   const N = 7, top: number[] = [], low: number[] = [], h = DEEP / 2;
-  for (let i = 0; i <= N; i++) { const x = -h + (DEEP * i) / N, y = under(x) - Math.max(0, x - 0.5) ** 2 * 0.22; top.push(x, y + 0.11); low.push(x, y); }
+  for (let i = 0; i <= N; i++) { const x = -h + (DEEP * i) / N, y = old ? 2.95 - (x + 0.1) ** 2 * 0.24 : under(x) - Math.max(0, x - 0.5) ** 2 * 0.22; top.push(x, y + 0.11); low.push(x, y); }
   const sheet = (line: number[], up: boolean, colour: string, look: Look) => {
     const p: number[] = [], uv: number[] = [];
     for (let i = 0; i < N; i++) {
@@ -64,10 +68,20 @@ function roof(k: Kit, long: number) {
     g.computeVertexNormals();
     k.add(g, colour, look);
   };
-  sheet(top, true, '#c3c9c6', {});
-  sheet(low, false, '#eceeea', { glow: 0.42 });
-  // The board along the front that carries the name, a gutter behind, and both ends
-  k.box(0.07, 0.3, long + 0.08, -h - 0.02, under(-h) + 0.03, 0, EDGE);
+  sheet(top, true, old ? '#4aa39f' : '#9aa0a1', {});
+  sheet(low, false, old ? '#a9d6d2' : '#eceeea', { glow: old ? 0.25 : 0.42 });
+  if (old) {
+    // Arched ribs of steel with sheets of plastic between them
+    for (let z = -long / 2; z <= long / 2 + 0.01; z += long / Math.round(long / 1.3)) for (let i = 0; i < N; i++) {
+      const [x0, y0, x1, y1] = low.slice(i * 2, i * 2 + 4);
+      k.add(new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) + 0.02, 0.2, 0.06).rotateZ(Math.atan2(y1 - y0, x1 - x0)).translate((x0 + x1) / 2, (y0 + y1) / 2 + 0.045, z), '#58777a');
+    }
+    for (const x of [-h, h]) k.box(0.06, 0.1, long + 0.06, x, 2.95 - (x + 0.1) ** 2 * 0.24 + 0.04, 0, '#58777a');
+    return;
+  }
+  // A slim edge along the front, ribs below, a gutter behind, and both ends
+  k.box(0.07, 0.17, long + 0.08, -h - 0.02, under(-h) + 0.05, 0, EDGE);
+  for (let z = -long / 2 + 0.6; z < long / 2 - 0.3; z += 1.2) k.add(new THREE.BoxGeometry(2.3, 0.07, 0.05).rotateZ(-0.09).translate(-0.2, under(-0.2) - 0.035, z), '#d5d9d6', { glow: 0.3 });
   k.box(0.12, 0.13, long + 0.04, h + 0.03, under(h) - 0.12, 0, DARK);
   for (const s of [-1, 1]) {
     const p: number[] = [], z = s * (long / 2 + 0.03);
@@ -82,25 +96,27 @@ function roof(k: Kit, long: number) {
   }
 }
 
-/** A covered stop: curved roof on posts behind the seats, rain screens, a street map, a lit panel, a bin and safety bollards. */
-export function shelter(size: number) {
+/** A covered stop. `old` ones, as in many HDB estates, have an arched turquoise roof on posts with yellow feet. The others have a slim roof on posts behind the seats, rain screens, a street map, a lit panel, a bin and safety bollards. */
+export function shelter(size: number, old = false) {
   const k = new Kit(), L = LONG[size], end = L / 2, bays = size === 1 ? 1 : size;
   k.box(DEEP + APRON, FLOOR, L + 1.4, -APRON / 2, FLOOR / 2, 0, '#b9b5ab', { glow: 0.3 });
   // Slabs, a little apart
   for (let z = -end - 0.7 + 1.2; z < end + 0.6; z += 1.2) k.box(DEEP + APRON - 0.02, 0.004, 0.018, -APRON / 2, FLOOR + 0.002, z, '#8d897f');
-  roof(k, L);
+  roof(k, L, old);
   const span = (L - 0.7) / bays;
   for (let i = 0; i <= bays; i++) {
     const z = -end + 0.35 + i * span;
     k.box(0.12, 2.39, 0.14, 1.22, FLOOR + 1.195, z, STEEL);
+    if (old) continue;
     k.add(new THREE.BoxGeometry(2.45, 0.13, 0.08).rotateZ(-0.09).translate(-0.05, under(-0.05) - 0.16, z), STEEL);
     k.box(0.24, 0.03, 0.26, 1.22, FLOOR + 0.015, z, DARK);
   }
   for (let i = 0; i < bays; i++) {
     const z = -end + 0.35 + (i + 0.5) * span, w = span - 0.22;
-    // Rain screens: a solid lower part to lean on, and a pale one above it
-    k.box(0.035, 0.75, w, 1.24, FLOOR + 0.68, z, '#8f9b9b').box(0.03, 0.78, w, 1.24, FLOOR + 1.5, z, '#c9d5d6', { glow: 0.15 });
-    for (const y of [0.28, 1.08, 1.92]) k.box(0.06, 0.05, w, 1.24, FLOOR + y, z, STEEL);
+    // Rain screens of glass in a frame
+    k.box(0.02, 1.7, w, 1.24, FLOOR + 1.1, z, '#93a7a8', { solid: 0.38 });
+    for (const y of [0.24, 1.96]) k.box(0.06, 0.06, w, 1.24, FLOOR + y, z, STEEL);
+    k.box(0.05, 1.7, 0.05, 1.24, FLOOR + 1.1, z, STEEL);
     k.box(0.12, 0.05, Math.min(1.5, w), -0.15, under(-0.15) - 0.05, z, '#ffffff', { glow: 1.1 });
   }
   for (const z of seats(size)) {
@@ -122,8 +138,16 @@ export function shelter(size: number) {
   }
   const bin = end + 0.35;
   k.tube(0.21, 0.82, 0.9, FLOOR + 0.41, -bin, '#3e6b4b').tube(0.225, 0.06, 0.9, FLOOR + 0.85, -bin, '#22282a').box(0.3, 0.12, 0.02, 0.9, FLOOR + 0.68, -bin + 0.215, '#15191b');
-  for (let z = -Math.floor(end / APART) * APART - APART / 2; z < end + 0.6; z += APART) if (Math.abs(z) < end + 0.6) {
-    k.tube(0.1, 0.92, BOLLARDS, FLOOR + 0.46, z, '#a2a7a5').tube(0.104, 0.12, BOLLARDS, FLOOR + 0.74, z, '#e3b41f', { glow: 0.25 }).tube(0.12, 0.03, BOLLARDS, FLOOR + 0.015, z, DARK);
+  let nth = 0;
+  for (let z = -Math.floor(end / APART) * APART - APART / 2; z < end + 0.6; z += APART, nth++) if (Math.abs(z) < end + 0.6) {
+    if (old) {
+      // Every other one carries the roof
+      k.add(new THREE.CylinderGeometry(0.1, 0.16, 0.62, 10).translate(BOLLARDS, FLOOR + 0.31, z), '#e5b02c').tube(0.07, nth % 2 ? 2.45 : 0.28, BOLLARDS, FLOOR + (nth % 2 ? 1.5 : 0.75), z, nth % 2 ? '#8f989a' : '#e5b02c');
+      continue;
+    }
+    k.tube(0.085, 0.96, BOLLARDS, FLOOR + 0.48, z, '#474d50').tube(0.09, 0.24, BOLLARDS, FLOOR + 0.8, z, '#ef9420', { glow: 0.35 }).tube(0.12, 0.03, BOLLARDS, FLOOR + 0.015, z, DARK);
+    // The black arrow on the band, for drivers
+    for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(0.02, 0.05, 0.13).rotateX(s * 0.75).translate(BOLLARDS - 0.085, FLOOR + 0.8 + s * 0.045, z), '#17191a');
   }
   // Studs to feel with the feet where the front door opens
   k.box(0.3, 0.012, 1.2, -DEEP / 2 - 0.05, FLOOR + 0.006, 0, '#d9ab2c');
@@ -133,27 +157,42 @@ export function shelter(size: number) {
 /** Far away: the slab, the roof and what is behind it, one metre long, stretched to size. */
 export function distant() {
   const k = new Kit(), h = DEEP / 2;
-  k.box(DEEP, FLOOR, 1.1, 0, FLOOR / 2, 0, '#b9b5ab').add(new THREE.BoxGeometry(DEEP, 0.13, 1).rotateZ(-0.09).translate(0, 2.77, 0), '#d5d9d6', { glow: 0.3 }).box(0.07, 0.3, 1, -h, under(-h) + 0.03, 0, EDGE);
-  k.box(0.08, 1.7, 0.93, 1.24, FLOOR + 1.1, 0, '#a9b5b5', { glow: 0.2 }).box(0.38, 0.08, 0.7, SEAT, FLOOR + 0.42, 0, STEEL);
+  k.box(DEEP, FLOOR, 1.1, 0, FLOOR / 2, 0, '#b9b5ab').add(new THREE.BoxGeometry(DEEP, 0.13, 1).rotateZ(-0.09).translate(0, 2.77, 0), '#a7adad', { glow: 0.2 }).box(0.07, 0.17, 1, -h, under(-h) + 0.05, 0, EDGE);
+  k.box(0.02, 1.7, 0.93, 1.24, FLOOR + 1.1, 0, '#93a7a8', { solid: 0.38 }).box(0.38, 0.08, 0.7, SEAT, FLOOR + 0.42, 0, STEEL);
   for (const z of [-0.45, 0, 0.45]) k.box(0.12, 2.5, 0.016, 1.22, FLOOR + 1.25, z, STEEL);
   return k.done();
 }
 
-/** The pole and the frame of its board. */
+/** Metres of the plates on the pole and on the slab: middle across from its foot, middle above the ground, width and height. */
+const PLATE = { icon: [0, 3.17, 0.42, 0.42], flag: [0.36, 2.88, 0.58, 0.25], times: [0, 1.42, 0.34, 0.84] } as const;
+/** Metres of one row of services below the flag. */
+const ROW = 0.115;
+/** How the services stand on their tiles. */
+const grid = (n: number) => { const cols = n > 24 ? 5 : n > 15 ? 4 : 3; return { cols, rows: Math.max(2, Math.ceil(n / cols)) }; };
+/** Busy stops have a slab with the same things below each other. */
+const SLAB = { icon: [0.08, 2.5, 0.42, 0.42], flag: [0.08, 2.16, 0.5, 0.21], times: [0.08, 0.98, 0.4, 0.86] } as const;
+export function slab() {
+  const k = new Kit(), [x] = SLAB.icon, [, ty, tw, th] = SLAB.times;
+  for (const s of [-1, 1]) k.box(0.06, 2.78, 0.13, x + s * 0.31, 1.39, 0, STEEL);
+  return k.box(0.56, 1.32, 0.1, x, 2.1, 0, BLUE).box(0.56, 1.02, 0.1, x, ty, 0, STEEL).box(tw, th, 0.106, x, ty, 0, '#e9ebe2', { glow: 0.5 }).box(0.74, 0.05, 0.15, x, 2.79, 0, DARK).box(0.8, 0.03, 0.24, x, FLOOR + 0.015, 0, DARK).done();
+}
+/** The pole: a blue plate with a bus on top, a flag with the number, name and services of the stop, and the times lower down. */
 export function mast() {
-  return new Kit().tube(0.045, 3.1, 0, 1.55, 0, STEEL).tube(0.11, 0.04, 0, FLOOR + 0.02, 0, DARK).box(0.72, 1.02, 0.045, 0.4, 2.42, 0, DARK).done();
+  const k = new Kit().tube(0.045, 3.0, 0, 1.5, 0, STEEL, {}, 8).tube(0.11, 0.04, 0, FLOOR + 0.02, 0, DARK, {}, 8), [ix, iy, iw, ih] = PLATE.icon, [fx, fy, fw, fh] = PLATE.flag, [tx, ty, tw, th] = PLATE.times;
+  k.box(iw, ih, 0.03, ix, iy, 0, BLUE).box(fw, fh, 0.03, fx, fy, 0, BLUE).box(fw, ROW * 2, 0.03, fx, fy - fh / 2 - ROW, 0, TILE);
+  return k.box(tw + 0.08, th + 0.08, 0.1, tx, ty, 0, STEEL).done();
 }
 
 /** One material for all of it. `map` is the picture sheet that street furniture uses. */
-export const paint = (map: THREE.Texture | null) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map }), 'shelter', {
+export const paint = (map: THREE.Texture | null) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map, transparent: true }), 'shelter', {
   vertPars: 'attribute float aGlow; varying float vGlow, vDown;', vert: 'vGlow = aGlow; vDown = max(0., -normal.y);',
   fragPars: 'varying float vGlow, vDown; uniform float uNight;', fragEnd: 'outgoingLight += diffuseColor.rgb * (vGlow * uNight + vDown * .22 * (1. - uNight));',
 });
 
 const W = 512, COLS = 4;
 /**
- * Names and services of the stops near by, on one picture and in one mesh: the board on the pole, read from both ways along
- * the pavement, and the name on the edge of the roof.
+ * Names and services of the stops near by, on one picture and in one mesh: the plates on the pole, read from both ways along
+ * the pavement, so that people see it from under the roof as well.
  */
 export class Boards {
   readonly mesh: THREE.Mesh;
@@ -162,7 +201,7 @@ export class Boards {
   private p = new THREE.BufferAttribute(new Float32Array(0), 3); private uv = new THREE.BufferAttribute(new Float32Array(0), 2);
 
   constructor(readonly most: number) {
-    const c = document.createElement('canvas'), n = most * 3 * 6;
+    const c = document.createElement('canvas'), n = most * 8 * 6;
     c.width = W * COLS; c.height = W * Math.ceil(most / COLS);
     this.x = c.getContext('2d')!;
     this.map = new THREE.CanvasTexture(c); this.map.colorSpace = THREE.SRGBColorSpace; this.map.anisotropy = 4;
@@ -176,27 +215,38 @@ export class Boards {
   private draw(slot: number, stop: BusStop, services: string[]) {
     const { x } = this, l = (slot % COLS) * W, t = Math.floor(slot / COLS) * W, font = (weight: number, size: number) => { x.font = `${weight} ${size}px "Helvetica Neue", Arial, sans-serif`; };
     x.save(); x.translate(l, t);
-    x.fillStyle = '#f7f7f2'; x.fillRect(0, 0, 308, 440); x.fillStyle = '#1d5b2e'; x.fillRect(0, 0, 308, 112);
-    x.fillStyle = '#fff'; x.textAlign = 'left'; x.textBaseline = 'middle';
-    font(700, 32); x.fillText(stop.name, 14, 36, 280); font(600, 30); x.fillText(stop.code, 14, 82);
-    const cols = services.length > 15 ? 4 : 3, high = Math.min(60, 316 / Math.ceil(services.length / cols));
-    x.fillStyle = '#17262c'; x.textAlign = 'center'; font(700, Math.min(cols === 4 ? 30 : 39, high * 0.8));
-    services.forEach((s, i) => x.fillText(s, (308 / cols) * ((i % cols) + 0.5), 122 + high * (Math.floor(i / cols) + 0.5), 308 / cols - 8));
-    // The strip on the roof: name, then the code
-    x.fillStyle = '#1d4a3c'; x.fillRect(0, 448, W, 64); x.fillStyle = '#fff'; x.textAlign = 'left'; font(700, 40); x.fillText(stop.name, 14, 482, 366);
-    x.textAlign = 'right'; font(600, 38); x.fillText(stop.code, W - 14, 482);
+    // The flag: number and name of the stop, and its services on green tiles
+    x.fillStyle = BLUE; x.fillRect(0, 0, 296, 440); x.fillStyle = '#e4e8d6'; x.fillRect(0, 80, 296, 46); x.fillStyle = TILE; x.fillRect(0, 132, 296, 308);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; font(700, 58); x.fillText(stop.code, 148, 43); x.fillStyle = '#1b2f33'; font(600, 31); x.fillText(stop.name, 148, 105, 280);
+    const { cols, rows } = grid(services.length), high = 308 / rows, wide = 296 / cols;
+    x.strokeStyle = '#d9f0dc'; x.lineWidth = 3; x.beginPath();
+    for (let i = 1; i < cols; i++) { x.moveTo(wide * i, 132); x.lineTo(wide * i, 440); }
+    for (let i = 1; i < rows; i++) { x.moveTo(0, 132 + high * i); x.lineTo(296, 132 + high * i); }
+    x.stroke(); x.fillStyle = '#14322b';
+    // The tiles are as wide as the plate, so digits are drawn as tall as the row will be shown
+    const size = Math.min(ROW * 0.78 * (296 / PLATE.flag[2]), wide * 0.5), stretch = high / (ROW * (296 / PLATE.flag[2]));
+    font(700, size);
+    services.forEach((s, i) => { x.save(); x.translate(wide * ((i % cols) + 0.5), 132 + high * (Math.floor(i / cols) + 0.54)); x.scale(1, stretch); x.fillText(s, 0, 0, wide - 8); x.restore(); });
+    // A bus from the front
+    const round = (c: string, a: number, b: number, w: number, h: number, r: number) => { x.fillStyle = c; x.beginPath(); x.roundRect(a, b, w, h, r); x.fill(); };
+    x.fillStyle = BLUE; x.fillRect(304, 0, 136, 136); round('#fff', 332, 20, 80, 88, 12); round(BLUE, 341, 40, 62, 34, 5); round(BLUE, 350, 27, 44, 7, 3);
+    for (const a of [340, 392]) { round('#fff', a - 2, 100, 16, 18, 4); round(BLUE, a, 84, 12, 9, 4); }
+    round('#fff', 321, 44, 7, 24, 3); round('#fff', 416, 44, 7, 24, 3);
+    // Times of the services, too small to read from where one stands
+    x.fillStyle = '#f3f4ec'; x.fillRect(304, 144, 128, 296); x.fillStyle = BLUE; x.fillRect(304, 144, 128, 24);
+    services.slice(0, 14).forEach((s, i) => { x.fillStyle = '#23383c'; x.textAlign = 'left'; font(700, 15); x.fillText(s, 310, 182 + i * 18, 36); x.fillStyle = '#87949a'; for (let k = 0; k < 4; k++) x.fillRect(350 + k * 20, 178 + i * 18, 15, 7); });
     x.restore();
     this.map.needsUpdate = true;
   }
 
   /** Shows these stops, nearest first. Only those that were not shown before are drawn anew. */
-  show(near: { stop: BusStop; m: THREE.Matrix4; size: number }[], serve: (id: number) => string[]) {
+  show(near: { stop: BusStop; m: THREE.Matrix4; size: number; post: number }[], serve: (id: number) => string[]) {
     const list = near.slice(0, this.most), v = new THREE.Vector3(), H = W * Math.ceil(this.most / COLS), ids = new Set(list.map((s) => s.stop.id));
     let n = 0;
-    for (const { stop, m, size } of list) {
+    for (const { stop, m, size, post } of list) {
       let slot = this.slots.indexOf(stop.id);
       if (slot < 0) { slot = this.slots.findIndex((id) => id === undefined || !ids.has(id)); this.slots[slot] = stop.id; this.draw(slot, stop, serve(stop.id)); }
-      const l = (slot % COLS) * W, t = Math.floor(slot / COLS) * W, at = pole(size);
+      const l = (slot % COLS) * W, t = Math.floor(slot / COLS) * W, at = pole(size, post);
       // Corner at the bottom left as seen from the front, the way to its right, and the part of the picture
       const face = (x: number, y: number, z: number, dx: number, dz: number, w: number, h: number, px: number, py: number, pw: number, ph: number) => {
         for (const [a, b] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
@@ -204,10 +254,12 @@ export class Boards {
           this.p.setXYZ(n, v.x, v.y, v.z); this.uv.setXY(n++, (l + px + pw * a) / (W * COLS), 1 - (t + py + ph * (1 - b)) / H);
         }
       };
-      const { x, z } = at;
-      face(x + 0.07, 1.95, z + 0.03, 1, 0, 0.66, 0.94, 1, 1, 306, 438);
-      face(x + 0.73, 1.95, z - 0.03, -1, 0, 0.66, 0.94, 1, 1, 306, 438);
-      if (size > 0) face(-DEEP / 2 - 0.06, under(-DEEP / 2) - 0.1, -1.05, 0, 1, 2.1, 0.262, 1, 449, W - 2, 62);
+      const { x, z, tall } = at;
+      const { rows } = grid(serve(stop.id).length), plate = size === 3 ? SLAB : PLATE, [fx, fy, fw, fh] = plate.flag, row = size === 3 ? Math.min(0.1, 0.58 / rows) : ROW, tiles = [fx, fy - fh / 2 - (row * rows) / 2, fw, row * rows] as const, out = size === 3 ? 0.052 : 0.018;
+      for (const [[a, b, w, h], o, px, py, pw, ph] of [[plate.icon, out, 304, 0, 136, 136], [plate.flag, out, 0, 0, 296, 132], [tiles, out, 0, 132, 296, 308], [plate.times, 0.056, 304, 144, 128, 296]] as const) {
+        face(x + a - w / 2, (b - h / 2) * tall, z + o, 1, 0, w, h * tall, px + 1, py + 1, pw - 2, ph - 2);
+        face(x + a + w / 2, (b - h / 2) * tall, z - o, -1, 0, w, h * tall, px + 1, py + 1, pw - 2, ph - 2);
+      }
     }
     this.mesh.visible = n > 0; this.mesh.geometry.setDrawRange(0, n);
     this.p.needsUpdate = this.uv.needsUpdate = true;

@@ -181,7 +181,7 @@ export class Engine {
     this.worker.onerror = (e) => { this.broken = this.answered ? null : new Error(e.message || 'The city’s helper did not load'); for (const j of this.jobs.values()) j.fail(new Error(e.message)); this.jobs.clear(); };
     this.resize();
     addEventListener('resize', this.resize);
-    if (!opts.still) this.renderer.setAnimationLoop(() => this.tick());
+    if (!opts.still) this.renderer.setAnimationLoop(this.loop);
   }
 
   private run<T>(job: Omit<Extract<Job, { type: 'overview' }>, 'id'> | Omit<Extract<Job, { url: string; x: number }>, 'id'>): Promise<T> {
@@ -279,7 +279,7 @@ export class Engine {
     const fresh: [THREE.Material, string][] = [];
     o.traverse((c) => {
       if (!(c instanceof THREE.Mesh)) return;
-      const kind = `${c instanceof THREE.InstancedMesh ? (c.instanceColor ? 2 : 1) : 0}${c.receiveShadow}`;
+      const kind = `${c instanceof THREE.BatchedMesh ? 3 : c instanceof THREE.InstancedMesh ? (c.instanceColor ? 2 : 1) : 0}${c.receiveShadow}`;
       for (const m of [c.material].flat() as THREE.Material[]) if (!this.compiled.get(m)?.has(kind)) fresh.push([m, kind]);
     });
     if (!fresh.length || this.disposed) return;
@@ -669,7 +669,7 @@ export class Engine {
     this.flight = { t: 0, dur: THREE.MathUtils.clamp(1.1 + gap / 14000 + Math.abs(Math.log(dist / c.dist)) * 0.28, 1.1, 3.4), from: [c.x, c.y, Math.log(c.dist), c.polar, c.azimuth], to: [v.x, v.y, Math.log(dist), polar, az], hop };
   }
   /** Stops drawing while something else covers the whole map. */
-  rest(on: boolean) { if (this.opts.still || this.disposed) return; this.last = performance.now(); this.renderer.setAnimationLoop(on ? null : () => this.tick()); }
+  rest(on: boolean) { if (this.opts.still || this.disposed) return; this.last = performance.now(); this.renderer.setAnimationLoop(on ? null : this.loop); }
   /** Plays the opening again: the city grows out of the ground. */
   rise() { if (this.born >= 0) { this.born = U.uTime.value; this.snap = true; } }
   reset() { this.clearSelection(); this.focusArea(null); this.flyTo({ ...HOME, dist: this.fit(HOME.dist) }); }
@@ -810,6 +810,10 @@ export class Engine {
     if (this.born >= 0) this.snap = false;
     cam.x += cx - t.x; cam.y += cy - t.y; cam.z += cz - t.z; t.set(cx, cy, cz);
   }
+
+  /** A mistake in one frame must not stop all frames after it, which is what three.js does when this throws. */
+  private loop = () => { try { this.tick(); } catch (e) { if (this.wrong++ < 5) console.error('A frame failed', e); } };
+  private wrong = 0;
 
   tick(fixed?: number) {
     const at0 = performance.now(), real = (at0 - this.last) / 1000, dt = fixed ?? THREE.MathUtils.clamp(real, 0, 0.05);
