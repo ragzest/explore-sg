@@ -115,6 +115,8 @@ Rain streaks, stains and faded paint on HDB walls are made up. How dirty a block
 
 Roofs of HDB blocks follow the completion year: water tanks on the lift rooms at first, clay tile hats from 1988 to 2005, an open concrete frame on tall blocks after 2009. Which block has what is an estimate. So are the rows of solar panels on about six blocks in ten, and the water pipes.
 
+What stands on the roofs of offices, malls, factories, sheds and condominiums is made up from what is usual there: lift rooms, cooling machines, screens around them, cranes for window cleaners, air ducts, glass roofs, tanks and solar panels (`furnish()` in `src/engine/solids.ts`). No open dataset records it.
+
 OSM marks basements with a level below zero, but also gives one to stations, shops and blocks that stand in the open. The pipeline drops such an outline only under another building, or where the satellite sees no building and OSM does not count two storeys: 65 outlines.
 
 ## Navigable water
