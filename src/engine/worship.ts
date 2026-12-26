@@ -21,7 +21,7 @@ function faces(p: Pile, quads: V[][], color: string) {
 }
 /** A tiled roof of southern Fujian: hollow slopes to the front (+z) and back, and a ridge that sags in the middle and ends in swallowtails. Half sizes w and d. */
 function swallow(p: Pile, x: number, y: number, z: number, w: number, d: number, rise: number, dragons = false) {
-  const N = 10, K = 5, lift = (s: number) => rise * 0.42 * Math.abs(s) ** 3;
+  const N = dragons ? 10 : 6, K = dragons ? 5 : 3, lift = (s: number) => rise * 0.42 * Math.abs(s) ** 3;
   const at = (i: number, k: number, side: number, drop = 0): V => { const s = (i / N) * 2 - 1, t = k / K; return [x + s * w, y + rise * (1 - t) ** 1.35 + lift(s) * (1 - t * 0.55) - drop, z + side * d * t]; };
   const top: V[][] = [], under: V[][] = [];
   for (const side of [-1, 1]) for (let i = 0; i < N; i++) for (let k = 0; k < K; k++) {
@@ -86,7 +86,7 @@ export function thianhock(p: Pile) {
   // Galleries along both sides of the courts
   for (const s of [-1, 1]) {
     const q = new Pile();
-    hall(q, 0, 0, 17, 2, 3.8, 9, 0.8, 1.7, [1]);
+    hall(q, 0, 0, 17, 2, 3.8, 7, 0.8, 1.7, [1]);
     p.keep(q.geometry().rotateY(-s * Math.PI / 2).translate(7.5 + s * 17.4, 0, -1));
   }
   // The pavilion Chong Wen Ge with its two small towers, and the assembly hall on the other side

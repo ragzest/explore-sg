@@ -4,7 +4,8 @@ import type { Day, Save } from './progress';
 
 /** What a save adds up to. */
 export const metres = (s: Save) => Object.values(s.metres).reduce((a, b) => a + b, 0);
-export const ridden = (d: Day) => Object.values(d.metres).reduce((a, b) => a + b, 0);
+/** On land and water. */
+export const ridden = (d: Day) => Object.entries(d.metres).filter(([k]) => k !== 'helicopter').map(([, v]) => v).reduce((a, b) => a + b, 0);
 export const foundOf = (s: Save, kind: Kind) => PLACES.filter((p) => p.kind === kind && s.found[p.id]).length;
 export const totalOf = (kind: Kind) => PLACES.filter((p) => p.kind === kind).length;
 export const areaShare = (s: Save, area: string) => { const all = AREAS.get(area) ?? []; return all.length ? all.filter((p) => s.found[p.id]).length / all.length : 0; };

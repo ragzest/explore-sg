@@ -55,7 +55,7 @@ function Stick({ label, engine, side, marks }: { label: string; engine: Engine; 
       onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const b = e.currentTarget.getBoundingClientRect(); from.current = [b.left + b.width / 2, b.top + b.height / 2]; }}
       onPointerMove={(e) => { if (!from.current) return; const x = e.clientX - from.current[0], y = e.clientY - from.current[1], l = Math.max(1, Math.hypot(x, y) / R); put(x / l, y / l); }}
       onPointerUp={end} onPointerCancel={end}>
-      {marks.map((m, i) => <small key={m} className={`m${i}`}>{m}</small>)}
+      {marks.map((m, i) => <small key={m} className={`way${i}`}>{m}</small>)}
       <i style={{ transform: `translate(${at[0]}px, ${at[1]}px)` }} />
     </div>
   );
@@ -94,7 +94,7 @@ export function Hangar({ engine, state }: { engine: Engine; state: TravelState }
 export function recall(engine: Engine) { const k = kept(); if (k && VEHICLES.some((v) => v.id === k.id && v.mode === 'helicopter' && v.colours.includes(k.colour))) engine.travel.choose(k.id, k.colour); }
 
 /** Instruments and captions of a flight. `coarse` is a touch screen. */
-export function AirHud({ engine, state, coarse }: { engine: Engine; state: TravelState; coarse: boolean }) {
+export function AirHud({ engine, state, coarse, captions = true }: { engine: Engine; state: TravelState; coarse: boolean; captions?: boolean }) {
   const a = state.air!, t = engine.travel, kmh = Math.round(state.speed * 3.6), going = a.climb > 0.6 ? 'up' : a.climb < -0.6 ? 'down' : '';
   const level = LEVELS.reduce((best, l) => (Math.abs(Math.log(l.above / Math.max(20, a.above))) < Math.abs(Math.log(best.above / Math.max(20, a.above))) ? l : best), LEVELS[0]);
   return (<>
@@ -105,7 +105,7 @@ export function AirHud({ engine, state, coarse }: { engine: Engine; state: Trave
       <small>{a.landed ? (a.rotor > 0.9 ? 'Landed' : a.rotor > 0.05 ? 'Landed, rotor slowing' : 'Landed, engine off') : `${metres(a.altitude)} m above the sea${(state.distance ?? 0) > 100 ? `, ${((state.distance ?? 0) / 1000).toFixed(1)} km flown` : ''}`}</small>
     </div>
     {!state.route && <div className="panel heights" role="group" aria-label="Height">{[...LEVELS].reverse().map((l) => <button key={l.name} aria-pressed={level === l && !a.landed} title={`About ${l.above} m above the ground`} onClick={(e) => { e.currentTarget.blur(); t.flight?.level(l.above); }}>{l.name}<small>{l.above} m</small></button>)}</div>}
-    {state.sight && <aside className="sight" aria-live="polite" key={state.sight.id}><strong>{state.sight.name}</strong><p>{state.sight.note}</p></aside>}
+    {captions && state.sight && <aside className="sight" aria-live="polite" key={state.sight.id}><strong>{state.sight.name}</strong><p>{state.sight.note}</p></aside>}
     {coarse && <div className="sticks"><Stick engine={engine} side="left" label="Forward, back and turn" marks={['go', 'turn', 'back', '']} /><Stick engine={engine} side="right" label="Up, down and sideways" marks={['up', 'slide', 'down', '']} /></div>}
   </>);
 }
