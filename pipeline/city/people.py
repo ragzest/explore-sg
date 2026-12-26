@@ -33,6 +33,7 @@ from roads import geojson, pieces, project
 from roadside import signals
 from space import polygons as shapes
 from voiddecks import passages
+from shelters import spans
 from walkways import ponds, roadside
 from wells import outlines, wells
 
@@ -732,6 +733,13 @@ def walk_files(d):
     mid = shapely.get_coordinates(shapely.line_interpolate_point(line, .5, normalized=True))
     tile = np.floor(mid / TILE_M).astype(int)
     out, (spot, radius, soft) = {}, discs()
+    # Where a roof keeps the sun and the rain off, as shares of the path. Under a block that is known from the height of its floor
+    roofs, under = STRtree(np.concatenate([*spans("linkways", lambda s: 1.5)])), collections.defaultdict(list)
+    for a, b in zip(*roofs.query(line, predicate="intersects")):
+        for p in shapely.get_parts(shapely.intersection(line[a], roofs.geometries[b])):
+            if p.geom_type == "LineString" and p.length > 1:
+                under[a].append(sorted(line[a].project(shapely.Point(c)) / line[a].length for c in (p.coords[0], p.coords[-1])))
+    print(f"{len(under)} paths have a roof somewhere", flush=True)
     # What stands so close to a path that somebody has to walk around it
     q, hit = STRtree(line).query(shapely.points(spot), predicate="dwithin", distance=3)
     s = shapely.line_locate_point(line[hit], shapely.points(spot[q]))
@@ -739,7 +747,7 @@ def walk_files(d):
     ok = np.hypot(*(spot[q] - foot).T) < np.where(soft[q], d["room"][hit], np.maximum(d["left"][hit], d["right"][hit])) + radius[q] + np.where(soft[q], BODY - .2, BODY - .02)
     block = collections.defaultdict(list)
     for a, b in zip(q[ok], hit[ok]):
-        if rise[b] is None:
+        if rise[b] is None or 0 <= rise[b].min() and rise[b].max() < 1:      # on the ground, or through a void deck
             block[b].append(a)
     print(f"{ok.sum()} obstacles beside paths", flush=True)
     for t in np.unique(tile, axis=0):
@@ -758,6 +766,17 @@ def walk_files(d):
         over = [n for n, k in enumerate(i) if rise[k] is not None]
         # Tenths of a metre above the ground at every point of these. From 216 on they count back from 256, for a way down
         up = [np.clip(np.rint(rise[i[n]][::-1] * 10 if turned[n] else rise[i[n]] * 10), -40, 215).astype(int) % 256 for n in over]
+        cover = []
+        for n, k in enumerate(i):
+            if k in under:
+                part = [(1 - b, 1 - a) if turned[n] else (a, b) for a, b in under[k]]
+                joined = []
+                for a, b in sorted(part):
+                    if joined and a <= joined[-1][1] + .5 / max(line[k].length, 1):
+                        joined[-1][1] = max(b, joined[-1][1])
+                    else:
+                        joined.append([a, b])
+                cover += [(n, a, b) for a, b in joined]
         there, stuck = [], []
         for k, c in zip(i, xy):
             some = np.array(block[k], int)
@@ -785,6 +804,7 @@ def walk_files(d):
             "e_at": ("i2", jump.T.ravel()), "e_step": ("u1", small & 255), "e_more": ("u1", small >> 8), "e_n": ("u1", [len(c) for c in xy]),
             "e_kind": ("u1", d["kind"][i]), "e_room": ("u1", np.rint(d["room"][i] * 10) * 2), "e_busy": ("u1", np.minimum(np.rint(1.2 ** np.rint(np.log(np.maximum(d["busy"][i] * 5, 1)) / np.log(1.2))), 255)),
             "e_left": ("u1", np.floor(np.where(turned, d["right"][i], d["left"][i]) * 10 + .01) * 2), "e_right": ("u1", np.floor(np.where(turned, d["left"][i], d["right"][i]) * 10 + .01) * 2), "e_stand": ("u1", there), "o_step": ("u1", stuck[:, 0]), "o_side": ("u1", stuck[:, 1]), "o_size": ("u1", stuck[:, 2]),
+            "r_edge": ("u2", [c[0] for c in cover]), "r_from": ("u1", [int(c[1] * 255) for c in cover]), "r_to": ("u1", [math.ceil(c[2] * 255) for c in cover]),
             "u_edge": ("u2", over), "u_up": ("u1", np.concatenate(up) if up else []),
             "e_light": ("u2", np.column_stack([d["group"][i], d["phase"][i]])[lit].ravel())}
     out["walks.bin"] = {"tile": ("i2", np.unique(tile, axis=0).ravel())}

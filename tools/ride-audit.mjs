@@ -17,7 +17,7 @@ const LABELS = {
   offRoad: '% of vehicles over a quarter off the asphalt', inBuilding: '% of vehicles in a building', touching: 'pairs of vehicles inside each other, per 1000 vehicles',
   overPeople: 'vehicles over a person, per 10,000 vehicles', onRoad: '% of people on a footpath who stand on asphalt', peopleInside: '% of people in a building', red: '% of stop lines passed on red',
 };
-const REACH = 420, CELL = 0.25, WIDE = Math.round((REACH * 2) / CELL), TILE = 1500, STEP = 1 / 30, ASPHALT = 1, BUILT = 2;
+const REACH = 420, CELL = 0.25, WIDE = Math.round((REACH * 2) / CELL), TILE = 1500, STEP = 1 / 30, ASPHALT = 1, BUILT = 2, /* a block on columns, and the lifts under it */ OPEN = 4, LIFTS = 8;
 
 const args = process.argv.slice(2), at = args.indexOf('--seconds'), seconds = at < 0 ? 120 : +args.splice(at, 2)[1];
 const list = args.includes('--list'), only = args.filter((a) => a !== '--list');
@@ -28,6 +28,7 @@ const server = await createServer({ root: root.pathname, server: { middlewareMod
 const load = (p) => server.ssrLoadModule(p);
 const { Traffic, readLanes } = await load('/src/city/traffic/drive.ts'), { Network, F } = await load('/src/travel/network.ts');
 const { parseContainer } = await load('/src/data/container.ts'), { signal, RED } = await load('/src/engine/signals.ts');
+const { boxOf, coresOf, isHDB } = await load('/src/engine/solids.ts');
 const { Decks } = await load('/src/engine/decks.ts');
 const { Crowd, Paths, readPaths, K } = await load('/src/city/people/crowd.ts');
 const read = (p) => { const b = gunzipSync(readFileSync(pub(p))); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
@@ -55,6 +56,13 @@ function fill(map, bit, rings, ox, oy) {
       for (let i = Math.max(0, Math.ceil((cuts[c] - ox) / CELL - 0.5)); i <= Math.min(WIDE - 1, (cuts[c + 1] - ox) / CELL - 0.5); i++) map[j * WIDE + i] |= bit;
     }
   }
+}
+/** People may walk through a void deck, but not through its lifts. */
+function underBlock(s, n, [ring, ...holes], ox, oy) {
+  if (!isHDB(s.b_style[n]) || s.b_base[n] || s.b_ground?.[n] || s.b_top[n] <= 120) return;
+  fill(map, OPEN, [ring, ...holes], ox, oy);
+  const flat = [...ring], b = boxOf(flat, flat.length / 2), { w, d, at } = coresOf(b, flat, flat.length / 2), c = Math.cos(b.angle), e = Math.sin(b.angle);
+  for (const [x, y] of at) fill(map, LIFTS, [[[w, d], [-w, d], [-w, -d], [w, -d]].flatMap(([p, q]) => [x + p * c - q * e, y + p * e + q * c])], ox, oy);
 }
 function polygons(s, id, scale, ox, oy, each) {
   let ring = 0, c = 0;
@@ -95,7 +103,7 @@ function audit(place, [x, y]) {
     if (has(`city/traffic/lanes_${k}.bin`)) flow.give(k, readLanes(read(`city/traffic/lanes_${k}.bin`)));
     if (has(`city/people/walk_${k}.bin`)) paths.add(k, readPaths(read(`city/people/walk_${k}.bin`), i, j));
     if (has(`data/streets/${k}.bin`)) polygons(read(`data/streets/${k}.bin`), 'a', 1 / 40, ox, oy, (_, rings) => fill(map, ASPHALT, rings, left, low));
-    if (tiles.has(k)) { const s = read(`data/tiles/${tiles.get(k)}.bin`); polygons(s, 'b', 0.1, ox, oy, (n, rings) => { if (s.b_base[n] < 30) fill(map, BUILT, rings, left, low); }); }
+    if (tiles.has(k)) { const s = read(`data/tiles/${tiles.get(k)}.bin`); polygons(s, 'b', 0.1, ox, oy, (n, rings) => { if (s.b_base[n] < 30) { fill(map, BUILT, rings, left, low); underBlock(s, n, rings, left, low); } }); }
   }
   // The ramps up to a bridge are road too, drawn with the bridge
   for (const { from, n, open } of decks.stretches) if (!open) for (let k = from; k < from + n - 1; k++) {
@@ -149,7 +157,7 @@ function audit(place, [x, y]) {
       if (w.up > 1.6) continue;                    // on a footbridge
       const c = look(w.x, w.y); n.people++;
       if (w.e.kind === K.PATH) { n.walking++; if (c & ASPHALT) { n.onRoad++; mark('onRoad', place, w.x, w.y); } }
-      if (c & BUILT) { n.peopleInside++; mark('peopleInside', place, w.x, w.y); }
+      if ((c & BUILT && !(c & OPEN)) || c & LIFTS) { n.peopleInside++; mark('peopleInside', place, w.x, w.y); }
     }
   }
   n.seen = [...met].filter((m) => typeof m === 'number').length;

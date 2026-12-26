@@ -536,6 +536,14 @@ def dress(p):
             legs = np.abs(v[:13380, 0]) < np.where(v[:13380, 1] > joint(v, "spine04____head")[1], 1.45, 3.4) * scale
             legs, lw = v[:13380][legs], w[:13380][legs]
             pieces.append(tube(legs, lw, y(k["top"]), y(k["bottom"]), k["ease"], k["part"], hexa(k.get("colour", "#ffffff")), k.get("flare", 0), k.get("rows", 14)))
+            # Tucked in: what a blouse hangs over is narrower, or it would show through the folds
+            over = [q.v[np.unique(q.tri)] for q in pieces if q.part == TOP]
+            if k["part"] == BOTTOM and over and p["outfit"]["bottom"] is None:
+                q, over = pieces[-1], np.concatenate(over)
+                hem = np.percentile(over[over[:, 1] < y(k["top"]) + .3 * scale, 1], 5)
+                share = np.clip((q.v[:, 1] - hem) / (.3 * scale), 0, 1)[:, None]
+                mid = np.array([[0, 0, q.v[:, 2].mean()]]) * [1, 0, 1] + q.v * [0, 1, 0]
+                q.v = q.v + (mid - q.v) * .2 * share
     # Skin, with eyebrows painted on
     _, _, ea = wear(f"eyebrows_{p.get('brows', 'eyebrow001')}", v, scale)
     bp, _, _ = wear(f"eyebrows_{p.get('brows', 'eyebrow001')}", v, scale)
@@ -551,9 +559,9 @@ def dress(p):
     def skin_colour(t_, b):
         c = base(t_, b)
         at = (v[tri[t_]] * b[..., None]).sum(1)
-        d, i = brow_tree.query(at, 6, distance_upper_bound=.09)
+        d, i = brow_tree.query(at, 6, distance_upper_bound=.12)
         i = np.minimum(i, len(brow) - 1)
-        k = np.where(np.isfinite(d), brow[i, 3], 0).mean(1)[:, None]
+        k = np.clip(np.where(np.isfinite(d), brow[i, 3], 0).mean(1)[:, None] * 1.5, 0, .92)
         return c * (1 - k) + hairy * .8 * k
     # Skin at the edge of a garment sinks a little, so that it does not poke through
     cloth = np.concatenate([q.v[np.unique(q.tri)] for q in pieces if q.part in (TOP, BOTTOM)])
@@ -736,7 +744,7 @@ _BLACK, _DARK, _GREY = "#1b1614", "#2a201b", "#a8a49e"
 _LEG = ("leg", .92)
 PEOPLE = [
     dict(id="student", sex="male", ages={"young": 1}, race=_CHINESE, height=1.73, skin={"young_asian_male": 1}, hair=("short02", _BLACK), outfit=_TEE(cuts=[_LEG]), shoes=("shoes05", "white"), socks=True, extras=["phone", "backpack"]),
-    dict(id="office", sex="male", ages={"young": .75, "old": .25}, race=_CHINESE, height=1.71, skin={"middleage_asian_male": 1}, hair=("short04", _BLACK), outfit=_SHIRT(), shoes=("shoes03", None), brows="eyebrow006", extras=["phone"]),
+    dict(id="office", sex="male", ages={"young": .75, "old": .25}, race=_CHINESE, height=1.71, skin={"middleage_asian_male": 1}, hair=("short04", _BLACK), outfit=_SHIRT(), shoes=("shoes03", None), brows="eyebrow001", extras=["phone"]),
     dict(id="engineer", sex="male", ages={"young": .85, "old": .15}, race=_INDIAN, height=1.72, skin={"young_african_male": .45, "young_caucasian_male": .55}, tone=(.92, .86, .8), hair=("short01", _BLACK), brows="eyebrow001", outfit=_SHIRT(cuts=[("arm", .72)]), shoes=("shoes01", .5), extras=["phone"]),
     dict(id="abang", sex="male", ages={"young": 1}, race=_MALAY, height=1.69, muscle={"averagemuscle": .6, "maxmuscle": .4}, skin={"young_asian_male": .7, "young_african_male": .3}, hair=("short02", _BLACK), outfit=_TEE(), shoes=("shoes05", "#4a4d52"), extras=["phone"]),
     dict(id="uncle", sex="male", ages={"old": .8, "young": .2}, race=_CHINESE, height=1.65, weight={"averageweight": .55, "maxweight": .45}, muscle={"averagemuscle": .6, "minmuscle": .4}, skin={"old_asian_male": 1}, tone=(.93, .98, 1.03), hair=("short04", _GREY), brow="#7d7973", outfit=_TEE(cuts=[_LEG]), sole="#23313d"),
@@ -811,7 +819,7 @@ SHARE = [dict(head=1500, hair=800, top=950, bottom=700, skin=760, fixed=480, eye
          dict(all=130)]                  # one closed skin round everything, for people far away
 
 
-def build(p, side, head_room=2.8, share=SHARE):
+def build(p, side, head_room=4, share=SHARE):
     """Returns (levels, tile picture, joints). Levels hold p, n, uv, bone, weight, part, colour and tri in metres."""
     v, pieces = dress(p)
     every = trimesh.util.concatenate([trimesh.Trimesh(q.v, q.tri, process=False) for q in pieces if q.part not in (PHONE, BAG)])
@@ -841,7 +849,7 @@ def build(p, side, head_room=2.8, share=SHARE):
         a, b, c = (q.v[q.tri[:, k]] for k in range(3))
         n = np.cross(b - a, c - a)
         area = np.linalg.norm(n, axis=1)
-        dense = 4 if names[i] in ("head", "eyes") else 1
+        dense = 9 if names[i] in ("head", "eyes") else 1
         count = int(min(max(area.sum() / 2 * 220 * dense * (side / 256) ** 2, 1500), 900000))
         t = rng.choice(len(q.tri), count, p=area / area.sum())
         bc = rng.dirichlet((1, 1, 1), count)

@@ -9,6 +9,10 @@ export interface Path {
   a: number; b: number; kind: number;
   /** x, y pairs in scene metres, and metres along at each point. */
   p: Float32Array; d: Float32Array; long: number;
+  /** From where to where a roof is above it, in pairs of metres along. */
+  roof?: number[];
+  /** Leads through a void deck, or to the lifts there. */
+  deck?: boolean;
   /** Metres on each side of the middle where people may walk. */
   room: number;
   /** How far anybody may step aside, to the left and to the right of the way it is drawn: to the next wall or kerb. */
@@ -34,7 +38,7 @@ export function readPaths(s: Sections, tx: number, ty: number, size = 1500): Pat
   const move = (k: number) => { const v = s.e_step[k] + s.e_more[k] * 256; return (v & 1 ? -(v + 1) / 2 : v / 2) / 10; };
   const bridges = new Map<number, number>();
   for (let i = 0; i < (s.u_edge?.length ?? 0); i++) bridges.set(s.u_edge[i], i);
-  let x = ox, y = oy, u = 0;
+  let x = ox, y = oy, u = 0, r = 0;
   for (let i = 0, c = 0, l = 0, o = 0; i < all; i++) {
     const n = s.e_n[i], p = new Float32Array(n * 2), d = new Float32Array(n), kind = s.e_kind[i], lit = kind === K.SIGNAL;
     // Each path starts from where the one before it ended
@@ -46,13 +50,18 @@ export function readPaths(s: Sections, tx: number, ty: number, size = 1500): Pat
     // An empty one fills a long gap: it stands far to the side
     for (let j = 0, m = 0; j < stand.length; j += 3, o++) { stand[j] = m += s.o_step[o] / 10; stand[j + 1] = s.o_size[o] ? (s.o_side[o] - 128) / 20 : 99; stand[j + 2] = s.o_size[o] / 20; }
     const up = bridges.has(i) ? Float32Array.from({ length: n }, () => { const v = s.u_up[u++]; return (v > 215 ? v - 256 : v) / 10; }) : undefined;
+    const roof: number[] = [];
+    for (; r < (s.r_edge?.length ?? 0) && s.r_edge[r] === i; r++) roof.push((s.r_from[r] / 255) * d[n - 1], (s.r_to[r] / 255) * d[n - 1]);
     const well = up && up[0] < -1 ? a : up && up[n - 1] < -1 ? node(x, y) : undefined;
     const flight = well === undefined ? undefined : well === a ? d[1] : d[n - 1] - d[n - 2];
-    out.push({ up, well, steps: flight, stand, left: s.e_left[i] / 20, right: s.e_right[i] / 20, a, b: node(x, y), kind, p, d, long: d[n - 1], room: s.e_room[i] / 20, busy: s.e_busy[i] / 5, group: lit ? s.e_light[l * 2] : 0, phase: lit ? s.e_light[l++ * 2 + 1] : 0 });
+    const deck = !!up && up.every((v) => v >= 0 && v < 1);
+    out.push({ up, roof, deck, well, steps: flight, stand, left: s.e_left[i] / 20, right: s.e_right[i] / 20, a, b: node(x, y), kind, p, d, long: d[n - 1], room: s.e_room[i] / 20, busy: Math.max(s.e_busy[i] / 5, deck ? DECKS : 0), group: lit ? s.e_light[l * 2] : 0, phase: lit ? s.e_light[l++ * 2 + 1] : 0 });
   }
   return out;
 }
 
+/** People on every 100 m of a way through a void deck: neighbours who come home or go out. A guess. */
+const DECKS = 10;
 /** Half the width of somebody who walks, and the least distance between the middles of two people. */
 const BODY = 0.26, APART = 0.58;
 /** How far out of line people go round a vehicle that stands on a crossing, metres. */
@@ -172,6 +181,8 @@ export function rolls(e: Path) {
 /** Metres by which wheels are wider than somebody on foot, on each side. */
 const wider = (w: Walker) => (w.wheels ? 0.1 : 0);
 
+/** Is there a roof overhead: a covered walkway, or a block of flats? */
+export const sheltered = (w: { e: Path; s: number; up: number }) => { const { roof } = w.e; if (w.up > 0 && w.up < 1) return true; if (roof) for (let i = 0; i < roof.length; i += 2) if (w.s > roof[i] && w.s < roof[i + 1]) return true; return false; };
 const spot = { x: 0, y: 0, dx: 0, dy: 1, up: 0 };
 /** People further apart than this in height are on different levels, metres. */
 const LEVEL = 1.6;
@@ -198,6 +209,8 @@ const index = new Map(LOOKS.map((l, i) => [l.id, i])), total = LOOKS.reduce((n, 
 
 /** People on every 100 m of even the quietest path, by day. A guess: Singapore's estates and park connectors are seldom empty. */
 const QUIET = 2.5;
+/** Looks of people from abroad, and how busy a path has to be for them to come as often as LOOKS says. */
+const AWAY = [index.get('visitor')!, index.get('tourist')!], CENTRAL = 25;
 /** How far apart two people stand who talk, metres. */
 const TALK = 0.85;
 /** People who keep to the paths, choose their way at each corner and wait for the green man. */
@@ -327,7 +340,7 @@ export class Crowd {
     }
   }
 
-  private pick(who = this.random() * total) { let i = 0; while (i < LOOKS.length - 1 && (who -= LOOKS[i].share) > 0) i++; return i; }
+  private pick(who = this.random() * total, but: readonly number[] = []) { let i = 0; while (i < LOOKS.length - 1 && (but.includes(i) || (who -= LOOKS[i].share) > 0)) i++; return i; }
 
   private spawn(x: number, y: number, clear: number) {
     let r = this.random() * this.weight, i = 0;
@@ -339,6 +352,8 @@ export class Crowd {
     if (Math.hypot(p.x - x, p.y - y) < (e.well === undefined ? clear : 2) || Number.isNaN(free(e, s - 0.5, s + 0.5, 0))) return;
     if (e.well !== undefined && this.all.some((w) => w.rides && w.e === e && w.way === way && Math.abs(w.s - s) < STEP * 2)) return;
     let look = this.pick();
+    // Sightseers seldom come to quiet estates
+    if (AWAY.includes(look) && this.random() > e.busy / CENTRAL) look = this.pick(this.random() * (total - LOOKS.reduce((n, l, k) => n + (AWAY.includes(k) ? l.share : 0), 0)), AWAY);
     if (rolls(e) && this.wheeled(e, s, way)) return;
     // Children do not walk alone
     const child = LOOKS[look].child, pal = child || this.random() < 0.28;
@@ -407,7 +422,7 @@ export class Crowd {
       const end = (this.paths.at.get(out ? o.b : o.a)?.length ?? 1) < 2;
       let v = (0.4 + Math.min(12, o.busy)) * (c > 0.5 ? 1 : c > -0.3 ? 0.4 : 0.06);
       if (o.kind === K.PLAIN) v *= 0.12; else if (o.kind === K.ROAD) v *= 0.04;
-      if (o.well) v *= 1.5; else if (end) v *= o.long < 12 ? 0.02 : 0.3;
+      if (o.well) v *= 1.5; else if (end && o.deck) v *= 0.8; else if (end) v *= o.long < 12 ? 0.02 : 0.3;
       sum += v;
       if (this.random() * sum < v) got = o;
     }
@@ -491,7 +506,10 @@ export class Crowd {
         const over = w.way > 0 ? w.s - w.e.long : -w.s, node = w.way > 0 ? w.e.b : w.e.a, n = w.next;
         // Down the escalator and out of sight
         if (node === w.e.well) { w.age = -1; return; }
-        if (n && this.paths.at.get(node)?.includes(n)) { w.e = n; w.way = n.a === node ? 1 : -1; } else w.way = w.way > 0 ? -1 : 1;
+        if (n && this.paths.at.get(node)?.includes(n)) { w.e = n; w.way = n.a === node ? 1 : -1; } 
+        // The way ends at the lifts of a block. Whoever nobody looks at takes one
+        else if (w.up > 0 && w.up < 1 && !w.wheels && Math.hypot(w.x - this.cx, w.y - this.cy) > 35) { w.age = -1; return; }
+        else w.way = w.way > 0 ? -1 : 1;
         w.s = w.way > 0 ? over : w.e.long - over;
         w.next = this.choose(w);
       }
