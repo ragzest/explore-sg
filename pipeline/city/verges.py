@@ -21,11 +21,12 @@ import cover  # noqa: E402
 import keepclear  # noqa: E402
 from beds import RUN, VERGE as GRASS, painted, plants, walls  # noqa: E402
 from common import DEST, publish  # noqa: E402
-from config import OUT  # noqa: E402
+from config import OUT, TILE_M  # noqa: E402
 from gardens import chance, rectangle  # noqa: E402
 from obstacles import boundaries, discs, fences as hoardings  # noqa: E402
 from placement import base, files, footpaths, lots, network, stops  # noqa: E402
 from space import items as placed, polygons  # noqa: E402
+from waters import feet, pillars  # noqa: E402
 
 HEDGE, SHRUBS, BED, COVER = range(4)       # added to RUN in p_kind, see runOf() in src/city/planting/bed.ts: a trimmed hedge; a row of one shrub; a hedge with flowers in front; low ground cover
 LONG = 6.                                  # metres of one run
@@ -33,7 +34,7 @@ LAWN, WILD = (2, 4, 17), (3, 11, 12)          # a_kind: parks, grass and the law
 HDB = (1, 2, 3, 4)                         # b_style of blocks of flats
 KERB, PATH, WALL = 1.6, 1.35, 2.1          # metres from the edge to the middle of the bed. An HDB block has a drain and an apron along its wall
 STRETCH = 36.                              # metres that share one choice
-KEEP = {"median": .85, "kerb": .3, "path": .3, "block": .42}
+KEEP = {"median": .85, "kerb": .3, "path": .3, "block": .42, "pier": .8}
 
 
 def along(edge, step=LONG):
@@ -62,8 +63,10 @@ def main():
     names = [f.stem for f in sorted((OUT / "streets").glob("*_*.bin"))]
     street = [(polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at), s["p_kind"], polygons(s["a_xy"].reshape(-1, 2) / 40, s["a_n"], s["a_rings"], at)) for at, s in files(OUT / "streets")]
     blocks = b["geom"][np.isin(b["style"], HDB) & (shapely.area(b["geom"]) > 200)]
-    got = []
     home = set(json.loads((DEST / "trees" / "manifest.json").read_text())["tiles"])      # Singapore, without the roads across the border
+    # On both sides of the columns of viaducts, which town councils and NParks like to hide
+    foot = [(np.asarray(p) + s * np.array([-t[1], t[0]]) * (w + 1.15), t) for p, t, w, _ in feet() if "%d_%d" % tuple(np.floor(np.asarray(p) / TILE_M)) in home for s in (-1, 1)]
+    got = [("pier", *(np.array(v) for v in zip(*foot)))]
     for f, (paving, kind, tarmac) in zip(names, street):
         if f not in home:
             continue
@@ -94,7 +97,7 @@ def main():
     ok &= chance(np.floor(at / 9), 2) > .1                                      # a gap here and there
     at, way, out, where, cell = (x[ok] for x in (at, way, out, where, cell))
     u = chance(cell, 3)
-    mix = np.select([where == "median", where == "block"], [np.where(u < .35, HEDGE, np.where(u < .75, SHRUBS, COVER)), np.where(u < .4, HEDGE, np.where(u < .7, BED, SHRUBS))],
+    mix = np.select([where == "pier", where == "median", where == "block"], [np.where(u < .5, SHRUBS, np.where(u < .8, HEDGE, COVER)), np.where(u < .35, HEDGE, np.where(u < .75, SHRUBS, COVER)), np.where(u < .4, HEDGE, np.where(u < .7, BED, SHRUBS))],
                     np.where(u < .3, HEDGE, np.where(u < .6, SHRUBS, np.where(u < .75, BED, COVER))))
 
     # ---- grass under all of it
@@ -126,7 +129,7 @@ def main():
     old = plants((RUN, 256))
     shelter = np.concatenate([np.ravel(np.asarray(s, object)) for s in stops()])
     for what, gap in ((b["geom"], .9), (paths, .55), (tarmac, .6), (paving[kind != GRASS], .45), (ride, .5), (walk[sort == 0], .9), (walk[(sort > 0) & (sort < 9)], 5.), (walk[sort == 9], 1.5),
-                      (lots(), .8), (water, 1.), (np.concatenate([hoardings(), boundaries(), walls()]), .5), (shelter, 6.), (shapely.points(old[old[:, 3] > 0, :2]), 1.),
+                      (lots(), .8), (water, 1.), (shapely.get_parts(pillars()), .45), (np.concatenate([hoardings(), boundaries(), walls()]), .5), (shelter, 6.), (shapely.points(old[old[:, 3] > 0, :2]), 1.),
                       (shapely.buffer(shapely.points(spot[~leaves]), radius[~leaves], quad_segs=2), .25),
                       (shapely.points(np.concatenate([placed(p)[0] for p in ("everyday", "furniture", "roadside", "carparks", "taxistands")])), 1.2),
                       (shapely.points(np.concatenate([placed(p)[0] for p in ("utilities", "tanks", "petrol", "chargers", "sites", "gardens", "pools", "exits", "play")])), 4.), (kept.geometries, .8)):
@@ -142,16 +145,16 @@ def main():
             keep[j] = False
     # A plain hedge or patch of 6 m alone in a lawn looks forgotten
     a, c = STRtree(shapely.points(at[keep])).query(shapely.points(at[keep]), predicate="dwithin", distance=LONG * 1.3)
-    keep[np.flatnonzero(keep)[(np.bincount(a, minlength=keep.sum()) < 2) & np.isin(mix[keep], (HEDGE, COVER))]] = False
+    keep[np.flatnonzero(keep)[(np.bincount(a, minlength=keep.sum()) < 2) & np.isin(mix[keep], (HEDGE, COVER)) & (where[keep] != "pier")]] = False
     at, out, where, mix = (x[keep] for x in (at, out, where, mix))
     print(len(at), "beds:", dict(zip(*np.unique(where, return_counts=True))), np.bincount(mix).tolist())
     high = np.select([mix == COVER, where == "median"], [5, 7], 8) + 2 * (chance(np.floor(at / STRETCH), 5) * 1.99).astype(int)      # tenths of a metre; low enough to see over
     new = np.column_stack([at, np.arctan2(out[:, 0], out[:, 1]) % (2 * np.pi), RUN + mix, high])
     c = np.concatenate([old, new])
     m = json.loads((DEST / "planting" / "manifest.json").read_text())
-    more = "the hedges and beds on verges, in medians, along footpaths and around HDB blocks"
+    more = "the hedges and beds on verges, in medians, along footpaths, around HDB blocks and beside the columns of viaducts"
     publish("planting", m["name"], c[:, :2], heading=c[:, 2], kind=c[:, 3].astype(int), items={"p_h": ("u1", c[:, 4].astype(int))}, sources=m["sources"], checks=m["checks"],
-            measured=m["measured"], estimated=m["estimated"] if more in m["estimated"] else f"{m['estimated']}, and {more}")
+            measured=m["measured"], estimated=f"{m['estimated'].split(', and the hedges and beds')[0]}, and {more}")
 
 
 if __name__ == "__main__":
