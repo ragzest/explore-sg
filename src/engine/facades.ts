@@ -274,9 +274,9 @@ const FRAG = /* glsl */ `
     wall = mix(wall, trim, slab * .6 * mid);
     wall *= 1. - .16 * mid * line(p.y, -.0 + h - .06, .05, px) * step(slab, .5);
     if (st == 12 || st == 17 || (st == 13 && va == 3.) || (st == 11 && va == 3.)) { // stone and panels
-      vec2 c = vec2(u / 1.2 + .5 * mod(floor(y / .6), 2.), y / .6), g = fract(c);
+      bool laid = st == 17; vec2 c = vec2(u / 1.2 + (laid ? .5 * mod(floor(y / .6), 2.) : 0.), y / .6), g = fract(c); // cladding hangs in straight rows, masonry does not
       float joint = max(1. - smoothstep(.008, .008 + px, min(g.x, 1. - g.x) * 1.2), 1. - smoothstep(.008, .008 + px, min(g.y, 1. - g.y) * .6));
-      wall *= mix(1., (.94 + .10 * h21(floor(c) + seed)) * (1. - .22 * joint), mid);
+      wall *= mix(1., (laid ? .94 + .10 * h21(floor(c) + seed) : .985 + .03 * h21(floor(c) + seed)) * (1. - (laid ? .22 : .16) * joint), mid);
     } else if (st == 14 || st == 15) {
       float k = u * 25.; if (st == 14) { gN = normalize(vWorldN + T * cos(k) * .45 * fine); wall *= 1. - .10 * fine * step(.6, sin(k)); }
       if (st == 14) wall = mix(wall, accent * .9, .8 * ink * step(top - 1.2, y) * step(.4, seed));
@@ -298,6 +298,7 @@ const FRAG = /* glsl */ `
 
     if (hdb && !ground_) { float bay = id.x + mod(floor(L * 1.7) + floor(vStyle.w / 51.), 12.); wall = mix(wall, aged(wall, st, role, role == 2 || (role == 1 && lobbySide(st, id.x) != 2) ? 0 : hdbRoom(homes, bay), vec2(u, y), p, id, w, h, top, seed, px), ink); }
     if (st != 5) wall = weathered(st, va, seed, wall, vec2(u, y), p, w, h, box, kind, ground_, top, start, px, T, ink);
+    if ((st == 12 && va < 4.) || ((st == 11 || st == 13) && va == 3.)) wall = mix(wall, street(reflect(V, vWorldN)), (.03 + .42 * pow(1. - abs(dot(V, vWorldN)), 3.)) * ink); // polished stone
     if (role == 3) wall = mix(wall, sidewall(wall, col, st != 10, u, y, L, top, start, seed, px), ink);
     if (y < 0. && !hdb && st != 5 && st != 10) wall = plinth(col, u, -y, seed, px, T, ink);
 
