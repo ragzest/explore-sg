@@ -5,7 +5,7 @@ export interface Guest {
   /** Scene metres, x east and y north, `up` metres above the sea. */
   x: number; y: number; up: number; /** Radians clockwise from north. */ heading: number; /** Metres a second. */ speed: number;
   /** On a seat 0.45 m high whose middle is at x, y, with `up` the floor under it. Eating looks right at a table 0.75 m high. */
-  pose?: 'sit' | 'eat' | /** On something that slopes or is low: `up` is its surface and not the floor. */ 'slide' | /** Standing on a turning disc. */ 'twist' | 'stretch';
+  pose?: 'sit' | 'eat' | /** On something that slopes or is low: `up` is its surface and not the floor. */ 'slide' | /** Standing on a turning disc. */ 'twist' | 'stretch' | 'talk';
   /** How far somebody has got into the pose, from 0 (standing) to 1. All the way if left out. */
   into?: number;
   /** One of the older people, mostly. */

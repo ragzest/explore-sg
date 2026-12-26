@@ -53,6 +53,8 @@ Residents sit at the stone tables and on the benches in the void decks of HDB bl
 
 Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
 
+About one in eight on a busy path stands still: two who talk face to face, one speaking while the other nods, or somebody with a phone. Shirts have made-up prints (`PRINTS` in `looks.ts`): stripes, checks, flowers, dots, a picture on the chest, or batik on a long dress. The shader in `draw.ts` draws them, and folds and strands of hair close up, so they cost no draw call. A long robe follows both thighs and hardly the knees, and its wearer takes shorter steps.
+
 About one in 45 who set out pushes a pram, and one in 100 is in a powered wheelchair. **Both shares are made up.** A pram finds its way like a person, with somebody fixed behind it. Neither uses stairs, escalators or anything steeper than one in ten, others keep 10 cm further away from them, and they turn slowly. `wheels.ts` builds both, and they are drawn in the same call as the bodies.
 
 ## Gaps

@@ -143,7 +143,7 @@ export interface Walker {
   /** Share of the stride, 0 to 1. */ phase: number; /** Looks at a phone. */ phone: boolean; /** Out for a run. */ runs: boolean; /** Carries the bag that belongs to the looks. */ bag: boolean; tall: number;
   /** Numbers from 0 to 1 that pick colours. */ top: number; bottom: number; skin: number;
   e: Path; way: 1 | -1; s: number; /** Metres left of the middle of the path. */ off: number; lane: number; next: Path | null;
-  /** Stands here and does not walk. */ still: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
+  /** Stands here and does not walk. */ still: boolean; /** Speaks with somebody who stands opposite. */ talks: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
   /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Has another adult beside them, too close for an open umbrella. */ close: boolean; /** A pram, which finds its way like a person and has somebody behind it, or somebody in a wheelchair. */ wheels?: Wheels; /** Pushes the pram that is their `lead`. */ pushes: boolean; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
 }
 interface Mover { x: number; y: number; heading: number; speed: number }
@@ -196,6 +196,8 @@ const RIDE = 0.65, STEP = 0.85;
 const WITH_PRAM = 0.022, IN_CHAIR = 0.01, looks = (...ids: string[]) => ids.map((id) => LOOKS.findIndex((l) => l.id === id)), PARENTS = looks('casual', 'weekend', 'kakak', 'abang', 'engineer', 'commuter', 'auntie'), SEATED = looks('uncle', 'elder', 'auntie', 'engineer');
 const index = new Map(LOOKS.map((l, i) => [l.id, i])), total = LOOKS.reduce((n, l) => n + l.share, 0);
 
+/** How far apart two people stand who talk, metres. */
+const TALK = 0.85;
 /** People who keep to the paths, choose their way at each corner and wait for the green man. */
 export class Crowd {
   readonly all: Walker[] = [];
@@ -344,12 +346,28 @@ export class Crowd {
     const still = !runs && !child && e.busy > 2 && e.room > 0.45 && s > 2 && s < e.long - 2 && Math.max(e.left, e.right) > 0.5 && this.random() < 0.13, one = this.person(look, e, s, way, still);
     if (runs) { one.runs = true; one.phone = one.bag = false; one.pace *= 1.95; one.speed = one.pace; }
     this.all.push(one);
-    if (!pal || still || runs) return;
+    if (still) { this.settle(one, e, s, way); return; }
+    if (!pal || runs) return;
     const kin = LOOKS[look].with, other = child ? (this.random() < 0.5 ? index.get('boy')! : index.get('girl')!) : index.get(kin[Math.floor(this.random() * kin.length)])!;
     const two = this.person(other, e, e.well === undefined ? s : s - way * STEP, way, false);
     two.lead = two.pal = one; two.phone = false; one.phone = false; one.close = two.close = !child;
     one.pace = two.pace = Math.min(one.pace, two.pace);
     this.all.push(two);
+  }
+
+  /** Whoever stands about has a reason to: a talk with somebody, face to face and out of the way, or a phone. */
+  private settle(one: Walker, e: Path, s: number, way: 1 | -1) {
+    const kin = LOOKS[one.look].with, two = this.person(index.get(kin[Math.floor(this.random() * kin.length)])!, e, s, way, true), t = s + (this.random() < 0.5 ? TALK : -TALK), p = along(e, t), side = one.off * way;
+    // Both on the same side of the path, where nothing stands
+    const v = free(e, Math.min(s, t) - 0.4, Math.max(s, t) + 0.4, side), room = t > 0.5 && t < e.long - 0.5 && Math.abs(v - side) < 0.05, x = p.x - p.dy * side, y = p.y + p.dx * side;
+    if (this.random() < 0.6 && room && !LOOKS[two.look].child && !this.all.some((w) => w !== one && Math.hypot(w.x - x, w.y - y) < 0.6)) {
+      two.x = two.px = x; two.y = two.py = y; two.s = t; two.up = p.up; two.off = one.off;
+      one.heading = Math.atan2(x - one.x, y - one.y); two.heading = one.heading + Math.PI;
+      two.phase = one.phase + 0.5; one.talks = two.talks = one.close = two.close = true; one.phone = two.phone = false;
+      this.all.push(two);
+    } else if (LOOKS[one.look].phone) one.phone = true;
+    // Nothing to look at and nobody to talk to: walks on
+    else { one.still = false; one.speed = one.pace; one.heading = Math.atan2(along(e, s).dx * way, along(e, s).dy * way); }
   }
 
   /** Now and then somebody with a pram, or in a wheelchair. */
@@ -371,7 +389,7 @@ export class Crowd {
     const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = below(e, s) === undefined ? this.lane(e, s, way, lane * e.room) : e.room, p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
     const w: Walker = {
       look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, up: p.up, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(), runs: false, bag: r() < 0.65,
-      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, close: false, pushes: false, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
+      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, talks: false, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, close: false, pushes: false, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
     };
     w.px = w.x; w.py = w.y; w.next = this.choose(w);
     return w;

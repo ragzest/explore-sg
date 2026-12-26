@@ -245,6 +245,23 @@ describe('people', () => {
       }
     }
   });
+  it('stand about only to talk, face to face, or to look at a phone', () => {
+    const paths = new Paths(async () => [], () => false), roll = dice(11);
+    paths.add('0_0', [{ ...straight(1, 2, -60, 60, K.PATH, 20), stand: new Float32Array([40, 0.6, 0.3]) }]);
+    let talks = 0, phones = 0;
+    for (let n = 0; n < 40; n++) {
+      const crowd = new Crowd(paths, roll);
+      for (let t = 0; t < 2; t += 0.05) crowd.update(0.05, t, 0, 0, 170, 24, 1);
+      for (const w of crowd.all) if (w.still) {
+        if (!w.talks) { phones++; expect(w.phone).toBe(true); continue; }
+        talks++;
+        const other = crowd.all.filter((o) => o !== w && o.talks).sort((a, b) => Math.hypot(a.x - w.x, a.y - w.y) - Math.hypot(b.x - w.x, b.y - w.y))[0], d = Math.hypot(other.x - w.x, other.y - w.y);
+        expect(d).toBeGreaterThan(0.6); expect(d).toBeLessThan(1.3);
+        expect((Math.sin(w.heading) * (other.x - w.x) + Math.cos(w.heading) * (other.y - w.y)) / d).toBeGreaterThan(0.85);
+      }
+    }
+    expect(talks).toBeGreaterThan(10); expect(phones).toBeGreaterThan(5);
+  });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);
     paths.add('0_0', [straight(1, 2, 0, 40, K.PATH), over, straight(3, 4, 56, 96, K.PATH)]);

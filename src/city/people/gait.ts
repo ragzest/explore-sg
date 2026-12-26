@@ -10,7 +10,7 @@ export const PARENT = [-1, 0, 1, 2, 3, ...[5, 13].flatMap((s) => [2, s, s + 1, s
 const at = Object.fromEntries(BONES.map((b, i) => [b, i]));
 const TAU = Math.PI * 2, DEG = Math.PI / 180;
 
-export type Clip = 'walk' | 'walkPhone' | 'stand' | 'phone' | 'sit' | 'sitPhone' | 'eat' | 'run' | 'walkHold' | 'hold' | 'walkPush' | 'push' | 'slide' | 'twist' | 'stretch';
+export type Clip = 'walk' | 'walkPhone' | 'stand' | 'phone' | 'sit' | 'sitPhone' | 'eat' | 'run' | 'walkHold' | 'hold' | 'walkPush' | 'push' | 'slide' | 'twist' | 'stretch' | 'talk';
 /** First row and number of rows of each clip in a person's part of the pose texture. */
 export const CLIPS: Record<Clip, { from: number; frames: number; seconds: number }> = {
   walk: { from: 0, frames: 24, seconds: 1 }, walkPhone: { from: 24, frames: 24, seconds: 1 }, stand: { from: 48, frames: 16, seconds: 8 }, phone: { from: 64, frames: 16, seconds: 9 },
@@ -21,10 +21,12 @@ export const CLIPS: Record<Clip, { from: number; frames: number; seconds: number
   walkPush: { from: 200, frames: 24, seconds: 1 }, push: { from: 224, frames: 16, seconds: 8 },
   // On a slide or a seesaw with the legs ahead, on a turning disc with both hands on the ring, and morning exercise
   slide: { from: 240, frames: 16, seconds: 2 }, twist: { from: 256, frames: 24, seconds: 2.6 }, stretch: { from: 280, frames: 24, seconds: 7 },
+  // In a conversation: one hand explains, then the head nods while the other person speaks
+  talk: { from: 304, frames: 32, seconds: 8 },
 };
 /** Height of the seat that people sit on, metres, and how far the hip joints are above it. */
 export const SEAT = 0.45, HIPS = 0.09;
-export const ROWS = 304, WIDTH = BONES.length * 3;
+export const ROWS = 336, WIDTH = BONES.length * 3;
 
 /** A closed curve through [share of the stride, degrees]. */
 const loop = (pts: [number, number][]) => (t: number) => {
@@ -68,13 +70,15 @@ function grip(joints: THREE.Vector3[]) {
 }
 
 /** Rotation of every bone relative to its parent, at a share `t` of the clip. */
-function pose(clip: Clip, t: number, joints: THREE.Vector3[], wide: number, thigh = 0) {
+function pose(clip: Clip, t: number, joints: THREE.Vector3[], wide: number, thigh = 0, step = 1) {
   const q = BONES.map(() => new THREE.Quaternion()), run = clip === 'run', walk = run || clip === 'walk' || clip === 'walkPhone' || clip === 'walkHold' || clip === 'walkPush', phone = clip === 'walkPhone' || clip === 'phone' || clip === 'sitPhone', w = t * TAU;
   const eat = clip === 'eat', sits = clip === 'sit' || clip === 'sitPhone' || eat;
   // From the plate to the mouth and back, once a round
   const bite = eat ? THREE.MathUtils.smoothstep(Math.sin(w), -0.2, 0.75) : 0;
   // Shoulder and elbow that bring the hands to the handle
   const slide = clip === 'slide', twist = clip === 'twist', stretch = clip === 'stretch' ? 0.5 - 0.5 * Math.cos(w) : 0;
+  // Half of the time each of the two speaks
+  const says = clip === 'talk' ? THREE.MathUtils.smoothstep(Math.sin(w), -0.1, 0.35) : 0, beat = says * Math.sin(w * 5);
   const push = clip === 'walkPush' || clip === 'push' || twist, reach = push ? grip(joints) : [0, 0];
   const set = (b: string, ...r: THREE.Quaternion[]) => { for (const k of r) q[at[b]].multiply(k); };
   // t = 0 is the right heel landing
@@ -83,17 +87,17 @@ function pose(clip: Clip, t: number, joints: THREE.Vector3[], wide: number, thig
   set('spine', rot(Z, -list * 0.7), rot(Y, -yaw * 0.9), rot(X, run ? -7 : walk ? -3 : eat ? -9 - 3 * bite : sits ? 4 : slide ? -9 : -1));
   set('chest', rot(Y, -yaw * 0.9), rot(Z, -list * 0.3), rot(X, phone ? -3 : walk ? 0 : 0.8 * Math.sin(w * 2)));
   set('neck', rot(Y, yaw * 0.5), rot(X, phone ? -12 : 1));
-  set('head', rot(Y, phone || eat ? 0 : walk ? yaw * 0.3 : twist ? 0 : 14 * Math.sin(w) * Math.sin(w * 0.5 + 0.6)), rot(X, phone ? -17 : eat ? -14 + 10 * bite : 1));
+  set('head', rot(Y, phone || eat ? 0 : walk ? yaw * 0.3 : twist ? 0 : clip === 'talk' ? 5 * Math.sin(w) : 14 * Math.sin(w) * Math.sin(w * 0.5 + 0.6)), rot(X, phone ? -17 : eat ? -14 + 10 * bite : clip === 'talk' ? -2 + (1 - says) * 5 * Math.max(0, Math.sin(w * 4)) * -1 : 1));
   for (const s of ['L', 'R'] as const) {
     const x = s === 'L' ? -1 : 1, u = t + (s === 'L' ? 0.5 : 0), leg = hang(joints, ['upperLeg', 'lowerLeg', 'foot'], s, walk ? 0.0 : 0.035, walk ? 0.0 : 0.02), slack = s === 'R' ? 1 : 0;
-    const [hip, knee, ankle] = slide ? [50 + 2 * x, 9 + 3 * x, 0] : twist ? [3, 6, 3] : sits ? [thigh + slack, thigh + slack * (eat ? 9 : 5), slack * (eat ? 8 : 4)] : walk ? (run ? [RUN_HIP(u), RUN_KNEE(u), RUN_ANKLE(u)] : [HIP(u), KNEE(u), ANKLE(u)]) : [1 + slack * 8, 2 + slack * 15, 1 + slack * 7];
+    const [hip, knee, ankle] = slide ? [50 + 2 * x, 9 + 3 * x, 0] : twist ? [3, 6, 3] : sits ? [thigh + slack, thigh + slack * (eat ? 9 : 5), slack * (eat ? 8 : 4)] : walk ? (run ? [RUN_HIP(u), RUN_KNEE(u), RUN_ANKLE(u)] : [HIP(u) * step, KNEE(u) * step, ANKLE(u) * step]) : [1 + slack * 8, 2 + slack * 15, 1 + slack * 7];
     set(`upperLeg.${s}`, rot(Z, -list), rot(X, hip), leg.upper);
     set(`lowerLeg.${s}`, leg.back, rot(X, -knee), leg.lower, leg.upper);
     set(`foot.${s}`, leg.whole.clone().invert(), rot(X, ankle), rot(Y, -x * (walk ? 5 : 11)));
     const arm = hang(joints, ['upperArm', 'lowerArm', 'hand'], s, wide, wide * 0.4), swing = walk ? -Math.cos(u * TAU + 0.25) : 0;
     // Phone at chest height, elbow by the side and the hand in front of the body
     const held = (phone || clip === 'walkHold' || clip === 'hold') && s === 'R', fork = eat && s === 'R';
-    const lift = push ? reach[0] : slide ? 30 + 6 * Math.sin(w) : clip === 'stretch' ? 3 + 162 * stretch : held ? 24 + 2 * swing : fork ? 34 + 14 * bite : eat ? 32 : sits ? 12 : run ? 24 * swing - 6 : 3 + 19 * swing, elbow = push ? reach[1] : slide ? 34 : clip === 'stretch' ? 12 : held ? 84 : fork ? 66 + 58 * bite : eat ? 68 : sits ? 37 : run ? 88 + 12 * swing : walk ? 16 + 9 * swing : 9;
+    const lift = push ? reach[0] : slide ? 30 + 6 * Math.sin(w) : says && s === 'R' ? 3 + says * 17 + beat * 5 : clip === 'stretch' ? 3 + 162 * stretch : held ? 24 + 2 * swing : fork ? 34 + 14 * bite : eat ? 32 : sits ? 12 : run ? 24 * swing - 6 : 3 + 19 * swing, elbow = push ? reach[1] : slide ? 34 : says && s === 'R' ? 9 + says * 66 + beat * 12 : clip === 'stretch' ? 12 : held ? 84 : fork ? 66 + 58 * bite : eat ? 68 : sits ? 37 : run ? 88 + 12 * swing : walk ? 16 + 9 * swing : 9;
     set(`upperArm.${s}`, rot(X, lift), arm.upper);
     set(`lowerArm.${s}`, arm.back, rot(Y, held ? 30 : run ? x * 18 : eat ? x * (fork ? 22 + 14 * bite : 30) : sits ? x * 8 : 0), rot(X, elbow), arm.lower, arm.upper);
   }
@@ -119,15 +123,15 @@ const sole = (joints: THREE.Vector3[], s: 'L' | 'R') => {
 
 export interface Baked { /** ROWS x WIDTH texels: the top three rows of each bone's matrix. */ data: Float32Array; /** Metres walked in one stride of two steps. */ stride: number; /** The same at a run. */ running: number }
 
-/** Works out every pose of one person. `wide` is how far the arms hang from the body, in radians. */
-export function bake(joints: THREE.Vector3[], wide = 0.17): Baked {
+/** Works out every pose of one person. `wide` is how far the arms hang from the body, in radians, and `step` how long the steps are: less than 1 in a long robe. */
+export function bake(joints: THREE.Vector3[], wide = 0.17, step = 1): Baked {
   const data = new Float32Array(ROWS * WIDTH * 4), feet = [...sole(joints, 'L'), ...sole(joints, 'R')], v = new THREE.Vector3();
   const heel: number[] = [], fast: number[] = [], sunk: number[] = [];
   // How far the thighs slope, so that short and tall people sit equally high with their feet on the floor
   const leg = joints[at['lowerLeg.R']].y, long = joints[at['upperLeg.R']].y - leg;
   const thigh = 90 - Math.asin(THREE.MathUtils.clamp((SEAT + HIPS - leg) / long, -0.3, 0.6)) / DEG;
   for (const [name, c] of Object.entries(CLIPS) as [Clip, (typeof CLIPS)[Clip]][]) for (let f = 0; f < c.frames; f++) {
-    const q = pose(name, f / c.frames, joints, wide, thigh);
+    const q = pose(name, f / c.frames, joints, wide, thigh, step);
     let m = posed(q, joints);
     if (name.startsWith('walk') || name === 'run') {
       // Toes stay flat while the heel lifts
