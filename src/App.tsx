@@ -164,7 +164,7 @@ export default function App() {
     if (!e.travel.active) { setMode('real'); e.setMode('real'); }
     void e.startTravel(m, near);
   };
-  /** From the title screen: onto a bicycle by the Merlion, or up above the whole island. */
+  /** From the title screen: onto the ride they chose, by the Merlion where that can go there, or up above the whole island. */
   const enter = (to: Way) => {
     const e = engine.current;
     if (!e) return;
@@ -175,8 +175,9 @@ export default function App() {
     // The city opens in daylight unless they chose a sky themselves
     if (picked.current) { setTime(sky); setHour(HOURS[sky]); e.setTime(sky); }
     if (to === 'map') { setMode('mini'); e.setMode('mini'); e.rise(); e.reset(); return; }
-    e.flyTo({ x: 2360, y: -8000, dist: 900, polar: 0.75, azimuth: 0.4 }, true);
-    start(WAYS.find((m) => m.id === 'bicycle')!, MERLION);
+    const m = WAYS.find((m) => m.id === to) ?? WAYS[0], at = m.id === 'boat' || m.id === 'cablecar' ? m.home : MERLION;
+    e.flyTo({ x: at.x + 70, y: at.y + 120, dist: 900, polar: 0.75, azimuth: 0.4 }, true);
+    start(m, at);
   };
   const onHit = (h: Hit) => {
     const e = engine.current;
