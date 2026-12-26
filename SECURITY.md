@@ -12,7 +12,7 @@ This is a hobby project without a paid team. We try to answer within a week, and
 
 The code on `main` and the live site, https://explore-sg-2026.vercel.app. Only the newest version gets fixes.
 
-The app has no accounts, no server and no database, asks for no key, and collects nothing itself. So these matter most:
+The app has no accounts, no server and no database, asks for no key, and collects nothing itself. Game progress is kept in the browser. "My location" in the journey planner asks the browser for your position, uses it on the page and sends it nowhere. So these matter most:
 
 - a way to run somebody else's script on the page, for example through the address or a name in the map data
 - a harmful package or GitHub Action among the ones we use
