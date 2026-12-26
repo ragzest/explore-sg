@@ -26,6 +26,8 @@ KIND = {"Rock Bund": BUND, "Coral on Rock Bund": BUND, "Rocky Shore": ROCKS, "Sa
 WEAK = {"Sandflat": BEACH, "Sand and Rubble": BEACH, "Mudflat": SOFT, "Coastal Vegetation": SOFT}
 # The Marina Reservoir and Sentosa Cove are walled all round
 MARINA = shapely.MultiPolygon([shapely.box(-600, -9200, 7200, -4000), shapely.box(-300, -13800, 2600, -12000)])
+# Inside that box, but its lakes have planted banks
+GARDENS = shapely.box(2900, -9250, 3950, -8200)
 CHECKS = [("Bedok Jetty", 1.30800, 103.94250), ("Siloso Beach", 1.25500, 103.81150), ("Changi Beach Park", 1.39100, 103.99100),
           ("MacRitchie Reservoir Park", 1.34260, 103.83430), ("Merlion Park", 1.28680, 103.85450), ("Raffles Marina", 1.34350, 103.63400)]
 # First corner of the protected place in the schedule of S 611/2015
@@ -43,6 +45,14 @@ def drawn():
             out[kind].append(shapely.make_valid(shapely.Polygon(xy[ends[0]:ends[1]], [xy[a:b] for a, b in zip(ends[1:-1], ends[2:])])))
         c, r = ends[-1], r + rings
     return {k: shapely.union_all(v) for k, v in out.items()}
+
+
+def arms(water):
+    """Lakes and ponds that are mapped as such, with their narrow arms. Without this only broad water gets banks."""
+    t, g = load("water", ["class", "geometry"])
+    ok = np.isin(np.array(t["class"].to_pylist(), object), ("lake", "pond")) & (shapely.area(g) > 5000)
+    parts = shapely.get_parts(shapely.intersection(shapely.make_valid(g[ok]), water))
+    return [p for p in parts if p.geom_type == "Polygon" and p.area > 2000]
 
 
 def corners(ring, sharp=35):
@@ -197,6 +207,13 @@ def works(land, houses):
     return np.concatenate([w for w, _ in out]), np.concatenate([np.full(len(w), k) for w, k in out])
 
 
+def fine(rows, need):
+    """What rounding takes from the place (half millimetres) and heading (ten-thousandths of a radian) of each step. 128 is nothing."""
+    xy, step = rows[:, :2] * 10, 2 * np.pi / 256
+    off, turn = (xy - np.rint(xy)) / 10, rows[:, 2] - np.rint(rows[:, 2] / step) * step
+    return {k: ("u1", np.rint(np.where(need, v, 0)).clip(-127, 127) + 128) for k, v in (("p_fx", off[:, 0] * 2000), ("p_fy", off[:, 1] * 2000), ("p_fd", turn * 1e4))}
+
+
 def main():
     path, date = data_gov(HABITAT, "coastal_habitat.geojson")
     rows = [f for f in json.loads(path.read_text())["features"] if f["geometry"] and f["properties"]["HABITAT_TYPE"] in KIND | WEAK]
@@ -219,7 +236,7 @@ def main():
     kind[shapely.dwithin(sand, at, 6)] = BEACH
 
     lakes = ground[5].buffer(-15).buffer(17).intersection(ground[5])      # without the drains that run into them
-    lakes = shapely.union_all([p for p in shapely.get_parts(lakes) if p.area > 30000])
+    lakes = shapely.union_all([p for p in shapely.get_parts(lakes) if p.area > 30000] + arms(ground[5]))
     bank = walk(lakes, -1)
     b = shapely.points(bank[:, :2])
     # leave out the mouths of drains and the places where two pieces of water meet
@@ -227,7 +244,10 @@ def main():
     shapely.prepare(ground[0])
     shapely.prepare(ground[5])
     dry = shapely.contains(ground[0], out) & ~shapely.contains(ground[5], out) & ~under_road(b, lakes)
-    bank_kind = np.where(shapely.contains(MARINA, b), PROMENADE, BANK)
+    # An arm that ends square is where a pipe or a drain comes out: a short edge with a sharp turn inwards at both ends
+    outlet = (bank[:, 3] < 14) & (bank[:, 4] > .7) & (bank[:, 5] < -.7)
+    print(f"  outlets: {(outlet & dry).sum()}")
+    bank_kind = np.where(shapely.contains(MARINA, b) & ~shapely.contains(GARDENS, b) | outlet, PROMENADE, BANK)
 
     creeks = shapely.union_all(shapely.make_valid(shapes[np.array(names) == "Mangrove"]))
     wide, small = concrete(ground[5])
@@ -249,6 +269,8 @@ def main():
     publish(
         "shore", "Beaches and sea walls", rows[:, :2], heading=rows[:, 2], kind=kind, items={
             "p_len": ("u1", np.rint(rows[:, 3] * 10).clip(1, 255)),
+            # Walls and railings need finer places than the 10 cm and 1.4 degrees of the others, or their rails miss each other
+            **fine(rows, np.isin(kind, (WALL, PROMENADE, CANAL))),
             # Half the turn to the neighbours, as a tangent, so that the browser can cut both ends to fit
             **{k: ("u1", np.rint(128 + 127 * np.tan(np.clip(rows[:, c], -np.pi / 2, np.pi / 2) / 2))) for k, c in (("p_left", 4), ("p_right", 5))}},
         sources=[open_data("Coastal habitat map", "National Parks Board", HABITAT, date),

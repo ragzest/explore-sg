@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { boxOf } from './solids';
 import { bar, M, mesh, Pile, v } from './landmark-kit';
 import { WORSHIP } from './worship';
+import { COURTS, gatename, rainbow } from './courts';
 import { alexandra, waves } from './ridges';
 import { quay } from './quay';
 import { hive, keppel } from './towers';
@@ -156,7 +157,7 @@ function elgin(p: Pile, half: number, sides: number[]) {
   }
 }
 
-const BRIDGES: Record<string, (p: Pile, half: number) => void> = { cavenagh, anderson, elgin: (p, half) => elgin(p, half, [-8.1, 1.6, 10.9]) };
+const BRIDGES: Record<string, (p: Pile, half: number) => void> = { cavenagh, anderson, rainbow, elgin: (p, half) => elgin(p, half, [-8.1, 1.6, 10.9]) };
 export interface Place { id: string; x: number; y: number; group: THREE.Group }
 /** Models that stand by themselves, without an entry in landmarks.json: where each goes, and a group that faces the right way. */
 export function civic(): Place[] {
@@ -182,10 +183,12 @@ export function civic(): Place[] {
     draw(p, path);
     put(id, x, y, 0, p);
   }
+  const drawn = { ...WORSHIP, ...COURTS };
   for (const [id, [x, y, east, north]] of Object.entries(shapes.civic.worship)) {
     const p = new Pile();
-    WORSHIP[id].draw(p);
-    put(id, x, y, Math.atan2(north, east) + WORSHIP[id].turn, p);
+    drawn[id].draw(p);
+    put(id, x, y, Math.atan2(north, east) + drawn[id].turn, p);
+    if (id === 'hawpar') out[out.length - 1].group.add(gatename());
   }
   const { x, y, groups } = quay();
   for (const [id, group] of Object.entries(groups)) out.push({ id, x, y, group });

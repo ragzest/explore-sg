@@ -39,7 +39,14 @@ export function flyer(l: Landmark, g: THREE.Group) {
   }
   rim.add(new THREE.CylinderGeometry(1.7, 1.7, 22, 16).rotateX(Math.PI / 2), '#d6d8d6');
   for (const s of [-7, 7]) rim.add(new THREE.CylinderGeometry(3.2, 3.2, 0.9, 24).rotateX(Math.PI / 2).translate(0, 0, s), '#eceae3');
-  wheel.add(mesh(rim.geometry(), M.flood), new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)), M.cable));
+  // Lines never get thinner than a pixel: seen along the wheel or from far away they would pile up into a white sheet
+  const cables = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)), M.cable.clone()), axis = new THREE.Vector3(), way = new THREE.Vector3(), hub = new THREE.Vector3();
+  cables.onBeforeRender = (_, __, camera, ___, material) => {
+    axis.setFromMatrixColumn(cables.matrixWorld, 2); way.setFromMatrixPosition(camera.matrixWorld).sub(hub.setFromMatrixPosition(cables.matrixWorld));
+    const far = way.length();
+    (material as THREE.LineBasicMaterial).opacity = 0.6 * Math.min(1, Math.abs(axis.dot(way)) / far + 0.04) * Math.min(1, 420 / far);
+  };
+  wheel.add(mesh(rim.geometry(), M.flood), cables);
   wheel.position.y = HUB;
 
   // A capsule: a glass drum lying across the wheel, with a level floor

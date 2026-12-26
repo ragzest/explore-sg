@@ -54,9 +54,9 @@ export function cab(F: number, big: boolean, colour: Look = PAINT) {
   // Mirrors on their brackets, a visor over the windscreen, wipers, steps
   const tall = big ? 0.46 : 0.34, my = sill + tall * 0.62, mx = W + 0.17, mf = F - 0.12;
   for (const s of [1, -1]) {
-    out.push(...(fine ? [pebble(0.2, tall, 0.11, s * mx, my, mf, DARK), pebble(0.16, tall * 0.8, 0.02, s * mx, my, mf - 0.055, ['#aab6c0', DO.glass]), limb([s * mx, my + tall * 0.44, mf], [s * (W - 0.06), my + tall * 0.5, mf - 0.18], 0.017, DARK), limb([s * mx, my - tall * 0.44, mf], [s * (W - 0.02), my - tall * 0.5, mf - 0.18], 0.017, DARK)] : [box(0.18, tall, 0.1, s * mx, my, mf, DARK)]));
+    out.push(...(fine ? [pebble(0.2, tall, 0.11, s * mx, my, mf, DARK), pebble(0.16, tall * 0.8, 0.02, s * mx, my, mf - 0.055, ['#aab6c0', DO.glass]), limb([s * mx, my + tall * 0.44, mf], [s * (W - 0.06), my + tall * 0.5, mf - 0.18], 0.017, DARK), limb([s * mx, my - tall * 0.44, mf], [s * (W - 0.02), my - tall * 0.5, mf - 0.18], 0.017, DARK)] : [box(0.18, tall, 0.1, s * mx, my, mf, DARK), box(0.24, 0.05, 0.05, s * (W + 0.02), my, mf - 0.05, DARK)]));
     if (fine && big) out.push(pebble(0.2, 0.2, 0.1, s * mx, my - tall * 0.78, mf, DARK), box(0.05, 0.05, 0.34, s * (W - 0.02), y0 + 0.02, F - 0.36, ['#8a8d8e']));
-    if (fine) out.push(limb([s * W * 0.62, sill + 0.03, F + 0.03], [s * W * 0.62 - 0.55, sill + 0.09, F + 0.055], 0.01, DARK));
+    if (fine) out.push(limb([s * W * 0.62, sill + 0.03, F + (big ? 0.03 : 0.005)], [s * W * 0.62 - 0.55, sill + 0.09, F + (big ? 0.055 : 0.03)], 0.01, DARK));
   }
   if (big) out.push(fine ? pebble(W * 1.72, 0.1, 0.2, 0, head + 0.09, F - 0.02, ['#15181a']) : box(W * 1.7, 0.08, 0.14, 0, head + 0.09, F - 0.05, ['#15181a']), box(W * 1.86, 0.17, 0.12, 0, y0 + 0.07, F + 0.045, ['#1b1e20']));
   return out;

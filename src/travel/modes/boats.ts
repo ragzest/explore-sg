@@ -184,7 +184,7 @@ function bumboat(crew: boolean): Boat {
   // Helm: a cupboard with a spoked wheel, a throttle and a stool
   add([box(1.0, 0.8, 0.4, 0, 0.98, 2.42), box(1.08, 0.05, 0.5, 0, 1.4, 2.42), box(0.44, 0.06, 0.4, 0, 1.15, 3.6), post(0, 3.6, 0.6, 1.15, 0.05)], stick('#5d2c17'));
   const spokes = Array.from({ length: 8 }, (_, i) => { const a = (i * Math.PI) / 4; return rod([0, 0, 0], [Math.cos(a) * 0.36, Math.sin(a) * 0.36, 0], 0.014).rotateX(-0.3).translate(0, 1.62, 2.72); });
-  add([new THREE.TorusGeometry(0.27, 0.022, 7, 26).rotateX(-0.3).translate(0, 1.62, 2.72), new THREE.CylinderGeometry(0.055, 0.055, 0.08, 14).rotateX(Math.PI / 2 - 0.3).translate(0, 1.62, 2.72), ...spokes, rod([0.36, 1.42, 2.4], [0.38, 1.6, 2.32], 0.014)], stick('#a4632f'));
+  add([new THREE.TorusGeometry(0.27, 0.022, 7, 26).rotateX(-0.3).translate(0, 1.62, 2.72), new THREE.CylinderGeometry(0.055, 0.055, 0.08, 14).rotateX(Math.PI / 2 - 0.3).translate(0, 1.62, 2.72), ...spokes, rod([0.36, 1.42, 2.4], [0.38, 1.6, 2.32], 0.014), rod([0, 1.62, 2.72], [0, 1.36, 2.56], 0.035)], stick('#a4632f'));
 
   const bulbs: THREE.BufferGeometry[] = [], caps: THREE.BufferGeometry[] = [];
   for (let z = -3.05; z <= 3.2; z += 0.88) for (const s of [-1, 1]) {
@@ -206,7 +206,7 @@ function bumboat(crew: boolean): Boat {
   const rings = [[-1.02, 5.98, 0], [1.02, 5.98, 0]].map(([x, z, t]) => [x, z, t] as const);
   add(rings.map(([x, z, t]) => tyre(x, 1.68, z, t, 0.21, 0.055)), paint('#e2571c'));
   add(rings.flatMap(([x, z]) => [0, 1, 2, 3].map((k) => new THREE.TorusGeometry(0.21, 0.058, 6, 4, 0.4).rotateZ((k * Math.PI) / 2 + 0.58).translate(x, 1.68, z))), paint('#f2f0ea'));
-  add([box(0.16, 0.12, 0.16, 0, 3.1, -3.3), box(0.1, 0.1, 0.1, 0, 2.55, -1.6), box(0.1, 0.1, 0.1, 0, 2.55, 0.8)], lamp('#fff3cf', '#ffe2a0'));
+  add([box(0.16, 0.12, 0.16, 0, 2.99, -3.3), box(0.1, 0.1, 0.1, 0, 2.85, -1.6), box(0.1, 0.1, 0.1, 0, 2.85, 0.8)], lamp('#fff3cf', '#ffe2a0'));
   if (crew) {
     people(add, [[0, 0.62, 3.18, true], [-1.1, 0.98, -2.6], [0.95, 0.98, -1.7], [1.2, 0.98, -0.8], [-0.95, 0.98, 0.1], [-0.8, 0.98, 1]]);
   }
@@ -242,13 +242,15 @@ function launch(): Boat {
   rail.push(box(4.5, 0.05, 0.05, 0, 4.75, 7), post(0, -1.6, 5.8, 7.6, 0.05), box(1.5, 0.08, 0.2, 0, 6.5, -1.6));
   add(rail, grey);
   const bench: THREE.BufferGeometry[] = [];
-  for (let z = 0.8; z < 6.6; z += 1.1) bench.push(box(3.2, 0.1, 0.42, 0, 4.2, z), box(3.2, 0.42, 0.07, 0, 4.42, z + 0.22));
+  for (let z = 0.8; z < 6.6; z += 1.1) bench.push(box(2.8, 0.36, 0.1, 0, 3.99, z), box(3.2, 0.1, 0.42, 0, 4.2, z), box(3.2, 0.42, 0.07, 0, 4.42, z + 0.22));
   add(bench, paint('#e07b39'));
   const tyres: THREE.BufferGeometry[] = [], ropes: THREE.BufferGeometry[] = [];
   for (const z of [-5.6, -4, -2.2, -0.4, 1.4, 3.2, 5, 6.8, 8.4]) for (const s of [-1, 1]) {
-    const x = s * (z < -5 ? 2.52 : z < -3 ? 2.7 : 2.84);
+    // As wide as the hull is at this height, a little further out than its skin
+    const k = Math.max(1, S.findIndex((q) => q[0] > z)), t = (z - S[k - 1][0]) / (S[k][0] - S[k - 1][0]), [, rail, chine, , top, bottom] = S[k].map((v, i) => S[k - 1][i] + (v - S[k - 1][i]) * t);
+    const x = s * (chine + (rail - chine) * Math.max(0, ((0.75 - bottom) / (top - bottom) - 0.35) / 0.65) + 0.1);
     tyres.push(tyre(x, 0.75, z, Math.PI / 2, 0.3, 0.12));
-    for (const d of [-1, 1]) ropes.push(rod([x, 1.03, z + d * 0.04], [x - s * 0.06, 1.55, z + d * 0.16], 0.016));
+    for (const d of [-1, 1]) ropes.push(rod([x, 1.03, z + d * 0.04], [s * rail, top - 0.02, z + d * 0.16], 0.016));
   }
   add(ropes, paint('#c9b48a'));
   // White line above the blue, ribbed side doors, rubbing strip
@@ -256,17 +258,17 @@ function launch(): Boat {
   add([...strake(S, 0.6, 0.07, 0.03)], paint('#26282a'));
   // Life rafts in their white drums, life rings, air conditioners, a funnel and lockers on the upper deck
   const drum = (x: number, y: number, z: number, r: number, l: number) => new THREE.CylinderGeometry(r, r, l, 14).rotateX(Math.PI / 2).translate(x, y, z);
-  add([drum(-1.75, 4.15, 6.2, 0.27, 1.05), drum(1.75, 4.15, 6.2, 0.27, 1.05), box(0.9, 0.36, 0.7, -1.1, 6, -2.2), box(1.5, 0.45, 0.5, 0, 4.05, 0.05), box(0.9, 0.95, 0.7, 0, 1.95, 7.6), box(0.5, 0.12, 0.5, 0, 1.6, -5.6)], white);
+  add([drum(-1.75, 4.15, 6.2, 0.27, 1.05), drum(1.75, 4.15, 6.2, 0.27, 1.05), box(0.9, 0.36, 0.7, -1.1, 6, -2.2), box(1.5, 0.45, 0.5, 0, 4.05, 0.05), box(0.9, 1.2, 0.7, 0, 1.83, 7.6), box(0.5, 0.12, 0.5, 0, 1.6, -5.6)], white);
   add([drum(-1.75, 4.15, 6.2, 0.28, 0.06), drum(1.75, 4.15, 6.2, 0.28, 0.06), box(0.05, 0.05, 1.2, -1.45, 6.12, -2.2), ...[-1, 1].map((s) => box(0.03, 0.25, 0.55, s * 0.46, 2.1, 7.6))], paint('#3a4146'));
   const rings: [number, number, number][] = [[-2.31, 4.35, 2], [2.31, 4.35, 2], [-2.31, 4.35, 5.2], [2.31, 4.35, 5.2]];
   add(rings.map(([x, y, z]) => tyre(x, y, z, Math.PI / 2, 0.25, 0.06)), paint('#e2571c'));
   // Bollards and anchor gear on the foredeck, and a rail round the bow
-  add([...[-1, 1].flatMap((s) => [post(s * 0.8, -7.1, 2, 2.45, 0.08), post(s * 2.2, 8.4, 1.3, 1.75, 0.08)]), box(0.4, 0.3, 0.5, 0, 2.1, -7.6), rod([-0.25, 3.15, -9.3], [0.25, 3.15, -9.3], 0.03), ...[-1, 1].flatMap((s) => [rod([s * 0.25, 3.15, -9.3], [s * 1.42, 2.98, -8], 0.03), rod([s * 1.42, 2.98, -8], [s * 2.3, 2.62, -5.5], 0.03), rod([s * 0.25, 2.4, -9.3], [s * 0.25, 3.15, -9.3], 0.03), rod([s * 1.42, 2.1, -8], [s * 1.42, 2.98, -8], 0.03)])], paint('#8d959a'));
+  add([...[-1, 1].flatMap((s) => [post(s * 0.8, -7.1, 1.72, 2.45, 0.08), post(s * 2.2, 8.4, 1.2, 1.75, 0.08)]), box(0.4, 0.3, 0.5, 0, 2.1, -7.6), rod([-0.25, 3.15, -9.3], [0.25, 3.15, -9.3], 0.03), ...[-1, 1].flatMap((s) => [rod([s * 0.25, 3.15, -9.3], [s * 1.42, 2.98, -8], 0.03), rod([s * 1.42, 2.98, -8], [s * 2.3, 2.62, -5.5], 0.03), rod([s * 0.25, 2.4, -9.3], [s * 0.25, 3.15, -9.3], 0.03), rod([s * 1.42, 2.1, -8], [s * 1.42, 2.98, -8], 0.03)])], paint('#8d959a'));
   add(tyres, paint('#22211f'));
   add([box(0.22, 0.22, 0.22, 0, 7.65, -1.6)], lamp('#ffffff', '#fff2cc'));
   // Sidelights: red to port, green to starboard
-  add([box(0.12, 0.18, 0.3, -1.42, 5.1, -2.9)], lamp('#c3271f', '#ff2a1a'));
-  add([box(0.12, 0.18, 0.3, 1.42, 5.1, -2.9)], lamp('#1f9a4b', '#1aff6a'));
+  add([box(0.12, 0.18, 0.3, -1.38, 5.1, -2.9)], lamp('#c3271f', '#ff2a1a'));
+  add([box(0.12, 0.18, 0.3, 1.38, 5.1, -2.9)], lamp('#1f9a4b', '#1aff6a'));
   return { root, lamps, stern: 9, kind: 'launch' };
 }
 
@@ -281,7 +283,7 @@ function electric(): Boat {
   for (const s of [-1, 1]) parts.push(box(0.5, 0.36, 2.9, s * 0.82, 0.78, 0.7), box(0.09, 0.36, 2.9, s * 1.09, 1.06, 0.7));
   add(parts, teal);
   add([box(0.85, 0.84, 0.35, 0, 1.01, -1.25)], white);
-  add(new THREE.TorusGeometry(0.2, 0.025, 6, 16).rotateX(-0.6).translate(0, 1.58, -1), paint('#333a3d'));
+  add([new THREE.TorusGeometry(0.2, 0.025, 6, 16).rotateX(-0.6).translate(0, 1.58, -1), rod([-0.19, 1.58, -1], [0.19, 1.58, -1], 0.018), rod([0, 1.58, -1], [0, 1.4, -1.16], 0.03)], paint('#333a3d'));
   add([-1.5, 2.4].flatMap((z) => [-1, 1].map((s) => post(s * 1.08, z, 0.6, 2.5, 0.035))), paint('#c9d0d2'));
   add([box(2.5, 0.07, 4.4, 0, 2.54, 0.45)], white);
   add([-0.6, 0.6].flatMap((x) => [-0.85, 0.45, 1.75].map((z) => box(1.08, 0.03, 1.18, x, 2.595, z))), paint('#1f3550')); // solar panels
