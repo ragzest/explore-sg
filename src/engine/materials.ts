@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAMP_U } from './lamplight';
 import { WATER, WATER_U } from './water';
 import { ACCENTS, PALETTES, RAMPS, SOURCE_COLOURS, TYPE_COLOURS, vecs } from './palette';
 
@@ -12,6 +13,7 @@ even.needsUpdate = true;
 
 export const U = {
   uTime: { value: 0 },
+  ...LAMP_U,
   uNight: { value: 0 },
   uGlass: { value: 0 },
   uPx: { value: 0.001 },
@@ -101,7 +103,7 @@ float band(float x, float a, float b, float w){ return smoothstep(a-w, a+w, x) *
 export const SURFACE = /* glsl */ `
 uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
 // Even light from the lamps along a street, which the pools under each post stand out from
-#define LAMPLIGHT (vec3(1., .9, .76) * .15)
+#define LAMPLIGHT (vec3(1., .88, .72) * .08)
 // The grain of a scanned surface tilts the ground a little, which patch() adds to the slope of a flat layer
 #define GRAINED
 vec2 gGrain = vec2(0.);
@@ -174,7 +176,7 @@ export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T 
       .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (PLACED * vec4(transformed, 1.)).xz;' : ''}\n${placed(p.vertEnd)}`);
     if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''}\n#ifdef GRAINED\nslope += gGrain;\n#endif\nvec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\n#define USE_LAMPLIGHT\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.frag ?? ''}`)
       .replace('#include <opaque_fragment>', `#ifdef GRAINED\noutgoingLight -= reflectedLight.directDiffuse * gTar * vec3(.32, .28, .2);\n#endif\n${p.fragEnd ?? ''}\n#include <opaque_fragment>`);
   };
@@ -302,7 +304,7 @@ export function roadMaterial(kind: 'case' | 'fill' | 'deck') {
         float beam = (1. - smoothstep(1., 9., abs(along - 3.))) * (1. - smoothstep(.4, 2.2, across)) * on * (1. - smoothstep(1.5, 7., w));
         gGlow += (dir > 0. ? vec3(1., .88, .62) : vec3(1., .16, .10)) * beam * uNight * 1.1;
       }
-      gGlow += vec3(1., .62, .28) * uNight * ${deck ? '(1. - .85 * uStreet) *' : ''} (vCls < 1.5 ? .34 : vCls < 3.5 ? .20 : vCls < 5.5 ? .09 : .02);
+      gGlow += vec3(1., .62, .28) * uNight * (1. - ${deck ? '' : '.6 * '}uStreet) * (vCls < 1.5 ? .34 : vCls < 3.5 ? .20 : vCls < 5.5 ? .09 : .02);
       diffuseColor.rgb = col;`,
     fragEnd: `outgoingLight += gGlow; ${deck ? 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;' : ''}`,
   });
