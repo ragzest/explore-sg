@@ -76,7 +76,7 @@ export function doorways(s: Sections, ox: number, oy: number): number[][] {
   for (let i = 0; i < s.p_kind.length; i++) {
     const x = s.p_xy[i * 2] / 40 + ox, y = s.p_xy[i * 2 + 1] / 40 + oy, h = (s.p_turn[i] / 65536) * Math.PI * 2, c = Math.cos(h), f = Math.sin(h), ramp = s.p_ramp[i] / 20, way = Math.sign(ramp);
     const box = (r0: number, r1: number, f1: number) => out.push([[r0, 0], [r1, 0], [r1, f1], [r0, f1]].flatMap(([r, d]) => [x + c * r + f * d, y - f * r + c * d]));
-    box(-0.9, 0.9, (s.p_steps[i] ? 1.4 + (s.p_steps[i] - 1) * 0.3 : 0) + s.p_path[i] / 20);
+    box(-0.9, 0.9, (s.p_steps[i] ? (s.p_kind[i] === 2 ? 0.3 : 1.4) + (s.p_steps[i] - 1) * 0.3 : 0) + s.p_path[i] / 20);
     if (ramp) box(way * 0.9, ramp + way * 1.9, 1.45);
   }
   return out;

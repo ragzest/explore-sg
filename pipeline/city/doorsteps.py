@@ -3,7 +3,7 @@
     python pipeline/city/doorsteps.py
 
 The floor of a void deck is level and the land is not, so on most sides it stands above the grass. The blocks, the footpaths and the
-heights are real. Nobody records where the steps are, so they stand where a footpath or car park comes closest. Run it again after the
+heights are real. Nobody records where the steps are, so they stand where people.py leads people in, and where a footpath or car park comes closest. Run it again after the
 buildings, footpaths, trees, planting or street furniture change. See docs/city/doorsteps.md.
 """
 import sys
@@ -31,6 +31,7 @@ RISER, TREAD = .15, .3          # of a step
 WIDE, RAMP, DEEP = 1.8, 1.3, 1.4    # width of the steps and of the ramp, and depth of the landing between them and the floor
 SLOPE = 12                      # a ramp rises 1 m in 12, the usual limit for wheelchairs
 LOW, HIGH = .17, 1.5            # lower floors need no step, and higher ones stand on a wall
+SHORT = .3                      # depth of the landing where people walk in, so that their way stays short
 FAR = 11.                       # longest new path to a footpath
 APART = 17.                     # metres between two entrances of a block
 MOST = 5
@@ -64,6 +65,25 @@ def openings(G, k):
     return np.concatenate(out)
 
 
+def crossed(G, k, walk):
+    """Where people.py leads somebody into a void deck: block, point on the edge of the floor, and the way out."""
+    out, tree = [], STRtree(walk)
+    rings = shapely.get_exterior_ring(G[k])
+    for i, j in zip(*tree.query(rings, predicate="crosses")):
+        ring = shapely.get_coordinates(shapely.geometry.polygon.orient(G[k[i]]).exterior)
+        for p in shapely.get_coordinates(shapely.intersection(rings[i], walk[j])):
+            a, v = ring[:-1], np.diff(ring, axis=0)
+            f = np.clip(((p - a) * v).sum(1) / np.maximum((v * v).sum(1), 1e-9), 0, 1)
+            e = np.argmin(np.hypot(*(a + f[:, None] * v - p).T))
+            t = v[e] / np.hypot(*v[e])
+            off = np.array([t[1], -t[0]])
+            s = walk[j].project(shapely.Point(p))
+            q = np.subtract(walk[j].interpolate(s + .3).coords[0], walk[j].interpolate(max(s - .3, 0)).coords[0])
+            if abs(q @ off) > .8 * np.hypot(*q):
+                out.append([k[i], *(p + off * LIP), *off])
+    return np.array(out).reshape(-1, 5)
+
+
 def main():
     G, A = buildings()
     lay = ground()
@@ -71,7 +91,12 @@ def main():
     here = STRtree(drawn["geom"]).query(shapely.point_on_surface(G), predicate="intersects")[0]
     deck = (shapely.get_type_id(G) == 3) & np.isin(A[:, 4], HOMES) & (A[:, 3] == 0) & (A[:, 5] == 0) & (A[:, 2] > 120) & np.isin(np.arange(len(G)), here)
     level = levels(G, A, lay) + FLOOR
-    o = openings(G, np.flatnonzero(deck))
+    walk, sort = footpaths()
+    led = crossed(G, np.flatnonzero(deck), walk)
+    print(len(led), "places where people walk into a void deck")
+    o = np.concatenate([led, openings(G, np.flatnonzero(deck))])
+    led = np.arange(len(o)) < len(led)
+    deep = np.where(led, SHORT, DEEP)
     own, at, out = o[:, 0].astype(int), o[:, 1:3], o[:, 3:]
     side = np.column_stack([out[:, 1], -out[:, 0]])      # to the right of somebody who walks out
     rise = level[own] - lay(at)
@@ -83,7 +108,6 @@ def main():
     foot, narrow = ways()
     cars = parking()[0]
     spot, radius, _ = discs()
-    walk, sort = footpaths()
     things = shapely.points(np.concatenate([placed(p)[0] for p in ("furniture", "pavilions", "utilities", "exits", "taxistands", "chargers", "hawkers", "interchanges")]))
     goods = []
     for mid, s in files(CITY / "everyday"):
@@ -116,13 +140,16 @@ def main():
     stepped = rise > LOW
     n = np.where(stepped, np.ceil(rise / RISER), 0)
     for _ in range(3):
-        n = np.where(stepped, np.clip(np.ceil((level[own] - lay(at + out * (DEEP + np.maximum(n - 1, 0) * TREAD)[:, None])) / RISER - .1), 1, 12), 0)
-    reach = np.where(stepped, DEEP + (n - 1) * TREAD, 0.)
+        n = np.where(stepped, np.clip(np.ceil((level[own] - lay(at + out * (deep + np.maximum(n - 1, 0) * TREAD)[:, None])) / RISER - .1), 1, 12), 0)
+    reach = np.where(stepped, deep + (n - 1) * TREAD, 0.)
     foot_at = at + out * reach[:, None]
     ok = (rise < HIGH) & (rise > -.05)
     print(len(at), "openings between columns,", ok.sum(), "with a floor at a height that steps can reach")
     k = np.flatnonzero(ok)
-    ok[k] = free(box(k, .05, np.maximum(reach[k], .8), -WIDE / 2 - .1, WIDE / 2 + .1), hard + ways_)
+    room = box(k, .05, np.maximum(reach[k], .8), -WIDE / 2 - .1, WIDE / 2 + .1)
+    ok[k] = free(room, hard)
+    q = ok[k] & ~led[k]
+    ok[k[q]] = free(room[q], ways_)
     print(ok.sum(), "of those have room")
 
     # ---- the new path from there to the nearest drawn footpath or car park, straight on
@@ -131,22 +158,24 @@ def main():
     i, j = street.query(ray, predicate="intersects")
     far = np.full(len(k), np.inf)
     np.minimum.at(far, i, shapely.distance(shapely.points(foot_at[k[i]]), shapely.intersection(ray[i], street.geometries[j])))
-    ok[k[far > FAR]] = False
+    ok[k[(far > FAR) & ~led[k]]] = False
     k, far = k[far <= FAR], far[far <= FAR]
-    ok[k] = free(box(k, reach[k], reach[k] + np.maximum(far - .35, .05), -.8, .8), hard)
+    bare = ~free(box(k, reach[k], reach[k] + np.maximum(far - .35, .05), -.8, .8), hard)
     # Nobody leads people in between parked cars
     full = STRtree(rows()[0]).query(shapely.points(foot_at[k] + out[k] * (far + 1.)[:, None]), predicate="dwithin", distance=.5)[0]
-    ok[k[full]] = False
+    bare[full] = True
+    ok[k[bare]] = led[k[bare]]                 # people walk there, with or without paving
+    far = np.where(bare, 0, far)
     long = np.zeros(len(at))
     long[k] = far
 
     # ---- the shortest ways first, then others round the same block
     kept = []
-    order = [q for q in np.lexsort((long + reach, own)) if ok[q]]
+    order = [q for q in np.lexsort((long + reach, ~led, own)) if ok[q]]
     mine = {}
     for q in order:
         had = mine.setdefault(own[q], [])
-        if len(had) < MOST and all(np.hypot(*(at[q] - at[p])) > APART for p in had):
+        if (led[q] or len(had) < MOST) and all(np.hypot(*(at[q] - at[p])) > (3 if led[q] else APART) for p in had):
             had.append(q)
             kept.append(q)
     k = np.array(kept)
@@ -166,7 +195,7 @@ def main():
         for _ in range(6):
             end = at[k] + out[k] * (DEEP / 2) + side[k] * (way * (WIDE / 2 + size))[:, None]
             size = np.clip((level[own[k]] - lay(end)) * SLOPE, 0, 40)
-        use = (n[k] > 0) & (size > 1.2) & (size < 13.) & (long_ramp == 0)
+        use = (n[k] > 0) & ~led[k] & (size > 1.2) & (size < 13.) & (long_ramp == 0)
         a, z = way * (WIDE / 2 + .02), way * (WIDE / 2 + size + 1.1)
         use[use] = free(box(k[use], .06, DEEP, np.minimum(a, z)[use], np.maximum(a, z)[use]), hard + ways_)
         long_ramp[use], which[use] = size[use], way
@@ -186,7 +215,7 @@ def main():
     use = (n[k] > 0) | (long[k] > .4)
     k, long_ramp, which = k[use], long_ramp[use], which[use]
     print(f"{len(k)} entrances of {len(np.unique(own[k]))} of {deck.sum()} blocks, {(n[k] > 0).sum()} with steps, {(long_ramp > 0).sum()} with a ramp, {long[k].sum() / 1000:.1f} km of path")
-    publish("doorsteps", "Steps to void decks", at[k], heading=turn[k], kind=np.where(n[k] > 0, 1, 0),
+    publish("doorsteps", "Steps to void decks", at[k], heading=turn[k], kind=np.where(n[k] > 0, np.where(led[k], 2, 1), 0),
             items={"p_turn": ("u2", np.rint(turn[k] / (2 * np.pi) * 65536).astype(int) % 65536), "p_rise": ("i2", np.rint(rise[k] * 100)), "p_steps": ("u1", n[k]),
                    "p_path": ("u1", np.ceil(long[k] * 20)), "p_ramp": ("i2", np.rint(long_ramp * which * 20))},
             sources=[HDB, OSM], measured="the blocks, the footpaths and the height of the land",
