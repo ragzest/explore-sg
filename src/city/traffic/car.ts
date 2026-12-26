@@ -29,6 +29,10 @@ export interface Spec {
   clad?: boolean; handles?: boolean;
   /** A roof of dark glass, bars along the roof, a back door that slides along a rail, and a load space without windows. */
   glazed?: boolean; rails?: boolean; slides?: boolean; goods?: boolean;
+  /** Chrome round the windows and along the doors, and a tall grille with upright bars. */
+  posh?: boolean;
+  /** Colour of the seats. */
+  cloth?: string;
 }
 
 const saloon: Spec = {
@@ -144,21 +148,27 @@ function posts(front: number, back: number, w: number, cf: number, cb: number, e
 const SHEET = ABOVE + STRIP;
 /** Where a skin is on the whole sheet: up to 1 for cars, from 1 to 2 for buses. */
 export const ON_SHEET = `vec2 onSheet = vec2(vSkin.x, vSkin.y > 1. ? (${SHEET}. + (vSkin.y - 1.) * ${BUS_SHEET}.) / ${SHEET + BUS_SHEET}. : vSkin.y * ${(SHEET / (SHEET + BUS_SHEET)).toFixed(6)});`;
-const LONG = 6.7, WALL = 0.7, LOW = 0.12, TALL = 1.12;
+const WALL = 0.7, LOW = 0.12, TALL = 1.12, HIGH = 384;
+/** A strip of a picture with one car on it: which row, and how many metres and rows fit. `at` moves heights on the picture. */
+export interface Strip { row: number; long: number; decal: [number, number]; at: (up: number) => number }
 /** The eight cars and the strip for lorries are equally high. */
 const ROWS = 9;
-const onWall = (row: number, u: number, y: number) => [u / LONG, 1 - (row + 1 - ((y - LOW) / TALL) * WALL) / ROWS];
-const onCabin = (row: number, u: number, t: number) => [u / LONG, 1 - (row + (1 - (0.03 + t * 0.94)) * (1 - WALL)) / ROWS];
+const shared = (row: number): Strip => ({ row, long: 6.7, decal: [6.02, 6.66], at: (up) => 1 - (row + 1 - up) / ROWS });
+/** A picture for one car only. The shader reads the lower part of a sheet for cars, so the heights are stretched and the picture repeats. */
+const SHARE = SHEET / (SHEET + BUS_SHEET);
+export const ALONE: Strip = { row: 0, long: 7.8, decal: [7.1, 7.74], at: (up) => (up - 1 + SHARE) / SHARE };
+const wallUp = (y: number) => ((y - LOW) / TALL) * WALL, cabinUp = (t: number) => 1 - (1 - (0.03 + t * 0.94)) * (1 - WALL);
+const onWall = (o: Strip, u: number, y: number) => [u / o.long, o.at(wallUp(y))];
+const onCabin = (o: Strip, u: number, t: number) => [u / o.long, o.at(cabinUp(t))];
 
 /** Lettering on a panel, painted in the free space behind the strip of a car: the row, and from which height to which. */
 const DECALS = { taxi: [5, 0.95, 1.14], door: [5, 0.16, 0.38], police: [5, 0.7, 0.9], policeDark: [5, 0.45, 0.65], ambulance: [1, 0.95, 1.1], chequers: [1, 0.6, 0.85] } as const;
-const DECAL: [number, number] = [6.02, 6.66];
 /** A panel with lettering, readable from its side of the vehicle. */
-export function decal(name: keyof typeof DECALS, w: number, h: number, x: number, y: number, f: number, side: 'left' | 'right' | 'front' | 'back', repeat = 1, lean = 0) {
-  const [row, low, high] = DECALS[name], parts: THREE.BufferGeometry[] = [];
+export function decal(name: keyof typeof DECALS, w: number, h: number, x: number, y: number, f: number, side: 'left' | 'right' | 'front' | 'back', repeat = 1, lean = 0, own?: Strip) {
+  const [row, low, high] = DECALS[name], o = own ?? shared(row), parts: THREE.BufferGeometry[] = [];
   for (let k = 0; k < repeat; k++) {
     const g = new THREE.PlaneGeometry(w / repeat, h).toNonIndexed().translate((k + 0.5) * (w / repeat) - w / 2, 0, 0), uv = g.getAttribute('uv'), skin = new Float32Array(uv.count * 2);
-    for (let i = 0; i < uv.count; i++) skin.set(onWall(row, DECAL[0] + (DECAL[1] - DECAL[0]) * uv.getX(i), low + (high - low) * uv.getY(i)), i * 2);
+    for (let i = 0; i < uv.count; i++) skin.set(onWall(o, o.decal[0] + (o.decal[1] - o.decal[0]) * uv.getX(i), low + (high - low) * uv.getY(i)), i * 2);
     g.setAttribute('aSkin', new THREE.BufferAttribute(skin, 2));
     parts.push(look(g.rotateX(-lean).rotateY({ back: 0, right: Math.PI / 2, front: Math.PI, left: -Math.PI / 2 }[side]).translate(x, y, -f), PAINT));
   }
@@ -218,9 +228,9 @@ function sheet() {
 const SHUT: Look = ['#0b0d0f'], WELL: Look = ['#0c0d0e'], CLOTH: Look = ['#33363a'], TRIM: Look = ['#1d1f22'];
 /** People who only sit in a moving car, and the inside of the cabin, which has the same windows as the outside. */
 export const DRIVER = 7, LINING = 8;
-/** The body of a car without its wheels. */
-export function carBody(name: Car) {
-  const s = CARS[name], row = ORDER.indexOf(name), fine = detail.fine, out = sheet(), R = s.r + 0.055, turn = fine ? 12 : 5, corner: [number, number] = fine ? CORNER : [5, 4];
+/** The body of a car without its wheels. A car with a picture of its own gets its dashboard and steering wheel elsewhere, see travel/garage.ts. */
+export function carBody(what: Car | Spec, own?: Strip) {
+  const s = typeof what === 'string' ? CARS[what] as Spec : what, row = own ?? shared(ORDER.indexOf(what as Car)), fine = detail.fine, out = sheet(), R = s.r + 0.055, turn = fine ? 12 : 5, corner: [number, number] = fine ? CORNER : [5, 4];
   const arch = (f: number) => { const d = Math.min(...s.axles.map((a) => Math.abs(f - a))); return d < R ? s.r + Math.sqrt(R * R - d * d) : 0; };
   const cuts = s.axles.flatMap((a) => [a + R + 0.001, a - R - 0.001, ...Array.from({ length: turn + 1 }, (_, i) => a + R * 0.99999 * Math.cos((i / turn) * Math.PI))]);
   const wall = posts(s.F, -s.B, s.W, s.round[0], s.round[1], cuts, fine ? 0.42 : 1, corner), levels = fine ? LEVELS : FEW;
@@ -259,32 +269,38 @@ export function carBody(name: Car) {
   }
   const parts = [out.done(), box(s.W * 1.2, 0.04, s.F + s.B - 0.4, 0, s.sill + 0.03, (s.F - s.B) / 2, WELL), box(s.W * 1.84, 0.04, s.axles[0] - s.axles[1] - R * 2, 0, s.sill + 0.03, (s.axles[0] + s.axles[1]) / 2, WELL)];
   // Windows are see-through, so what is behind them is drawn first: the seats, then the far side of the cabin
-  if (fine) return [...inside(s, c), lining(s, c, row), ...parts, ...fittings(s, c)];
+  if (fine) return [...inside(s, c, !own), lining(s, c, row), ...parts, ...fittings(s, c)];
   parts.push(...pair(0.15, 0.11, 0.09, s.W + 0.07, deck(s, 0, s.W) + 0.1, s.panes[0][0] - 0.12, PAINT));
   return parts;
 }
 
 /** Seats, dashboard, steering wheel and a driver, who only shows in a moving car. Drivers sit on the right here. */
-function inside(s: Spec, c: ReturnType<typeof cabin>) {
-  const belt = deck(s, 0, s.W), dash = s.foot.f - 0.42, low = belt - 0.42, out: THREE.BufferGeometry[] = [];
+function inside(s: Spec, c: ReturnType<typeof cabin>, dashboard: boolean) {
+  const belt = deck(s, 0, s.W), dash = s.foot.f - 0.42, low = belt - 0.42, seats: Look = s.cloth ? [s.cloth] : CLOTH, out: THREE.BufferGeometry[] = [];
   out.push(box(s.foot.w * 1.9, 0.03, s.foot.f - s.foot.b - 0.4, 0, low - 0.2, (s.foot.f + s.foot.b) / 2, TRIM));
-  out.push(pebble(s.foot.w * 1.86, 0.3, 0.75, 0, belt - 0.13, dash + 0.1, TRIM), box(0.22, 0.13, 0.02, 0, belt + 0.03, dash - 0.24, ['#0a0c10']));
+  if (dashboard) out.push(pebble(s.foot.w * 1.86, 0.3, 0.75, 0, belt - 0.13, dash + 0.1, TRIM), box(0.22, 0.13, 0.02, 0, belt + 0.03, dash - 0.24, ['#0a0c10']));
   s.seats.forEach((f, i) => {
     const wide = i ? [0] : [0.38, -0.38];
     for (const x of wide) {
       const w = i ? s.foot.w * 1.6 : 0.5;
-      out.push(pebble(w, 0.18, 0.56, x, low + 0.06, f + 0.2, CLOTH), look(new THREE.BoxGeometry(w * 0.92, 0.6, 0.13, 1, 1, 1).rotateX(0.24).translate(x, low + 0.36, -(f - 0.13)), CLOTH));
-      for (const h of i > 1 || c.eaves(f - 0.24) < low + 0.84 ? [] : i ? [0.42, -0.42] : [0]) out.push(pebble(0.27, 0.19, 0.11, x + h, Math.min(low + 0.75, c.eaves(f - 0.24) - 0.17), f - 0.24, CLOTH));
+      out.push(pebble(w, 0.18, 0.56, x, low + 0.06, f + 0.2, seats), look(new THREE.BoxGeometry(w * 0.92, 0.6, 0.13, 1, 1, 1).rotateX(0.24).translate(x, low + 0.36, -(f - 0.13)), seats));
+      for (const h of i > 1 || c.eaves(f - 0.24) < low + 0.84 ? [] : i ? [0.42, -0.42] : [0]) out.push(pebble(0.27, 0.19, 0.11, x + h, Math.min(low + 0.75, c.eaves(f - 0.24) - 0.17), f - 0.24, seats));
     }
   });
-  out.push(pebble(0.13, 0.05, 0.09, -0.12, belt + 0.045, dash + 0.12, ['#d9dcdc']));
+  if (dashboard) out.push(pebble(0.13, 0.05, 0.09, -0.12, belt + 0.045, dash + 0.12, ['#d9dcdc']));
   const w = dash - 0.32, seat = s.seats[0];
-  out.push(look(new THREE.TorusGeometry(0.175, 0.016, 5, 14).rotateX(-0.42).translate(0.38, belt + 0.0, -w), SHUT), pebble(0.12, 0.1, 0.05, 0.38, belt, w + 0.02, SHUT));
+  if (dashboard) out.push(look(new THREE.TorusGeometry(0.175, 0.016, 5, 14).rotateX(-0.42).translate(0.38, belt + 0.0, -w), SHUT), pebble(0.12, 0.1, 0.05, 0.38, belt, w + 0.02, SHUT));
   out.push(pebble(0.13, 0.05, 0.03, 0, c.eaves(s.roof.f) - 0.04, s.roof.f + 0.06, SHUT));
   const shirt: Look = ['#8d99a6', DRIVER], face: Look = ['#a9795a', DRIVER], hair: Look = ['#17130f', DRIVER], y = low + 0.12, head = Math.min(y + 0.74, c.eaves(seat) - 0.08);
   out.push(look(new THREE.CapsuleGeometry(0.15, 0.3, 2, 8).scale(1.25, 1, 0.78).rotateX(0.2).translate(0.38, y + 0.32, -(seat + 0.03)), shirt), pebble(0.17, 0.24, 0.2, 0.38, head - 0.02, seat - 0.02, face), pebble(0.19, 0.17, 0.21, 0.38, head + 0.05, seat - 0.045, hair));
   for (const d of [1, -1]) out.push(limb([0.38 + d * 0.2, y + 0.5, seat + 0.02], [0.38 + d * 0.23, y + 0.26, seat + 0.24], 0.045, shirt), limb([0.38 + d * 0.23, y + 0.26, seat + 0.24], [0.38 + d * 0.13, belt + 0.04, w - 0.03], 0.034, face));
   return out;
+}
+
+/** Where the driver sits: the steering wheel, the foot of the windscreen and the eyes, as metres to the right, up and forward. */
+export function driver(s: Spec) {
+  const c = cabin(s, { most: 1, corner: [3, 3] }), belt = deck(s, 0, s.W), dash = s.foot.f - 0.42, seat = s.seats[0];
+  return { belt, dash, helm: [0.38, belt, dash - 0.32] as const, eye: [0.38, Math.min(belt + 0.4, c.eaves(seat) - 0.14), seat + 0.03] as const };
 }
 
 /** Mirrors, handles, wipers and exhaust. */
@@ -307,7 +323,7 @@ function fittings(s: Spec, c: ReturnType<typeof cabin>) {
 }
 
 /** The cabin from the inside, down to the floor. */
-function lining(s: Spec, c: ReturnType<typeof cabin>, row: number) {
+function lining(s: Spec, c: ReturnType<typeof cabin>, row: Strip) {
   const out = sheet(), dark: Look = ['#2a2c2f', LINING], cloth: Look = ['#8d8a84', LINING];
   out.net(c.list.map((p) => { const [x, y, f] = c.at(p, 0, 0.015); return [{ p: [x, s.sill + 0.06, f] }, { p: [x, y, f] }]; }), dark, true);
   out.net(c.list.map((p) => [0, 0.5, 1].map((t) => ({ p: c.at(p, t, 0.015), t: onCabin(row, p.u, t) }))), dark, true);
@@ -315,133 +331,163 @@ function lining(s: Spec, c: ReturnType<typeof cabin>, row: number) {
   return out.done();
 }
 
-/** Draws the skins of all cars: a picture, and next to it how much of the car's own paint shows (red), how smooth it is (green) and whether it lights up (blue). Clear parts are windows. */
-export function skins() {
-  // The buses have the upper part of the sheet
-  const size = 2048, make = (k: number) => { const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = size * k; c.height = (BUS_SHEET + SHEET) * k; x.scale(k, k); return x; }, A = make(1), D = make(0.5);
-  busSkins(A, D);
-  const each = (go: (x: CanvasRenderingContext2D) => void) => { go(A); go(D); };
-  each((x) => { x.translate(0, BUS_SHEET); x.lineJoin = 'round'; x.lineCap = 'round'; });
-  A.fillStyle = '#000'; A.fillRect(0, 0, size, SHEET); D.fillStyle = 'rgb(255,255,0)'; D.fillRect(0, 0, size, SHEET);
-  type Way = (x: CanvasRenderingContext2D) => void;
-  const grey = (v: number) => Math.round(v * 255), code = (paint: number, smooth: number, lamp = 0) => `rgb(${grey(paint)},${grey(smooth)},${grey(lamp)})`;
+type Way = (x: CanvasRenderingContext2D) => void;
+const SIZE = 2048;
+const grey = (v: number) => Math.round(v * 255), code = (paint: number, smooth: number, lamp = 0) => `rgb(${grey(paint)},${grey(smooth)},${grey(lamp)})`;
+/** Draws on both pictures at once: A has the colours, D how much of the car's own paint shows (red), how smooth it is (green) and whether it lights up (blue). */
+function drawing(A: CanvasRenderingContext2D, D: CanvasRenderingContext2D, height: number) {
+  const each = (go: Way) => { go(A); go(D); };
+  each((x) => { x.lineJoin = 'round'; x.lineCap = 'round'; });
+  A.fillStyle = '#000'; A.fillRect(0, 0, SIZE, height); D.fillStyle = 'rgb(255,255,0)'; D.fillRect(0, 0, SIZE, height);
   const fill = (way: Way, colour: string, k: string) => { for (const [x, c] of [[A, colour], [D, k]] as const) { x.beginPath(); way(x); x.fillStyle = c; x.fill(); } };
   const line = (way: Way, w: number, colour: string, k: string) => { for (const [x, c] of [[A, colour], [D, k]] as const) { x.beginPath(); way(x); x.strokeStyle = c; x.lineWidth = w; x.stroke(); } };
-  ORDER.forEach((name, row) => {
-    const s = CARS[name], R = s.r + 0.055, corner = CORNER, wall = posts(s.F, -s.B, s.W, s.round[0], s.round[1], [], 0.3, corner), end = wall[wall.length - 1].u, first = wall[corner[0]];
-    const X = (u: number) => (u / LONG) * size, Y = (y: number) => (1 - onWall(row, 0, y)[1]) * SHEET, side = (f: number) => X(first.u + first.f - f), px = size / LONG, py = Math.abs(Y(1) - Y(0));
-    const poly = (p: [number, number][], back = false): Way => (x) => { const q = p.map(([a, b]) => [X(back ? end - a : a), Y(b)]); const n = q.length; for (let i = 0; i < n; i++) { const a = q[i], b = q[(i + 1) % n], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], z = q[(i + n - 1) % n], l = [a[0] + (z[0] - a[0]) * 0.22, a[1] + (z[1] - a[1]) * 0.22], r = [a[0] + (b[0] - a[0]) * 0.22, a[1] + (b[1] - a[1]) * 0.22]; if (i) x.lineTo(l[0], l[1]); else x.moveTo(l[0], l[1]); x.quadraticCurveTo(a[0], a[1], r[0], r[1]); void m; } x.closePath(); };
-    const rect = (u0: number, y0: number, u1: number, y1: number, r = 0.02): Way => (x) => x.roundRect(X(Math.min(u0, u1)), Y(Math.max(y0, y1)), Math.abs(X(u1) - X(u0)), Math.abs(Y(y1) - Y(y0)), r * px);
-    const path = (p: [number, number][]): Way => (x) => p.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b)));
-    const gap = (p: [number, number][]) => { line(path(p), 8, '#000', code(0.74, 1)); line(path(p), 3.2, '#040505', code(0, 0.3)); };
-    each((x) => { x.save(); x.beginPath(); x.rect(0, Y(LOW + TALL), X(end) + 3, Y(LOW) - Y(LOW + TALL)); x.clip(); });
-    const top = (f: number) => deck(s, f, s.W), black = code(0, 0.25), cut = s.sill + (s.clad ? 0.13 : 0.055);
-    // Sill, and dark cladding round the wheels of the higher cars
-    fill(rect(-0.1, 0, end + 0.1, cut, 0), '#141517', black);
-    for (const a of s.axles) {
-      if (s.clad) line((x) => x.ellipse(side(a), Y(s.r), (R + 0.025) * px, (R + 0.025) * py, 0, Math.PI, 2 * Math.PI), 0.085 * px, '#17181a', black);
-      else line((x) => x.ellipse(side(a), Y(s.r), (R + 0.004) * px, (R + 0.004) * py, 0, Math.PI, 2 * Math.PI), 6, '#000', code(0.72, 0.9));
-    }
-    const within = (p: [number, number][], back: boolean, go: () => void) => { each((x) => { x.save(); x.beginPath(); poly(p, back)(x); x.clip(); }); go(); each((x) => x.restore()); };
-    // Doors
-    const [d0, d1, d2] = s.doors, foot = cut + 0.03, hub = s.axles[1];
-    gap([[side(d0 - 0.04), Y(top(d0) + 0.05)], [side(d0), Y(top(d0) - 0.2)], [side(d0 - 0.02), Y(foot + 0.05)], [side(d0 - 0.06), Y(foot)], [side(d2 + 0.25), Y(foot)]]);
-    gap([[side(d1), Y(top(d1) + 0.05)], [side(d1 + 0.01), Y(foot)]]);
-    const bow: [number, number][] = [];
-    for (let i = 0; i <= 10; i++) { const y = foot + (s.r + R + 0.05 - foot) * (i / 10), d = Math.sqrt(Math.max(0, (R + 0.07) ** 2 - (y - s.r) ** 2)); bow.push([side(Math.max(d2, hub + d)), Y(y)]); }
-    gap([...bow, [side(d2), Y(top(d2) + 0.05)]]);
-    if (s.handles) for (const f of [d1, d2]) fill((x) => x.ellipse(side(f + 0.17), Y(s.sill + (top(0) - s.sill) * 0.83), 0.085 * px, 0.026 * py, 0, 0, 7), '#000', code(0.55, 0.9));
-    // Bumpers end at the wheels
-    const lampEnd = s.lamp.reduce((a, b) => (b[0] > a[0] ? b : a)), rearEnd = s.rear.reduce((a, b) => (b[0] > a[0] ? b : a));
-    gap([[X(lampEnd[0] - 0.05), Y(lampEnd[1] - 0.02)], [side(s.axles[0] + R * 0.8), Y(s.r + R * 0.62)]]);
-    gap([[X(end - rearEnd[0] + 0.03), Y(rearEnd[1] - 0.05)], [side(s.axles[1] - R * 0.8), Y(s.r + R * 0.62)]]);
-    if (s.slides) { gap([[side(d1 - 0.1), Y(top(d1) - 0.1)], [side(-s.B + 0.12), Y(top(d1) - 0.1)]]); line(path([[side(d1 - 0.1), Y(top(d1) - 0.107)], [side(-s.B + 0.12), Y(top(d1) - 0.107)]]), 3, '#0a0b0c', black); }
-    // The flap over the filler or the charging socket
-    { const u = side(s.goods ? -1.95 : s.axles[1] - 0.12) , y = s.sill + (top(0) - s.sill) * (s.goods ? 0.62 : 0.86); gap([[u, Y(y)], [u + 0.15 * px, Y(y)], [u + 0.15 * px, Y(y - 0.13)], [u, Y(y - 0.13)], [u, Y(y)]]); }
-    // Front: grille with bars, a wide intake below it, and vents under the lamps
-    const [half, g0, g1] = s.grille, chrome = code(0, 0.93), low = s.sill + 0.05;
-    if (half) {
-      const mouth: [number, number][] = [[-half + 0.05, g0], [-half - 0.02, (g0 + g1) / 2], [-half + 0.03, g1], [half - 0.03, g1], [half + 0.02, (g0 + g1) / 2], [half - 0.05, g0]];
-      fill(poly(mouth), '#07080a', code(0, 0.45));
-      within(mouth, false, () => {
-        for (let i = 1; i <= s.lines; i++) line(path([[-9, Y(g0 + ((g1 - g0) * i) / (s.lines + 1))], [X(half + 0.1), Y(g0 + ((g1 - g0) * i) / (s.lines + 1))]]), 3, '#2c3135', code(0, 0.85));
-        if (s.lines > 3) for (let u = 0.055; u < half; u += 0.055) line(path([[X(u), Y(g0)], [X(u), Y(g1)]]), 1.6, '#1d2124', code(0, 0.7));
-      });
-      line(poly(mouth), 3.4, '#aeb6ba', chrome);
-    }
-    const high = Math.min(half ? g0 - 0.05 : 0.45, s.sill + 0.2);
-    if (high > low + 0.05) {
-      fill(poly([[-0.66, low], [-0.6, high], [0.6, high], [0.66, low]]), '#0a0b0c', black);
-      for (const k of [0.33, 0.66]) line(path([[-9, Y(low + (high - low) * k)], [X(0.58), Y(low + (high - low) * k)]]), 2, '#2a2f33', code(0, 0.6));
-    }
-    // Vents at the corners with a fog lamp, as a dark hook
-    if (!s.goods) { const v = Math.min(...s.lamp.map(([, y]) => y)) - 0.09; fill(poly([[0.92, low + 0.06], [0.9, low + 0.12], [1.08, v - 0.05], [1.13, v - 0.07], [1.1, low + 0.08]]), '#0c0d0f', black); fill(rect(0.92, low + 0.075, 1.0, low + 0.105, 0.01), '#cfd6da', code(0, 1, 0.25)); }
-    if (s.clad || s.goods) fill(rect(-0.1, 0, 1.1, low + 0.03, 0), '#141517', black);
-    // Head lamps: a dark housing with small square lenses under a bright line
-    const L = s.lamp, l0 = L[0][0], l1 = lampEnd[0], edges = (u: number) => { let lo = 9, hi = 0; for (let i = 0; i < L.length; i++) { const [a, y] = L[i], [b, z] = L[(i + 1) % L.length]; if (a !== b && (a - u) * (b - u) <= 0) { const q = y + ((z - y) * (u - a)) / (b - a); lo = Math.min(lo, q); hi = Math.max(hi, q); } } return [lo, hi]; };
-    fill(poly(L), '#12161a', code(0, 1, 0.05));
-    within(L, false, () => {
-      const list = Array.from({ length: 9 }, (_, i) => l0 + ((l1 - l0) * (i + 0.5)) / 9).map((u) => [u, ...edges(u)]).filter(([, lo, hi]) => hi > lo);
-      for (const k of [1, 3, 5]) { const q = list[k]; if (!q) continue; const [u, lo, hi] = q, r = Math.min(0.034, (hi - lo) * 0.3), m = lo + (hi - lo) * 0.42; if (r < 0.012) continue; fill(rect(u - r * 1.35, m - r, u + r * 1.35, m + r, r * 0.5), '#7f8b93', code(0, 1, 0.9)); fill(rect(u - r * 0.85, m - r * 0.6, u + r * 0.85, m + r * 0.6, r * 0.4), '#e9f0f4', code(0, 1, 1)); }
-      line(path(list.map(([u, , hi]) => [X(u), Y(hi)])), Math.min(9, 0.03 * px), '#eef4f7', code(0, 1, 0.8));
-      if (s.goods) fill(rect(l1 - 0.16, 0, l1 + 0.1, 2, 0), '#c4762c', code(0, 1, 0.1));
-    });
-    line(poly(L), 2.4, '#0a0b0c', black);
-    // Back: number plate recess under a bright strip, lamps, boot gap, reflectors
-    const at = s.rear.map(([, y]) => y), r0 = Math.min(...at), r1 = Math.max(...at), E = (u: number) => X(end - u), bumper = s.sill + (top(-s.B) - s.sill) * (s.goods ? 0.28 : 0.44), wide = s.goods ? 0.7 : 0.72;
-    gap([[E(-0.1), Y(bumper)], [E(wide), Y(bumper + 0.005)], [E(wide + 0.06), Y(bumper + 0.05)], [E(wide + 0.08), Y(top(-s.B) + 0.05)]]);
-    fill(rect(end - 0.34, bumper + 0.035, end + 0.1, bumper + 0.205), '#000', code(0.4, 0.85));
-    if (!s.goods) line(path([[E(0.38), Y(bumper + 0.22)], [E(-0.1), Y(bumper + 0.22)]]), 5, '#b9c0c4', chrome);
-    fill(poly([[-0.62, 0.1], [-0.7, s.sill + 0.15], [0.7, s.sill + 0.15], [0.62, 0.1]], true), '#111214', black);
-    fill(rect(end - 0.92, s.sill + 0.17, end - 0.74, s.sill + 0.2, 0.01), '#8f1512', code(0, 0.95, 0.25));
-    // A black strip joins the lamps
-    if (!s.goods && s.rear[0][0] > 0.2) fill(rect(end - s.rear[0][0] - 0.02, s.rear[1][1] - 0.045, end + 0.1, s.rear[1][1] - 0.005, 0), '#0a0b0c', code(0, 0.95));
-    fill(poly(s.rear, true), '#4d0709', code(0, 1, 0.25));
-    within(s.rear, true, () => {
-      if (s.goods) { fill(rect(0, 0.88, size, 2, 0), '#9c1614', code(0, 1, 0.8)); fill(rect(0, 0.79, size, 0.88, 0), '#c4762c', code(0, 1, 0)); fill(rect(0, 0, size, 0.79, 0), '#d5dadc', code(0, 1, 0)); }
-      else {
-        const inner = s.rear[0][0]; // the white lamp for driving backwards sits at the inner end
-        if (inner > 0) fill(rect(end - inner - 0.17, (r0 + r1) / 2 - 0.02, end - inner - 0.05, (r0 + r1) / 2 + 0.014, 0.01), '#b9c0c3', code(0, 1, 0.03));
-        line(poly(s.rear, true), 0.05 * px, '#b5191a', code(0, 1, 1));
-      }
-      for (let u = 0.02; u < 1.4; u += 0.035) line(path([[E(u), Y(r0)], [E(u), Y(r1)]]), 1, '#3a0506', code(0, 1, 0.3));
-    });
-    line(poly(s.rear, true), 6, '#0a0b0c', code(0, 0.9));
-    each((x) => x.restore());
-    // The cabin: black frames round clear windows
-    const { foot: a } = s, posting = posts(a.f, a.b, a.w, a.cf, a.cb, [], 0.35, [9, 7]), fin = posting[posting.length - 1].u, start = posting[9], Yc = (t: number) => (1 - onCabin(row, 0, t)[1]) * SHEET, along2 = (f: number) => X(start.u + start.f - f);
-    const pane = (x0: number, x1: number, t0: number, t1: number, r: number, frame: number) => {
-      const go = (x: CanvasRenderingContext2D, o: number, q: number) => { x.beginPath(); x.roundRect(x0 - o, Yc(t1) - o, x1 - x0 + 2 * o, Yc(t0) - Yc(t1) + 2 * o, q + o); };
-      for (const [x, c1] of [[A, '#0b0c0d'], [D, code(0, 0.45)]] as const) { go(x, frame, r); x.fillStyle = c1; x.fill(); }
-      go(A, 1, r); A.fillStyle = '#10161a'; A.fill(); go(D, 0, r); D.globalCompositeOperation = 'destination-out'; D.fill(); D.globalCompositeOperation = 'source-over';
-    };
-    if (s.slides) for (const [f, b] of [[s.doors[0], 0.02], [s.doors[1], 0], [s.doors[2], 0.02]]) gap([[along2(f), Yc(-0.05)], [along2(f - b), Yc(0.93)]]);
-    if (s.goods) {
-      // Pressed panels where a minibus has windows
-      for (const [p, q] of [[0.6, -0.42], [-0.62, -2.12]]) for (const [w, k] of [[8, 0.8], [2.5, 0.6]] as const) line((x) => x.roundRect(along2(p), Yc(0.8), along2(q) - along2(p), Yc(0.08) - Yc(0.8), 18), w, '#000', code(k, 0.95));
-      gap([[along2(s.doors[1]), Yc(0.93)], [along2(s.doors[2]), Yc(0.93)]]);
-    }
-    const last = s.panes.length - 1, x0 = along2(s.panes[0][0]), x1 = along2(s.panes[last][1]);
-    fill((x) => x.roundRect(x0 - 5, Yc(0.93), x1 - x0 + 10, Yc(-0.03) - Yc(0.93), 12), '#0b0c0d', code(0, 0.6));
-    if (!s.glazed && !s.goods) line(path([[x0 - 4, Yc(0.0)], [x1 + 4, Yc(0.0)]]), 4, '#aeb5b9', chrome);
-    s.panes.forEach(([p, q], i) => pane(along2(p) + (i ? 2 : 3), along2(q) - (i === last ? 6 : 2), 0.05, 0.87, i === last ? 14 : 7, 0));
-    pane(-40, X(start.u * 0.8), 0.05, 0.93, 12, 7);
-    pane(X(fin - (fin - posting[posting.length - 8].u) * (s.goods ? 0.9 : 0.8)), size, 0.09, 0.88, 12, 7);
-  });
-  for (const [name, [row, low, high]] of Object.entries(DECALS)) {
-    const X0 = (DECAL[0] / LONG) * size, X1 = (DECAL[1] / LONG) * size, Y0 = (1 - onWall(row, 0, high)[1]) * SHEET, Y1 = (1 - onWall(row, 0, low)[1]) * SHEET, w = X1 - X0, h = Y1 - Y0;
-    const block = (x: number, y: number, a: number, b: number, colour: string, k: string) => fill((c) => c.rect(X0 + x, Y0 + y, a, b), colour, k);
-    const text = (words: string, colour: string, high = 0.86) => { for (const [x, c] of [[A, colour], [D, code(0, 0.8)]] as const) { x.font = `800 ${h * high}px "Helvetica Neue", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = c; x.fillText(words, X0 + w / 2, Y0 + h * 0.54, w * 0.94); } };
-    if (name === 'taxi') { block(-4, -4, w + 8, h + 8, '#06080a', code(0, 0.9)); text('TAXI', '#35d06a', 1.1); }
-    else if (name === 'door') text('TAXI', '#f2f4f4', 1.1);
-    else if (name === 'police') text('POLICE', '#1b2f7d');
-    else if (name === 'policeDark') { block(-4, -4, w + 8, h + 8, '#1b2f7d', code(0, 0.9)); text('POLICE', '#f4f5f5'); }
-    else if (name === 'ambulance') text('AMBULANCE', '#b01b1f', 1);
-    else for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) block((i * w) / 4, (j * h) / 2, w / 4 + 0.5, h / 2 + 0.5, (i + j) % 2 ? '#c3d62c' : '#b81d20', code(0, 0.8));
+  return { A, D, each, fill, line };
+}
+type Pens = ReturnType<typeof drawing>;
+
+/** Draws the lamps, grilles, gaps and window frames of one car on its strip. */
+function drawCar(s: Spec, o: Strip, pens: Pens) {
+  const { each, fill, line, A, D } = pens, size = SIZE, R = s.r + 0.055, corner = CORNER, wall = posts(s.F, -s.B, s.W, s.round[0], s.round[1], [], 0.3, corner), end = wall[wall.length - 1].u, first = wall[corner[0]];
+  const X = (u: number) => (u / o.long) * size, Y = (y: number) => (o.row + 1 - wallUp(y)) * HIGH, side = (f: number) => X(first.u + first.f - f), px = size / o.long, py = Math.abs(Y(1) - Y(0));
+  const poly = (p: [number, number][], back = false): Way => (x) => { const q = p.map(([a, b]) => [X(back ? end - a : a), Y(b)]); const n = q.length; for (let i = 0; i < n; i++) { const a = q[i], b = q[(i + 1) % n], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], z = q[(i + n - 1) % n], l = [a[0] + (z[0] - a[0]) * 0.22, a[1] + (z[1] - a[1]) * 0.22], r = [a[0] + (b[0] - a[0]) * 0.22, a[1] + (b[1] - a[1]) * 0.22]; if (i) x.lineTo(l[0], l[1]); else x.moveTo(l[0], l[1]); x.quadraticCurveTo(a[0], a[1], r[0], r[1]); void m; } x.closePath(); };
+  const rect = (u0: number, y0: number, u1: number, y1: number, r = 0.02): Way => (x) => x.roundRect(X(Math.min(u0, u1)), Y(Math.max(y0, y1)), Math.abs(X(u1) - X(u0)), Math.abs(Y(y1) - Y(y0)), r * px);
+  const path = (p: [number, number][]): Way => (x) => p.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b)));
+  const gap = (p: [number, number][]) => { line(path(p), 8, '#000', code(0.74, 1)); line(path(p), 3.2, '#040505', code(0, 0.3)); };
+  each((x) => { x.save(); x.beginPath(); x.rect(0, Y(LOW + TALL), X(end) + 3, Y(LOW) - Y(LOW + TALL)); x.clip(); });
+  const top = (f: number) => deck(s, f, s.W), black = code(0, 0.25), chrome = code(0, 0.93), cut = s.sill + (s.clad ? 0.13 : 0.055);
+  // Sill, and dark cladding round the wheels of the higher cars
+  fill(rect(-0.1, 0, end + 0.1, cut, 0), '#141517', black);
+  for (const a of s.axles) {
+    if (s.clad) line((x) => x.ellipse(side(a), Y(s.r), (R + 0.025) * px, (R + 0.025) * py, 0, Math.PI, 2 * Math.PI), 0.085 * px, '#17181a', black);
+    else line((x) => x.ellipse(side(a), Y(s.r), (R + 0.004) * px, (R + 0.004) * py, 0, Math.PI, 2 * Math.PI), 6, '#000', code(0.72, 0.9));
   }
-  truckSkins(A, D, fill, code);
-  const as = (x: CanvasRenderingContext2D, colour: boolean) => { const t = new THREE.CanvasTexture(x.canvas); if (colour) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.premultiplyAlpha = false; return t; };
-  return { uSkin: as(A, true), uCode: as(D, false) };
+  const within = (p: [number, number][], back: boolean, go: () => void) => { each((x) => { x.save(); x.beginPath(); poly(p, back)(x); x.clip(); }); go(); each((x) => x.restore()); };
+  // Doors
+  const [d0, d1, d2] = s.doors, foot = cut + 0.03, hub = s.axles[1];
+  gap([[side(d0 - 0.04), Y(top(d0) + 0.05)], [side(d0), Y(top(d0) - 0.2)], [side(d0 - 0.02), Y(foot + 0.05)], [side(d0 - 0.06), Y(foot)], [side(d2 + 0.25), Y(foot)]]);
+  gap([[side(d1), Y(top(d1) + 0.05)], [side(d1 + 0.01), Y(foot)]]);
+  const bow: [number, number][] = [];
+  for (let i = 0; i <= 10; i++) { const y = foot + (s.r + R + 0.05 - foot) * (i / 10), d = Math.sqrt(Math.max(0, (R + 0.07) ** 2 - (y - s.r) ** 2)); bow.push([side(Math.max(d2, hub + d)), Y(y)]); }
+  gap([...bow, [side(d2), Y(top(d2) + 0.05)]]);
+  if (s.handles) for (const f of [d1, d2]) fill((x) => x.ellipse(side(f + 0.17), Y(s.sill + (top(0) - s.sill) * 0.83), 0.085 * px, 0.026 * py, 0, 0, 7), '#000', code(0.55, 0.9));
+  // Bumpers end at the wheels
+  const lampEnd = s.lamp.reduce((a, b) => (b[0] > a[0] ? b : a)), rearEnd = s.rear.reduce((a, b) => (b[0] > a[0] ? b : a));
+  gap([[X(lampEnd[0] - 0.05), Y(lampEnd[1] - 0.02)], [side(s.axles[0] + R * 0.8), Y(s.r + R * 0.62)]]);
+  gap([[X(end - rearEnd[0] + 0.03), Y(rearEnd[1] - 0.05)], [side(s.axles[1] - R * 0.8), Y(s.r + R * 0.62)]]);
+  if (s.slides) { gap([[side(d1 - 0.1), Y(top(d1) - 0.1)], [side(-s.B + 0.12), Y(top(d1) - 0.1)]]); line(path([[side(d1 - 0.1), Y(top(d1) - 0.107)], [side(-s.B + 0.12), Y(top(d1) - 0.107)]]), 3, '#0a0b0c', black); }
+  if (s.posh) line(path([[side(s.axles[0] - R - 0.05), Y(cut + 0.1)], [side(s.axles[1] + R + 0.05), Y(cut + 0.1)]]), 5, '#aeb5b9', chrome);
+  // The flap over the filler or the charging socket
+  { const u = side(s.goods ? -1.95 : s.axles[1] - 0.12) , y = s.sill + (top(0) - s.sill) * (s.goods ? 0.62 : 0.86); gap([[u, Y(y)], [u + 0.15 * px, Y(y)], [u + 0.15 * px, Y(y - 0.13)], [u, Y(y - 0.13)], [u, Y(y)]]); }
+  // Front: grille with bars, a wide intake below it, and vents under the lamps
+  const [half, g0, g1] = s.grille, low = s.sill + 0.05;
+  if (half) {
+    const mouth: [number, number][] = [[-half + 0.05, g0], [-half - 0.02, (g0 + g1) / 2], [-half + 0.03, g1], [half - 0.03, g1], [half + 0.02, (g0 + g1) / 2], [half - 0.05, g0]];
+    fill(poly(mouth), '#07080a', code(0, 0.45));
+    within(mouth, false, () => {
+      if (!s.posh) for (let i = 1; i <= s.lines; i++) line(path([[-9, Y(g0 + ((g1 - g0) * i) / (s.lines + 1))], [X(half + 0.1), Y(g0 + ((g1 - g0) * i) / (s.lines + 1))]]), 3, '#2c3135', code(0, 0.85));
+      if (s.posh) for (let u = 0.03; u < half; u += 0.06) line(path([[X(u), Y(g0)], [X(u), Y(g1)]]), 5, '#aeb6ba', chrome);
+      else if (s.lines > 3) for (let u = 0.055; u < half; u += 0.055) line(path([[X(u), Y(g0)], [X(u), Y(g1)]]), 1.6, '#1d2124', code(0, 0.7));
+    });
+    line(poly(mouth), s.posh ? 8 : 3.4, '#aeb6ba', chrome);
+  }
+  const high = Math.min(half ? g0 - 0.05 : 0.45, s.sill + 0.2);
+  if (high > low + 0.05) {
+    fill(poly([[-0.66, low], [-0.6, high], [0.6, high], [0.66, low]]), '#0a0b0c', black);
+    for (const k of [0.33, 0.66]) line(path([[-9, Y(low + (high - low) * k)], [X(0.58), Y(low + (high - low) * k)]]), 2, '#2a2f33', code(0, 0.6));
+  }
+  // Vents at the corners with a fog lamp, as a dark hook
+  if (!s.goods) { const v = Math.min(...s.lamp.map(([, y]) => y)) - 0.09; fill(poly([[0.92, low + 0.06], [0.9, low + 0.12], [1.08, v - 0.05], [1.13, v - 0.07], [1.1, low + 0.08]]), '#0c0d0f', black); fill(rect(0.92, low + 0.075, 1.0, low + 0.105, 0.01), '#cfd6da', code(0, 1, 0.25)); }
+  if (s.clad || s.goods) fill(rect(-0.1, 0, 1.1, low + 0.03, 0), '#141517', black);
+  // Head lamps: a dark housing with small square lenses under a bright line
+  const L = s.lamp, l0 = L[0][0], l1 = lampEnd[0], edges = (u: number) => { let lo = 9, hi = 0; for (let i = 0; i < L.length; i++) { const [a, y] = L[i], [b, z] = L[(i + 1) % L.length]; if (a !== b && (a - u) * (b - u) <= 0) { const q = y + ((z - y) * (u - a)) / (b - a); lo = Math.min(lo, q); hi = Math.max(hi, q); } } return [lo, hi]; };
+  fill(poly(L), '#12161a', code(0, 1, 0.05));
+  within(L, false, () => {
+    const list = Array.from({ length: 9 }, (_, i) => l0 + ((l1 - l0) * (i + 0.5)) / 9).map((u) => [u, ...edges(u)]).filter(([, lo, hi]) => hi > lo);
+    for (const k of [1, 3, 5]) { const q = list[k]; if (!q) continue; const [u, lo, hi] = q, r = Math.min(0.034, (hi - lo) * 0.3), m = lo + (hi - lo) * 0.42; if (r < 0.012) continue; fill(rect(u - r * 1.35, m - r, u + r * 1.35, m + r, r * 0.5), '#7f8b93', code(0, 1, 0.9)); fill(rect(u - r * 0.85, m - r * 0.6, u + r * 0.85, m + r * 0.6, r * 0.4), '#e9f0f4', code(0, 1, 1)); }
+    line(path(list.map(([u, , hi]) => [X(u), Y(hi)])), Math.min(9, 0.03 * px), '#eef4f7', code(0, 1, 0.8));
+    if (s.goods) fill(rect(l1 - 0.16, 0, l1 + 0.1, 2, 0), '#c4762c', code(0, 1, 0.1));
+  });
+  line(poly(L), 2.4, '#0a0b0c', black);
+  // Back: number plate recess under a bright strip, lamps, boot gap, reflectors
+  const at = s.rear.map(([, y]) => y), r0 = Math.min(...at), r1 = Math.max(...at), E = (u: number) => X(end - u), bumper = s.sill + (top(-s.B) - s.sill) * (s.goods ? 0.28 : 0.44), wide = s.goods ? 0.7 : 0.72;
+  gap([[E(-0.1), Y(bumper)], [E(wide), Y(bumper + 0.005)], [E(wide + 0.06), Y(bumper + 0.05)], [E(wide + 0.08), Y(top(-s.B) + 0.05)]]);
+  fill(rect(end - 0.34, bumper + 0.035, end + 0.1, bumper + 0.205), '#000', code(0.4, 0.85));
+  if (!s.goods) line(path([[E(0.38), Y(bumper + 0.22)], [E(-0.1), Y(bumper + 0.22)]]), 5, '#b9c0c4', chrome);
+  fill(poly([[-0.62, 0.1], [-0.7, s.sill + 0.15], [0.7, s.sill + 0.15], [0.62, 0.1]], true), '#111214', black);
+  fill(rect(end - 0.92, s.sill + 0.17, end - 0.74, s.sill + 0.2, 0.01), '#8f1512', code(0, 0.95, 0.25));
+  // A black strip joins the lamps
+  if (!s.goods && s.rear[0][0] > 0.2) fill(rect(end - s.rear[0][0] - 0.02, s.rear[1][1] - 0.045, end + 0.1, s.rear[1][1] - 0.005, 0), '#0a0b0c', code(0, 0.95));
+  fill(poly(s.rear, true), '#4d0709', code(0, 1, 0.25));
+  within(s.rear, true, () => {
+    if (s.goods) { fill(rect(0, 0.88, size, 2, 0), '#9c1614', code(0, 1, 0.8)); fill(rect(0, 0.79, size, 0.88, 0), '#c4762c', code(0, 1, 0)); fill(rect(0, 0, size, 0.79, 0), '#d5dadc', code(0, 1, 0)); }
+    else {
+      const inner = s.rear[0][0]; // the white lamp for driving backwards sits at the inner end
+      if (inner > 0) fill(rect(end - inner - 0.17, (r0 + r1) / 2 - 0.02, end - inner - 0.05, (r0 + r1) / 2 + 0.014, 0.01), '#b9c0c3', code(0, 1, 0.03));
+      line(poly(s.rear, true), 0.05 * px, '#b5191a', code(0, 1, 1));
+    }
+    for (let u = 0.02; u < 1.4; u += 0.035) line(path([[E(u), Y(r0)], [E(u), Y(r1)]]), 1, '#3a0506', code(0, 1, 0.3));
+  });
+  line(poly(s.rear, true), 6, '#0a0b0c', code(0, 0.9));
+  each((x) => x.restore());
+  // The cabin: black frames round clear windows
+  const { foot: a } = s, posting = posts(a.f, a.b, a.w, a.cf, a.cb, [], 0.35, [9, 7]), fin = posting[posting.length - 1].u, start = posting[9], Yc = (t: number) => (o.row + 1 - cabinUp(t)) * HIGH, along2 = (f: number) => X(start.u + start.f - f);
+  const pane = (x0: number, x1: number, t0: number, t1: number, r: number, frame: number) => {
+    const go = (x: CanvasRenderingContext2D, o: number, q: number) => { x.beginPath(); x.roundRect(x0 - o, Yc(t1) - o, x1 - x0 + 2 * o, Yc(t0) - Yc(t1) + 2 * o, q + o); };
+    for (const [x, c1] of [[A, '#0b0c0d'], [D, code(0, 0.45)]] as const) { go(x, frame, r); x.fillStyle = c1; x.fill(); }
+    go(A, 1, r); A.fillStyle = '#10161a'; A.fill(); go(D, 0, r); D.globalCompositeOperation = 'destination-out'; D.fill(); D.globalCompositeOperation = 'source-over';
+  };
+  if (s.slides) for (const [f, b] of [[s.doors[0], 0.02], [s.doors[1], 0], [s.doors[2], 0.02]]) gap([[along2(f), Yc(-0.05)], [along2(f - b), Yc(0.93)]]);
+  if (s.goods) {
+    // Pressed panels where a minibus has windows
+    for (const [p, q] of [[0.6, -0.42], [-0.62, -2.12]]) for (const [w, k] of [[8, 0.8], [2.5, 0.6]] as const) line((x) => x.roundRect(along2(p), Yc(0.8), along2(q) - along2(p), Yc(0.08) - Yc(0.8), 18), w, '#000', code(k, 0.95));
+    gap([[along2(s.doors[1]), Yc(0.93)], [along2(s.doors[2]), Yc(0.93)]]);
+  }
+  const last = s.panes.length - 1, x0 = along2(s.panes[0][0]), x1 = along2(s.panes[last][1]);
+  fill((x) => x.roundRect(x0 - 5, Yc(0.93), x1 - x0 + 10, Yc(-0.03) - Yc(0.93), 12), '#0b0c0d', code(0, 0.6));
+  if (s.posh) line((x) => x.roundRect(x0 - 5, Yc(0.93), x1 - x0 + 10, Yc(0) - Yc(0.93), 12), 5, '#aeb5b9', chrome);
+  else if (!s.glazed && !s.goods) line(path([[x0 - 4, Yc(0.0)], [x1 + 4, Yc(0.0)]]), 4, '#aeb5b9', chrome);
+  s.panes.forEach(([p, q], i) => pane(along2(p) + (i ? 2 : 3), along2(q) - (i === last ? 6 : 2), 0.05, 0.87, i === last ? 14 : 7, 0));
+  pane(-40, X(start.u * 0.8), 0.05, 0.93, 12, 7);
+  pane(X(fin - (fin - posting[posting.length - 8].u) * (s.goods ? 0.9 : 0.8)), size, 0.09, 0.88, 12, 7);
+}
+function drawDecal(name: keyof typeof DECALS, o: Strip, pens: Pens) {
+  const { fill, A, D } = pens, [, low, high] = DECALS[name], X0 = (o.decal[0] / o.long) * SIZE, X1 = (o.decal[1] / o.long) * SIZE, Y0 = (o.row + 1 - wallUp(high)) * HIGH, Y1 = (o.row + 1 - wallUp(low)) * HIGH, w = X1 - X0, h = Y1 - Y0;
+  const block = (x: number, y: number, a: number, b: number, colour: string, k: string) => fill((c) => c.rect(X0 + x, Y0 + y, a, b), colour, k);
+  const text = (words: string, colour: string, high = 0.86) => { for (const [x, c] of [[A, colour], [D, code(0, 0.8)]] as const) { x.font = `800 ${h * high}px "Helvetica Neue", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = c; x.fillText(words, X0 + w / 2, Y0 + h * 0.54, w * 0.94); } };
+  if (name === 'taxi') { block(-4, -4, w + 8, h + 8, '#06080a', code(0, 0.9)); text('TAXI', '#35d06a', 1.1); }
+  else if (name === 'door') text('TAXI', '#f2f4f4', 1.1);
+  else if (name === 'police') text('POLICE', '#1b2f7d');
+  else if (name === 'policeDark') { block(-4, -4, w + 8, h + 8, '#1b2f7d', code(0, 0.9)); text('POLICE', '#f4f5f5'); }
+  else if (name === 'ambulance') text('AMBULANCE', '#b01b1f', 1);
+  else for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) block((i * w) / 4, (j * h) / 2, w / 4 + 0.5, h / 2 + 0.5, (i + j) % 2 ? '#c3d62c' : '#b81d20', code(0, 0.8));
+}
+const canvas = (w: number, h: number, kx: number, ky = kx) => { const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = w * kx; c.height = h * ky; x.scale(kx, ky); return x; };
+const texture = (c: HTMLCanvasElement, colour: boolean) => { const t = new THREE.CanvasTexture(c); if (colour) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.premultiplyAlpha = false; return t; };
+
+/** Draws the skins of all vehicles in traffic. Clear parts are windows. */
+export function skins() {
+  // The buses have the upper part of the sheet
+  const A = canvas(SIZE, BUS_SHEET + SHEET, 1), D = canvas(SIZE, BUS_SHEET + SHEET, 0.5);
+  busSkins(A, D);
+  for (const x of [A, D]) x.translate(0, BUS_SHEET);
+  const pens = drawing(A, D, SHEET);
+  ORDER.forEach((name, row) => drawCar(CARS[name], shared(row), pens));
+  for (const name of Object.keys(DECALS) as (keyof typeof DECALS)[]) drawDecal(name, shared(DECALS[name][0]), pens);
+  truckSkins(A, D, pens.fill, code);
+  return { uSkin: texture(A.canvas, true), uCode: texture(D.canvas, false) };
+}
+/** Draws one car alone, `sharp` times finer than those in traffic. */
+export function skin(s: Spec, sharp = 2) {
+  const A = canvas(SIZE, HIGH, sharp, (sharp * 4) / 3), D = canvas(SIZE, HIGH, sharp / 2, (sharp * 2) / 3), pens = drawing(A, D, HIGH);
+  drawCar(s, ALONE, pens); drawDecal('taxi', ALONE, pens); drawDecal('door', ALONE, pens);
+  // Rolled up to where ALONE looks for it
+  const [uSkin, uCode] = [A, D].map(({ canvas: c }, i) => {
+    const r = document.createElement('canvas'), x = r.getContext('2d')!, down = c.height * (1 - SHARE);
+    r.width = c.width; r.height = c.height; x.drawImage(c, 0, down); x.drawImage(c, 0, down - c.height);
+    const t = texture(r, i === 0); t.wrapT = THREE.RepeatWrapping;
+    return t;
+  });
+  return { uSkin, uCode };
 }
 export const isCar = (name: string): name is Car => name in CARS;
 
