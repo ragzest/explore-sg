@@ -36,7 +36,7 @@ export default function App() {
   const [mode, setMode] = useState<Mode>('mini'), [time, setTime] = useState<Time>('day'), [hour, setHour] = useState(HOURS.day), [kind, setKind] = useState<DataKind>('year');
   const [layers, setLayers] = useState(START), [hidden, setHidden] = useState<string[]>([]), [pop, setPop] = useState<'' | 'layers' | 'places'>(''), [about, setAbout] = useState(false);
   const [sel, setSel] = useState<Selection | null>(null), [status, setStatus] = useState<Status | null>(null), [hint, setHint] = useState(true);
-  const [landing, setLanding] = useState(OPENING), [sky, setSky] = useState<Time>(skyNow), picked = useRef(false);
+  const [landing, setLanding] = useState(OPENING), [sky, setSky] = useState<Time>(skyNow), picked = useRef(false), asked = useRef(0);
   const [trip, setTrip] = useState<TravelState | null>(null), tripRef = useRef<TravelState | null>(null);
   tripRef.current = trip;
   const selRef = useRef<Selection | null>(null);
@@ -184,16 +184,25 @@ export default function App() {
     e.flyTo({ x: at.x + 70, y: at.y + 120, dist: 900, polar: 0.75, azimuth: 0.4 }, true);
     void start(m, at);
   };
+  const goPlace = (e: Engine, h: Hit) => {
+    e.clearSelection(); e.focusArea(null); setSel({ type: 'place', name: h.label, note: h.note ?? KIND_NAMES[h.kind] ?? '', x: h.x, y: h.y });
+    e.flyTo({ x: h.x, y: h.y, dist: ({ h: 2600, w: 4200, g: 1500, r: 1300 } as Record<string, number>)[h.kind] ?? 900, polar: 0.95 });
+  };
   const onHit = (h: Hit) => {
     const e = engine.current;
     if (!e || !index) return;
+    const mine = ++asked.current, instead = () => { if (mine === asked.current) goPlace(e, h); };
     if (e.travel.mode) { setPlan({ to: { name: h.label, x: h.x, y: h.y } }); return; }
     setPop(''); setHint(false);
     if (h.kind === 'a') goArea(index, h.ref!);
     else if (h.kind === 'k') goLabel(index, 'landmark', h.ref!);
     else if (h.kind === 'm') goLabel(index, 'mrt', h.ref!);
-    else if (h.tile !== undefined && h.id !== undefined) { e.focusArea(null); void e.selectBuilding(h.tile, h.id, true); }
-    else { e.clearSelection(); e.focusArea(null); setSel({ type: 'place', name: h.label, note: h.note ?? KIND_NAMES[h.kind] ?? '', x: h.x, y: h.y }); e.flyTo({ x: h.x, y: h.y, dist: ({ h: 2600, w: 4200, g: 1500, r: 1300 } as Record<string, number>)[h.kind] ?? 900, polar: 0.95 }); }
+    else if (h.tile !== undefined && h.id !== undefined) {
+      e.focusArea(null);
+      // The way there must not wait for a slow connection, nor for a building that a model made by hand has replaced
+      const late = setTimeout(instead, 400);
+      e.selectBuilding(h.tile, h.id, true).then((b) => { clearTimeout(late); if (b === null) instead(); }, () => { clearTimeout(late); instead(); });
+    } else goPlace(e, h);
   };
   const pickHour = useCallback((h: number) => {
     setHour(h); engine.current?.setHour(h);

@@ -653,9 +653,10 @@ export class Engine {
     if (this.highlight) { this.highlight.parent?.remove(this.highlight); (this.highlight.material as THREE.Material).dispose(); this.highlight = null; }
   }
 
-  async selectBuilding(tile: number, id: number, fly = false): Promise<Picked | null> {
+  /** Null when the map has no such building, for example because a model made by hand stands there. Undefined when something else was picked meanwhile. */
+  async selectBuilding(tile: number, id: number, fly = false): Promise<Picked | null | undefined> {
     const token = ++this.pickToken, t = await this.loadTile(tile);
-    if (token !== this.pickToken) return null;
+    if (token !== this.pickToken) return undefined;
     const { solids, ids, meta } = t.data, idx: number[] = [], box = new THREE.Box3(), p = new THREE.Vector3();
     let first = -1;
     for (let i = 0; i < ids.length; i++) {
