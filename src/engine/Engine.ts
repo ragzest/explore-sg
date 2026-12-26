@@ -279,7 +279,7 @@ export class Engine {
     const fresh: [THREE.Material, string][] = [];
     o.traverse((c) => {
       if (!(c instanceof THREE.Mesh)) return;
-      const kind = `${c instanceof THREE.InstancedMesh ? (c.instanceColor ? 2 : 1) : 0}${c.receiveShadow}`;
+      const kind = `${c instanceof THREE.BatchedMesh ? 3 : c instanceof THREE.InstancedMesh ? (c.instanceColor ? 2 : 1) : 0}${c.receiveShadow}`;
       for (const m of [c.material].flat() as THREE.Material[]) if (!this.compiled.get(m)?.has(kind)) fresh.push([m, kind]);
     });
     if (!fresh.length || this.disposed) return;
