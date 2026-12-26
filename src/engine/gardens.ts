@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Landmark } from '../data/schema';
+import { Foliage, GREENS } from './foliage';
 import { M, mesh, Pile, v } from './landmark-kit';
 import shapes from './shapes.json';
 
@@ -26,15 +27,18 @@ export function rod(p: THREE.Vector3[], r: number, closed = false, sides = 3) {
 }
 
 export function supertrees(l: Landmark, g: THREE.Group) {
-  const plants = new Pile(), steel = new Pile(), twigs: number[] = [], line = (a: THREE.Vector3, b: THREE.Vector3) => twigs.push(a.x, a.y, a.z, b.x, b.y, b.z);
+  const plants = new Pile(), green = new Foliage(), steel = new Pile(), twigs: number[] = [], line = (a: THREE.Vector3, b: THREE.Vector3) => twigs.push(a.x, a.y, a.z, b.x, b.y, b.z);
   const crowns = shapes.trees.map(([x, y, h, foot], n) => {
     const cx = x - l.x, cz = -(y - l.y), R = h * 0.33, skin = (f: number) => foot * (f < WAIST ? 1 - 0.28 * Math.sin((f / WAIST) * Math.PI * 0.5) : 0.72);
     const out = (f: number) => skin(f) + (f < WAIST ? 0 : (R - foot * 0.72) * ((f - WAIST) / (1 - WAIST)) ** 1.7), at = (a: number, f: number, r = out(f)) => v(cx + Math.cos(a) * r, f * h, cz + Math.sin(a) * r);
     // The trunk is a wall of plants
-    plants.lathe(cx, 0, cz, [0, 0.15, 0.35, WAIST, 0.78, 0.86].map((f) => [f > 0.8 ? 0.4 : skin(f) * 0.93, f * h]), '#6f9a58', 14);
-    for (let i = 0; i < 46; i++) {
+    const tiers = [0, 0.09, 0.18, 0.28, 0.38, 0.49, WAIST, 0.7];
+    green.drum(cx, cz, tiers.map((f, k) => [skin(f) * (0.97 + 0.05 * hash(k, n)), f * h]), 12, (i, k) => GREENS[Math.floor(hash(i + k * 13, n + 7) * GREENS.length)]);
+    // Above the plants the concrete core shows between the branches, opening like a funnel
+    plants.lathe(cx, 0, cz, [[skin(1) * 0.93, 0.68 * h], [skin(1) * 0.98, 0.76 * h], [R * 0.34, 0.86 * h], [R * 0.5, 0.93 * h], [R * 0.44, 0.93 * h], [0.3, 0.84 * h]], '#aab0a4', 18);
+    for (let i = 0; i < 52; i++) {
       const a = hash(i, n) * 6.283, f = 0.02 + hash(i, n + 40) * 0.68, s = 0.7 + hash(i, n + 80) * 0.9, p = at(a, f, skin(f) * 0.95), c = hash(i, n + 120);
-      plants.add(new THREE.OctahedronGeometry(1, 0).scale(s * 0.6, s, s * 0.9).rotateY(-a).translate(p.x, p.y, p.z), c < 0.12 ? '#c8557d' : c < 0.2 ? '#d9a441' : c < 0.6 ? '#86b562' : '#527f49');
+      green.clump(p.x, p.y, p.z, s * 1.05, a + c, c < 0.08 ? '#ffb9c4' : c < 0.14 ? '#ffe39a' : GREENS[i % 6], 2);
     }
     for (let i = 0; i < RIBS; i++) {
       const a = (i / RIBS) * Math.PI * 2;
@@ -62,5 +66,5 @@ export function supertrees(l: Landmark, g: THREE.Group) {
   }
   const wires = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(twigs, 3)), M.twig), path = new Pile();
   for (const w of walk) path.add(w, '#e2b84c');
-  g.add(plants.mesh(), mesh(steel.geometry(), M.canopy), wires, mesh(path.geometry(), M.path));
+  g.add(plants.mesh(), green.mesh(), mesh(steel.geometry(), M.canopy), wires, mesh(path.geometry(), M.path));
 }

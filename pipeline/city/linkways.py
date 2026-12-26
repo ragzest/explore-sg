@@ -14,6 +14,7 @@ from spans import UNIT, items, spans
 STATIONS = [("Tampines", 1.35253, 103.94530), ("Woodlands", 1.43701, 103.78648), ("Clementi", 1.31516, 103.76524), ("Punggol", 1.40531, 103.90238), ("Bishan", 1.35083, 103.84813)]
 APART, WIDE = 3.6, 2.7        # metres between pairs of posts, and the width of the roof. src/city/linkways/index.ts has the same numbers
 REACH = 12                    # metres a roof may span without a post
+KERB = 16                     # metres from the middle of a public road that count as beside it
 SHORTEST = 2.0      # metres left after cutting away buildings and roads
 
 
@@ -71,6 +72,15 @@ def aside(lines, space, lane_tree):
     return [p for g in lines for p in shapely.get_parts(g)]
 
 
+def beside(lines, tree):
+    """Whether most of each line runs along a public road. Those get a flat roof on steel posts, the others an arched one."""
+    out = []
+    for g in lines:
+        public = [tree.geometries[i] for i in tree.query(g, predicate="dwithin", distance=KERB)]
+        out.append(bool(public) and g.intersection(shapely.union_all([p.buffer(KERB) for p in public])).length > g.length / 2)
+    return out
+
+
 def posts(rows, over):
     """For each span, one bit for each post that would stand on the asphalt. Bit 2k is the right post of pair k, bit 2k + 1 the left one."""
     mid, half = np.array([r[0] for r in rows]), np.rint(np.array([r[1] for r in rows]) / UNIT) * UNIT
@@ -118,9 +128,9 @@ def main():
             gone[j] |= j > i
     # Car park lanes and driveways pass under the roof, so no post may stand there
     lanes, lane_tree = roads(("service",))
-    over, open_lanes = [], [r["shape"] for r in lanes if not flags(r, "is_tunnel")]
+    over, look, open_lanes = [], [], [r["shape"] for r in lanes if not flags(r, "is_tunnel")]
     kept = aside([g.simplify(.15) for g in kept], Space(), shapely.STRtree(open_lanes))
-    for g in kept:
+    for g, flat in zip(kept, beside(kept, tree)):
         lane = shapely.union_all([lanes[i]["shape"].buffer(3.4) for i in lane_tree.query(g.buffer(4)) if not flags(lanes[i], "is_tunnel")])
         for kind, part in ((0, g.difference(lane)), (1, g.intersection(lane))):
             for p in shapely.get_parts(part):
@@ -128,9 +138,11 @@ def main():
                     new = spans(p.coords, lambda t: 0, 24)
                     rows_out += new
                     over += [kind] * len(new)
+                    look += [flat] * len(new)
     s = items(rows_out)
     for k in ("p_za", "p_zb"):
         del s[k]
+    s["p_look"] = ("u1", np.array(look, int))
     s["p_off"] = ("u2", posts(rows_out, over))
     publish("linkways", "Covered walkways", [r[0] for r in rows_out], kind=over, items=s, sources=[OSM],
             measured="the line of every covered walkway in the open", estimated="the width, the height and the look of the roof and posts",

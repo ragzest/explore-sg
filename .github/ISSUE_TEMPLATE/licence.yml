@@ -1,0 +1,14 @@
+name: Credit or licence
+description: Something here lacks the right credit, or should not be here
+labels: [licence]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Which file or picture is it, and whose work?
+    validations: { required: true }
+  - type: textarea
+    id: fix
+    attributes:
+      label: What should we do?
+      placeholder: Add this credit, or take it out
