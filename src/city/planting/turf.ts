@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { loadContainer } from '../../data/container';
 import { AREA, AREA_ORDER, type Sections } from '../../data/schema';
 import { TILE } from '../blocks';
-import { get } from '../../data/version';
-import type { City, Manifest } from '../types';
+import type { City } from '../types';
+import type { Part } from './parts';
 import { CELL, random } from '../trees/leaves';
 import { tint } from '../trees/materials';
 import { Builder } from '../trees/species';
@@ -54,6 +54,22 @@ export function cover(street: Sections | null, base: Sections | null, far: Secti
   return out;
 }
 
+/** What the part `everyday` paves under its things, width across the heading and depth in metres, by kind: benches, tables, covers, planters, drain pits, shelters and barbecue pits. */
+const SLABS: Record<number, [number, number]> = { 0: [1.9, 0.8], 1: [1.9, 1.9], 2: [2.4, 2.4], 8: [1.25, 0.72], 10: [1.76, 0.76], 16: [0.8, 0.7], 18: [4.8, 4.8], 19: [3.3, 2.5] }, DRAIN = 9, CHANNEL = 0.4;
+/** The corners of those slabs and of the drains beside paths. */
+export function slabs(s: Sections, ox: number, oy: number): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i < s.p_kind.length; i++) {
+    const kind = s.p_kind[i], x = s.p_xy[i * 2] / 40 + ox, y = s.p_xy[i * 2 + 1] / 40 + oy, size = SLABS[kind];
+    let a: [number, number], b: [number, number]; // half of each side
+    if (kind === DRAIN) { const dx = s.p_a[i] / 40, dy = s.p_b[i] / 40, l = Math.hypot(dx, dy) || 1; a = [dx, dy]; b = [(-dy / l) * CHANNEL, (dx / l) * CHANNEL]; }
+    else if (size) { const h = (s.p_dir[i] / 256) * Math.PI * 2, c = Math.cos(h), f = Math.sin(h); a = [(c * size[0]) / 2, (-f * size[0]) / 2]; b = [(f * size[1]) / 2, (c * size[1]) / 2]; }
+    else continue;
+    out.push([x - a[0] - b[0], y - a[1] - b[1], x + a[0] - b[0], y + a[1] - b[1], x + a[0] + b[0], y + a[1] + b[1], x - a[0] + b[0], y - a[1] + b[1]]);
+  }
+  return out;
+}
+
 /** A few blades of grass a metre high, which are drawn about ten centimetres high. */
 function tuft() {
   const b = new Builder(), r = random(77), c = new THREE.Color(1.02, 0.94, 0.72);
@@ -63,27 +79,20 @@ function tuft() {
 const hash = (x: number, y: number, k: number) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 
 /** Blades that stand up from the lawns around the rider, thicker where the mower does not reach: along kerbs, paths and walls. One draw call. */
-export function turf(city: City, material: THREE.Material) {
+export function turf(city: City, material: THREE.Material, part: Part) {
   const most = city.lite ? MOST / 2 : MOST, mesh = new THREE.InstancedMesh(tuft(), material, most), tiles = new Map<string, Shape[] | null>();
   mesh.setColorAt(0, new THREE.Color()); mesh.count = 0; mesh.visible = false; mesh.frustumCulled = false; mesh.receiveShadow = true;
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = N;
   const pen = canvas.getContext('2d', { willReadFrequently: true })!;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   let at = { x: Infinity, y: Infinity }, fresh = false;
-  // The files of other parts. Their manifests tell which tiles have one
-  const lists = new Map<string, Promise<Set<string>>>();
-  const part = async (id: string, key: string, name = key) => {
-    const base = new URL(`../${id}/`, city.url('x')).href;
-    if (!lists.has(id)) lists.set(id, get(`${base}manifest.json`).then((r) => r.json()).then((m: Manifest) => new Set(m.tiles)).catch(() => new Set<string>()));
-    return (await lists.get(id)!).has(key) ? loadContainer(`${base}${name}.bin`).catch(() => null) : null;
-  };
   let wide: Promise<Sections | null> | undefined, land: Shape[] = [];
 
   const load = (tx: number, ty: number) => {
     const key = `${tx}_${ty}`, i = city.index.tiles.findIndex((t) => t[0] === tx && t[1] === ty), none = () => null;
     tiles.set(key, null);
-    void Promise.all([loadContainer(city.roads.url(`streets/${key}.bin`)).catch(none), i < 0 ? null : loadContainer(city.roads.url(`tiles/${i}.bin`)).catch(none), part('pcn', key), part('play', key), part('linkways', key), part('carparks', key, `a${key}`), part('interchanges', key), (wide ??= loadContainer(city.roads.url('overview.bin')).then((s) => { land = areas(s, 1, 0, 0); return s; }).catch(none))])
-      .then(([street, base, pcn, play, links, lots, buses, far]) => {
+    void Promise.all([loadContainer(city.roads.url(`streets/${key}.bin`)).catch(none), i < 0 ? null : loadContainer(city.roads.url(`tiles/${i}.bin`)).catch(none), part('pcn', key), part('play', key), part('linkways', key), part('carparks', key, `a${key}`), part('interchanges', key), part('everyday', key), (wide ??= loadContainer(city.roads.url('overview.bin')).then((s) => { land = areas(s, 1, 0, 0); return s; }).catch(none))])
+      .then(([street, base, pcn, play, links, lots, buses, everyday, far]) => {
         const ox = (tx + 0.5) * TILE, oy = (ty + 0.5) * TILE, all = cover(street, base, far, i, ox, oy);
         const bare = (ring: number[]) => { const r = Float32Array.from(ring), xs = ring.filter((_, j) => j % 2 === 0), ys = ring.filter((_, j) => j % 2); all.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), rings: [r], grown: false, rank: TOP }); };
         // Park connectors, as pcn.py stores them: half a length each way, and the width to both sides
@@ -94,6 +103,7 @@ export function turf(city: City, material: THREE.Material) {
         if (lots) all.push(...shapes(lots.s_xy, lots.s_n, lots.s_rings, 1 / 20, ox, oy, () => ROAD, () => false));
         // The paving of bus interchanges is stored as triangles
         if (buses) for (let j = 0; j < buses.p_kind.length; j++) if (buses.p_kind[j]) { const x = buses.p_xy[j * 2] / 40 + ox, y = buses.p_xy[j * 2 + 1] / 40 + oy; bare(['a', 'b', 'c'].flatMap((k) => [x + buses[`p_${k}x`][j] / 100, y + buses[`p_${k}y`][j] / 100])); }
+        if (everyday) for (const ring of slabs(everyday, ox, oy)) bare(ring);
         // Covered walkways have tiles between their posts
         if (links) for (let j = 0; j < links.p_kind.length; j++) {
           const x = links.p_xy[j * 2] / 40 + ox, y = links.p_xy[j * 2 + 1] / 40 + oy, dx = links.p_dx[j] / 40, dy = links.p_dy[j] / 40, l = Math.hypot(dx, dy) || 1, sx = (-dy / l) * 1.4, sy = (dx / l) * 1.4;
