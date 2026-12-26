@@ -5,6 +5,10 @@ import type { Body, Pose } from './types';
 const one: Solid[] = [];
 /** Seconds behind something that waits, before going round it, and before giving up on it so that no trip is stuck for good. */
 const PATIENCE = 15, ENOUGH = 60;
+/** Seconds of standing before it looks further to the side for a way past what stays there, and before a bicycle uses a hand's breadth more beside a narrow path. */
+const SQUEEZE = 2;
+/** Seconds before it gives up on a post that leaves no room at all, where two covered walkways cross for example. It will not go away. */
+const POST = 20;
 /** As long as the traffic may well be waiting for a light itself. */
 const QUEUE = 40, JAM = 120;
 /** Metres to the side of the line that it goes at most. */
@@ -23,13 +27,13 @@ export class Ahead {
   bell = false; private ring = 0;
   /** Metres that the craft would stand off the road there, 0 on it. Keeps it out of stairs, walls and water that are not in the list of solid things. */
   off?: (at: Pose, body: Body) => number;
-  private jam = false; private want = 0; private speed = Infinity; private next = 0; private held = 0; private back = 0; private pass = 0;
+  private jam = false; private squeeze = false; private shut = false; private want = 0; private speed = Infinity; private next = 0; private held = 0; private back = 0; private pass = 0;
   /** The most that the craft may do now, in metres a second. `up` is how high its road lies above the ground, there and further on. */
   look(path: Path, s: number, v: number, body: Body, up: number | ((s: number) => number), dt: number, held = Infinity, rank = 6) {
     this.plan.held = held;
     if ((this.next -= dt) <= 0) { this.next = 0.12; this.survey(path, s, v, body, up); this.tell(path, s, v, body, rank); }
     this.held = v < 0.3 && this.speed < 0.5 ? this.held + dt : v > 1.5 ? 0 : this.held;
-    if (this.held > (this.jam ? JAM : ENOUGH)) { this.held = 0; this.pass = 8; }
+    if (this.held > (this.jam ? JAM : this.shut ? POST : ENOUGH)) { this.held = 0; this.pass = 8; }
     this.pass -= dt;
     // Only sideways while it rolls, as wheels do
     const most = Math.min(1.4, v * Math.max(0.22, 0.45 - v * 0.08)) * dt;
@@ -79,14 +83,18 @@ export class Ahead {
       return null;
     };
     // Never further off the road than the line itself. Where the road there is not known yet, the line tells nothing
-    const off = this.off && poses(0).map((p) => this.off!(p, body)), roads = new Map<number, boolean>();
+    const off = this.off && poses(0).map((p) => this.off!(p, body)), roads = new Map<number, boolean>(), lift = typeof up === 'number' ? up : up(s);
+    // Only as far as there is something to pass: after that it comes back to the line
+    const past = off ? poses(0).reduce((n, p, i) => (depth(list.filter((o) => (p.x - o.x) ** 2 + (p.y - o.y) ** 2 < (wide + span(o)) ** 2), p, body, 0.12) > 0 ? i : n), 0) + 1 : 0;
     const road = (o: number) => {
       let ok = roads.get(o);
-      if (ok === undefined) roads.set(o, (ok = !off || poses(o).every((p, i) => off[i] > 1.5 || this.off!(p, body) <= off[i] + 0.1)));
+      // A bicycle that has come to stand squeezes past, less so on a bridge, and does not change its mind halfway
+      const spare = body.width < 1 && (this.held > SQUEEZE || (Math.abs(o - before) < 0.01 && this.squeeze)) ? (lift > 0.5 ? 0.25 : this.held > SQUEEZE * 3 || this.squeeze ? 0.9 : 0.45) : 0.1;
+      if (ok === undefined) roads.set(o, (ok = !off || poses(o).every((p, i) => i > past || off[i] > 1.5 || this.off!(p, body) <= off[i] + spare)));
       return ok;
     };
     // Things that stay: the smallest step aside that gets past them, first towards the middle of the road
-    const most = this.held < PATIENCE ? (body.width < 1 ? 1.2 : 2.2) : MOST, fixed = (o: Solid) => !waits(o);
+    const usual = (body.width < 1 ? 1.2 : 2.2) + 0.1, most = this.held < SQUEEZE && Math.abs(before) < usual ? usual : MOST, fixed = (o: Solid) => !waits(o);
     let best = 0, room = free(poses(0), fixed)?.room ?? Infinity;
     for (let k = 0.4; k <= most && room < Infinity; k += 0.4) for (const o of [k, -k]) { if (!road(o)) continue; const r = free(poses(o), fixed)?.room ?? Infinity; if (r > room + 1.4) { room = r; best = o; } }
     // One that waits in the next lane and sticks out a little: a small step aside, rather than waiting for each other
@@ -105,12 +113,13 @@ export class Ahead {
       else if (this.want && free(poses(0), walker) && road(this.want)) best = this.want;
     }
     this.ring -= 0.12;
-    if (best) { this.want = best; this.back = 0.6; } else if ((this.back -= 0.12) <= 0) this.want = 0;
+    if (best) { this.squeeze = best === before ? this.squeeze || this.held > SQUEEZE : this.held > SQUEEZE; this.want = best; this.back = 0.6; } else if ((this.back -= 0.12) <= 0) { this.want = 0; this.squeeze = false; }
     // Never sideways into something that stands or drives right there, such as the car it has just gone round
     if (Math.abs(this.want - this.aside) > 0.1) {
       const to = this.aside + Math.sign(this.want - this.aside) * Math.min(0.5, Math.abs(this.want - this.aside)), close = [0, 1, 2].map((i) => [shifted(line[i], this.aside), shifted(line[i], to)]);
       for (const o of list) { one[0] = o; if (close.some(([a, b]) => depth(one, b, body, 0.15) > depth(one, a, body, 0.15))) { this.want = best ? this.aside : Math.sign(this.aside) === Math.sign(before) && Math.abs(before) > Math.abs(this.aside) ? before : this.aside; break; } }
     }
+    this.shut = room < 2 && body.width < 1;
     if (room < Infinity) this.speed = Math.sqrt(2 * body.brake * 0.3 * Math.max(0, room - 1.5));
     // Slower while still on the way across
     else if (Math.abs(this.want - this.aside) > 0.3) { const r = free(poses(this.aside), fixed)?.room; if (r !== undefined) this.speed = Math.max(1.2, Math.sqrt(2 * body.brake * 0.3 * Math.max(0, r - 1))); }
@@ -119,6 +128,8 @@ export class Ahead {
     if (!lead) return;
     const m = lead.o as Mover, pace = Math.max(0, m.speed * Math.cos(m.heading - lead.heading)), gap = lead.room - 2 - pace * 0.7;
     this.speed = Math.max(0, Math.min(this.speed, pace + (gap > 0 ? Math.sqrt(2 * body.brake * 0.3 * gap) : gap)));
+    // It can only move aside while it rolls, so it sets off slowly when the whole way round is free
+    if (best && body.width < 1 && this.speed < 1.2 && !free(poses(this.want), () => true)) this.speed = 1.2;
   }
   private behind(path: Path, s: number, o: Solid) { const p = path.pose(s, 2); return (o.x - p.x) * Math.sin(p.heading) + (o.y - p.y) * Math.cos(p.heading) < 0; }
   pose(path: Path, s: number, aside: number, body: Body) {

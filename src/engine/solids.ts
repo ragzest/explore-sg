@@ -167,12 +167,43 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
     const reach = home ? 120 : style === STYLE.FACTORY ? 60 : 30;
     // Everything else picks its own colour: a row of shophouses changes from door to door
     if (!SHARED.includes(style)) { out[i] = hash(`${Math.round((x - dx) / 3)},${Math.round((y - dy) / 3)},${top}`) % 256; continue; }
+    if (s.b_ground?.[i]) { out[i] = s.b_ground[i]; continue; } // a design known from photographs, see LOOKS in pipeline/malls.py
     let l = heads.get(style);
     if (!l) heads.set(style, (l = []));
     let h = l.find((o) => Math.hypot(o.x - x, o.y - y) < reach && (!home || Math.abs(o.top - top) < 0.25 * o.top));
     if (!h) l.push((h = { x, y, top, v: hash(`${Math.round((x - dx) / 20)},${Math.round((y - dy) / 20)},${top}`) % 256 }));
     out[i] = h.v;
   }
+  return out;
+}
+
+/**
+ * How the row runs in which each shophouse or terrace house stands: 1 if its neighbours touch the long sides of its outline, -1 if they
+ * touch the ends, 0 if there are none or both do. The ridge of the roof follows the row, so that tiles and not a gable face the street.
+ */
+export function rowsOf(s: Sections, scale: number) {
+  const out = new Int8Array(s.b_rings.length), list: { i: number; n: number; flat: number[] }[] = [];
+  const cell = (x: number, y: number) => `${Math.floor(x / 25)},${Math.floor(y / 25)}`, near = new Map<string, number[]>();
+  for (const { i, flat, ends } of polygons(s, 'b', scale)) {
+    const st = styleOf(s, i);
+    if (st !== STYLE.SHOPHOUSE && st !== STYLE.HOUSE_ROW) continue;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let k = 0; k < ends[0]; k++) { x0 = Math.min(x0, flat[k * 2]); x1 = Math.max(x1, flat[k * 2]); y0 = Math.min(y0, flat[k * 2 + 1]); y1 = Math.max(y1, flat[k * 2 + 1]); }
+    for (let x = Math.floor(x0 / 25); x <= Math.floor(x1 / 25); x++) for (let y = Math.floor(y0 / 25); y <= Math.floor(y1 / 25); y++) {
+      const key = `${x},${y}`;
+      if (!near.has(key)) near.set(key, []);
+      near.get(key)!.push(list.length);
+    }
+    list.push({ i, n: ends[0], flat });
+  }
+  list.forEach(({ i, n, flat }, own) => {
+    const b = boxOf(flat, n), c = Math.cos(b.angle), e = Math.sin(b.angle);
+    const taken = (p: number, q: number) => {
+      const x = b.x + p * c - q * e, y = b.y + p * e + q * c;
+      return (near.get(cell(x, y)) ?? []).some((k) => k !== own && pointInRing(list[k].flat, list[k].n, x, y)) ? 1 : 0;
+    };
+    out[i] = Math.sign(taken(0, b.d + 0.8) + taken(0, -b.d - 0.8) - taken(b.w + 0.8, 0) - taken(-b.w - 0.8, 0));
+  });
   return out;
 }
 
@@ -243,7 +274,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
   const P = new Buf(new Float32Array(cap * 3)), N = new Buf(new Int8Array(cap * 4)), I = new Buf(new Uint8Array(cap * 4)), W = new Buf(new Float32Array(cap * 4));
   const A = new Buf(new Float32Array(cap * 2)), Y = new Buf(new Uint8Array(cap * 4)), T = new Buf(new Uint8Array(cap * 4)), X = new Buf(new Uint32Array(cap * 6)), S = new Buf(new Uint32Array(1024));
   let v = 0;
-  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy);
+  const { b_base, b_top, b_cat, b_year, b_levels, b_src, b_id, b_ground, b_roof, b_roofc } = s, { level, low } = footing(s, scale, lay, pick, dx, dy), like = kin(s, scale, dx, dy), rows = rowsOf(s, scale);
   for (const { i, flat, holes, ends } of polygons(s, 'b', scale)) {
     if (pick && !pick(i)) continue;
     S.push(X.n);
@@ -303,8 +334,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const roofed = b_roof?.[i] ?? 0;
     if (roofed >= DOME && !domed) { bulb(roofed, foot, top); continue; }
     const b = boxOf(flat, n), tall = height - b_base[i] / 10;
-    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 2)));
-    const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
+    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 45 && b.area > (tiled || domed ? 6 : 2)));
+    const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - (height > 9 ? 0.8 : 0.35)) : DECK) : 0, base = open ? land + rise : foot;
     // Whatever goes less than half a metre into the ground shows through it, so posts of canopies end at the lowest ground
     const stand = style === H.CANOPY ? Math.min(low[i], land) : foot;
     // The corridor side of a slab faces one way, and which way is not on record
@@ -330,7 +361,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
         X.push(a, a + 1, a + 2, a, a + 2, a + 3);
         if (open && !from) {   // columns, set just inside the edge
-          const gap = style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
+          const high = style === H.CANOPY && height > 9, gap = high ? 9 : style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = high ? 0.4 : tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
           const c = Math.max(1, Math.round(len / gap));
           if (len > 1.6) for (let q = 0; q < c; q++) {
             const f = (q + 0.08) / c, px = x0 + (x1 - x0) * f + inx * 0.45, py = -z0 - (z1 - z0) * f + iny * 0.45;
@@ -456,7 +487,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const wantsPitch = tiled ? b.d < 14 : hint >= 2 && hint <= 4 ? b.area < 2600 && b.d < 16 : hint !== 1 && homely && b.area < 700 && b.d < 14;
     if (wantsPitch && ends.length === 1 && b.fill > 0.72) {
       ink = tiled ? TERRACOTTA : tiles; face = FACE.TILES;
-      const row = style === H.SHOPHOUSE || style === H.HOUSE_ROW, narrow = row && b.d < 4.6 && b.w > b.d * 1.5;
+      const row = style === H.SHOPHOUSE || style === H.HOUSE_ROW, narrow = row && (rows[i] ? rows[i] > 0 : b.d < 4.6 && b.w > b.d * 1.5);
       // The ridge follows the street: across a narrow unit, along anything else
       const ang = narrow ? b.angle + Math.PI / 2 : b.angle, w = narrow ? b.d : b.w, d = narrow ? b.w : b.d;
       const hip = tiled || hint === 3 || hint === 4 || (!hint && !row), slope = d > 9 ? 0.36 : 0.48, over = 0.5, side = row ? 0.02 : over;
