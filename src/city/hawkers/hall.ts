@@ -118,7 +118,7 @@ export const seen = (h: Hall, t: Item) => outlines(h).some((ring) => ring.some((
 }));
 
 /** A hint of lit stalls along a wall from p to q, each `wide` metres. */
-function stalls(b: Builder, h: Hall, p: P, q: P, floor: number, turn: number, wide: number) {
+export function stalls(b: Builder, h: { ref: number }, p: P, q: P, floor: number, turn: number, wide: number) {
   const l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.round(l / wide));
   if (l < 1) return;
   const o: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * f + o[0] * 0.1, p[1] + (q[1] - p[1]) * f + o[1] * 0.1, z];
@@ -203,23 +203,25 @@ export function surfaces(b: Builder, h: Hall, s: Sections, near: boolean) {
   });
 }
 
-/** The name of the centre on its long sides, letter by letter. */
+/** A name on a white board, letter by letter. `room` is how long it may get, z the height of its middle. */
+export function letters(b: Builder, text: string, x: number, y: number, face: number, room: number, z: number, tall: number) {
+  // Narrow letters take half the room. `sum` is the length of the name in letters
+  const step = Array.from(text, (c) => ("I'.-/".includes(c) ? 0.52 : c === ' ' ? 0.55 : 'MW'.includes(c) ? 1.1 : 1)), sum = step.reduce((n, v) => n + v, 0);
+  const wide = Math.min(tall * 0.63, room / (sum + 1)), high = Math.min(tall, wide / 0.55);
+  const r = [Math.cos(face), -Math.sin(face)], f = [Math.sin(face), Math.cos(face)];
+  b.paint('#ffffff', 0.7); b.box(x + f[0] * 0.05, y + f[1] * 0.05, face, wide * (sum + 1), 0.08, z - high / 2 - 0.06, z + high / 2 + 0.06, true);
+  let left = sum / 2; // seen from the front, the heading's right hand is on the left
+  for (let k = 0; k < text.length; k++) {
+    const g = ATLAS.letters.indexOf(text[k]), o = (left - step[k] / 2) * wide, full = part('letter', g < 0 ? 0 : g, 0.8), trim = (full[2] - full[0]) * Math.max(0, 1 - step[k]) / 2;
+    left -= step[k];
+    if (g >= 0) b.panel(x + r[0] * o, y + r[1] * o, face, 0.1, wide * step[k], z - high / 2, z + high / 2, [full[0] + trim, full[1], full[2] - trim, full[3]]);
+  }
+}
+
+/** The name of the centre on its long sides. */
 export function name(b: Builder, h: Hall, s: Sections) {
   const text = String.fromCharCode(...s.sign), { clear, band } = heights(h), tall = Math.min(0.78, band - clear - 0.28);
-  for (let i = 0; i < s.s_dir.length; i++) {
-    const [x, y] = place(h, s.s_xy[i * 2] * UNIT, s.s_xy[i * 2 + 1] * UNIT), face = Math.PI / 2 - h.angle - s.s_dir[i] / 1e4, room = s.s_len[i] / 40 - 1;
-    // Narrow letters take half the room. `sum` is the length of the name in letters
-    const step = Array.from(text, (c) => ("I'.-/".includes(c) ? 0.52 : c === ' ' ? 0.55 : 'MW'.includes(c) ? 1.1 : 1)), sum = step.reduce((n, v) => n + v, 0);
-    const wide = Math.min(tall * 0.63, room / (sum + 1)), high = Math.min(tall, wide / 0.55), z = (clear + 0.18 + band) / 2;
-    const r = [Math.cos(face), -Math.sin(face)], f = [Math.sin(face), Math.cos(face)];
-    b.paint('#ffffff', 0.7); b.box(x + f[0] * 0.05, y + f[1] * 0.05, face, wide * (sum + 1), 0.08, z - high / 2 - 0.06, z + high / 2 + 0.06, true);
-    let left = sum / 2; // seen from the front, the heading's right hand is on the left
-    for (let k = 0; k < text.length; k++) {
-      const g = ATLAS.letters.indexOf(text[k]), o = (left - step[k] / 2) * wide, full = part('letter', g < 0 ? 0 : g, 0.8), trim = (full[2] - full[0]) * Math.max(0, 1 - step[k]) / 2;
-      left -= step[k];
-      if (g >= 0) b.panel(x + r[0] * o, y + r[1] * o, face, 0.1, wide * step[k], z - high / 2, z + high / 2, [full[0] + trim, full[1], full[2] - trim, full[3]]);
-    }
-  }
+  for (let i = 0; i < s.s_dir.length; i++) letters(b, text, ...place(h, s.s_xy[i * 2] * UNIT, s.s_xy[i * 2 + 1] * UNIT), Math.PI / 2 - h.angle - s.s_dir[i] / 1e4, s.s_len[i] / 40 - 1, (clear + 0.18 + band) / 2, tall);
 }
 
 /** A many-sided disc with an edge, lying at height z. */

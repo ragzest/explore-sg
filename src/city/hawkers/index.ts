@@ -6,6 +6,7 @@ import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
 import { COOKED, FLOOR, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
 import { skin } from './skin';
+import { levelOf, upper, uppers } from './upper';
 
 /** Hawker centres and wet markets: open halls in place of the mapped buildings. */
 const STEP = 5;                    // milliseconds of work before the next frame may come in between
@@ -13,16 +14,18 @@ const SERVED = 90, COOKS = 24, QUEUES = 10, DINERS = 44;
 const MOVED = 15;                  // metres after which the nearest people are picked again
 
 const open: Open = async (city) => {
-  const [s, material] = await Promise.all([city.load('halls.bin'), skin()]), all = halls(s);
+  const [s, up, material] = await Promise.all([city.load('halls.bin'), city.load('upper.bin'), skin()]), all = halls(s);
   // The hills are stretched evenly, so the highest point stays the highest
   for (const h of all) {
-    let low = Infinity, up = -Infinity;
-    for (const [u, v] of [...h.ring, [0, 0]]) { const p = place(h, u, v), g = city.ground(...p); if (g > up) { up = g; h.foot = p; } low = Math.min(low, g); }
-    h.fall = (up - low) / (U.uLift.value || 1);
+    let low = Infinity, high = -Infinity;
+    for (const [u, v] of [...h.ring, [0, 0]]) { const p = place(h, u, v), g = city.ground(...p); if (g > high) { high = g; h.foot = p; } low = Math.min(low, g); }
+    h.fall = (high - low) / (U.uLift.value || 1);
   }
 
   // ---- the roofs of all halls in one mesh. Where the inside is drawn, the dark core that stands for it folds away
   const far = new Builder(0, 0), ranges = all.map((h) => { far.at(...h.foot); shell(far, h); const from = far.size; core(far, h); return [from * 9, far.size * 9]; });
+  const flat = (x: number, y: number) => city.ground(x, y) / (U.uLift.value || 1);
+  for (const u of uppers(up)) upper(far, u, levelOf(u, flat) - flat(...u.mid));
   const root = far.mesh(material), at = root.geometry.getAttribute('position') as THREE.BufferAttribute, whole = (at.array as Float32Array).slice(), shown = new Map<number, number>();
   root.userData.solids = []; // the old outline already keeps vehicles out
   const inside = (ref: number, by: number) => {
