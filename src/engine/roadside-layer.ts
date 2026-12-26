@@ -73,18 +73,23 @@ const lights = () => patch(new THREE.MeshLambertMaterial({ vertexColors: true, s
   vertEnd: beyond(700), fragPars: 'varying vec4 vLit;', fragEnd: 'outgoingLight += vLit.rgb * vLit.a * 1.15;',
 });
 const signs = (map: THREE.Texture | null, key: string, green: boolean) => patch(new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, alphaTest: green ? 0 : 0.5 }), key, {
-  vertPars: `attribute vec4 aCell; ${green ? 'varying vec4 vPlate;' : ''}`,
+  vertPars: `attribute vec4 aCell; ${green ? 'varying vec4 vPlate;' : 'varying vec2 vFace;'}`,
   vert: green
     // The cell is as high as the plate and wider than most of them, so that letters keep their shape
     ? `${STAND} vec2 size = vec2(length(instanceMatrix[0]), length(instanceMatrix[1])); vPlate = vec4((uv - .5) * size, size / 2.); vMapUv = aCell.xy + vec2(.5 + (uv.x - .5) * size.x / size.y / ${CELL_ASPECT.toFixed(4)}, uv.y) * aCell.zw;`
-    : `${STAND} vMapUv = aCell.xy + uv * aCell.zw;`,
-  vertEnd: beyond(450), fragPars: `uniform float uNight; ${green ? 'varying vec4 vPlate;' : ''}`,
+    : `${STAND} vMapUv = aCell.xy + uv * aCell.zw; vFace = uv;`,
+  vertEnd: beyond(450), fragPars: `uniform float uNight; ${green ? 'varying vec4 vPlate;' : 'varying vec2 vFace;'}`,
   frag: green ? /* glsl */ `
     vec2 q = abs(vPlate.xy) - vPlate.zw + .11;
     float edge = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .11, px = fwidth(vPlate.y);
     if (edge > 0.) discard;
     float white = max(texture2D(map, vMapUv).a, (1. - smoothstep(.006, .006 + px, abs(edge + .02))) * (1. - smoothstep(.008, .03, px)));
-    diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.33, .345, .36);`,
+    diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : /* glsl */ `
+    if (!gl_FrontFacing) {
+      // Bare aluminium, with the two rails that clamp it to the post
+      float rail = abs(abs(vFace.y - .5) - .2), px = fwidth(vFace.y);
+      diffuseColor.rgb = vec3(.36, .375, .39) * (1. + .16 * sin(vFace.x * 9. + vFace.y * 3.)) * mix(1., mix(1.35, .5, smoothstep(.03, .045, rail)), 1. - smoothstep(.05, .05 + px, rail));
+    }`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .35;', // reflective film in the light of lamps
 });
 /** Just above the ground, or just above a flyover. A number decides, not the text of the shader, so that both share one shader. */
