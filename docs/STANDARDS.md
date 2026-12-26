@@ -61,17 +61,30 @@ Measured with `node tools/look.mjs`, main pass, at 1280 x 720. Within a trip, de
 
 | | One part | Everything |
 | --- | --- | --- |
-| Triangles in any street view | see below; otherwise 150,000 | 4.5 million |
-| Draw calls in any street view | 30 | 550 |
+| Triangles in any street view | see below; otherwise 150,000 | 6.5 million |
+| Draw calls in any street view | 30 | 700 |
 | Shader programs in a ride, shadow variants included | 4 | 130 |
 | Meshes per block | 3 | |
 | Files on disk | 5 MB, no file over 1 MB. Trees have 11 MB, in files under 100 KB | 40 MB |
 | Textures, inside that | 1.5 MB, loaded at street level only | 10 MB |
 | Loaded before the first view | the manifest only, under 60 KB | 5 MB |
 
-On the user's Mac (M4 Max) a street frame takes about 12 ms with this, 60 frames a second with a little to spare. **New detail** reuses a material that is there and adds at most 5 draw calls and 100,000 triangles to any street view. More than that has to replace something. `node tools/ride.mjs` rides through the city and must pass; CI runs it.
+On the user's Mac (M4 Max) a street frame takes about 12 ms, and 60 frames a second needs 16.6. On 2026-12-26 Tampines Avenue 7 was drawn there with extra copies of what stands in it, in a window as large as the screen (1728 x 1080):
 
-Six street views were measured on 2026-12-25 at 19:40: 380 to 517 calls, 2.1 to 4.4 million triangles, 111 to 121 programs. Tampines Avenue 7 is the heaviest, so **HDB estates have almost no room left**: detail there has to replace something.
+| Draw calls | Triangles | One frame |
+| --- | --- | --- |
+| 503 | 4.2 million | 11.7 ms |
+| 813 | 5.9 million | 14.3 ms |
+| 824 | 7.3 million | 14.7 ms |
+| 1,134 | 9.0 million | 18.8 ms |
+
+The copies cover the originals, so this says nothing about new see-through layers or heavier materials. Laptops and phones are untested; there the app lowers its resolution first and then its distances.
+
+- **New detail** reuses a material that is there and adds at most 15 draw calls and 250,000 triangles to any street view. More than that has to replace something.
+- **Effects over the whole picture**, such as rain, haze, reflections and image filters, get 2 ms together. They belong to one part, light and weather.
+- **Weather and time of day** change numbers in shaders that are there already. A switch during a ride never compiles anything.
+- **Small things far away** are the first place to save: whatever is under 2 m, or in one large mesh for the whole island, is hidden when nobody can see it.
+- `node tools/ride.mjs` rides through the city and must pass; CI runs it.
 
 How a street view is shared out, at the most:
 
@@ -87,6 +100,7 @@ How a street view is shared out, at the most:
 | Your own vehicle and rider | 80,000 | 35 | |
 | Railways and stations | 300,000 | 35 | |
 | Everything else together | 470,000 | 90 | |
+| Not given out yet: ask the architect | 2,000,000 | 150 | |
 
 - At most 20 people, 15 vehicles and 25 trees are at full detail at once. Phones: half.
 - Aim for: small street object 50 to 300 triangles near, 12 to 50 far. Station or petrol station 5,000. Hand-made landmark 20,000.
