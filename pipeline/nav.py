@@ -21,6 +21,7 @@ from shapely.strtree import STRtree
 from config import CRS_SG, CRS_WGS84, ORIGIN_E, ORIGIN_N, OUT, RAW, TILE_M
 from container import pack, unpack
 from openings import opened
+from roads import width_seen
 
 TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
 NAV = OUT / "nav"
@@ -442,8 +443,9 @@ def main():
             if cut and cls < 5:
                 stats["cut_main_m"] += line.length - sum(p[0].length for p in parts)
             f = car * CAR | bike * BIKE | fwd * FWD | back * BACK | ("is_bridge" in flags) * BRIDGE | (r["subclass"] == "link") * LINK | guess * GUESS | (r["class"] == "cycleway") * CYCLE
+            name = (r["names"] or {}).get("primary") or ""
             for p, s, e in parts:
-                edges.append([p, next(fresh) if s is None else s, next(fresh) if e is None else e, cls, width, limit, f, level, (r["names"] or {}).get("primary") or "", "is_tunnel" in flags])
+                edges.append([p, next(fresh) if s is None else s, next(fresh) if e is None else e, cls, width_seen(name, p, width), limit, f, level, name, "is_tunnel" in flags])
 
     # Connectors a few centimetres apart are one place
     alias = {}
