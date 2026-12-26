@@ -9,6 +9,7 @@ import { Bodies, type Pose } from './draw';
 import { CLIPS, type Clip } from './gait';
 import { guests, host, MOST_GUESTS, type Guest } from './guests';
 import { LOOKS } from './looks';
+import { Playing } from './playing';
 import { Residents } from './residents';
 import { Shoppers } from './shoppers';
 import { CHAIRS, MODEL, RAISED, type Wheels } from './wheels';
@@ -21,15 +22,15 @@ const SHADED = 60;
 const SOME = 40;
 const COLOURS = LOOKS.map((l) => ({ tops: l.tops.map((c) => new THREE.Color(c)), bottoms: l.bottoms.map((c) => new THREE.Color(c)) }));
 
-type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still' | 'runs' | 'bag' | 'rides'> & { pose?: Guest['pose'] };
+type Seen = Pick<Walker, 'look' | 'x' | 'y' | 'heading' | 'speed' | 'phase' | 'phone' | 'tall' | 'top' | 'bottom' | 'skin' | 'still' | 'runs' | 'bag' | 'rides'> & { pose?: Guest['pose']; into?: number };
 /** Cloth of prams and wheelchairs. Made up. */
 const TRIM = ['#23262c', '#2b3448', '#4c4f55', '#6f2b30', '#2f4f4a', '#8c8068'].map((c) => new THREE.Color(c)), FIRST: Pose = { a: 0, b: 0, f: 0 };
-const GROWN = LOOKS.flatMap((l, i) => (l.child ? [] : [i])), part = (v: number, k: number) => (v * k) % 1;
+const GROWN = LOOKS.flatMap((l, i) => (l.child ? [] : [i])), YOUNG = LOOKS.flatMap((l, i) => (l.child ? [i] : [])), part = (v: number, k: number) => (v * k) % 1;
 const OLDER = ['uncle', 'uncle', 'uncle', 'elder', 'elder', 'auntie', 'auntie', 'auntie', 'kakak', 'abang'].map((id) => LOOKS.findIndex((l) => l.id === id));
 /** The looks of somebody whom another part moves. */
-const seen = ({ id, pose, old }: Guest): Seen => {
-  const list = old ? OLDER : GROWN, look = list[Math.floor(part(id, 7919) * list.length)];
-  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45, tall: pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false, runs: false, rides: false, bag: part(id, 53) < 0.5 && !pose };
+const seen = ({ id, pose, old, child }: Guest): Seen => {
+  const list = child ? YOUNG : old ? OLDER : GROWN, look = list[Math.floor(part(id, 7919) * list.length)];
+  return { look, x: 0, y: 0, heading: 0, speed: 0, phase: id, phone: LOOKS[look].phone && part(id, 611) < 0.45 && pose !== 'twist' && pose !== 'stretch', tall: child ? 0.9 + 0.12 * part(id, 31) : pose ? 1 : 0.95 + 0.1 * part(id, 31), pose, top: part(id, 97), bottom: part(id, 193), skin: part(id, 389), still: false, runs: false, rides: false, bag: part(id, 53) < 0.5 && !pose && !child };
 };
 /** A way down into a station: the middle of the upper edge of the opening, and the way down. */
 interface Way { x: number; y: number; dx: number; dy: number; pit: Pit }
@@ -67,7 +68,7 @@ const open: Open = (city) => {
     for (const w of crowd.all) show(w, w.tall, w.up);
     if (city.riding) for (const list of guests.values()) for (const g of list) show(g, 1);
   });
-  const benches = new Benches(city), shoppers = new Shoppers(city), residents = new Residents(city);
+  const benches = new Benches(city), shoppers = new Shoppers(city), residents = new Residents(city), playing = new Playing(city);
   /** Guests drawn in the last frame. Walkers make room for those above {@link SOME}. */
   let sat = 0;
   let bodies: Bodies | null = null, asked = false, load = 0;
@@ -83,7 +84,7 @@ const open: Open = (city) => {
     if (!bodies) return;
     // Fewer people are out late
     if (dt > 0) crowd.update(Math.min(dt, 0.1), time, x, y, city.riding ? 170 : 240, Math.max(most / 2, most - Math.max(0, sat - SOME)), 1 - 0.45 * city.night, vehicles());
-    if (city.riding) { benches.update(dt); shoppers.update(dt, time); residents.update(dt, time); } else { benches.clear(); shoppers.clear(); residents.clear(); }
+    if (city.riding) { benches.update(dt); shoppers.update(dt, time); residents.update(dt, time); playing.update(dt, time); } else { benches.clear(); shoppers.clear(); residents.clear(); playing.clear(); }
     // Traffic brakes for whoever is on the road
     afoot.set('people', crowd.crossing().map(({ x, y }) => ({ x, y })));
     const eye = city.eye, camera = { x: eye.x, y: -eye.z }, high = eye.y - city.ground(camera.x, camera.y);
@@ -103,7 +104,7 @@ const open: Open = (city) => {
     if (city.riding) for (const list of guests.values()) for (const g of list) {
       let w = known.get(g);
       if (!w) known.set(g, (w = seen(g)));
-      w.x = g.x; w.y = g.y; w.heading = g.heading; w.speed = g.speed; w.pose = g.pose;
+      w.x = g.x; w.y = g.y; w.heading = g.heading; w.speed = g.speed; w.pose = g.pose; w.into = g.into; w.runs = !!g.runs;
       order.push({ w, d: Math.hypot(g.x - camera.x, g.y - camera.y, high), up: g.up });
     }
     if (order.length > own + MOST_GUESTS) order.push(...order.splice(own).sort((a, b) => a.d - b.d).slice(0, MOST_GUESTS));
@@ -118,8 +119,8 @@ const open: Open = (city) => {
       if (!w.still && !w.rides) w.phase += (w.speed * Math.min(dt, 0.1)) / step;
       const level = d < NEAR[0] && full < (city.lite ? FULL / 2 : FULL) ? (full++, 0) : d < NEAR[1] ? 1 : d < NEAR[2] ? 2 : 3;
       const umbrella = sunny && 'up' in w && !(w as Walker).close && shaded(w) && !(up !== undefined && (w as Walker).up < 1);
-      const still: Clip = umbrella ? 'hold' : pushes ? 'push' : pose === 'eat' ? 'eat' : pose ? (w.phone ? 'sitPhone' : 'sit') : w.phone ? 'phone' : 'stand', phone = w.phone && still !== 'eat', seconds = CLIPS[still].seconds;
-      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(w.runs ? 'run' : umbrella ? 'walkHold' : pushes ? 'walkPush' : w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), pose ? 1 : 1 - moves,
+      const still: Clip = umbrella ? 'hold' : pushes ? 'push' : pose && pose !== 'sit' ? pose : pose ? (w.phone ? 'sitPhone' : 'sit') : w.phone ? 'phone' : 'stand', phone = w.phone && still !== 'eat' && still !== 'slide', seconds = CLIPS[still].seconds;
+      bodies!.set(n, w.look, level, w.x, up ?? city.ground(w.x, w.y) + 0.02, w.y, w.heading, w.tall, poseOf(pose && w.into !== undefined ? 'stand' : w.runs ? 'run' : umbrella ? 'walkHold' : pushes ? 'walkPush' : w.phone ? 'walkPhone' : 'walk', w.phase, walk), poseOf(still, time / seconds + w.skin, stand), pose ? (w.into ?? 1) : 1 - moves,
         phone, w.bag && !umbrella, well !== undefined && well.x === open!.x && well.y === open!.y, umbrella, look.tops[Math.floor(w.top * look.tops.length)], look.bottoms[Math.floor((LOOKS[w.look].suit ? w.top : w.bottom) * look.bottoms.length)], 0.9 + 0.2 * w.skin);
     });
     bodies.finish(order.length, shadows);
