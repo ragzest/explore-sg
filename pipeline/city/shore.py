@@ -81,6 +81,10 @@ def under_road(at, water):
     return crosses
 
 
+# Mapped as rivers, but they run between concrete walls. Sources in docs/city/shore.md. Boats cannot reach them
+WALLED = {"Whampoa River", "Ulu Pandan River"}
+
+
 def concrete(water):
     """Every open canal and drain: (wide ones, small drains). Most small ones are mapped only as a line, and the map draws
     them 9 m or 3.5 m wide."""
@@ -89,9 +93,10 @@ def concrete(water):
     # Mapped as canals, but a tidal strait, a reservoir, and Punggol Waterway with its planted banks
     soft = shapely.box(6860, 4100, 9930, 5760)
     wild = lambda r: (name_of(r["names"]) or "").startswith("Selat") or "Reservoir" in (name_of(r["names"]) or "")
-    wide = shapely.union_all([q for r, q in zip(rows, g) if r["class"] in ("canal", "drain") and q.geom_type.endswith("Polygon")
+    walled = lambda r: r["class"] in ("canal", "drain") or name_of(r["names"]) in WALLED
+    wide = shapely.union_all([q for r, q in zip(rows, g) if walled(r) and q.geom_type.endswith("Polygon")
                               and not wild(r) and not (q.area > 5e4 and soft.contains(q))])
-    natural = shapely.union_all([q for r, q in zip(rows, g) if q.geom_type.endswith("Polygon") and r["class"] not in ("canal", "drain", "ocean", "strait", "bay")]
+    natural = shapely.union_all([q for r, q in zip(rows, g) if q.geom_type.endswith("Polygon") and not walled(r) and r["class"] not in ("ocean", "strait", "bay")]
                                 + [q for r, q in zip(rows, g) if q.geom_type.endswith("Polygon") and (wild(r) or (q.area > 5e4 and soft.contains(q)))])
     line = {k: shapely.union_all([q.buffer(WIDTH[k] / 2, cap_style="flat") for r, q in zip(rows, g) if r["class"] == k and q.geom_type.endswith("LineString")
                                   and not buried(r) and not wild(r)]).difference(natural.buffer(1)) for k in ("canal", "drain")}

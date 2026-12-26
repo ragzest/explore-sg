@@ -7,10 +7,10 @@ import { patch } from '../../engine/materials';
 import type { Open, Spot } from '../types';
 
 // Keep in step with pipeline/city/piers.py
-// Decks: 0 fixed on piles, 1 floating, 2 solar panels. Items:
+// Decks: 0 fixed on piles, 1 floating, 2 solar panels, 3 floats of a fountain. Items:
 const PILE = 1, RAIL = 2, MOTOR = 3, SAIL = 4, GUIDE = 5;
 /** Height of each deck above still water, and how thick it is, in metres. Estimates. */
-const DECK = [{ top: 2.6, thick: 0.7 }, { top: 0.55, thick: 0.75 }, { top: 0.55, thick: 0.35 }];
+const DECK = [{ top: 2.6, thick: 0.7 }, { top: 0.55, thick: 0.75 }, { top: 0.55, thick: 0.35 }, { top: 0.3, thick: 0.4 }];
 const CHUNK = 3000, REACH = 9000;
 
 function tinted(g: THREE.BufferGeometry, colour: string) {
@@ -65,7 +65,11 @@ const deckMaterial = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSid
   frag: /* glsl */ `
     float a = vDeck.y; vec2 p = mat2(cos(a), sin(a), -sin(a), cos(a)) * vAt; float w = max(fwidth(p.x), fwidth(p.y));
     vec3 col = vec3(.52, .50, .47) * (.9 + .2 * vnoise(p * .7));
-    if (vDeck.x > 1.5) {
+    if (vDeck.x > 2.5) {
+      // Dark floats with a pipe along them and a nozzle every 1.5 m
+      float fine = 1. - smoothstep(.08, .5, w), pipe = 1. - smoothstep(.10, .14, abs(fract(p.y / 1.6) - .5) * 1.6), jet = 1. - smoothstep(.16, .2, length((fract(p / vec2(1.5, 1.6)) - .5) * vec2(1.5, 1.6)));
+      col = vec3(.075, .082, .088) * (.85 + .3 * vnoise(p * .9)) + vec3(.10, .11, .115) * max(pipe * .6, jet) * fine;
+    } else if (vDeck.x > 1.5) {
       // Rows of modules 2.3 by 1.1 m, with a walkway after every eighth and a gap every 30 m
       float row = fract(p.y / 11.) * 11., fade = 1. - smoothstep(.25, 1.2, w), walk = max(step(9.4, row), step(28.6, fract(p.x / 30.) * 30.));
       vec2 cell = fract(vec2(p.x / 2.3, row / 1.175)); float frame = max(step(.965, cell.x), step(.93, cell.y));
