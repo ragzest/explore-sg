@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { patch } from '../../engine/materials';
+import { busBerths } from '../../travel/busroute';
 import { HALL, HIGH, RAMP, TUNNEL, tunnels } from '../../travel/tunnels';
 import { unpack } from '../blocks';
+import { guests, type Guest } from '../people/guests';
 import type { Open, Spot } from '../types';
+import { solids } from '../../travel/solids';
+import { board, boards, numbers, type Berth } from './berths';
 import { CHUNK, squares, type Batch, type Door } from './shape';
 
 /**
@@ -14,6 +18,8 @@ const REACH = 750;
 const BIT = { stencilWrite: true, stencilRef: 2, stencilFuncMask: 2, stencilWriteMask: 2 };
 /** Ramps come straight after the ground, before anything that stands on it. Halls come after the buildings, and before the rider's own vehicle (20). */
 const EARLY = -4, LATE = 15;
+/** Metres around the rider within which people wait at the berths. */
+const CROWD = 90;
 
 const HOLE = 'transformed.y += terra(position.xz).x * uLift;';
 const hole = patch(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), 'tunnel-hole', { vert: HOLE, vertEnd: 'gl_Position.z -= .0004 * gl_Position.w;' });
@@ -57,6 +63,35 @@ const concrete = (cover: number) => patch(new THREE.MeshBasicMaterial({ side: TH
       if (kind == 1) { light = .55; float on = step(lamp, .42) * LINE(row, .13); col = mix(col, vec3(${cover === HALL ? '1., .98, .92' : '1., .93, .8'}) * 2.2, on); }
       if (kind == 2) light *= .75 + .25 * smoothstep(0., 3., x);
     }
+    if (kind == 4) {
+      // Tiles, a row of studs for the blind along the edge, and a yellow edge
+      col = vec3(.5, .49, .46) * (.9 + .2 * grain) * (1. - .22 * fine * max(LINE(fract(s / .6) * .6 - .3, .008), LINE(fract(x / .6) * .6 - .3, .008)));
+      if (x > .45 && x < .75) { vec2 q = fract(vec2(x, s) / .075) - .5; col = vec3(.78, .62, .16) * (1. - .3 * fine * smoothstep(.16, .3, length(q))); }
+      if (x < .12) col = vec3(.85, .66, .08);
+      light = .74 - .12 * smoothstep(vAt.z - .8, vAt.z, x);
+    }
+    if (kind == 5) {
+      // The front of the waiting room: panes with a lit room behind, and a sliding door where s is 0
+      float pane = (fract(s / 1.55 + .5) - .5) * 1.55, door = step(abs(s), .775);
+      float deep = vnoise(vec2(s * .9, 3.)) * .5 + vnoise(vec2(s * 3.1, x * 1.3)) * .25;
+      col = mix(vec3(.3, .37, .37), vec3(.62, .66, .62), smoothstep(.5, 2.4, x) * .7 + deep * .4);
+      col = mix(col, vec3(.95, .96, .9), LINE(x - 2.32, .05) * step(.35, abs(pane)));
+      col *= .8 + .2 * smoothstep(.0, .5, x);
+      // A band at eye level so that nobody walks into the glass
+      col = mix(col, vec3(.84, .87, .85), .7 * LINE(x - 1.25, .05) * (1. - .5 * door));
+      float frame = max(max(LINE(abs(pane) - .775, .035), LINE(x - 2.42, .05)), max(LINE(x - .06, .06), door * LINE(s, .03)));
+      col = mix(col, vec3(.2, .22, .23), frame);
+      if (x > 2.44) col = vec3(.13, .2, .22);
+      light = .92;
+    }
+    if (kind == 6) {
+      // Yellow lines round the bus, over the floor of the hall
+      float line = max(LINE(x - .18, .06), LINE(abs(s) - vAt.z + .1, .06));
+      col = mix(vec3(.2, .2, .195) * (.85 + .3 * grain), vec3(.8, .62, .1) * (.85 + .3 * grain), line);
+      // Drips and tyre marks where buses stand
+      col *= 1. - .3 * smoothstep(.5, .9, vnoise(vW.xz * 1.3)) - .16 * max(LINE(x - .75, .16), LINE(x - 2.85, .16));
+    }
+    if (kind == 7) { col = vAt.xyz; light = .8; }
     if (kind == 3) { col = vec3(.52, .51, .48) * (.85 + .3 * grain); light = day + uNight * .12; if (x < .4) { col = mix(vec3(.05), vec3(.85, .6, .05), step(.5, fract((s + x) / 1.2))); } }`}
     diffuseColor.rgb = col * light;
   }`,
@@ -71,11 +106,37 @@ const open: Open = async (city) => {
     const s = await city.load(`${key}.bin`), [x, y] = key.split('_').map(Number);
     for (const spots of unpack(s, x, y).values()) for (const p of spots as Spot[]) doors.push({ x: p.x, y: p.y, heading: p.heading, half: s.d_half[p.i] / 10, down: s.d_down[p.i] / 50, hall: p.kind === HALL });
   }
-  const all = squares(map, doors), have = new Map<string, THREE.Group>();
+  const file = await busBerths({ url: (p) => city.url(`../${p}`) });
+  const berths = Object.entries(file).flatMap(([code, l]) => l.map(([x, y, heading, deep], i): Berth => ({ code, no: i + 1, x, y, heading, deep, down: map.find(x, y)?.down ?? 0 })));
+  const all = squares(map, doors, berths), have = new Map<string, THREE.Group>();
   const solid = [RAMP, TUNNEL, HALL].map(concrete), screen = (m: THREE.Material, order: number) => { const o = new THREE.Mesh(full, m); o.frustumCulled = false; o.renderOrder = order; o.visible = false; root.add(o); return o; };
   const some = wipe(false), early = screen(some, EARLY + 0.1), late = screen(some, LATE + 0.1), whole = screen(wipe(true), LATE + 0.05);
   const inner: THREE.Mesh[] = [], hidden: THREE.Object3D[] = [];
-  let scan = 0, sunk = false;
+  const sign = numbers(), people = new Map<Berth, Guest[]>();
+  let scan = 0, sunk = false, seen = '';
+  /** Where the rider's own bus stands, and for how many seconds. */
+  let mine: Berth | undefined, since = 0;
+  /** People wait at the berths near by. The people part draws them. */
+  const fill = (x: number, y: number) => {
+    const near = berths.filter((b) => Math.hypot(b.x - x, b.y - y) < CROWD), key = near.map((b) => b.code + b.no + city.ground(b.x, b.y).toFixed(2)).join();
+    if (key === seen) return;
+    seen = key; people.clear();
+    for (const b of near) people.set(b, board(b, city.ground(b.x, b.y), b === mine ? since : 0));
+    guests.set('berths', [...people.values()].flat());
+  };
+  const serve = (dt: number) => {
+    const me = solids.movers.find((m) => m.id === 'me' && m.kind === 'bus');
+    if (!me || me.speed > 0.1) return;
+    const at = [...people.keys()].find((b) => Math.hypot(b.x - me.x, b.y - me.y) < 1.5 && Math.cos(b.heading - me.heading) > 0.95);
+    if (!at) return;
+    if (at !== mine) { mine = at; since = 0; }
+    if (since > 12) return;
+    since += dt;
+    // The same people keep their looks, so only their places change
+    const list = people.get(at)!, now = board(at, city.ground(at.x, at.y), since);
+    people.set(at, now.map((g) => Object.assign(list.find((o) => o.id === g.id) ?? {}, g)));
+    guests.set('berths', [...people.values()].flat());
+  };
 
   const build = (key: string) => {
     const g = new THREE.Group(), q = all.build(key);
@@ -91,6 +152,7 @@ const open: Open = async (city) => {
     };
     q.hole.forEach((pos, i) => add(pos, null, hole, i ? LATE : EARLY));
     q.solid.forEach((b: Batch, i) => { const o = add(b.pos, b.at, solid[i], i === HALL ? LATE + 0.2 : EARLY + 0.2); if (o && i === TUNNEL) inner.push(o); });
+    if (q.berths.length) { const o = new THREE.Mesh(boards(q.berths), sign); o.renderOrder = LATE + 0.25; g.add(o); }
     root.add(g); have.set(key, g);
   };
   const drop = (key: string, g: THREE.Group) => {
@@ -109,12 +171,14 @@ const open: Open = async (city) => {
       const { x, z } = city.eye, y = -z, land = city.ground(x, y);
       if ((scan -= dt) <= 0) {
         scan = 0.4;
+        fill(x, y);
         const near = (k: string, reach: number) => { const [i, j] = k.split('_').map(Number); return Math.hypot(Math.max(i * CHUNK - x, 0, x - (i + 1) * CHUNK), Math.max(j * CHUNK - y, 0, y - (j + 1) * CHUNK)) < reach; };
         for (const [k, g] of have) if (!near(k, REACH * 1.3)) drop(k, g);
         // One square at a time, nearest first
         const next = all.keys.filter((k) => !have.has(k) && near(k, REACH)).sort((a, b) => Number(near(b, 1)) - Number(near(a, 1)))[0];
         if (next) { build(next); scan = 0.05; }
       }
+      serve(dt);
       early.visible = late.visible = have.size > 0;
       const at = have.size ? map.find(x, y) : null, up = city.eye.y - land + (at?.down ?? 0), inside = !!at && at.cover !== RAMP && up > 0 && up < HIGH;
       whole.visible = inside;
