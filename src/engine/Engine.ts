@@ -27,6 +27,7 @@ import { hitWall } from './walls-hit';
 import { StreetLayer } from './street-layer';
 import { FOLLOW, Terrain } from './terrain';
 import { Waters } from '../data/waters';
+import { Roofs } from '../travel/flight/roofs';
 import { Fleet } from '../travel/fleet';
 import { aboard, afloat } from '../travel/modes/boat';
 import { BusStops } from '../travel/stops';
@@ -204,6 +205,7 @@ export class Engine {
     const host: Host = this.host = {
       index, scene: this.scene, camera: this.camera, target: this.controls.target, canvas,
       url: (p) => this.url(p), ground: (x, y) => this.landAt(x, -y), deck: (x, y, dx, dy, level) => (this.decks?.at(x, y, dx, dy, level) ?? 0) * U.uLift.value, barrier: (x, y, dx, dy, level) => this.decks?.room(x, y, dx, dy, level) ?? null, night: () => this.sky.night,
+      roof: (x, y, reach) => this.roofAt(x, y, reach),
       blocked: (ray, far) => { let d = Infinity; if (U.uShow.value.some((v) => v > 0.5)) for (const t of this.tiles.values()) d = Math.min(d, hitWall(ray, far, t.solids, t.data.solids, t.data.bounds, U.uShow.value)); return d; },
     };
     this.travel = new Travel(host, (s) => this.on.travel?.(s));
@@ -308,7 +310,7 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, reach: () => this.reach, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, covered: () => this.travel.active && this.travel.covered, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, reach: () => this.reach, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active && !this.travel.aloft, roads: this.host!, rider: () => (this.travel.active && !this.travel.aloft ? this.travel.pose : null), focus: () => { const t = this.controls.target; const p = this.travel.pose, up = this.above, a = Math.min(500, up * 0.8); return this.travel.active ? { x: p.x + Math.sin(p.heading) * a, y: p.y + Math.cos(p.heading) * a, distance: up } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, covered: () => this.travel.active && this.travel.covered, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     // The parts reflect the sky, and a reflection that turns up later would compile all of their shaders again
     mirrorSky(this.renderer, this.dome, this.sky.ground, true);
     const unpack = this.pack();
@@ -440,6 +442,30 @@ export class Engine {
   }
 
   // ------------------------------------------------------------ travel
+  /** Heights of the roofs, made for one part of the city at a time while somebody flies there. */
+  private roofs?: Roofs; private wants = new Map<string, [number, number]>();
+  private roofAt(x: number, y: number, reach: number) {
+    const s = this.index.tileSize, r = this.roofs ??= new Roofs(s), tx = Math.floor(x / s), ty = Math.floor(y / s);
+    if (!r.has(tx, ty)) { if (r.count) this.wants.set(`${tx}_${ty}`, [tx, ty]); else this.survey(tx, ty); }
+    return r.top(x, y, reach) * this.lift;
+  }
+  private survey(tx: number, ty: number) {
+    const s = this.index.tileSize, r = this.roofs!, i = this.index.tiles.findIndex((t) => t[0] === tx && t[1] === ty), far = this.far[i];
+    r.open(tx, ty);
+    if (far) r.add(tx, ty, far.geometry, new THREE.Matrix4().makeTranslation((tx + 0.5) * s, 0, -(ty + 0.5) * s));
+    const box = new THREE.Box3(), here = new THREE.Box3(new THREE.Vector3(tx * s, -100, -(ty + 1) * s), new THREE.Vector3((tx + 1) * s, 1000, -ty * s));
+    for (const g of this.marks?.root.children ?? []) if (box.setFromObject(g).intersectsBox(here)) g.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry.getAttribute('position')) r.add(tx, ty, o.geometry, o.matrixWorld); });
+  }
+  /** One part of the city in a frame, the nearest first. */
+  private scout() {
+    const { x, y } = this.travel.pose, s = this.index.tileSize, tx = Math.floor(x / s), ty = Math.floor(y / s);
+    let best: string | undefined, near = Infinity;
+    for (const [k, [a, b]] of this.wants) { const d = Math.hypot(a - tx, b - ty); if (d > 4) this.wants.delete(k); else if (d < near) { near = d; best = k; } }
+    if (best) { const [a, b] = this.wants.get(best)!; this.wants.delete(best); this.survey(a, b); }
+    this.roofs?.keep(tx, ty, 4);
+  }
+  /** Metres above the ground while flying high enough to see the city from above, otherwise 0. */
+  private get above() { const t = this.travel; return t.aloft ? Math.max(0, t.altitude - this.landAt(t.pose.x, -t.pose.y)) : 0; }
   /** Starts a way of travelling near a place, or near the middle of the view. */
   async startTravel(mode: TravelMode, near?: Pose) {
     if (!this.terrain) return;
@@ -448,7 +474,7 @@ export class Engine {
     const ok = await this.travel.enter(mode, near ?? (fresh && v.dist < 14000 ? { x: v.x, y: v.y, heading: -v.azimuth } : null));
     if (!ok || !fresh) return;
     this.flight = null; this.controls.enabled = false; this.clearSelection(); this.focusArea(null);
-    this.settle = 1; U.uTraffic.value = 0;
+    this.settle = 1; U.uTraffic.value = 0; this.risen = false;
     if (!this.busStops) this.scene.add((this.busStops = new BusStops(this.host)).root);
     this.busStops.root.visible = true;
     if (this.labels) this.labels.reach = 0.12;
@@ -456,12 +482,12 @@ export class Engine {
   /** Back to the map, looking down at where the trip ended. */
   stopTravel() {
     if (!this.travel.active) return;
-    const { x, y, heading } = this.travel.pose;
+    const { x, y, heading } = this.travel.pose, up = this.above;
     this.travel.exit();
     if (this.busStops) this.busStops.root.visible = false;
     this.camera.fov = 32; this.controls.enabled = true;
     this.controls.target.y = this.landAt(x, -y);
-    this.place({ x, y, dist: 200, polar: 1.25, azimuth: -heading });
+    this.place({ x, y, dist: 200 + up, polar: 1.25, azimuth: -heading });
     this.settle = 1; U.uTraffic.value = this.layers.traffic ? 1 : 0;
     if (this.labels) this.labels.reach = 1;
     this.flyTo({ x, y, dist: 900, polar: 0.95 });
@@ -551,7 +577,7 @@ export class Engine {
    * device those under four. On a trip, what is too far off to see is left out; over open water that is twice as far.
    */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, limit = trip ? 8000 * far * this.reach : Infinity, pixels = trip ? 0 : 2 / this.reach;
+    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, up = this.above, limit = trip && !up ? 8000 * far * this.reach : up ? 26000 * this.reach : Infinity, pixels = trip && !up ? 0 : (up ? 1.5 : 2) / this.reach, wide = up ? 1.5 + Math.min(3, up / 120) : 1;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
       if (!m) return;
@@ -563,7 +589,7 @@ export class Engine {
       m.geometry.setDrawRange(0, count);
     });
     // By layer, because `visible` belongs to the switches in the panel
-    for (const p of this.pieces) p.o.layers.set((trip ? Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far * this.reach : Math.hypot(p.x - c.x, p.z - c.z, c.y) > (p.map ?? Infinity) * this.reach) ? 31 : 0);
+    for (const p of this.pieces) p.o.layers.set((trip ? Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far * wide * this.reach : Math.hypot(p.x - c.x, p.z - c.z, c.y) > (p.map ?? Infinity) * this.reach) ? 31 : 0);
   }
 
   /**
@@ -589,7 +615,10 @@ export class Engine {
       // Aim a little ahead of the target, where a tilted camera is looking
       const f = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).setY(0).normalize().multiplyScalar(dist * 0.18).add(this.controls.target);
       // On a road, buildings and trees hide what is further off. From a boat the shore stays in view
-      const reach = this.travel.active && !this.afloat ? 900 : THREE.MathUtils.clamp(dist * 0.95, 1500, 4200);
+      const up = this.above, p = this.travel.pose;
+      // From the air, the part in front counts for more than what lies behind
+      if (up) { const a = Math.min(1600, up * 2.2); f.set(p.x + Math.sin(p.heading) * a, 0, -p.y - Math.cos(p.heading) * a); }
+      const reach = up ? THREE.MathUtils.clamp(700 + up * 6, 900, 3800) : this.travel.active && !this.afloat ? 900 : THREE.MathUtils.clamp(dist * 0.95, 1500, 4200);
       const near = this.index.tiles.map((t, i) => ({ i, d: Math.hypot((t[0] + 0.5) * s - f.x, -(t[1] + 0.5) * s - f.z) })).filter((t) => t.d < reach + s * 0.6).sort((a, b) => a.d - b.d).slice(0, this.maxTiles);
       wanted.push(...near.map((t) => t.i));
     }
@@ -601,7 +630,7 @@ export class Engine {
     const spare = [...this.tiles].filter(([i]) => !wanted.includes(i) && i !== this.highlight?.userData.tile).sort((a, b) => b[1].used - a[1].used);
     for (const [i] of spare.slice(dist < 14000 ? 6 : 0)) this.dropTile(i);
     const trip = this.travel.active, t = trip ? this.camera.position : this.controls.target;
-    const streets = this.streets?.stream(t.x, -t.z, (trip || dist < 1400) && this.mode !== 'data' ? 800 : 0, this.camera.position) ?? 0;
+    const streets = this.streets?.stream(t.x, -t.z, (trip ? this.above < 380 : dist < 1400) && this.mode !== 'data' ? 800 : 0, this.camera.position) ?? 0;
     for (const [i, { group }] of this.tiles) for (const o of group.children) if (o.userData.fittings) showFittings(o, this.camera, this.lite ? 0.6 : 1); else if (o.userData.road) o.visible = this.layers.roads && !this.streets?.has(this.index.tiles[i][0], this.index.tiles[i][1]);
     return streets + wanted.filter((i) => !this.tiles.has(i) && !this.failed.has(i)).length;
   }
@@ -774,7 +803,7 @@ export class Engine {
     for (let c = 0; c < show.length; c++) show[c] = (HDB_CATS.includes(c) ? L.hdb : c === 9 ? L.buildings && L.schools : c === 7 ? L.buildings && L.malls : L.buildings) ? 1 : 0;
     for (const k of [2, 3, 4, 7, 11, 12]) area[k] = L.green ? 1 : 0;
     for (const k of [5, 8]) area[k] = L.water ? 1 : 0;
-    U.uTraffic.value = L.traffic && !this.travel.active ? 1 : 0;
+    U.uTraffic.value = L.traffic && (!this.travel.active || this.travel.aloft) ? 1 : 0;
     for (const m of this.roadMeshes) m.visible = L.roads;
     this.streets?.show(L.roads);
     for (const t of this.tiles.values()) {
@@ -837,14 +866,14 @@ export class Engine {
     const w = this.weather, t = this.travel;
     if (!w) return;
     // No rain inside your own car, bus or cable car
-    const { x, y } = t.pose, c = this.camera.position, cabin = ['car', 'bus', 'cablecar'].includes(t.mode?.id ?? '');
-    if (!cabin) this.own.w = 0; else if (t.view === 'first') this.own.set(c.x, c.y + 1.6, c.z, 2.2); else this.own.set(x, this.landAt(x, y) + 2.2, -y, 1.7);
+    const { x, y } = t.pose, c = this.camera.position, cabin = ['car', 'bus', 'cablecar', 'helicopter'].includes(t.mode?.id ?? '');
+    if (!cabin) this.own.w = 0; else if (t.view === 'first') this.own.set(c.x, c.y + 1.6, c.z, 2.2); else this.own.set(x, t.flight ? t.altitude + 1.4 : this.landAt(x, y) + 2.2, -y, 1.7);
     w.update(dt, t.active ? U.uStreet.value : 0, this.own);
     if (Math.abs(U.uCloud.value - this.gloom) > 0.24 || (U.uCloud.value !== this.gloom && U.uCloud.value % 1 === 0)) { this.gloom = U.uCloud.value; this.mirrored = false; }
   }
 
   private shadows() {
-    const trip = this.travel.active, dist = this.controls.getDistance(), R = trip ? 210 : THREE.MathUtils.clamp(dist * 0.62, 170, 26000), cam = this.sun.shadow.camera;
+    const trip = this.travel.active, dist = this.controls.getDistance(), up = this.above, R = trip ? THREE.MathUtils.clamp(up * 2.4, 210, 1900) : THREE.MathUtils.clamp(dist * 0.62, 170, 26000), cam = this.sun.shadow.camera;
     const size = this.sun.shadow.mapSize.x, texel = (2 * R) / size, step = Math.max(texel * 24, R * 0.08);
     const t = this.controls.target.clone();
     // On the street, spend the map on what lies ahead
@@ -918,6 +947,7 @@ export class Engine {
   private loop = () => { try { this.tick(); } catch (e) { if (this.wrong++ < 5) console.error('A frame failed', e); } };
   private wrong = 0;
 
+  private risen = false;
   tick(fixed?: number) {
     const at0 = performance.now(), real = (at0 - this.last) / 1000, dt = fixed ?? THREE.MathUtils.clamp(real, 0, 0.05);
     this.last = at0;
@@ -925,7 +955,19 @@ export class Engine {
     if (!fixed) this.adapt(real);
     U.uTime.value += dt;
     const trip = this.travel.active;
-    if (trip) { this.travel.update(dt); this.busStops?.update(this.travel.pose.x, this.travel.pose.y, dt, this.travel.calling); }
+    if (trip) {
+      const was = this.travel.aloft;
+      this.travel.update(dt);
+      const up = this.travel.aloft;
+      if (this.travel.flight) this.scout();
+      if (up !== was || this.risen !== up) {
+        this.risen = up;
+        U.uTraffic.value = this.layers.traffic && up ? 1 : 0;
+        if (this.labels) this.labels.reach = up ? 0.45 : 0.12;
+        if (this.busStops) this.busStops.root.visible = !up;
+      }
+      if (!up) this.busStops?.update(this.travel.pose.x, this.travel.pose.y, dt, this.travel.calling);
+    }
     else if (this.flight) {
       const f = this.flight;
       // A slow device gets there in the same time, with fewer pictures on the way
@@ -937,7 +979,8 @@ export class Engine {
     if (!trip) this.keepAbove(dt);
     this.guest?.tick(dt);
     const dist = this.controls.getDistance();
-    this.camera.near = trip ? (this.travel.view === 'first' ? 0.12 : 0.4) : Math.max(4, dist * 0.04); this.camera.far = trip ? 30000 : dist * 6 + 45000; this.camera.updateProjectionMatrix();
+    const fly = this.travel.flight;
+    this.camera.near = trip ? (this.travel.view === 'first' ? 0.12 * (fly?.near ?? 1) : fly ? 1.2 : 0.4) : Math.max(4, dist * 0.04); this.camera.far = trip ? (fly ? 48000 : 30000) : dist * 6 + 45000; this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
     fog.near = dist * 1.5 + 2500; fog.far = dist * 4 + 34000;
     const h = this.renderer.domElement.height / this.renderer.getPixelRatio();
@@ -973,7 +1016,7 @@ export class Engine {
     U.uSky.value.copy(s.horizon).lerp(a.haze, on); U.uZenith.value.copy(s.top).lerp(a.zenith, on);
     fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
     // Humid air: a building a kilometre away has already paled a little
-    AIR.x = trip ? 1 / (13000 - 4000 * s.night) + cloud / 9000 + U.uRain.value / 600 : 0;
+    AIR.x = trip ? 1 / (13000 + Math.min(11000, this.above * 40) - 4000 * s.night) + cloud / 9000 + U.uRain.value / 600 : 0;
     this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.85 * near);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
     this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);

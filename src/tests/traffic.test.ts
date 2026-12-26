@@ -106,9 +106,6 @@ describe('traffic', () => {
     expect(touching / seen).toBeLessThan(0.0015); expect(stuck / seen).toBeLessThan(0.005);
     expect(aside / ground).toBeLessThan(0.03); expect(adrift / ground).toBeLessThan(0.01);
   }, 30000);
-  // KNOWN FAILURE since 2026-12-26: `longest` is 30 s here instead of 25. Whoever waits north of the bend stands with its nose where others
-  // turn, until the next change of the lights. It clears by itself, 44 s at the most in 16 random starts, and was as common before the
-  // roads were rebuilt (5 of 16 starts), but not with these four seeds. The limit stays, and the repair belongs in drive.ts
   it('keeps the junction north of Orchard Boulevard clear', () => {
     // Three streams cross here within 20 m. They used to wait for one another in the middle, for minutes
     const kinds: Kind[] = [{ name: 'car', length: 4.6, width: 1.8, share: 85, top: 25, least: 6 }, { name: 'bus', length: 12, width: 2.5, share: 15, top: 16, least: 4 }];
