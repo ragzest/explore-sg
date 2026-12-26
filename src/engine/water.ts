@@ -67,12 +67,12 @@ vec3 waterBody(int kind, vec2 p, float away, out vec2 slope){
   slope = (a * .55 + vec2(-b.y, b.x) * .55 + c * .5 * near) * open * gust;
   slope += (texture2D(uRipple, p / 410. + uTime * .003).rg - .5) * .16 * mid * open;
 
-  // Every drop leaves a ring that widens and fades. One drop at a time falls in each square of 45 cm
+  // Every drop leaves a ring that widens and fades. One drop at a time falls in most squares of about half a metre
   if (uRain > .01 && away < 45.) {
     for (int i = 0; i < 2; i++) {
-      vec2 g = p / .45 + float(i) * 17.3, cell = floor(g); float beat = uTime * 1.6 + h21(cell) * 9., life = fract(beat);
-      vec2 at = vec2(h21(cell + floor(beat)), h21(cell + floor(beat) + 5.)) * .4 + .3, o = fract(g) - at; float far = length(o) + 1e-4;
-      slope += o / far * sin((far - life * .32) * 55.) * exp(-abs(far - life * .32) * 22.) * (1. - life) * uRain * 1.1 * (1. - smoothstep(12., 45., away));
+      vec2 g = (i == 0 ? mat2(.86, .5, -.5, .86) : mat2(.33, .94, -.94, .33)) * p / (i == 0 ? .45 : .62) + float(i) * 17.3, cell = floor(g); g.x += .5 * mod(cell.y, 2.); cell = floor(g); float beat = uTime * 1.6 + h21(cell) * 9., life = fract(beat);
+      vec2 at = vec2(h21(cell + floor(beat)), h21(cell + floor(beat) + 5.)) * .64 + .18, o = fract(g) - at; float far = length(o) + 1e-4;
+      slope += o / far * sin((far - life * .32) * 55.) * exp(-abs(far - life * .32) * 22.) * (1. - life) * uRain * step(h21(cell - floor(beat)), .7) * 1.1 * (1. - smoothstep(12., 45., away));
     }
   }
   // Two palettes: the map's own colours from above, and true ones at street level
