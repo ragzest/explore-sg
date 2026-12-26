@@ -223,6 +223,15 @@ export const coresOf = (b: { x: number; y: number; w: number; d: number; angle: 
   const at = Array.from({ length: count }, (_, q) => { const p = ((q + 0.5) / count - 0.5) * 2 * b.w; return [b.x + c * p, b.y + e * p]; });
   return { w, d, at: at.filter(([x, y]) => [[w, d], [-w, d], [w, -d], [-w, -d], [0, 0]].every(([g, h]) => pointInRing(flat, n, x + g * c - h * e, y + g * e + h * c))) };
 };
+/** Columns under one edge of a building on stilts, just inside it: at least `apart` metres from all in `posts`, to which it adds them. Walls step in and out every few metres, but one column carries a step. */
+export function columns(a: readonly number[], b: readonly number[], len: number, gap: number, apart: number, posts: number[][]) {
+  const from = posts.length, c = Math.max(1, Math.round(len / gap)), dx = b[0] - a[0], dy = b[1] - a[1];
+  if (len > 1.6) for (let q = 0; q < c; q++) {
+    const f = (q + 0.08) / c, x = a[0] + dx * f - (dy / len) * 0.45, y = a[1] + dy * f + (dx / len) * 0.45;
+    if (!posts.some(([p, o]) => Math.hypot(p - x, o - y) < apart)) posts.push([x, y]);
+  }
+  return posts.slice(from);
+}
 export const isHDB = (st: number) => st >= H.HDB_SLAB && st <= H.HDB_TOWER;
 
 /**
@@ -321,13 +330,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
         X.push(a, a + 1, a + 2, a, a + 2, a + 3);
         if (open && !from) {   // columns, set just inside the edge
-          const gap = style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
-          const c = Math.max(1, Math.round(len / gap));
-          if (len > 1.6) for (let q = 0; q < c; q++) {
-            const f = (q + 0.08) / c, px = x0 + (x1 - x0) * f + inx * 0.45, py = -z0 - (z1 - z0) * f + iny * 0.45;
-            // Walls step in and out every few metres, but one column carries a step
-            if (style !== H.CANOPY && posts.some(([p, o]) => Math.hypot(p - px, o - py) < 3.8)) continue;
-            posts.push([px, py]);
+          const gap = style === H.CANOPY ? 5 : 6.2, thin = tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
+          for (const [px, py] of columns([x0, -z0], [x1, -z1], len, gap, style === H.CANOPY ? 0 : 3.8, posts)) {
             box(px, py, style === H.CANOPY ? thin : 0.45, thin, r.dir[e], stand, base, FACE.CONCRETE, -1);
             if (tiled) { ink = BRICK; box(px, py, 0.26, 0.26, r.dir[e], stand, land + 0.9, FACE.CONCRETE); ink = tone; }
           }

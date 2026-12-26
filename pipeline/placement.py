@@ -27,6 +27,7 @@ PUBLIC = OUT.parent
 CITY = PUBLIC / "city"
 SLACK = .3                     # metres that an outline may be out
 LOW = 3.5                      # a building part that starts above this leaves room below
+HDB = (1, 2, 3, 4)             # b_style of blocks of flats
 CANOPY, SHELTER = 20, 12       # b_style and b_cat of roofs on posts
 CAR, BIKE, FWD, BACK, BRIDGE = 1, 2, 4, 8, 16            # e_flags
 WATER = 5
@@ -49,7 +50,7 @@ def base():
     for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
         at, s = (np.array(t[:2]) + .5) * TILE_M, unpack((OUT / "tiles" / f"{i}.bin").read_bytes())[1]
         poly = lambda k: polygons(s[f"{k}_xy"].reshape(-1, 2) / 10, s[f"{k}_n"], s[f"{k}_rings"], at)
-        parts.append(dict(geom=poly("b"), base=s["b_base"] / 10, top=s["b_top"] / 10, cat=s["b_cat"], style=s["b_style"], id=s["b_id"].astype(np.int64) + i * 10**7))
+        parts.append(dict(geom=poly("b"), base=s["b_base"] / 10, top=s["b_top"] / 10, cat=s["b_cat"], style=s["b_style"], ground=s["b_ground"], id=s["b_id"].astype(np.int64) + i * 10**7))
         water.append(poly("a")[s["a_kind"] == WATER])
     # Water of more than 2,500 square metres is in the overview: Marina Bay, the reservoirs and the wide rivers
     s = unpack((OUT / "overview.bin").read_bytes())[1]
@@ -68,6 +69,38 @@ def walls():
     """Buildings that block the way at street level, with the openings that streets run through."""
     b, _ = base()
     return opened(b["geom"][(b["base"] < LOW) & (b["style"] != CANOPY) & (b["cat"] != SHELTER) & (b["top"] - b["base"] > 1)])
+
+
+@cache
+def void_decks():
+    """HDB blocks on columns: outlines, and the walls around the lifts and stairs that stand under each. As boxOf() and coresOf() in src/engine/solids.ts."""
+    b, _ = base()
+    ring, core = b["geom"][(b["base"] == 0) & (b["top"] > 12) & np.isin(b["style"], HDB) & (b["ground"] == 0)], []
+    for g in (max(shapely.get_parts(r), key=shapely.area) for r in ring):
+        p = np.asarray(g.exterior.coords)[:-1]
+        v = np.roll(p, -1, 0) - p
+        turn = np.arctan2(*v[np.argmax(np.hypot(*v.T))][::-1])
+        c, s = np.cos(turn), np.sin(turn)
+        q = p @ np.array([[c, -s], [s, c]])
+        low, high = q.min(0), q.max(0)
+        mid, half = (low + high) / 2 @ np.array([[c, s], [-s, c]]), (high - low) / 2
+        u, w = np.array([c, s]), np.array([-s, c])
+        if half[1] > half[0]:
+            half, u, w = half[::-1], w, -u
+        n, long, wide = max(1, int(half[0] / 16 + .5)), min(3.4, half[0] * .3), min(2.6, half[1] * .42)
+        at = mid + ((np.arange(n) + .5) / n - .5)[:, None] * 2 * half[0] * u
+        box = shapely.polygons(at[:, None] + np.array([u * long * i + w * wide * j for i, j in ((1, 1), (-1, 1), (-1, -1), (1, -1))]))
+        corner = shapely.get_coordinates(box).reshape(-1, 5, 2)[:, :4]
+        core += list(box[shapely.contains_xy(g, *np.moveaxis(corner, -1, 0)).all(1) & shapely.contains_xy(g, *at.T)])
+    return ring, np.array(core, object)
+
+
+def opened_decks(solid):
+    """These walls, with the void decks open for people on foot."""
+    ring, core = void_decks()
+    i, j = STRtree(ring).query(shapely.centroid(solid), predicate="dwithin", distance=40)
+    same = (np.abs(shapely.area(solid[i]) - shapely.area(ring[j])) < .5) & (shapely.distance(shapely.centroid(solid[i]), shapely.centroid(ring[j])) < .1)
+    return np.concatenate([np.delete(solid, i[same]), core])
 
 
 @cache
@@ -451,7 +484,7 @@ CHECKS = {
     "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), carried()))),
     "stops": ("bus shelters that stand on a road or in a building, over .1 m²", .1, lambda: (stops(), np.maximum(overlap(stops(), asphalt()), overlap(stops(), walls())))),
     "stops-red": ("bus shelters that stand on a red cycling path, over 1 m²", 1, lambda: (stops(), overlap(stops(), red()))),
-    "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
+    "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], opened_decks(walls()), -SLACK))),
     "people-water": ("footpaths over open water without a deck, over 3 m", 3, lambda: (footpaths()[0], metres_wet(footpaths()[0]))),
     "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),
     "boats": ("boat routes and lanes without room for the hull", 0, afloat),

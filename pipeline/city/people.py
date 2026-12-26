@@ -28,10 +28,11 @@ from footing import banked
 from nav import solids
 from obstacles import CITY, DECK, UNIT, discs, fences, tiles
 from overhead import overhead
-from placement import SLACK, asphalt, buses, metres_in, metres_wet, stops, walls
+from placement import SLACK, asphalt, buses, metres_in, metres_wet, opened_decks, stops, walls
 from roads import geojson, pieces, project
 from roadside import signals
 from space import polygons as shapes
+from voiddecks import passages
 from walkways import ponds, roadside
 from wells import outlines, wells
 
@@ -679,8 +680,10 @@ def with_bridges(line, d):
     """The paths with footbridges and their stairs added, and for each of those its height above the ground at every point."""
     high, cuts = overhead(line)
     down, more_cuts = wells(line)
-    for l, p in more_cuts.items():
-        cuts[l] += p
+    under, deck_cuts = passages(line)
+    for some in (more_cuts, deck_cuts):
+        for l, p in some.items():
+            cuts[l] += p
     pieces_, row = [], []
     for n, l in enumerate(line):
         if n not in cuts:
@@ -698,7 +701,7 @@ def with_bridges(line, d):
             pieces_.append(shapely.LineString(a)), row.append(n)
         pieces_.append(shapely.LineString(xy)), row.append(n)
     row = np.array(row)
-    high = [*high, *down]
+    high = [*high, *under, *down]
     add = np.array([shapely.LineString(np.rint(p[:, :2] * 10) / 10) for p, _ in high], object)
     side = np.array([w for _, w in high])
     # As many people as on the path nearest to it
@@ -722,7 +725,7 @@ def walk_files(d):
     line, d, rise = with_bridges(line, d)
     # What still ends up in a building, or for the most part on the asphalt
     long, flat = shapely.length(line), np.array([r is None for r in rise])
-    wrong = metres_in(line, walls(), -SLACK) > .5
+    wrong = metres_in(line, opened_decks(walls()), -SLACK) > .5
     wrong[flat] |= ((metres_in(line, asphalt(), -SLACK) > np.clip(long / 2, 4, 6)) & (d["kind"] == PATH))[flat]
     print(f"{wrong.sum()} paths in a building or on the asphalt left out", flush=True)
     line, d, rise = line[~wrong], {k: d[k][~wrong] for k in d}, [r for r, w in zip(rise, wrong) if not w]
