@@ -4,6 +4,9 @@ Land with HDB blocks is zoned residential, so the pavilions, bin centres, substa
 houses, with windows, front doors and garden walls. Real landed houses stand close together. A house without a name or an address
 that is near an HDB block, and has no more than a few others beside it, is taken for a service building of the estate.
 
+HDB's register also lists buildings without homes, shops or a market. They were drawn as rows of shops. Large ones that carry several
+blocks are the car parks of newer precincts, with a garden on the roof. The others are service and community buildings.
+
 build.py runs this near the end. It also works on tiles that were built before: it edits public/data/tiles in place and changes nothing
 when run again. Afterwards run overlaps.py, because roofs move, and what draws around houses: city/gardens.py, city/plots.py.
 """
@@ -27,6 +30,9 @@ APART_M = .4                # nearer than this to a neighbour counts as built on
 OPEN_M2 = 15, 160           # pavilions and shelters between blocks
 GUESSED = H.SRC_NEIGHBOURS, H.SRC_TYPE, H.SRC_SATELLITE     # the satellite sees trees and blocks beside something this small
 ONE_STOREY_M2 = 400
+DECK_M2, DECK_YEAR = 2000, 2000     # smaller or older podiums are something else
+GARDEN = 7                  # in b_flat of a car park: it has a garden on its roof
+DECK_FLOOR_M, PARAPET_M = 3.4, 1.1
 
 
 def open_sided(area, slender, alone, luck):
@@ -36,7 +42,7 @@ def open_sided(area, slender, alone, luck):
 
 def sort(write=True):
     """Gives them their new kind, and returns how many there were."""
-    files, solids, kind, bare, year, parts = [], [], [], [], [], []
+    files, solids, kind, bare, year, parts, empty, built = [], [], [], [], [], [], [], []
     for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
         path = OUT / "tiles" / f"{i}.bin"
         meta, s = unpack(path.read_bytes())
@@ -45,6 +51,8 @@ def sort(write=True):
         solids += [o.g for o in read(s, 10, (np.array(t[:2]) + .5) * TILE_M, lambda k: k, 0, False)]
         kind += s["b_style"].tolist()
         year += np.where(s["b_cat"] == H.HDB_HOME, s["b_year"], 0).tolist()
+        empty += ((s["b_cat"] == H.HDB_OTHER) & (s["b_style"] == S.HDB_SHOPS) & (s["b_ground"] == S.VOID_DECK) & (s["b_base"] == 0)).tolist()
+        built += s["b_year"].tolist()
         bare += [not set(names[k]) - {"o"} for k in s["b_id"]]
         parts += np.bincount(s["b_id"], minlength=1)[s["b_id"]].tolist()
     g, kind, bare, year, parts = np.array(solids, object), np.array(kind), np.array(bare), np.array(year), np.array(parts)
@@ -62,9 +70,20 @@ def sort(write=True):
     luck = np.abs(np.sin(mid[:, 0] * 12.9898 + mid[:, 1] * 78.233) * 43758.5453) % 1
     pavilion = open_sided(area, np.maximum(w, d) / np.maximum(np.minimum(w, d), .1), alone, luck)
 
+    empty = np.flatnonzero(empty)
+    a, b = STRtree(g[blocks]).query(g[empty], predicate="dwithin", distance=1)
+    deck = (np.bincount(np.unique(a * len(g) + b) // len(g), minlength=len(empty)) >= 2) & (shapely.area(g[empty]) > DECK_M2) & (np.array(built)[empty] > DECK_YEAR - 1900)
+
     for path, meta, s, first in files:
+        here = (empty >= first) & (empty < first + len(s["b_id"]))
+        if here.any():
+            s = {name: v.copy() for name, v in s.items()}
+            k, on = empty[here] - first, deck[here]
+            s["b_style"][k] = np.where(on, S.CARPARK, S.PLAIN)
+            s["b_flat"][k] = np.where(on, GARDEN, s["b_flat"][k])
+            s["b_top"][k] = np.where(on, np.rint((np.maximum(s["b_levels"][k], 1) * DECK_FLOOR_M + PARAPET_M) * 10), s["b_top"][k])
         mine = (found >= first) & (found < first + len(s["b_id"]))
-        if not mine.any():
+        if not mine.any() and not here.any():
             continue
         k, on, size = found[mine] - first, pavilion[mine], area[mine]
         s = {name: v.copy() for name, v in s.items()}
@@ -78,6 +97,7 @@ def sort(write=True):
         if write:
             path.write_bytes(pack({name: (v.dtype.str[1:], v) for name, v in s.items()}, meta))
     print(len(found), "nameless houses between HDB blocks are service buildings,", int(pavilion.sum()), "of them pavilions on posts")
+    print(len(empty), "HDB buildings without shops on record,", int(deck.sum()), "of them car parks with a garden on the roof")
     return len(found)
 
 

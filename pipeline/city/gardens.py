@@ -93,7 +93,7 @@ def floors(geom, ids, top, ground):
     return np.maximum(np.maximum(mean, high + 1.5 - roof), np.minimum(high - .3, mean + 3))[who]
 
 
-def entrances(b, solid, street, tarmac, things, passing):
+def entrances(b, solid, street, tarmac, things, passing, paths):
     """A roof over the way in, on the side nearest to a street where all of it stays clear of the road, of other buildings and of posts.
 
     Where people pass under it, it hangs from the wall."""
@@ -120,7 +120,8 @@ def entrances(b, solid, street, tarmac, things, passing):
         held[passing.query(f, predicate="dwithin", distance=.7)[0]] = False
     deep = np.where(held, deep, np.minimum(deep, 2.4))                     # nothing holds a deeper roof without posts
     print(len(use), "of", len(np.unique(own)), "offices, hotels and condominium towers have a roof over the way in,", int(held.sum()), "on posts")
-    return own[use], way[use], at[use], half[use] * 2, deep, ENTRY + POSTS * held
+    clear = nearest(rectangle(at[use], along[use], way[use], -half[use], half[use], np.full(len(use), .05), deep), at[use], way[use], paths, 99.)
+    return own[use], way[use], at[use], half[use] * 2, deep, ENTRY + POSTS * held, np.minimum(clear, deep)
 
 
 def main():
@@ -182,10 +183,10 @@ def main():
     print({name: int((kinds[use] & bit > 0).sum()) for name, bit in dict(wall=WALL, porch=PORCH, car=CAR, left=LEFT, right=RIGHT).items()}, "of", int(use.sum()), "| lost to a neighbour", len(np.unique(lose)))
     print("depth, 10th 50th 90th:", np.percentile(deep[use], [10, 50, 90]), " lift:", np.percentile(lift[use], [1, 10, 50, 90, 99]).round(2))
 
-    of, way2, at2, wide2, deep2, kinds2 = entrances(b, solid, street, STRtree(np.concatenate([asphalt(), ride])), STRtree(np.concatenate([things, water])), STRtree(np.concatenate([walk, ride_line])))
+    of, way2, at2, wide2, deep2, kinds2, clear2 = entrances(b, solid, street, STRtree(np.concatenate([asphalt(), ride])), STRtree(np.concatenate([things, water])), STRtree(np.concatenate([walk, ride_line])), STRtree(way_in))
     lift2 = level[of] - ground.at(at2 + way2 * .5)
     way, at, wide, deep, kinds = (np.concatenate([u[use], v]) for u, v in ((way, way2), (at, at2), (wide, wide2), (deep, deep2), (kinds, kinds2)))
-    lift, drop = np.concatenate([lift[use], lift2]), np.concatenate([drop[use], np.zeros(len(of))])
+    lift, drop = np.concatenate([lift[use], lift2]), np.concatenate([drop[use], clear2])
     mid = at + way * (np.maximum(deep, 1) / 2)[:, None]                    # an item stands in the middle of its yard
     checks = [dict(name=n, lat=la, lon=lo, within=150, url=f"https://en.wikipedia.org/wiki/{u}") for n, la, lo, u in CHECKS]
     publish("gardens", "Front yards and entrances", mid, heading=np.arctan2(way[:, 0], way[:, 1]) % (2 * np.pi), kind=kinds,

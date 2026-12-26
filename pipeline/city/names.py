@@ -21,6 +21,7 @@ from obstacles import UNIT, tiles
 
 DATA = ROOT / "public" / "data"
 CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL = 4, 6, 7, 8, 9, 10, 13
+ENTRY = 64                              # as in gardens.py: the way into an office, a hotel or a tower
 WAY_IN = 200             # p_kind of a name over the doors of a mall
 DOORS, CANOPY = 6.6, 4.1  # metres, as in src/city/mallfronts/front.ts
 HIGH, DOOR = 0, 1        # where the letters go: under the roof, or over the entrance
@@ -159,6 +160,20 @@ def main():
             size = min(.95 if hung else .6, wide * .86 / (len(name) * WIDTH))
             if size > .3 and doors > CANOPY + 1.2:
                 signs.append((name, p + out * ((deep if hung else .93) - .5 + .04), heading % (2 * np.pi), size, (CANOPY + .5 + size / 2 if hung else doors - .45) - lift, land, DOOR, WAY_IN))
+
+    # On the edge of the roof over the way into each office and hotel
+    named = [(name, land, Polygon(p[0])) for name, parts, land in found if parts[0][3] in (OFFICE, HOTEL) for p in parts if p[1] < 1]
+    offices = STRtree([m[2] for m in named])
+    for mid, s in tiles(DEST / "gardens"):
+        for i in np.flatnonzero(s["p_kind"] & ENTRY):
+            heading, wide, deep, lift = (s["p_dir"][i] + s["p_turn"][i] / 100) / 256 * 2 * np.pi, *(s[f"p_{k}"][i] / d for k, d in (("wide", 10), ("deep", 10), ("lift", 20)))
+            out, p = np.array([np.sin(heading), np.cos(heading)]), s["p_xy"].reshape(-1, 2)[i] * UNIT + mid
+            j = offices.query(shapely.points(p - out * (deep / 2 + 1.5)), predicate="within")
+            if len(j):
+                name, land, _ = named[j[0]]
+                size = min(.55, wide * .86 / (len(name) * WIDTH))
+                if size > .28:
+                    signs.append((name, p + out * (deep / 2 - .06), heading % (2 * np.pi), size, max(2.9, lift + 3.5) + .37 + size / 2 - lift, land, DOOR, WAY_IN))
 
     # On the wall beside the gate of each school
     _, s = unpack((DEST / "schools" / "signs.bin").read_bytes())
