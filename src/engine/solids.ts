@@ -149,7 +149,9 @@ export function inset(flat: number[], n: number, d: number) {
 }
 
 /** The style a solid is drawn in. A tower that is part of a mall is not itself a mall: it has offices, rooms or flats. */
-export const styleOf = (s: Sections, i: number): number => { const st = s.b_style?.[i] ?? 0; return st === STYLE.MALL && s.b_top[i] > 450 ? STYLE.OFFICE_GLASS : st; };
+/** A low pyramid roof on the ground, as OpenStreetMap maps the large pavilions of estates and schools. It needs posts or walls under it. */
+const tent = (s: Sections, i: number) => s.b_roof?.[i] === SPIRE && !s.b_base[i] && s.b_top[i] < 100;
+export const styleOf = (s: Sections, i: number): number => { const st = s.b_style?.[i] ?? 0; return (st === STYLE.PLAIN || st === STYLE.SCHOOL || st === STYLE.HOUSE) && tent(s, i) ? STYLE.CANOPY : st === STYLE.MALL && s.b_top[i] > 450 ? STYLE.OFFICE_GLASS : st; };
 /** Styles that choose between the designs in facades-city.ts. */
 const SHARED: number[] = [STYLE.CONDO_TOWER, STYLE.CONDO_LOW, STYLE.OFFICE_GLASS, STYLE.OFFICE_GRID, STYLE.MALL, STYLE.FACTORY];
 
@@ -246,7 +248,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     if (pick && !pick(i)) continue;
     S.push(X.n);
     if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
-    const domed = styleOf(s, i) === STYLE.CANOPY && (s.b_roof?.[i] ?? 0) >= DOME && !b_base[i], tiled = !domed && pavilion(s, i), land = level[i], height = tiled || domed ? Math.min(EAVES, b_top[i] / 10) : b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
+    const domed = (styleOf(s, i) === STYLE.CANOPY || tent(s, i)) && (s.b_roof?.[i] ?? 0) >= DOME && !b_base[i], tiled = !domed && pavilion(s, i), land = level[i], height = tiled || domed ? Math.min(EAVES, b_top[i] / 10) : b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
     const m = b_id ? meta[b_id[i]] : undefined, spot = spotOf(flat);
     const tint = streetTint(m, spot), plan = isHDB(style) ? planOf(m) : 0, seed = Math.floor(spot * 255.99);
@@ -450,7 +452,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
 
     // ---- roof
     const hint = b_roof?.[i] ?? 0, homely = style === H.HOUSE || style === H.HOUSE_ROW || style === H.SHOPHOUSE;
-    if (domed) { bulb(hint, top, land + Math.max(EAVES + 1.5, b_top[i] / 10)); continue; }
+    if (domed) { bulb(hint, top, land + Math.max(EAVES + (hint === SPIRE ? Math.min(3.2, Math.max(1.2, b.d * 0.3)) : 1.5), b_top[i] / 10)); continue; }
     const wantsPitch = tiled ? b.d < 14 : hint >= 2 && hint <= 4 ? b.area < 2600 && b.d < 16 : hint !== 1 && homely && b.area < 700 && b.d < 14;
     if (wantsPitch && ends.length === 1 && b.fill > 0.72) {
       ink = tiled ? TERRACOTTA : tiles; face = FACE.TILES;
