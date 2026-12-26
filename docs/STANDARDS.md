@@ -194,7 +194,7 @@ Where two kinds of thing meet:
 | Sun, sky, clouds, haze, rain, wet ground, reflections: `hours.ts`, `sky.ts`, `reflect.ts` | Light and weather |
 
 - **Batches** (`src/engine/batch.ts`). Meshes that a `block()` returns and that use `built()` or `sheet()` are joined with everything else of that material, over all blocks and parts, and cost one draw call together. You need to do nothing for it. For a material of your own that comes from `patch()`, wrap it in `batched()`. A mesh that you move, hide or change after `block()` has returned must have `userData.batch = false`. What an instanced mesh draws is not joined.
-- The stencil buffer is shared bit by bit. Bit 1 belongs to `canals` and bit 2 to `tunnels`. Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
+- The stencil buffer is shared bit by bit. Bit 1 belongs to `canals`, bit 2 to `tunnels` and bit 4 to the shadows of `people` (never set back, because they are drawn once a frame). Take the next free bit, mask it, set it back to 0 after your last draw, and add it here.
 - Need something from a shared file? Make the smallest change that works, in its own pull request, and merge it the same hour.
 - **`public/data/tiles`, `overview.bin` and `index.json` cannot be merged by Git.** Only one thread rebuilds them at a time. Ask the integration thread first. If main has moved, rebuild on top of it.
 - **A tile rebuild gets a pause.** All the reruns below take about 25 minutes. When yours are ready to start, ask the integration thread: until your merge, nobody else merges `public/data/nav`, `public/data/streets`, `public/bus/lanes.bin` or `public/city/{traffic,parked,people,names,sites}`. Code may still be merged.

@@ -9,7 +9,8 @@ import { boxOf, coresOf, deckAt, decksOf, footing, hdbTone, isHDB, liftSide, rou
  * the walls and floors are real, but nobody records whose washing is out.
  */
 export const PART = { CONCRETE: 0, COOLER: 1, CLOTHES: 2, PIPE: 3, SCREEN: 4, LEAVES: 5, POT: 6, METAL: 7, LETTERS: 8 } as const;
-export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3, CAR: 4, PLANTS: 5, MACHINES: 6, CHAIRS: 7 } as const;
+/** The last two are not drawn: the middle of the lift doors and of the letterboxes, for whoever stands in front of them. */
+export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3, CAR: 4, PLANTS: 5, MACHINES: 6, CHAIRS: 7, LIFT: 8, LETTERS: 9 } as const;
 
 export interface Estate {
   /** Middle of the back edge (scene x, height, scene z), then ground level. */
@@ -129,6 +130,10 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
         stand.push(x + ax * p - ay * q + ox, -(y + ay * p + ax * q + oy), land + 0.14, Math.PI / 2 - b.angle + (e > 0 ? 0 : Math.PI), FURNITURE.MACHINES);
       }
       const room_ = (x: number, y: number, m: number) => [[m, 0], [-m, 0], [0, m], [0, -m]].every(([p, q]) => pointInRing(flat, n, x + p, y + q));
+      if (cw > 2.8) for (const [x, y] of at) for (const [side, kind] of [[-1, FURNITURE.LIFT], [1, FURNITURE.LETTERS]] as const) {
+        const u = x + bx * cd * side, v = y + by * cd * side;
+        if (room_(u + bx * side, v + by * side, 1)) stand.push(u + ox, -(v + oy), land + 0.14, Math.atan2(-bx * side, -by * side), kind);
+      }
       for (let q = 0; q < cores * 2; q++) {
         const p = ((q + 0.5) / (cores * 2) - 0.5) * 2 * b.w, mid = ((Math.floor(q / 2) + 0.5) / cores - 0.5) * 2 * b.w;
         for (const e of [-1, 1]) {
