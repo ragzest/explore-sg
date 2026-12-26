@@ -6,7 +6,7 @@ import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
 import { COOKED, FLOOR, FRESH, SHUT, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seatingOf, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
 import { skin } from './skin';
-import { levelOf, upper, uppers } from './upper';
+import { blocks, levelOf, upper, uppers } from './upper';
 
 /** Hawker centres and wet markets: open halls in place of the mapped buildings. */
 const STEP = 5;                    // milliseconds of work before the next frame may come in between
@@ -25,9 +25,10 @@ const open: Open = async (city) => {
   // ---- the roofs of all halls in one mesh. Where the inside is drawn, the dark core that stands for it folds away
   const far = new Builder(0, 0), ranges = all.map((h) => { far.at(...h.foot); shell(far, h); const from = far.size; core(far, h); return [from * 9, far.size * 9]; });
   const flat = (x: number, y: number) => city.ground(x, y) / (U.uLift.value || 1);
-  for (const u of uppers(up)) upper(far, u, levelOf(u, flat) - flat(...u.mid));
+  const lined = uppers(up);
+  for (const u of lined) { const middle = flat(...u.mid); upper(far, u, levelOf(u, flat) - middle, (x, y) => flat(x, y) - middle); }
   const root = far.mesh(material), at = root.geometry.getAttribute('position') as THREE.BufferAttribute, whole = (at.array as Float32Array).slice(), shown = new Map<number, number>();
-  root.userData.solids = []; // the old outline already keeps vehicles out
+  root.userData.solids = lined.flatMap(blocks); // the old outline already keeps vehicles out of everything else
   const inside = (ref: number, by: number) => {
     const before = shown.get(ref) ?? 0, now = before + by, [from, to] = ranges[ref];
     shown.set(ref, now);

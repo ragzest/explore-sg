@@ -117,10 +117,13 @@ export class Network {
 /** Keeps a bicycle or car on the network. Shared by every mode that uses roads. */
 
 const one: Solid[] = [];
+/** How much of its angle a craft counts, as a sine. Straight across, it would fit on no narrow street. */
+const ASKEW = 0.7;
+
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
   private near: Edge[] = [];
-  /** `bit` picks the edges this craft may use. `oneWay` turns on wrong-way warnings. */
+  /** `bit` picks the edges this craft may use. `oneWay` makes one-way roads binding. */
   constructor(private net: Network, private bit: number, private opts: { oneWay: boolean; reach?: number; prefer?: (e: Edge) => number }) {}
 
   prepare(x: number, y: number) { void this.net.load(x, y).catch(() => {}); }
@@ -163,10 +166,12 @@ export class NetworkCourse implements Course {
     this.enter(best.e);
     return { x: q.x - q.dy * way * side, y: q.y + q.dx * way * side, heading: wrap(way > 0 ? h : h + Math.PI) };
   }
+  /** True against the direction of a one-way road. Cycling paths and footpaths go both ways for whoever may use them. */
+  private wrong(e: Edge, way: number) { return this.opts.oneWay && (this.bit === F.CAR || e.cls <= 6) && !(e.flags & (way > 0 ? F.FWD : F.BACK)); }
   /** 1 to follow the line, -1 to go against it. One-way streets decide for themselves. */
   private way(e: Edge, heading: number, line: number) {
-    if (this.opts.oneWay && !(e.flags & F.BACK)) return 1;
-    if (this.opts.oneWay && !(e.flags & F.FWD)) return -1;
+    if (this.wrong(e, -1)) return 1;
+    if (this.wrong(e, 1)) return -1;
     return Math.cos(heading - line) >= 0 ? 1 : -1;
   }
   /** Metres left of the centre line to keep to. Singapore drives on the left. */
@@ -208,7 +213,7 @@ export class NetworkCourse implements Course {
         const [n, d] = queue.shift()!;
         for (const o of this.net.at.get(n) ?? []) {
           const w = o.a === n ? 1 : -1;
-          if (seen.has(o) || !(o.flags & this.bit) || (this.opts.oneWay && !(o.flags & (w > 0 ? F.FWD : F.BACK)))) continue;
+          if (seen.has(o) || !(o.flags & this.bit) || this.wrong(o, w)) continue;
           seen.add(o);
           const far = d + o.d[o.d.length - 1];
           if (far > 200) { ok = true; break; }
@@ -238,7 +243,11 @@ export class NetworkCourse implements Course {
   }
   /** Metres beside a footpath that may be used just now, to get round something that stands on it. */
   private verge = 0;
-  private room({ e, half }: Near, body: Body) { return Math.max(0.12, half - body.width / 2 - 0.1) + (e.cls > 6 && half > e.half - 0.1 ? this.verge : 0); }
+  private room({ e, half, dx, dy }: Near, body: Body, heading?: number) {
+    // Standing askew, a car takes more of the road: its wheels reach out in front and behind
+    const askew = heading === undefined || e.cls > 6 ? 0 : Math.min(ASKEW, Math.abs(dy * Math.sin(heading) - dx * Math.cos(heading)));
+    return Math.max(0.12, half - (body.width / 2) * Math.sqrt(1 - askew * askew) - (body.wheelbase / 2) * askew - 0.1) + (e.cls > 6 && half > e.half - 0.1 ? this.verge : 0);
+  }
 
   /** What stands in the way at the height of the road we are on. Flyovers pass over things on the ground. */
   private things(x: number, y: number, reach: number, body: Body) {
@@ -266,7 +275,7 @@ export class NetworkCourse implements Course {
     let inside: Near | null = null, score = Infinity, out: Near | null = null, over = Infinity;
     const hx = Math.sin(to.heading), hy = Math.cos(to.heading);
     for (const e of this.near) {
-      const n = nearest(e, to.x, to.y), room = this.room(n, body), s = n.dist - room;
+      const n = nearest(e, to.x, to.y), room = this.room(n, body, to.heading), s = n.dist - room;
       if (s <= 0) {
         // Of the roads underneath, take the one that points where the craft points
         const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0) + (e.d[e.d.length - 1] < 10 && !this.goes(e, Math.sign(n.dx * hx + n.dy * hy) || 1) ? 1.5 : 0);
@@ -277,14 +286,14 @@ export class NetworkCourse implements Course {
     if (!n) return { x: from.x, y: from.y, hit: 1 };
     let { x, y } = to, hit = 0;
     if (!inside) {
-      const k = this.room(n, body) / n.dist;
+      const k = this.room(n, body, to.heading) / n.dist;
       x = n.x + (to.x - n.x) * k; y = n.y + (to.y - n.y) * k; hit = over;
       // A long way out means the data moved under us, not a kerb
       if (Math.hypot(x - from.x, y - from.y) > 4) return { x: from.x, y: from.y, hit: 1 };
     }
     this.enter(n.e);
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
-    const wrong = this.opts.oneWay && !(e.flags & (forward ? F.FWD : F.BACK));
+    const wrong = this.wrong(e, forward ? 1 : -1);
     const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
     return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? 'The road ends here' : wrong ? 'Wrong way' : undefined };
   }
@@ -296,7 +305,7 @@ export class NetworkCourse implements Course {
     if (g && Math.abs(speed) < 3) for (let look = 2; look > 0.3 && !this.clear(at, g!, body); look /= 2) g = this.follow(at, speed, steer, body, look);
     if (!g) return g;
     // Against the traffic: slowly, just enough to turn off or turn round
-    if (this.opts.oneWay && this.now) { const n = nearest(this.now, at.x, at.y); if (!(this.now.flags & (n.dx * Math.sin(at.heading) + n.dy * Math.cos(at.heading) >= 0 ? F.FWD : F.BACK))) g.maxSpeed = Math.min(g.maxSpeed, 4); }
+    if (this.now) { const n = nearest(this.now, at.x, at.y); if (this.wrong(this.now, n.dx * Math.sin(at.heading) + n.dy * Math.cos(at.heading) >= 0 ? 1 : -1)) g.maxSpeed = Math.min(g.maxSpeed, 4); }
     const line = this.light(at, speed, body);
     if (line !== null) { g.red = true; g.open = g.maxSpeed; g.maxSpeed = Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.35 * line)); g.hold = true; }
     return steer ? g : this.dodge(at, speed, g, body);
@@ -354,7 +363,7 @@ export class NetworkCourse implements Course {
     for (const o of this.net.at.get(node) ?? []) {
       if (o === e || seen.has(o) || !(o.flags & this.bit)) continue;
       const w = o.a === node ? 1 : -1, d = along(o, w > 0 ? 0.01 : o.d[o.d.length - 1] - 0.01), t = wrap(Math.atan2(d.dx * w, d.dy * w) - h);
-      if (Math.abs(t) > 2.4 || (this.opts.oneWay && !(o.flags & (w > 0 ? F.FWD : F.BACK)))) continue;
+      if (Math.abs(t) > 2.4 || this.wrong(o, w)) continue;
       // Prefer straight on along the same street, unless the user leans one way. Bicycles take the cycling path, and quieter roads
       const k = Math.abs(t - steer * 1.2) + (o.name === e.name ? 0 : 0.25) + Math.abs(o.cls - e.cls) * 0.08 + (steer || this.goes(o, w) ? 0 : 1) + (this.bit !== F.BIKE ? 0 : o.flags & F.CYCLE ? -0.4 : o.cls < 3 ? 0.4 : 0);
       if (k < score) { score = k; next = o; way = w; }

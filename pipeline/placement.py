@@ -76,6 +76,13 @@ def asphalt():
 
 
 @cache
+def red():
+    """Cycling paths with LTA's red coating."""
+    from streets import RED
+    return np.concatenate([polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[s["p_kind"] == RED] for at, s in files(OUT / "streets")])
+
+
+@cache
 def firm():
     """What covers water at street level: roads, pavements, verges, piers, and the footbridges and low decks of the walkways part."""
     made = [polygons(s["p_xy"].reshape(-1, 2) / 40, s["p_n"], s["p_rings"], at)[~np.isin(s["p_kind"], (0, 5))] for at, s in files(OUT / "streets")]
@@ -335,6 +342,12 @@ def roads(car):
     return line[(((flags & CAR) > 0) == car) & ~buried()]
 
 
+def ridden():
+    """Paths without cars that are open to riders. footing.py closes those that nobody can get through."""
+    line, flags, *_ = network()
+    return line[((flags & 3) == 2) & ~buried()]
+
+
 def streets():
     """Public roads at street level."""
     line, flags, cls, level, _ = network()
@@ -392,7 +405,7 @@ CHECKS = {
     "roads-walls": ("roads for cars that run through a building, over .5 m", .5, lambda: (roads(True), metres_in(roads(True), walls(), -SLACK))),
     "roads-asphalt": ("public roads that leave the asphalt, over 3 m", 3, lambda: (streets(), metres_off(streets(), asphalt()))),
     "roads-blocked": ("buildings that stand in a public road, over 3 m²", 3, blocking),
-    "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
+    "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (ridden(), metres_in(ridden(), walls(), -SLACK))),
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
     "riders-water": ("roads and paths where a rider or driver could get over water, off a deck, or into the stairs or piers of a footbridge, over 3 m", 3, adrift),
     "trips-deck": ("stretches of the preset trips over water or beside the deck of a bridge, over 3 m", 3, trips),
@@ -403,6 +416,7 @@ CHECKS = {
     "buses-walls": ("bus routes where a bus would scrape a building, over .5 m", .5, lambda: (buses(), metres_in(buses(), walls(), BUS_HALF - SLACK))),
     "buses-road": ("bus routes that leave the asphalt, over 3 m", 3, lambda: (buses(), metres_off(buses(), asphalt()))),
     "stops": ("bus shelters that stand on a road or in a building, over .1 m²", .1, lambda: (stops(), np.maximum(overlap(stops(), asphalt()), overlap(stops(), walls())))),
+    "stops-red": ("bus shelters that stand on a red cycling path, over 1 m²", 1, lambda: (stops(), overlap(stops(), red()))),
     "people-walls": ("footpaths that run through a building, over .5 m", .5, lambda: (footpaths()[0], metres_in(footpaths()[0], walls(), -SLACK))),
     "people-water": ("footpaths over open water without a deck, over 3 m", 3, lambda: (footpaths()[0], metres_wet(footpaths()[0]))),
     "people-road": ("pavements that run along the asphalt, over 3 m", 3, lambda: (footpaths()[0], metres_in(footpaths()[0], asphalt(), -SLACK) * (footpaths()[1] == 0))),

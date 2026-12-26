@@ -3,6 +3,7 @@ import { patch } from '../engine/materials';
 import { matters, type Solid } from '../travel/solids';
 
 type V2 = readonly [number, number];
+const DEEP = -0.5;
 type V3 = readonly [number, number, number];
 /** A patch of the texture: left, bottom, right, top, from 0 to 1. The bottom left pixel is white, for plain colours. */
 export type Uv = readonly [number, number, number, number];
@@ -34,6 +35,8 @@ export class Builder {
    * hides nothing that is less than half a metre under it, so never sink a shape into it to be safe: use this.
    */
   post(x: number, y: number, heading: number, w: number, d: number, z1: number) { this.feet = true; this.box(x, y, heading, w, d, 0, z1); this.feet = false; }
+  /** An upright sheet from under the ground up to `z1` above the anchor, such as the edge of a floor on a slope. It goes deep enough to hide the foot of a wall behind it. */
+  skirt(a: V2, b: V2, z1: number, n: V3) { this.feet = true; this.quad([...a, DEEP], [...b, DEEP], [...b, z1], [...a, z1], n); this.feet = false; }
   get size() { return this.p.length / 9; }
 
   /** One triangle. With `own`, every corner stands on its own ground. It faces the side that `n` points to, whatever the order of its corners. */
@@ -44,7 +47,7 @@ export class Builder {
       const v = k === 0 ? a : k === 1 ? b : c, t = uv ? uv[k] : [PLAIN[0], PLAIN[1]];
       this.p.push(v[0] - this.cx, v[2], this.cy - v[1]); this.n.push(n[0] * 127, n[2] * 127, -n[1] * 127, 0);
       this.c.push(this.col.r, this.col.g, this.col.b); this.g.push(this.shine);
-      if (own || (this.feet && v[2] === 0)) this.a.push(v[0] - this.cx, this.cy - v[1]); else this.a.push(this.ox - this.cx, this.cy - this.oy);
+      if (own || (this.feet && (v[2] === 0 || v[2] === DEEP))) this.a.push(v[0] - this.cx, this.cy - v[1]); else this.a.push(this.ox - this.cx, this.cy - this.oy);
       this.u.push(t[0], t[1]);
     }
   }

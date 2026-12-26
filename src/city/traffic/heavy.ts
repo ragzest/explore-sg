@@ -68,8 +68,10 @@ export function hull(h: Hull) {
       tri(a, b, c, k, side); tri(a, c, d, k, side);
     });
   }
-  const top = h.y[h.y.length - 1], mid = [0, top + 0.02, -(F - at(h.lean, top) + B) / 2];
-  loop.forEach((p, j) => tri(mid, place(p, top), place(loop[(j + 1) % loop.length], top), h.roof ?? PAINT));
+  // The roof is flat within a rim. One fan from the middle to the edge would shade as a fold on a long roof
+  const top = h.y[h.y.length - 1], rim = detail.fine || h.wear ? Math.min(0.3, W * 0.25) : 0, edge = loop.map((p) => place(p, top)), z = edge.map((e) => e[2]), low = Math.min(...z), high = Math.max(...z), mid = [0, top + 0.02, (low + high) / 2];
+  const flat = edge.map((e) => [Math.sign(e[0]) * Math.max(0, Math.abs(e[0]) - rim), rim ? top + 0.02 : top, Math.min(high - rim, Math.max(low + rim, e[2]))]);
+  edge.forEach((a, j) => { const k = (j + 1) % edge.length, roof = h.roof ?? PAINT; tri(flat[j], a, edge[k], roof); tri(flat[j], edge[k], flat[k], roof); tri(mid, flat[j], flat[k], roof); });
   return solid(pos, kind);
 }
 
