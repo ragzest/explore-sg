@@ -39,7 +39,7 @@ The items of this part are the 10,666 stretches where a mapped crossing runs ove
 
 Run `python pipeline/city/people.py` again after `streets.py`, `build.py`, `roadside.py`, or the trees, planting, furniture, linkways, walkways or sites part: people keep to the pavements, out of buildings and around what stands there. `python pipeline/city/people.py cast` remakes only the people and `walk` only the paths. It needs `pip install pymeshlab xatlas scikit-image embreex trimesh pillow`.
 
-People use the escalators at 181 of the 308 MRT entrances that have a glass house over them. The door is where the exits part has it. **Estimated:** where the escalators lie behind it, and that people go down on the left one and come up on the other. `pipeline/wells.py` leads the paths there and has to agree with `src/city/exits/index.ts`, which draws the opening. The ground cannot be cut open, so the shader draws whoever is below it over the opening, in the right order, and cuts off what lies outside it. That works for the entrance nearest to the camera, which is the only one one can look into.
+People use the escalators at 191 of the 308 MRT entrances that have a glass house over them. The door is where the exits part has it. **Estimated:** where the escalators lie behind it, and that people go down on the left one and come up on the other. `pipeline/wells.py` leads the paths there and has to agree with `src/city/exits/index.ts`, which draws the opening. The ground cannot be cut open, so the shader draws whoever is below it over the opening, in the right order, and cuts off what lies outside it. That works for the entrance nearest to the camera, which is the only one one can look into.
 
 People look at shop windows and at the goods outside. `pipeline/shoppers.py` finds the places: a side of the window away from the door, clear of the road, walls, parked cars, posts, crates and the footpath. The shops are the made-up ones of the [shopfronts](shopfronts.md) part. Three in ten of the free places are kept, 24 people at most are shown within 90 m, and who stands there changes every 150 seconds, out of sight. All of that is invented. Shops with steps up to the door have nobody, and neither have malls.
 
@@ -51,6 +51,6 @@ People use the drawn bridges, park connectors and boardwalks that a path leads t
 
 ## Gaps
 
-- Nobody walks on the pavements of road bridges, uses underpasses or void decks, or goes in or out of a shop. 127 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
+- Nobody walks on the pavements of road bridges, uses underpasses or void decks, or goes in or out of a shop. 117 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
 - Umbrellas are only against the sun. They stay open under covered walkways, and two adults side by side have none. Nobody pushes a pram or uses a wheelchair.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

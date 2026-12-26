@@ -15,11 +15,20 @@ const land = new Terrain(bin('terrain.bin')), decks = new Decks(bin('decks.bin')
 // Dhoby Ghaut, where Orchard Road, Fort Canning Road and Stamford Road meet
 const ox = 2250, oy = -6750, d = buildStreets(bin('streets/1_-5.bin'), land, decks, ox, oy);
 
+/** Triangles of the ground by square of 10 m, in the order they are painted. */
+const squares = new Map<string, number[]>();
+{
+  const { position: P, index: X } = d.ground;
+  for (let t = 0; t < X.length; t += 3) {
+    const xs = [0, 1, 2].map((k) => P[X[t + k] * 3]), zs = [0, 1, 2].map((k) => P[X[t + k] * 3 + 2]), sq = (v: number) => Math.floor(v / 10);
+    for (let i = sq(Math.min(...xs)); i <= sq(Math.max(...xs)); i++) for (let j = sq(Math.min(...zs)); j <= sq(Math.max(...zs)); j++) { const k = `${i},${j}`, l = squares.get(k); if (l) l.push(t); else squares.set(k, [t]); }
+  }
+}
 /** Kind of the last triangle painted at a point, or null. */
 function kindAt(x: number, y: number) {
   const { position: P, index: X, aKind } = d.ground, px = x - ox, pz = oy - y;
   let kind: number | null = null;
-  for (let t = 0; t < X.length; t += 3) {
+  for (const t of squares.get(`${Math.floor(px / 10)},${Math.floor(pz / 10)}`) ?? []) {
     const [a, b, c] = [X[t] * 3, X[t + 1] * 3, X[t + 2] * 3];
     const side = (p: number, q: number) => (P[q] - P[p]) * (pz - P[p + 2]) - (P[q + 2] - P[p + 2]) * (px - P[p]);
     const s = [side(a, b), side(b, c), side(c, a)];
@@ -58,13 +67,13 @@ describe('wear', () => {
   const used = buildStreets(bin('streets/1_-5.bin'), land, decks, ox, oy, { nav: bin('nav/1_-5.bin'), lanes });
   it('lies on the lanes, close to the ground, for few triangles', () => {
     const { position: P, aRoad: M, index } = used.detail;
-    let on = 0, all = 0;
+    let on = 0, all = 0, off = 0; // one expect() for all points: one for each took over 5 seconds on a busy machine
     for (let i = 0; i < M.length / 4; i++) {
       if (M[i * 4 + 3] !== 6) continue;
-      expect(Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2]))).toBeLessThan(0.6);
+      off = Math.max(off, Math.abs(P[i * 3 + 1] - land.at(P[i * 3] + ox, oy - P[i * 3 + 2])));
       if (i % 40 === 0) { all++; if (kindAt(P[i * 3] + ox, oy - P[i * 3 + 2]) === STREET.ROAD) on++; }
     }
-    expect(all).toBeGreaterThan(50); expect(on / all).toBeGreaterThan(0.85);
+    expect(off).toBeLessThan(0.6); expect(all).toBeGreaterThan(50); expect(on / all).toBeGreaterThan(0.85);
     expect((index.length - d.detail.index.length) / 3).toBeLessThan(40000);
   });
 });

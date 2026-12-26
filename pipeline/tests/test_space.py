@@ -39,3 +39,14 @@ def test_stands_free(part, space):
             continue
         bad = find(xy, -1)
         assert bad.mean() <= limit + slack, f"{bad.sum()} of {len(xy)} in {what}, such as {xy[bad][:3].round().tolist()}. List them all: python pipeline/city/space.py {part}"
+
+
+# How many stand in the way on a cycling path, found on 26 December 2026. Lower yours when you fix some, never raise it. Roofs on posts, such as linkways, are left out.
+IN_THE_WAY = {"roadside": 4615, "trees": 2, "planting": 63, "furniture": 73, "sites": 97, "shopfronts": 15, "taxistands": 8, "exits": 3, "chargers": 0, "utilities": 0, "carparks": 0, "hawkers": 0}
+
+
+@pytest.mark.parametrize("part", IN_THE_WAY)
+def test_cycling_paths_are_clear(part, space):
+    xy, _ = items(part)
+    bad = space.cycling(xy)
+    assert bad.sum() <= IN_THE_WAY[part], f"{bad.sum()} of {len(xy)} on a cycling path, {IN_THE_WAY[part]} before, such as {xy[bad][:3].round().tolist()}. List them all: python pipeline/city/space.py {part}"
