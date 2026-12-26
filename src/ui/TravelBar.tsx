@@ -3,6 +3,7 @@ import type { Engine } from '../engine/Engine';
 import { clock } from '../engine/hours';
 import { MODES } from '../travel/modes';
 import { VIEWS, type Route, type TravelMode, type TravelState, type View } from '../travel/types';
+import { AirGuide, AirHud, Hangar } from './AirHud';
 import { Icon } from './icons';
 
 /** Ways to travel. On the map they start a trip; during one they change craft on the spot. */
@@ -27,7 +28,7 @@ function MiniMap({ engine, night }: { engine: Engine; night: boolean }) {
       if (now < next || !ref.current) return;
       next = now + 66;
       const t = engine.travel;
-      t.where.draw(ref.current, 124, t.pose, t.mode && t.mode.body.maxSpeed > 12 ? 300 : 210, night);
+      t.where.draw(ref.current, 124, t.pose, t.flight ? Math.min(1500, 700 + t.flight.air.above) : t.mode && t.mode.body.maxSpeed > 12 ? 300 : 210, night);
     };
     id = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(id);
@@ -44,14 +45,15 @@ export interface HudProps {
 }
 
 export function TravelHud({ state, engine, hour, setHour, start, leave, children }: HudProps) {
-  const t = engine.travel, mode = MODES.find((m) => m.id === state.mode), [open, setOpen] = useState(false), [views, setViews] = useState(false), [routes, setRoutes] = useState<Route[] | null>(null), [help, setHelp] = useState(0);
+  const t = engine.travel, mode = MODES.find((m) => m.id === state.mode), [open, setOpen] = useState(false), [views, setViews] = useState(false), [routes, setRoutes] = useState<Route[] | null>(null), [help, setHelp] = useState(0), [craft, setCraft] = useState(false), [guide, setGuide] = useState(false);
   const coarse = matchMedia('(pointer: coarse)').matches, night = hour < 6 || hour > 19.6;
-  useEffect(() => { setOpen(false); setRoutes(null); }, [state.mode]);
+  useEffect(() => { setOpen(false); setRoutes(null); setCraft(false); setGuide(false); }, [state.mode]);
+  const only = (which: 'open' | 'views' | 'craft' | 'guide' | '') => { setOpen(which === 'open'); setViews(which === 'views'); setCraft(which === 'craft'); setGuide(which === 'guide'); };
   useEffect(() => { if (open && !routes && mode) t.routes(mode).then(setRoutes).catch(() => setRoutes([])); }, [open, routes, mode, t]);
   // Hints: first how to move, then what else there is
   useEffect(() => { setHelp(0); const a = setTimeout(() => setHelp(1), 9000), b = setTimeout(() => setHelp(2), 20000); return () => { clearTimeout(a); clearTimeout(b); }; }, [state.mode]);
   // On the move the buttons step aside. They are back as soon as the mouse moves, a button has the focus, or the craft stops
-  const moving = state.speed > 1 && !state.paused && !open && !coarse;
+  const moving = state.speed > 1 && !state.paused && !open && !views && !craft && !guide && !coarse;
   useEffect(() => {
     const root = document.documentElement;
     if (!moving) return;
@@ -78,6 +80,7 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
     };
   }, [t, leave, photo, start, mode]);
   if (!mode) return null;
+  const look = mode.cameras ?? LOOK;
   const r = state.route, kmh = Math.round(state.speed * 3.6), over = state.limit && state.mode === 'car' && state.speed > state.limit * 1.08;
   const hold = (k: string) => ({
     onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); t.pad(k, true); },
@@ -91,16 +94,16 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
       <div className="place">
         <MiniMap engine={engine} night={night} />
         <div>
-          <strong>{state.name ?? mode.name}</strong>
-          <span>{[state.cross && `at ${state.cross}`, state.area].filter(Boolean).join(', ')}</span>
+          <strong>{state.name ?? (state.air ? state.area : undefined) ?? mode.name}</strong>
+          <span>{[state.cross && `at ${state.cross}`, state.air ? '' : state.area].filter(Boolean).join(', ')}</span>
           {r && <span className="on-route">{r.name}<i className="bar"><i style={{ width: `${r.progress * 100}%` }} /></i></span>}
         </div>
       </div>
       {open && (
         <section className="panel pop trips" aria-label="Guided routes">
-          <h3>{mode.name} routes</h3>
+          <h3>{mode.flight ? 'Sightseeing flights' : `${mode.name} routes`}</h3>
           <div className="scroll">
-            {routes?.map((q) => <button key={q.id} aria-current={r?.id === q.id} onClick={() => { t.follow(q); setOpen(false); }}><span>{q.name}<small>{q.note}</small></span><small>{(len(q.points) / 1000).toFixed(1)} km<br />{min(len(q.points), q.speed)}</small></button>)}
+            {routes?.map((q) => <button key={q.id} aria-current={r?.id === q.id} onClick={() => { t.follow(q); only(''); }}><span>{q.name}<small>{q.note}</small></span><small>{(len(q.points) / 1000).toFixed(1)} km<br />{min(len(q.points), q.speed)}</small></button>)}
             {!routes && <p>Loading routes…</p>}
             {routes?.length === 0 && <p>No routes for this yet. Explore freely instead.</p>}
           </div>
@@ -109,26 +112,32 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
       {views && (
         <section className="panel pop trips" aria-label="Camera">
           <h3>Camera</h3>
-          <div className="scroll">{VIEWS.map((v) => <button key={v} aria-current={state.view === v} onClick={() => { t.setView(v); setViews(false); }}><span>{LOOK[v][0]}<small>{LOOK[v][1]}</small></span></button>)}</div>
+          <div className="scroll">{VIEWS.map((v) => <button key={v} aria-current={state.view === v} onClick={() => { t.setView(v); setViews(false); }}><span>{look[v][0]}<small>{look[v][1]}</small></span></button>)}</div>
         </section>
       )}
+      {craft && <Hangar engine={engine} state={state} />}
+      {guide && <AirGuide close={() => setGuide(false)} />}
       {message && <p className={`panel say ${state.warning ? 'warn' : ''}`} role="status">{message}</p>}
       <div className="panel tools" role="group" aria-label={`${mode.name} controls`}>
-        {mode.routes && (r && !mode.fixed ? <button className="text" title="Leave the route" aria-label="Explore freely" onClick={() => t.follow(null)}><Icon name="close" />Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => { setOpen(!open); setViews(false); }}><Icon name="route" />Routes</button>)}
+        {mode.routes && (r && !mode.fixed ? <button className="text" title="Leave the route" aria-label="Explore freely" onClick={() => t.follow(null)}><Icon name="close" />Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => only(open ? '' : 'open')}><Icon name="route" />{mode.flight ? 'Tours' : 'Routes'}</button>)}
+        {mode.flight && <button className="tool" aria-label="Helicopter and colour" title="Helicopter and colour" aria-expanded={craft} onClick={() => only(craft ? '' : 'craft')}><Icon name="helicopter" /></button>}
         {r && tool(r.paused ? 'play' : 'pause', r.paused ? 'Continue the route' : 'Wait here', 'P', () => t.pause())}
-        <button className="tool" aria-label="Camera" title="Camera (C)" aria-expanded={views} onClick={() => { setViews(!views); setOpen(false); }}><Icon name="eye" /></button>
+        <button className="tool" aria-label="Camera" title="Camera (C)" aria-expanded={views} onClick={() => only(views ? '' : 'views')}><Icon name="eye" /></button>
         {tool(state.sound ? 'sound' : 'mute', state.sound ? 'Turn sound off' : 'Turn sound on', 'N', () => t.setSound(!state.sound))}
+        {mode.flight && <button className="tool" aria-label="How to fly" title="How to fly" aria-expanded={guide} onClick={() => only(guide ? '' : 'guide')}><Icon name="info" /></button>}
         {tool('menu', 'Menu', 'Esc', () => t.setMenu(true))}
       </div>
-      <div className={`speed ${over ? 'over' : ''}`}><b>{kmh}</b> km/h{state.limit ? <small>{state.limitGuess ? 'typical limit' : 'limit'} {Math.round(state.limit * 3.6)}</small> : null}{state.distance ? <small className="far">{(state.distance / 1000).toFixed(1)} km so far</small> : null}</div>
+      {state.air ? <AirHud engine={engine} state={state} coarse={coarse} /> : <div className={`speed ${over ? 'over' : ''}`}><b>{kmh}</b> km/h{state.limit ? <small>{state.limitGuess ? 'typical limit' : 'limit'} {Math.round(state.limit * 3.6)}</small> : null}{state.distance ? <small className="far">{(state.distance / 1000).toFixed(1)} km so far</small> : null}</div>}
       {!coarse && help < 2 && (
-        <p className="keys-hint">{help === 0 && mode.fixed
+        <p className="keys-hint">{mode.flight
+          ? help === 0 ? <><Key k="W" /><Key k="S" /> forward, back <Key k="A" /><Key k="D" /> turn <Key k="Space" /> up <Key k="Shift" /> down</> : <><Key k="C" /> camera <Key k="G" /> tours <Key k="Q" /><Key k="E" /> slide <Key k="drag" /> look</>
+          : help === 0 && mode.fixed
           ? <><Key k="drag" /> look around <Key k="C" /> camera <Key k="P" /> wait here <Key k="G" /> other lines</>
           : help === 0
           ? <><Key k="W" /> go <Key k="A" /><Key k="D" /> steer <Key k="S" /> brake <Key k="drag" /> look around</>
           : <><Key k="C" /> camera {mode.sound && <><Key k="B" /> {mode.horn ?? 'horn'} </>}{!mode.fixed && <><Key k="T" /> turn round </>}<Key k="Esc" /> menu</>}</p>
       )}
-      {coarse && !mode.fixed && (
+      {coarse && !mode.fixed && !mode.flight && (
         <div className="pads">
           <div><button className="panel" aria-label="Steer left" {...hold('left')}><Icon name="left" size={26} /></button><button className="panel" aria-label="Steer right" {...hold('right')}><Icon name="right" size={26} /></button></div>
           <div><button className="panel" aria-label="Brake" {...hold('down')}><Icon name="down" size={26} /></button><button className="panel" aria-label="Go" {...hold('up')}><Icon name="up" size={26} /></button></div>
@@ -149,18 +158,19 @@ function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, c
   const [rain, setRain] = useState(engine.rain);
   const t = engine.travel, go = useRef<HTMLButtonElement>(null), back = (f?: () => void) => () => { t.setMenu(false); f?.(); };
   useEffect(() => { go.current?.focus({ preventScroll: true }); }, []);
-  const verb = ({ bicycle: 'Ride on', scooter: 'Ride on', car: 'Drive on', bus: 'Ride on', boat: 'Sail on', cablecar: 'Ride on' } as Record<string, string>)[mode.id] ?? 'Carry on';
+  const verb = ({ bicycle: 'Ride on', scooter: 'Ride on', car: 'Drive on', bus: 'Ride on', boat: 'Sail on', cablecar: 'Ride on', helicopter: 'Fly on' } as Record<string, string>)[mode.id] ?? 'Carry on';
   const items: [string, string, () => void][] = [
     ['Back to the map', 'M', leave],
-    ...(routes ? [['Guided routes', 'G', routes] as [string, string, () => void]] : []),
-    [`Camera: ${LOOK[state.view][0].toLowerCase()}`, 'C', () => t.setView(VIEWS[(VIEWS.indexOf(state.view) + 1) % VIEWS.length])],
+    ...(routes ? [[mode.flight ? 'Sightseeing flights' : 'Guided routes', 'G', routes] as [string, string, () => void]] : []),
+    [`Camera: ${(mode.cameras ?? LOOK)[state.view][0].toLowerCase()}`, 'C', () => t.setView(VIEWS[(VIEWS.indexOf(state.view) + 1) % VIEWS.length])],
     ['Take a photo', 'F', back(photo)],
-    ...(state.route ? [] : [[mode.id === 'boat' ? 'Back to open water' : 'Back on the road', 'R', back(() => t.reset())] as [string, string, () => void]]),
+    ...(state.route ? [] : [[mode.flight ? 'To sightseeing height' : mode.id === 'boat' ? 'Back to open water' : 'Back on the road', 'R', back(() => t.reset())] as [string, string, () => void]]),
+    ...(t.flight ? [[t.flight.sights ? 'Hide the names of places' : 'Name places on the way', '', () => { t.flight!.sights = !t.flight!.sights; t.push(true); }] as [string, string, () => void]] : []),
     [state.sound ? 'Sound off' : 'Sound on', 'N', () => t.setSound(!state.sound)],
   ];
   const keys: [string[], string][] = [
-    ...(mode.fixed ? [[['P'], 'wait here'], [['G'], 'other lines']] as [string[], string][] : [[['W', '↑'], 'go'], [['A', 'D', '←', '→'], 'steer'], [['S', 'Space'], 'brake, then back up']] as [string[], string][]), ...(mode.body.sprint ? [[['Shift'], 'go faster, or past a red light'] as [string[], string]] : mode.id === 'car' ? [[['Shift'], 'go past a red light'] as [string[], string]] : []),
-    [['drag'], 'look around'], [['scroll'], 'closer or further'], ...(mode.sound ? [[['B'], mode.horn ?? 'horn'] as [string[], string]] : []), ...(mode.fixed ? [] : [[['T'], 'turn round'] as [string[], string]]), [MODES.map((_, i) => String(i + 1)), MODES.map((m) => m.name.toLowerCase()).join(', ')],
+    ...(mode.flight ? [[['W', 'S'], 'forward, back'], [['A', 'D'], 'turn'], [['Q', 'E'], 'slide sideways'], [['Space'], 'climb'], [['Shift'], 'descend, and land']] as [string[], string][] : mode.fixed ? [[['P'], 'wait here'], [['G'], 'other lines']] as [string[], string][] : [[['W', '↑'], 'go'], [['A', 'D', '←', '→'], 'steer'], [['S', 'Space'], 'brake, then back up']] as [string[], string][]), ...(mode.body.sprint ? [[['Shift'], 'go faster, or past a red light'] as [string[], string]] : mode.id === 'car' ? [[['Shift'], 'go past a red light'] as [string[], string]] : []),
+    [['drag'], 'look around'], [['scroll'], 'closer or further'], ...(mode.sound && !mode.flight ? [[['B'], mode.horn ?? 'horn'] as [string[], string]] : []), ...(mode.fixed ? [] : [[['T'], 'turn round'] as [string[], string]]), [MODES.map((_, i) => String(i + 1)), MODES.map((m) => m.name.toLowerCase()).join(', ')],
   ];
   return (
     <div className="pause" role="dialog" aria-modal="true" aria-label="Paused">

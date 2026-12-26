@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-Explore Singapore in 3D: fly over the whole island, travel through it by bicycle, scooter, car, bus, boat or cable car, or play missions in it. Built from open data.
+Explore Singapore in 3D: fly over the whole island, travel through it by bicycle, scooter, car, bus, boat, cable car or helicopter, or play missions in it. Built from open data.
 
 [![Code: MIT](https://img.shields.io/badge/code-MIT-e0342b)](LICENSE)
 [![Map data: ODbL and others](https://img.shields.io/badge/map%20data-ODbL%20and%20others-0f2f38)](THIRD_PARTY_NOTICES.md)
@@ -42,6 +42,7 @@ You can change between them at any time.
 | Bus | About 600 public bus services and their stops, from LTA data. You can also drive the bus yourself |
 | Boat | Marina Bay and its rivers, the sea around the islands, and some reservoirs. Never over land |
 | Cable car | The Mount Faber and Sentosa lines, as a ride |
+| Helicopter | Anywhere, from the rooftops to 1,500 m, with guided sightseeing flights. It climbs over buildings by itself |
 
 ## Controls
 
@@ -63,9 +64,20 @@ You can change between them at any time.
 | `G` | Guided routes, or cable car lines |
 | `N` | Sound on or off |
 | `F` | Save a photo |
-| `1` to `6` | Bicycle, scooter, car, bus, boat, cable car |
+| `1` to `7` | Bicycle, scooter, car, bus, boat, cable car, helicopter |
 | `Esc` | Menu, with the time of day, the weather and all keys |
 | `M` | Back to the map |
+
+**In the helicopter** let go of everything to hover. On a phone, the left thumb flies forward, back and round, the right thumb up, down and sideways.
+
+| Key | Action |
+| --- | --- |
+| `W` `S`, `A` `D` | Forward and back, turn |
+| `Space`, `Shift` | Climb, descend and land |
+| `Q`, `E` | Slide sideways |
+| `C` | Next camera: behind, cockpit, cinematic, orbit |
+| `R` | Level off at sightseeing height |
+| `G`, `P` | Sightseeing flights, hover on one |
 
 ## Quick start
 
