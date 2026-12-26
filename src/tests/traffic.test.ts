@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { Traffic, readLanes, type Kind , STRIDE } from '../city/traffic/drive';
+import { Traffic, point, readLanes, type Kind , STRIDE } from '../city/traffic/drive';
 import { AXLES } from '../city/traffic/coach';
 import { MODELS, model } from '../city/traffic/models';
 import { parseContainer } from '../data/container';
 import { signal } from '../engine/signals';
 import { Network } from '../travel/network';
+import { offset } from '../city/traffic/lanes';
 import { ROAD, corners, overlap, streetWorld } from './helpers/streetworld';
 
 const read = (p: string) => { const b = gunzipSync(readFileSync(new URL(`../../public/${p}`, import.meta.url))); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
@@ -106,9 +107,6 @@ describe('traffic', () => {
     expect(touching / seen).toBeLessThan(0.0015); expect(stuck / seen).toBeLessThan(0.005);
     expect(aside / ground).toBeLessThan(0.03); expect(adrift / ground).toBeLessThan(0.01);
   }, 30000);
-  // KNOWN FAILURE since 2026-12-26: `longest` is 30 s here instead of 25. Whoever waits north of the bend stands with its nose where others
-  // turn, until the next change of the lights. It clears by itself, 44 s at the most in 16 random starts, and was as common before the
-  // roads were rebuilt (5 of 16 starts), but not with these four seeds. The limit stays, and the repair belongs in drive.ts
   it('keeps the junction north of Orchard Boulevard clear', () => {
     // Three streams cross here within 20 m. They used to wait for one another in the middle, for minutes
     const kinds: Kind[] = [{ name: 'car', length: 4.6, width: 1.8, share: 85, top: 25, least: 6 }, { name: 'bus', length: 12, width: 2.5, share: 15, top: 16, least: 4 }];
@@ -120,6 +118,23 @@ describe('traffic', () => {
       for (let i = 0; i < 4000; i++) { flow.update(0.05, i * 0.05, 28, -5624, 300, 90); for (const v of flow.all) if (!v.red && Math.hypot(v.x - 29, v.y + 5624) < 14) { if (v.boxes[0]?.from - v.s < 3) outside = Math.max(outside, v.still); else if (Math.hypot(v.x - 29, v.y + 5624) < 8) longest = Math.max(longest, v.still); } }
     }
     expect(longest).toBeLessThan(25); expect(outside).toBeLessThan(80);
+  }, 40000);
+  it('keeps cars out of the bus lanes around Bugis, and lets buses use them', () => {
+    const kinds: Kind[] = [{ name: 'car', length: 4.6, width: 1.8, share: 70, top: 25, least: 6 }, { name: 'bus', length: 12, width: 2.5, share: 30, top: 16, least: 4, bus: true }];
+    const lanes = read('data/nav/buslanes.bin').lane, on = [0, 0], { flow, net } = streetWorld(2700, -6300, kinds, 7);
+    flow.hours = { peak: true, day: true }; flow.busOnly(lanes);
+    const kept: { x: number; y: number; dx: number; dy: number }[] = [];
+    for (const list of net.at.values()) for (const e of list) for (let i = 0; i < lanes.length; i += 5) {
+      const way = lanes[i + 3] ? 1 : -1, long = e.d[e.d.length - 1], set = flow.lanesOf(e);
+      if (e.id !== `${lanes[i]}_${lanes[i + 1]}:${lanes[i + 2]}` || long < 40 || !set || Math.hypot(e.p[0] - 2700, e.p[1] + 6300) > 400 || e.a !== [...net.at.entries()].find(([, l]) => l === list)![0]) continue;
+      for (let d = long * 0.4; d < long * 0.6; d += 2) { const q = point(e, way, d), o = offset(set, way, 0, d, long) * way; kept.push({ x: q.x - q.dy * o, y: q.y + q.dx * o, dx: q.dx, dy: q.dy }); }
+    }
+    expect(kept.length).toBeGreaterThan(50);
+    for (let i = 0; i < 2400; i++) {
+      flow.update(0.05, i * 0.05, 2700, -6300, 300, 90);
+      if (i % 20 === 0) for (const v of flow.all) if (kept.some((q) => Math.hypot(v.x - q.x, v.y - q.y) < 1.1 && Math.sin(v.heading) * q.dx + Math.cos(v.heading) * q.dy > 0.95)) on[v.kind]++;
+    }
+    expect(on[1]).toBeGreaterThan(10); expect(on[0]).toBeLessThan(on[1] * 0.1);
   }, 40000);
   it('goes round a car that stands on the road, without touching it or leaving the asphalt', () => {
     let passed = 0;

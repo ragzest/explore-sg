@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { BADGES } from '../game/core/badges';
 import { areaShare, island, streak } from '../game/core/count';
 import { currentTasks, left, theme, THEMES, week, weekly } from '../game/core/daily';
-import { AREAS, around, COURSES, course, place, PLACES } from '../game/core/data';
+import { AREAS, around, COURSES, course, place, PLACES, suits } from '../game/core/data';
 import { COATS, how, ITEMS, met, prize } from '../game/core/garage';
 import { link, metresAt, pack, rivalOf, secondsAt, STEP, unpack, type Rival } from '../game/core/ghost';
 import { inSeason, medal, medals, mission, MISSIONS, steps, today } from '../game/core/missions';
 import { apply, fresh, levelOf, locked, revive, xpFor, type Happened, type Save } from '../game/core/progress';
+import { beside, find, Guide, spot } from '../game/core/guide';
+import type { Journey } from '../nav/planner';
+import { planner } from './helpers/planner';
 import { advance, begin, targets, type Sample } from '../game/core/session';
 
 const NOW = Date.parse('2026-12-26T04:00:00Z');
@@ -193,5 +196,60 @@ describe('a stored save', () => {
     const s = revive({ v: 1, xp: 'much', found: { merlion: 1, atlantis: 2 }, metres: [], active: { id: 'gone', got: [] }, log: null }, NOW, 'b')!;
     expect(s.xp).toBe(0); expect(s.found).toEqual({ merlion: 1 }); expect(s.metres).toEqual({}); expect(s.active).toBeNull(); expect(s.log).toEqual([]);
     for (const m of [{ type: 'moved', mode: 'car', m: 10 }, { type: 'reached', place: 'mbs' }] as const) expect(() => apply(s, m, NOW)).not.toThrow();
+  });
+});
+
+describe('the way to a goal', () => {
+  const P = planner();
+  it('comes near enough to count, by car and by bicycle', async () => {
+    const tried = new Set<string>();
+    for (const craft of ['car', 'bicycle'] as const) for (const m of MISSIONS) {
+      if (m.goal.type !== 'visit' || !m.modes.includes(craft)) continue;
+      let at = m.start ?? { x: 2700, y: -7900, heading: 0 };
+      for (const id of m.goal.places) {
+        if (tried.has(`${craft} ${id}`) || !suits(place.get(id)!, craft)) continue;
+        tried.add(`${craft} ${id}`);
+        const p = place.get(id)!;
+        if (Math.hypot(p.x - at.x, p.y - at.y) < p.r + 30) continue; // as good as there
+        const w = await find(P, craft, at, p);
+        expect(w, `${craft} to ${id}`).toBeTruthy();
+        const end = spot(w!, Infinity), near = beside(w!, p.x, p.y).d;
+        // Where no road comes near enough, the end of the way counts, see Guide.arrived
+        expect(Math.min(near - p.r, Math.hypot(end.x - p.x, end.y - p.y) - p.r - 70), `${craft} to ${id}`).toBeLessThan(0);
+        at = { x: end.x, y: end.y, heading: 0 };
+      }
+    }
+  }, 60000);
+  it('never starts against a one-way road, but turns round', async () => {
+    // Orchard Boulevard runs to the north-west here
+    const at = { x: -208, y: -6251, heading: 2.5 };
+    const edge = (await P.plan('bicycle', { ...at, heading: 2.5 + Math.PI }, place.get('n-somerset')!))!.edges[0];
+    const w = (await find(P, 'bicycle', { ...at, edge }, place.get('n-somerset')!))!, a = spot(w, 10);
+    expect(Math.sin(2.5) * (a.x - at.x) + Math.cos(2.5) * (a.y - at.y)).toBeLessThan(-5);
+    expect(w.edges.has(edge)).toBe(true);
+  }, 20000);
+  /** A straight way from wherever one is, that counts how often it is asked for. */
+  const ways = { n: 0, none: false, plan(_: unknown, from: { x: number; y: number }, to: { x: number; y: number }) { this.n++; return Promise.resolve(this.none ? null : ({ route: { points: Float32Array.from([from.x, from.y, to.x, to.y]) }, edges: ['a'] } as unknown as Journey)); } };
+  const goal = { id: 'g', name: 'G', x: 0, y: 1000, r: 50 }, later = () => new Promise((ok) => setTimeout(ok, 0));
+  it('is planned once, and again only off the way or on the road beside it', async () => {
+    const g = new Guide(ways), ride = async (x: number, y: number, edge = 'a', n = 1) => { for (let i = 0; i < n; i++) { g.update(0.5, 'car', { x, y, heading: 0, edge }, goal); await later(); } };
+    ways.n = 0; await ride(0, 0, 'a', 10); expect(ways.n).toBe(1);
+    await ride(3, 100, 'a', 10); expect(ways.n).toBe(1); expect(g.s).toBeCloseTo(100, 0);
+    expect(g.aim('car', 10, goal)).toMatchObject({ x: 0, left: 900 });
+    await ride(3, 110, 'b', 2); expect(ways.n).toBe(1); await ride(3, 110, 'b', 3); expect(ways.n).toBe(2);
+    await ride(80, 200, 'a', 8); expect(ways.n).toBe(3);
+    // Against the traffic nobody is on the way, however near it is
+    for (let i = 0; i < 8; i++) { g.update(0.5, 'car', { x: 80, y: 210, heading: 3, edge: 'a', against: true }, goal); await later(); }
+    expect(ways.n).toBeGreaterThan(3);
+    g.update(0.5, undefined, { x: 0, y: 0, heading: 0 }, goal); expect(g.way).toBeNull(); expect(g.aim('car', 10, goal)).toBeNull();
+  });
+  it('is not asked for again and again where there is none', async () => {
+    const g = new Guide(ways); ways.n = 0; ways.none = true;
+    for (let i = 0; i < 40; i++) { g.update(0.5, 'car', { x: 0, y: i, heading: 0 }, goal); await later(); }
+    ways.none = false; expect(ways.n).toBe(3); expect(g.way).toBeNull();
+  });
+  it('ends at a place that no road comes near enough to', async () => {
+    const g = new Guide({ plan: async () => ({ route: { points: Float32Array.from([0, 0, 0, 100]) }, edges: ['a'] }) as unknown as Journey }), far = { id: 'ion', name: 'ION', x: 0, y: 160, r: 50 };
+    for (const y of [0, 50, 95]) { g.update(4, 'car', { x: 0, y, heading: 0, edge: 'a' }, far); await later(); expect(g.arrived(far)).toBe(y === 95); }
   });
 });

@@ -5,11 +5,12 @@ import { GARAGE, type VehicleId } from '../travel/garage';
 import { MODES } from '../travel/modes';
 import type { TravelState, View } from '../travel/types';
 import { vehicle } from '../travel/vehicles';
-import { around, course, KINDS, type Course, type Place } from './core/data';
+import { around, course, KINDS, place, type Course, type Place } from './core/data';
 import { courseOf, mission, type Mission } from './core/missions';
+import { ahead, beside, CRAFTS, Guide, measure, spot, type Goal, type Ways } from './core/guide';
 import { metresAt, pack, rivalOf, secondsAt, STEP, unpack, type Rival } from './core/ghost';
 import { apply, fresh, type Gain, type Happened, type Save } from './core/progress';
-import { advance, begin, progress, targets } from './core/session';
+import { advance, begin, GATE, progress, targets } from './core/session';
 import { id, onDevice, type Store } from './core/store';
 import * as THREE from 'three';
 import { Markers, type Mark } from './markers';
@@ -24,6 +25,8 @@ export interface Live { target?: { name: string; d: number; /** Radians to the r
 
 /** Modes the game plays with. Buses and cable cars go by themselves. */
 export const RIDES = MODES.filter((m) => ['bicycle', 'scooter', 'car', 'boat'].includes(m.id));
+/** From here on, radians, the arrow means: turn round. */
+export const ROUND = 2.3;
 const HOUR = 16.6, SHOWN: Place['kind'][] = ['landmark', 'estate', 'park', 'hidden', 'waters'];
 
 /** One game on one engine. React reads `save`, `live` and the rest after each `changed`. */
@@ -47,13 +50,15 @@ export class Game {
   private version = 0; private heard = new Set<() => void>(); private n = 0;
   private marks?: Markers; private eye?: THREE.Camera; private guest?: Guest; private floor?: Stage; private off: (() => void)[] = [];
   private fair = 0; private wait = 0; private last = { x: 0, y: 0, knocks: 0 }; private moved = 0; private next = 0; private dirty = false;
-  private line: { c: Course; along: Float32Array; s: number } | null = null;
+  private line: { c: Course; along: Float32Array; s: number; /** Metres beside it. */ off: number } | null = null;
+  private guide: Guide; private aimed = '';
   private shot = ''; private shotIn = 0;
   /** What Explore had chosen, to put back afterwards. */
   private theirs: { mode: string; id: string; colour: string }[] = [];
   private view: View; private auto: boolean;
 
-  constructor(readonly engine: Engine, readonly canvas: HTMLCanvasElement, private store: Store = onDevice) {
+  constructor(readonly engine: Engine, readonly canvas: HTMLCanvasElement, ways: Ways, private store: Store = onDevice) {
+    this.guide = new Guide(ways);
     const t = engine.travel;
     this.view = t.view; this.auto = t.auto;
     for (const m of ['car', 'bicycle']) { const c = t.chosen(m); if (c) this.theirs.push({ mode: m, id: c.vehicle.id, colour: c.colour }); }
@@ -209,36 +214,37 @@ export class Game {
   private follow(m: Mission) {
     const c = courseOf(m);
     if (!c) { this.line = null; return; }
-    const along = new Float32Array(c.line.length / 2);
-    for (let i = 1; i < along.length; i++) along[i] = along[i - 1] + Math.hypot(c.line[i * 2] - c.line[i * 2 - 2], c.line[i * 2 + 1] - c.line[i * 2 - 1]);
-    this.line = { c, along, s: 0 };
+    this.line = { c, along: measure(c.line), s: 0, off: 0 };
   }
-  get route() { return this.line?.c; }
 
   /** Metres along the route, looked for near the last place and not beyond the gate after next. */
   private where(x: number, y: number) {
     const { c, along } = this.line!, gate = this.save.active!.gate, n = c.gates.length, len = along[along.length - 1];
-    const from = Math.max(0, (gate / n) * len - 60), to = Math.min(len, ((gate + 1) / n) * len + 40);
-    let best = Infinity, s = from;
-    for (let i = 1; i < along.length; i++) {
-      if (along[i] < from || along[i - 1] > to) continue;
-      const ax = c.line[i * 2 - 2], ay = c.line[i * 2 - 1], ex = c.line[i * 2] - ax, ey = c.line[i * 2 + 1] - ay, l2 = ex * ex + ey * ey || 1, f = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / l2));
-      const d = (ax + ex * f - x) ** 2 + (ay + ey * f - y) ** 2;
-      if (d < best) { best = d; s = along[i - 1] + Math.sqrt(l2) * f; }
-    }
-    return s;
+    return beside({ line: c.line, along }, x, y, Math.max(0, (gate / n) * len - 60), Math.min(len, ((gate + 1) / n) * len + 40));
   }
+  /** The place to lead to. The nearest one, but not a new one at every corner: only when another is twice as near. */
+  private choose(goals: ReturnType<typeof targets>) {
+    const was = goals.find((g) => g.id === this.aimed), g = !was || this.line || goals[0].d < was.d * 0.5 ? goals[0] : was;
+    this.aimed = g?.id ?? '';
+    return g;
+  }
+  /** Is the player on the route of the mission? Then its own line leads. */
+  private get onCourse() { return !!this.line && !!this.save.active && !this.result && (!CRAFTS[this.line.c.mode] || this.line.off < 35); }
+  /** The way to show on the round map. */
+  get way() { return this.guide.way && !this.onCourse ? this.guide.way.line : this.save.active ? this.line?.c.line ?? null : null; }
 
   private tick(dt: number) {
     const t = this.engine.travel, a = this.save.active, m = this.mission;
     if (!t.active || !t.mode) { this.marks?.show([], { x: 0, y: 0 }, 0, dt); this.marks?.ghost(null, this.eye!, 0, 1); this.marks?.lead(null, null, 0, 0); return; }
     const { x, y, heading } = t.pose, raise = Math.max(0, t.altitude - this.ground(x, y));
-    const goals = a && m && !this.result ? targets(a, x, y, this.save) : [];
+    const goals = a && m && !this.result ? targets(a, x, y, this.save) : [], to = this.choose(goals), goal: Goal | null = to ? { ...to, r: place.get(to.id)?.r ?? GATE[t.mode.id] ?? 12 } : null, craft = CRAFTS[t.mode.id];
     this.show(goals, x, y, raise, dt);
     if (this.trip?.paused || this.trip?.loading || this.result) { this.last = { x, y, knocks: t.knocks }; return; }
     if ((this.wait += dt) < 0.1) return;
     const step = this.wait, d = Math.hypot(x - this.last.x, y - this.last.y), m1 = d < 6 + step * 60 ? d : 0, bumps = t.knocks - this.last.knocks;
     this.wait = 0; this.last = { x, y, knocks: t.knocks };
+    const road = t.road;
+    this.guide.update(step, craft, { x, y, heading, edge: road?.id, against: road?.against }, this.onCourse ? null : goal);
     if (bumps) this.tell({ type: 'bump' });
     if ((this.moved += m1) > 25) {
       if (t.mode.id === 'boat') { const hull = aboard(), kind = Object.entries(HULLS).find(([, h]) => h === hull)?.[0]; if (kind && !this.save.vehicles[kind]) this.tell({ type: 'aboard', vehicle: kind }); }
@@ -246,6 +252,7 @@ export class Game {
     const near = around(x, y, 360), here = near.filter(({ p, d }) => d < p.r).map(({ p }) => p), news = here.filter((p) => !this.save.found[p.id]), day = this.save.days;
     const today = Object.keys(day)[0], seen = new Set(day[today]?.seen);
     this.fair = Math.max(0, this.fair - m1);
+    if (goal && this.guide.arrived(goal)) { const p = place.get(goal.id); if (p && !here.includes(p)) { here.push(p); if (!this.save.found[p.id]) news.push(p); } }
     if (this.fair) here.length = 0;
     for (const p of here) if (!seen.has(p.id)) { this.tell({ type: 'reached', place: p.id }); if (news.includes(p) && SHOWN.includes(p.kind)) { this.shot = p.id; this.shotIn = 2; } }
     if (this.save.active && m) {
@@ -260,13 +267,26 @@ export class Game {
     }
     if ((this.next -= step) > 0) return;
     this.next = 0.2;
-    const g = goals[0], active = this.save.active, hidden = near.find(({ p }) => p.kind === 'hidden' && !this.save.found[p.id]);
+    const active = this.save.active, aim = goal && this.aim(goal, t.pose.speed, x, y), hidden = near.find(({ p }) => p.kind === 'hidden' && !this.save.found[p.id]);
     this.live = {
       secs: active?.secs ?? 0, gap: active && this.foe && this.line ? active.secs - secondsAt(this.foe.run, this.line.s, this.foe.secs, this.line.along.at(-1)!) : undefined, tick: this.live.tick, warm: hidden ? (hidden.d < 90 ? 3 : hidden.d < 190 ? 2 : 1) : 0,
       count: active && m ? [progress(active), m.goal.type === 'ride' ? m.goal.m : m.goal.type === 'route' ? course.get(m.goal.course)!.gates.length : m.goal.type === 'visit' ? m.goal.n ?? m.goal.places.length : m.goal.n] : undefined,
-      target: g && { name: g.name, d: g.d, turn: Math.atan2(Math.sin(Math.atan2(g.x - x, g.y - y) - heading), Math.cos(Math.atan2(g.x - x, g.y - y) - heading)) },
+      target: aim && this.save.active ? { name: goal.name, d: aim.left, turn: this.turn(Math.atan2(aim.x - x, aim.y - y) - heading) } : undefined,
     };
     this.changed();
+  }
+  /** Where the arrow points: along the route of the mission, along the way to the goal, or straight there. */
+  private aim(goal: Goal, speed: number, x: number, y: number) {
+    const l = this.line, craft = CRAFTS[this.engine.travel.mode!.id], straight = { x: goal.x, y: goal.y, left: Math.hypot(goal.x - x, goal.y - y) };
+    if (!craft) return straight;
+    if (!l || !this.onCourse) return this.guide.aim(craft, speed, goal) ?? straight;
+    const len = l.along.at(-1)!, gate = ((this.save.active!.gate + 1) / l.c.gates.length) * len;
+    return l.s > len - 5 ? straight : { ...spot({ line: l.c.line, along: l.along }, Math.min(len, l.s + ahead(craft, speed))), left: Math.max(straight.left, gate - l.s) };
+  }
+  /** Radians to the right, up to half a turn. Turning round goes to the side with room, because beside a kerb the other one leads nowhere. */
+  private turn(by: number) {
+    const a = Math.atan2(Math.sin(by), Math.cos(by)), room = this.engine.travel.road?.room;
+    return Math.abs(a) > ROUND && room ? Math.abs(a) * room : a;
   }
   private ground(x: number, y: number) { return this.marks?.at(x, y) ?? 0; }
 
@@ -275,7 +295,10 @@ export class Game {
     const aim = new Set(goals.map((g) => g.id));
     for (const { p, d } of around(x, y, 900)) if (marks.length < 7 && p.kind !== 'hidden' && !this.save.found[p.id] && !aim.has(p.id) && d > p.r) marks.push({ x: p.x, y: p.y, colour: KINDS[p.kind].colour, h: 38, r: 9, faint: true });
     this.marks?.show(marks, { x, y }, raise, dt);
-    if (this.line && this.save.active && !this.result) { this.line.s = this.where(x, y); this.marks?.lead(this.line.c.line, this.line.along, this.line.s, this.line.c.mode === 'boat' ? 0.3 : raise); }
+    if (this.line && this.save.active && !this.result) { const { s, d } = this.where(x, y); this.line.s = s; this.line.off = d; }
+    const way = this.guide.way;
+    if (this.line && this.onCourse) this.marks?.lead(this.line.c.line, this.line.along, this.line.s, this.line.c.mode === 'boat' ? 0.3 : raise);
+    else if (way && goals.length) this.marks?.lead(way.line, way.along, this.guide.s, raise, way.up);
     else this.marks?.lead(null, null, 0, 0);
     this.marks?.ghost(this.shade(x, y), this.eye!, raise, this.line?.c.mode === 'boat' ? 2.4 : 1);
   }

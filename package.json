@@ -1,7 +1,7 @@
 {
   "name": "explore-sg",
-  "description": "Explore Singapore in 3D: fly over the whole island, travel through it by bicycle, scooter, car, bus, boat or cable car, or play missions in it. Built from open data.",
-  "homepage": "https://explore-sg-2026.vercel.app",
+  "description": "Explore Singapore in 3D: fly over the whole island, travel through it by bicycle, scooter, car, bus, boat, cable car or helicopter, or play missions in it. Built from open data.",
+  "homepage": "https://explore-sg.app",
   "repository": "github:ragzest/explore-sg",
   "bugs": "https://github.com/ragzest/explore-sg/issues",
   "license": "MIT",

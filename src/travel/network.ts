@@ -186,6 +186,12 @@ const NONE = new Set<Edge>();
 
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
+  road(at: Pose) {
+    const e = this.now;
+    if (!e) return undefined;
+    const n = nearest(e, at.x, at.y), hx = Math.sin(at.heading), hy = Math.cos(at.heading);
+    return { id: e.id, against: this.against(e, n.dx * hx + n.dy * hy >= 0 ? 1 : -1), room: (n.x - at.x) * hy - (n.y - at.y) * hx > 0 ? 1 : -1 } as const;
+  }
   private near: Edge[] = [];
   private went: { e: Edge; way: number } | null = null;
   /** `bit` picks the edges this craft may use. `oneWay` makes one-way roads binding. */

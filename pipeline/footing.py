@@ -7,7 +7,7 @@ where the ground or the deck ends, or the asphalt of a street does, stretches th
 Paths that run into the stairs, ramps, piers or lifts of a footbridge bend round them, or end there.
 Two sections are added, with a tenth of a metre for every point of e_xy: e_room, the clear width to each side, and e_up, the height.
 The number and order of the roads stay as they are, so what is made from them stays valid. Running it twice changes nothing more.
-`python pipeline/footing.py slopes` takes only the paths at the slopes that lead up to bridges, or that run into a part of a bridge, and moves no road. Use it when nothing but those changed.
+`python pipeline/footing.py slopes` takes only the paths at the slopes that lead up to bridges, that run into a part of a bridge, or whose deck has another height now, and moves no road. Use it when nothing but those changed.
 """
 import collections
 import json
@@ -546,7 +546,12 @@ def main(slopes=False):
         # And those that run into a pier or a lift that stands elsewhere now
         of, s, xy, way = sampled(line[pick])
         e = pick[of]
-        hit = barred(xy, surface(xy, way, (flags[e] & BRIDGE) > 0, cls[e] > 6, level[e]))
+        now = surface(xy, way, (flags[e] & BRIDGE) > 0, cls[e] > 6, level[e])
+        # Or that a deck carried at another height the last time
+        long = [np.r_[0, np.cumsum(np.hypot(*np.diff(shapely.get_coordinates(line[k]), axis=0).T))] for k in pick]
+        first = np.r_[np.flatnonzero(np.r_[True, of[1:] != of[:-1]]), len(of)]
+        then = np.concatenate([np.interp(s[a:b], long[of[a]], stored[1][pick[of[a]]]) for a, b in zip(first, first[1:])])
+        hit = barred(xy, now) | (np.abs(now - then) > STEP_UP) & (cls[e] > 6)
         near = np.union1d(np.union1d(by_slopes(line), e[hit]), np.flatnonzero((cls > 5) & through(line)))
         pick = near[(cls[near] > 5) & ((flags[near] & RIDE) > 0)]
     of, s, xy, way = sampled(line[pick])

@@ -77,6 +77,10 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 `rider.ts` seats one person on the bicycle and the scooter: `pose.ts` bends the body so that hands and feet stay on grips, pedals, deck and road, and `gear.ts` adds the helmet and backpack. The body comes from `public/city/people/rider.bin`, made by `pipeline/cast.py` from MakeHuman's body, clothes and hair (CC0, MakeHuman project). It is an invented person. Pass the still parts of a vehicle through `fuse()` in `parts.ts`, which joins them into a few draw calls.
 
+**The helicopter has physics of its own.** A mode with `flight` hands its movement and cameras to a `Flight` (`flight/pilot.ts`), and Travel keeps the rest: model, sound, blending, menu. `flight/physics.ts` knows no screen or map: the rotor pulls straight up out of the cabin, so the craft has to tilt to go anywhere, and an autopilot finds the tilt for the speed that the stick asks for, holds the height, and climbs over what is ahead. Guided flights (`flight/sights.ts`) go through the same physics with a computed stick. What is ahead comes from `Context.roof`: `flight/roofs.ts` draws the simplified buildings and landmarks onto a 10 m grid of heights, one tile a frame around the craft. `flight/shell.ts` builds the cabins: a smooth skin from cross sections, with windows, stripes and doors cut into it exactly.
+
+**Seen from above** (`travel.aloft`, more than 75 m up, until below 45 m) the engine draws as the map does: buildings to 26 km by their size on the screen, detailed tiles further out and more of them ahead, wider shadows, and no parts that only matter at street level. `node tools/air.mjs` takes pictures and measures there. The cockpit is drawn up to nine times larger around the eye, which looks the same and leaves enough depth precision for the far city.
+
 **To add a mode:** write `src/travel/modes/<id>.ts`, add it to the array in `modes/index.ts`, and add an icon. The switcher, cameras, readout, sound button and route list need no changes.
 
 Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
@@ -102,6 +106,8 @@ Explore, Map and Game are three ways into one city. Game Mode is a guest: `App.t
 **The garage** is a scene of its own on the city's canvas: while `Guest.stage` is set, the engine draws that instead of the city, through the same gate. It has the same kinds of lamps, and vehicles come from `src/travel/garage.ts` like everywhere else. What has to be done for each vehicle and paint is in `core/garage.ts`. Explore offers all vehicles as before.
 
 **Ghosts.** A ride on a route is kept as the metres along it every two seconds (`core/ghost.ts`), so a ride of ten minutes takes some 300 letters. The best ride of each route goes along the next time, and a link (`#race=...`) carries a ride to a friend. Links are checked before use: anybody can write one.
+
+**The arrow** follows a legal way to the goal (`core/guide.ts`), from the same planner as the journeys of Explore. On a route it follows the route. It plans again when the player is on another road or path than planned (`travel.road`), goes against the traffic, or rides back. A path beside the road counts as another way, because no kerb lets one across. Boats, and whatever flies, get a straight arrow: `CRAFTS` lists who is led along roads.
 
 **Every week has a theme** that pays double and a route of its own, both from the date (`core/daily.ts`).
 
