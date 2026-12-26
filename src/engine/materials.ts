@@ -59,11 +59,18 @@ export const U = {
 
 /** Grass, trees and soil from pipeline/city/cover.py. p is x and z in scene metres. */
 const CANOPY = /* glsl */ `uniform sampler2D uCrowns;
-// A closed forest from above: crowns about ten metres wide, lit from the sun's side, with dark gaps between them. 1 is the plain colour
+// A closed forest from above: crowns about ten metres wide, lit from the sun's side, with dark gaps between them. 1 is the plain colour.
+// Here and there a taller tree with a crown twice as wide stands over the rest, and some trees flush with young leaves
 vec3 canopy(vec2 p, vec2 sun){
-  vec4 c = texture2D(uCrowns, p / 160.);
-  float patchy = vnoise(p * .018) * .6 + vnoise(p * .0052) * .4;
-  return (1.12 - .95 * c.b - .55 * dot(c.rg * 2. - 1., sun)) * (.72 + .5 * c.a) * (.72 + .56 * patchy) * mix(vec3(.86, .97, .9), vec3(1.22, 1.08, .8), c.a);
+  vec4 c = texture2D(uCrowns, p / 160.), e = texture2D(uCrowns, (mat2(.8, .6, -.6, .8) * p) / 330.);
+  float patchy = vnoise(p * .018) * .6 + vnoise(p * .0052) * .4, wild = vnoise(p * .0023 + 11.);
+  float tall = .7 * smoothstep(.8 - .16 * wild, .84 - .16 * wild, e.a) * (1. - smoothstep(.25, .5, e.b));
+  vec3 low = (1.12 - .95 * c.b - .55 * dot(c.rg * 2. - 1., sun)) * (.66 + .5 * c.a) * mix(vec3(.84, .97, .9), vec3(1.24, 1.08, .76), c.a);
+  low *= mix(vec3(1.), vec3(1.3, .98, .72), step(.93, c.a)) * mix(vec3(1.), vec3(.78, .9, 1.02), step(c.a, .12));
+  // The shadow of the tall crown falls on its neighbours, away from the sun
+  low *= 1. - .3 * smoothstep(.7, .8, texture2D(uCrowns, (mat2(.8, .6, -.6, .8) * (p + sun * 9.)) / 330.).a);
+  vec3 high = (1.3 - 1.1 * e.b - .75 * dot((e.rg * 2. - 1.) * mat2(.8, .6, -.6, .8), sun)) * mix(vec3(.98, 1.05, .82), vec3(1.2, 1.12, .8), fract(e.a * 17.)) * (.9 + .25 * c.a);
+  return mix(low, high, tall) * (.68 + .6 * patchy);
 }`;
 const LITTER = /* glsl */ `uniform sampler2D uLitter;
 // Fallen leaves with thin grass coming through. Two scales, so the scan does not show as tiles
@@ -330,11 +337,13 @@ export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; op
   return withRibbon(m, opts.grow ?? 0, opts.minPx);
 }
 
-const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare; uniform vec3 uSunDir, uEye; varying float vT, vShade; ${COVER} float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
+const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare, uGlass; uniform vec3 uSunDir, uEye; varying float vT, vShade; ${COVER} float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
 const TREE_VERT = /* glsl */ `
   float r1 = th(aPos), r2 = th(aPos.yx + 1.7);
   vT = r2;
   float sz = 2.6 + 3.1 * r1 * r1 + 1.2 * r2;
+  // In the realistic view some trees stand over the rest
+  sz *= 1. + uGlass * (.38 * smoothstep(.8, .98, r2) - .1);
   float ca = cos(r1 * 6.28), sa = sin(r1 * 6.28);
   transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz;
   transformed *= vec3(sz, sz * (.85 + .4 * r2), sz);
@@ -354,7 +363,7 @@ export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ flatShad
   fragPars: 'varying float vT, vShade; uniform vec3 uAreaCol[18]; uniform float uData, uGlass;',
   // Pink trees belong to the miniature. In the realistic view crowns are as dark as the forest around them
   frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData) * (1. - uGlass)) * mix(1., vShade, .75);
-    diffuseColor.rgb = mix(uAreaCol[3] * vec3(.62, .68, .60) * (.75 + .6 * vT) * mix(1., vShade, .5), diffuseColor.rgb, max(1. - uGlass, uData));`,
+    diffuseColor.rgb = mix(uAreaCol[3] * vec3(.62, .68, .60) * (.62 + .8 * vT) * mix(vec3(.86, 1., 1.02), vec3(1.3, 1.05, .76), fract(vT * 13.7)) * mix(1., vShade, .5), diffuseColor.rgb, max(1. - uGlass, uData));`,
 });
 export const treeDepth = () => patch(new THREE.MeshDepthMaterial(), 'treeDepth', { vertPars: TREE_PARS, vert: TREE_VERT });
 

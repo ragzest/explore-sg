@@ -6,13 +6,14 @@ import { CELL, leafSheet, random } from '../trees/leaves';
 import { near, tint } from '../trees/materials';
 import { Builder } from '../trees/species';
 import type { Open, Spot } from '../types';
-import { BED, plantsOf } from './bed';
+import { BED, RUN, plantsOf, runOf } from './bed';
+import { turf } from './turf';
 import { PATCH, PLANTS, kindOf, plant } from './plants';
 
 /** Kinds in the order of pipeline/city/planting.py: tree pit, shrub, hedge, flowering shrub, undergrowth, bougainvillea on a bridge. */
 const PIT = 0, HEDGE = 2, FERN = 4, BRIDGE = 5;
 /** How many plants are drawn, and how far they reach in metres: in full beside the rider, and simplified across the road. */
-const NEAR = { most: 170, reach: 34 }, FAR = { most: 1500, reach: 165 }, STEP = 4;
+const NEAR = { most: 240, reach: 34 }, FAR = { most: 1700, reach: 165 }, STEP = 4;
 /** Numbers per plant: x, z, height, turn, kind, and a steady random part. */
 const N = 6;
 /** The bed in the median of a bridge lies this far above the road, see decks.ts. */
@@ -70,6 +71,8 @@ const open: Open = async (city) => {
   }));
   const always = near(await leafSheet(lite), 0, [1.2, 2.6], false); // the same shader without a limit, for the bridge
   always.userData.ring.value.set(1e6, 1e6);
+  const grass = turf(city, always);
+  root.add(grass.mesh);
   const bed = bougainvillea(), beds = new Set<{ o: THREE.InstancedMesh; spots: Spot[] }>(), m4 = new THREE.Matrix4();
   // The deck is a few metres above the ground that the shader adds, and rises with the hills
   let lift = NaN;
@@ -121,7 +124,7 @@ const open: Open = async (city) => {
     rings: [70, 230],
     block(all, tile, lod) {
       const spots: (Spot & { high: number })[] = [];
-      for (const s of all) { const high = tile.p_h[s.i] / 10; if (s.kind >= BED) for (const p of plantsOf(s, high, lod)) spots.push({ ...s, ...p }); else spots.push({ ...s, high }); }
+      for (const s of all) { const high = tile.p_h[s.i] / 10; if (s.kind >= RUN) for (const p of runOf(s, high)) spots.push({ ...s, ...p }); else if (s.kind >= BED) for (const p of plantsOf(s, high, lod)) spots.push({ ...s, ...p }); else spots.push({ ...s, high }); }
       const g = new THREE.Group(), pits = spots.filter((s) => s.kind === PIT), raised = spots.filter((s) => s.kind === BRIDGE), green = spots.filter((s) => s.kind !== PIT && s.kind !== BRIDGE);
       if (pits.length) g.add(scatter(square, ground, pits, { shadow: false, scale: (s) => (s as Spot & { high: number }).high }));
       if (raised.length) {
@@ -142,6 +145,7 @@ const open: Open = async (city) => {
       return g.children.length ? g : null;
     },
     tick() {
+      grass.tick();
       if (U.uLift.value !== lift) { lift = U.uLift.value; beds.forEach(raise); stale = true; }
       if (!stale && last.distanceToSquared(city.eye) < STEP * STEP * 0.6) return;
       stale = false; last.copy(city.eye);
