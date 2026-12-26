@@ -82,7 +82,7 @@ def tile(key):
     m = trees.MARGIN
     A = trees.Around(tx, ty)
     corner = np.array([tx, ty]) * TILE_M
-    solid = np.concatenate([A.build, A.road, A.lane, A.beside[np.isin(A.beside_kind, (0, 1, 3))]])
+    solid = np.concatenate([A.build, A.road, A.lane, A.beside[np.isin(A.beside_kind, (0, 1, 3, 5))]])
     solid = solid[~shapely.is_empty(solid)]
     S, roads = STRtree(solid), STRtree(A.road)
     green = A.area[np.isin(A.area_kind, GREEN)]

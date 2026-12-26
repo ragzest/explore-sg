@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { approach, calls, fade, field, hours, loudest, mix, side } from '../city/sounds/mix';
+import { approach, calls, fade, field, hornbill, hours, loudest, mix, side } from '../city/sounds/mix';
 import { parseContainer } from '../data/container';
 
 const map = parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL('../../public/city/sounds/map.bin', import.meta.url)))).buffer as ArrayBuffer), at = field(map);
@@ -25,6 +25,14 @@ describe('sounds of the surroundings', () => {
     expect(calls(FOREST, NIGHT).nightjar).toBeGreaterThan(0.5);
     expect(calls(HEARTLAND, NIGHT).myna).toBe(0);
     expect(mix(HEARTLAND, NIGHT).road).toBeLessThan(mix(HEARTLAND, DAY).road);
+  });
+  it('put hornbills where NParks says they live', () => {
+    const list = map.hornbills as Int32Array, many = (x: number, y: number, night = DAY) => calls(at(x, y), night, hornbill(list, x, y)).hornbill;
+    expect(many(list[0], list[1])).toBeGreaterThan(0.4); // Pulau Ubin
+    expect(many(-2339, 118)).toBeGreaterThan(0);
+    expect(many(-2339, 118)).toBeLessThan(many(list[0], list[1]));
+    expect(many(8534, -6720)).toBe(0);
+    expect(many(list[0], list[1], NIGHT)).toBe(0);
   });
   it('come from the side they are on and fade with distance', () => {
     expect(side(Math.PI / 2, 0)).toBeGreaterThan(0.8);

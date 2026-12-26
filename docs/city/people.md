@@ -49,8 +49,12 @@ Footpaths that lie in the way of a bus line are left out (6 km), and so are thos
 
 People use the drawn bridges, park connectors and boardwalks that a path leads to within 25 m, with no wall, road or water between. On a deck longer than 60 m they stroll even where no path is mapped near its end.
 
+Residents sit at the stone tables and on the benches in the void decks of HDB blocks (`residents.ts`), up to 28 within 75 m. **Made up:** where that furniture stands, that 60% of the tables and half of the benches are taken by day, and who sits there, mostly older people. `src/engine/stands.ts` lists the furniture as it is drawn.
+
+About one in 45 who set out pushes a pram, and one in 100 is in a powered wheelchair. **Both shares are made up.** A pram finds its way like a person, with somebody fixed behind it. Neither uses stairs, escalators or anything steeper than one in ten, others keep 10 cm further away from them, and they turn slowly. `wheels.ts` builds both, and they are drawn in the same call as the bodies.
+
 ## Gaps
 
-- Nobody walks on the pavements of road bridges, uses underpasses or void decks, or goes in or out of a shop. 117 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
-- Umbrellas are only against the sun. They stay open under covered walkways, and two adults side by side have none. Nobody pushes a pram or uses a wheelchair.
+- Nobody walks on the pavements of road bridges, uses underpasses, crosses a void deck, or goes in or out of a shop. 117 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
+- Umbrellas are only against the sun. They stay open under covered walkways, and two adults side by side have none. The wheels of prams and wheelchairs do not turn, and no child can be seen in a pram.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

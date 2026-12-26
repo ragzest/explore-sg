@@ -103,8 +103,13 @@ function draw() {
   for (let i = 0; i < 16; i++) { box('#f4f5f4', 896, 640 + i * 16, 128, 16); box('#b9bfbe', 896, 640 + i * 16, 128, 3); box('#ffffff', 896, 643 + i * 16, 128, 2); }
   // Paving, 64 pixels a metre: slabs of 50 cm between plain edges
   box('#c4c0b6', 0, 832, 512, 128); for (let i = 0; i < 16; i++) for (let k = 0; k < 4; k++) { const v = 188 + Math.floor(rnd() * 26); box(`rgb(${v + 6},${v + 2},${v - 7})`, i * 32 + 1, 832 + k * 32 + 1, 30, 30); }
-  // Planks
-  for (let i = 0; i < 4; i++) { box(['#c8a377', '#b98f62', '#cfac82', '#bd9569'][i], 512, 896 + i * 16, 512, 15); box('#6f5237', 512, 911 + i * 16, 512, 1); for (let k = 0; k < 22; k++) { x.fillStyle = 'rgba(80,52,28,.22)'; x.fillRect(512 + rnd() * 470, 898 + i * 16 + rnd() * 11, 20 + rnd() * 70, 1); } }
+  // Planks, laid across the path: boards of 12.5 cm that weathered to grey, with a gap and two screws at each end
+  for (let i = 0; i < 64; i++) {
+    const l = 512 + i * 8, v = 150 + Math.floor(rnd() * 34), warm = 10 + rnd() * 14;
+    box(`rgb(${Math.round(v + warm)},${v},${Math.round(v - warm)})`, l, 896, 8, 64); box('#3f382f', l, 896, 1, 64);
+    for (let k = 0; k < 5; k++) { x.fillStyle = 'rgba(62,48,34,.2)'; x.fillRect(l + 2 + rnd() * 5, 896 + rnd() * 44, 1, 8 + rnd() * 26); }
+    for (const t of [900, 954]) box('#6d675d', l + 4, t, 1, 2);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;

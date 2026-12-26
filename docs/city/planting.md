@@ -13,3 +13,13 @@
 Low plants only stand where the app paints something they can grow in: parks, lawns, forest, verges, estate ground, and plain land that the satellites of the `cover` part saw green. Bare paving, plazas and built-up plots have none, also where the canopy map shows something low, which may be a parasol or a planter.
 
 Esplanade Bridge has bougainvillea in its median: 134 beds of 2 m, placed by `bridges()` along the median of `decks.bin` and raised to the deck in `src/city/planting/`. That pink bougainvillea grows there is known from [a photo of 2012](https://commons.wikimedia.org/wiki/File:Transcab_taxi_on_Esplanade_Bridge,_Singapore_-_20121027.jpg). Its colour, height of 0.7 m and density are estimates. Run `planting.py` again if the median moves.
+
+## Beds around condominiums
+
+`pipeline/city/beds.py` adds 76,700 beds of 2 m along the walls of condominiums and private apartment blocks to the same files. It takes about 40 seconds.
+
+- **All of it is an estimate.** Nobody maps these beds, and the canopy map cannot tell something this narrow from the wall. What is recorded is where the walls, roads, paths and fences are.
+- Each building has a trimmed hedge (70%) or shrubs at the wall, in places lower shrubs in front, and gaps of 6 m. On paved ground there is soil with a concrete edge, in a lawn there is none.
+- A bed keeps clear of roads, footpaths, lots, fences, posts, pools, porches and other buildings. It is left out where a building or a wall hides it from the nearest road, or where that road is more than 25 m away.
+- `p_kind` from 6 on is a bed: 6 + plant at the wall (0 shrub, 1 hedge, 2 flowering) + 3 × plant in front (0 none, 1 shrub, 2 flowering) + 9 with soil. `src/city/planting/bed.ts` turns it into plants. From more than 70 m away only the row at the wall is drawn.
+- **Order:** after `planting.py`, which drops the beds, and after the tiles, streets, footpaths, `fences.py`, `gardens.py`, `pools.py` and `plots.py`.
