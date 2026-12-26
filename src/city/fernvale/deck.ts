@@ -176,7 +176,7 @@ export function street(b: Builder, s: Sections, x: number, y: number, lod: numbe
 
 /** Buangkok Drive: grass on the median, concrete slabs and gutters in the bus bays, and lamps. All of it follows the land. */
 export function drive(b: Builder, s: Sections, x: number, y: number, lod: number) {
-  const W = 4, [l, o, r, t] = GRAIN, looks = [['#8fa863', 0.15], ['#c4c1b7', 0.02], ['#96928a', 0.025]] as const;
+  const W = 4, [l, o, r, t] = GRAIN, looks = [['#8fa863', 0.15], ['#a3a4a2', 0.02], ['#807e79', 0.025]] as const;
   for (let i = 0; i < s.t_kind.length; i++) {
     const [colour, z] = looks[s.t_kind[i]], q = [0, 1, 2].map((k): P3 => [x + s.t_xy[i * 6 + k * 2] / 100, y + s.t_xy[i * 6 + k * 2 + 1] / 100, z]);
     const x0 = Math.floor((q[0][0] + q[1][0] + q[2][0]) / 3 / W), y0 = Math.floor((q[0][1] + q[1][1] + q[2][1]) / 3 / W);
