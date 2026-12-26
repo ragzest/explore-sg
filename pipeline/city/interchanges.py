@@ -28,6 +28,7 @@ WAYS = np.radians([90, 60, 120])    # to the road
 GAP = 28                            # islands and corners narrower than this between roads and bays belong to the yard
 RIM = .3                            # the kerb of an island stays bare
 ISLAND = 6000                       # square metres of the largest island that is paved as a whole
+CORNERS = ("ax", "ay", "bx", "by", "cx", "cy")  # of a piece of paving, in centimetres from its middle
 CELL = 15                           # metres: the paving is cut into pieces, so that it follows the ground
 STOPS = ["43009", "44009", "55509", "82009", "58009"]      # LTA's own points, which do not come from OpenStreetMap
 
@@ -151,7 +152,7 @@ def main():
     known = {s["BusStopCode"]: s for s in json.loads((RAW / "sgbusdata/data/v1/raw/bus-stops.datamall.json").read_text())}
     publish(
         "interchanges", "Bus interchanges", np.concatenate([got[:, :2], middle]), heading=angle, kind=np.repeat([0, 1], [len(got), len(ground)]),
-        items=dict(p_way=("u2", np.rint(angle / (2 * np.pi) * 65536).astype(int) % 65536), p_wide=("u1", np.full(len(angle), round(WIDE * 20))), p_long=("u1", np.full(len(angle), round(LONG * 10))), p_tri=("i2", corner)),
+        items=dict(p_way=("u2", np.rint(angle / (2 * np.pi) * 65536).astype(int) % 65536), p_wide=("u1", np.full(len(angle), round(WIDE * 20))), p_long=("u1", np.full(len(angle), round(LONG * 10))), **{f"p_{k}": ("i2", corner[:, i]) for i, k in enumerate(CORNERS)}),
         sources=[OSM], measured="the outline of each interchange, and the road that buses drive in it",
         estimated="where the bays are, how many there are, and which buses wait in them, and the paving of the islands",
         checks=[dict(name=known[c]["Description"], lat=known[c]["Latitude"], lon=known[c]["Longitude"], within=150, url=f"https://busrouter.sg/#/stops/{c}") for c in STOPS])

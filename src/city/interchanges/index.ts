@@ -6,6 +6,8 @@ import type { Open, Spot } from '../types';
 
 /** Bus interchanges: paving and marked bays in the yard, and buses that wait in most of them. The traffic part draws the buses. */
 const TAKEN = 0.6, DOUBLE = 0.55;
+/** A piece of paving is a triangle, in centimetres from its middle. */
+const CORNERS = ['p_ax', 'p_ay', 'p_bx', 'p_by', 'p_cx', 'p_cy'];
 const chance = (x: number, y: number, k: number) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 
 /** The bus in a bay, always the same for the same bay. It faces the road. */
@@ -27,7 +29,7 @@ const open: Open = (city) => {
       at.set(key, spots[0]);
       for (const [k, s] of at) if (Math.hypot(s.x - city.eye.x, s.y + city.eye.z) > 2500) { at.delete(k); standing.delete(k); }
       touch();
-      const ground = spots.filter((s) => s.kind).flatMap((s) => Array.from(tile.p_tri.subarray(s.i * 6, s.i * 6 + 6), (v, k) => v / 100 + (k % 2 ? s.y : s.x)));
+      const ground = spots.filter((s) => s.kind).flatMap((s) => CORNERS.map((c, k) => tile[c][s.i] / 100 + (k % 2 ? s.y : s.x)));
       return paint(all, ground);
     },
   };
