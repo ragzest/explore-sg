@@ -28,6 +28,7 @@ TOUCH = .6
 WIDE = {"cycleway": 3.4, "pedestrian": 4.0, "steps": 2.2, "footway": 2.6, "path": 2.0}
 BROAD = {"Cavenagh Bridge": 7.0}                # old road bridges that only people on foot use now
 SKIP = {"helix": 170}                           # landmarks that are drawn by hand, with metres around them
+ELSEWHERE = {"Fort Siloso Skywalk"}             # bridges that another part draws: city/sentosa.py
 ROOF, STAIRS, GREEN, OPEN = 1, 2, 4, 8          # bits of p_kind. OPEN has no railing
 FLUSH, WET = .1, 4                              # a path that the map runs over water without a bridge: its deck, and the shortest one drawn
 BESIDE = 14                                     # a footway this near to a road bridge, all along it, is part of that bridge
@@ -213,7 +214,7 @@ def main():
             if "jet_bridge" in dict(r["source_tags"] or []).values() for w in way(r)}
     pieces, steps, ground = [], [], []
     for r in rows:
-        if way(r) & jets:
+        if way(r) & jets or (r["names"] or {}).get("primary") in ELSEWHERE:
             continue
         bridge = flags(r, "is_bridge")
         roofed = flags(r, "is_covered")
