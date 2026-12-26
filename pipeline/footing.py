@@ -296,6 +296,10 @@ def centred(line, half):
         go = np.clip(eased(s[i], want[i], LEAN), -rest, rest)
         if np.abs(go).max() > .2:
             out[k] = shapely.simplify(shapely.linestrings(xy[i] + np.column_stack([-way[i, 1], way[i, 0]]) * go[:, None]), .05)
+    # Not where a building stands in the way
+    moved = np.flatnonzero(~shapely.equals_exact(out, line, 1e-9))
+    hit = moved[np.unique(trees()[3].query(out[moved], predicate="dwithin", distance=.5)[0])]
+    out[hit] = line[hit]
     return out
 
 
