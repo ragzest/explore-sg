@@ -10,7 +10,7 @@ from placement import CHECKS, run  # noqa: E402
 # How many each check found on 25 December 2026. Lower yours when you fix some, never raise it.
 MOST = {
     "roads-walls": 0,
-    "roads-asphalt": 2017,
+    "roads-asphalt": 23,
     "roads-blocked": 0,
     "paths-walls": 0,
     "paths-water": 6,
@@ -18,12 +18,12 @@ MOST = {
     "trips-deck": 2,           # 4 m each, at the end of a bridge
     "riders-road": 9040,       # points of 5 m, of more than a million
     "traffic-stale": 0,
-    "traffic-walls": 776,
-    "traffic-road": 1953,      # ramps and covered streets count as road since 26 December
+    "traffic-walls": 774,
+    "traffic-road": 1152,      # ramps and covered streets count as road since 26 December
     "paint-road": 16,
     "kerbs-walls": 0,
     "buses-walls": 26,        # pieces of 4 m on the line the bus drives, not stretches of the middle of the road
-    "buses-road": 1560,        # the same, and ramps count as road
+    "buses-road": 1176,        # the same, and ramps count as road
     "stops": 0,
     "stops-red": 7,            # no room beside the path there
     "people-walls": 0,

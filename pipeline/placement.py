@@ -435,7 +435,7 @@ def adrift():
 # name: (what it finds, how bad an item has to be to count, function)
 CHECKS = {
     "roads-walls": ("roads for cars that run through a building, over .5 m", .5, lambda: (roads(True), metres_in(roads(True), walls(), -SLACK))),
-    "roads-asphalt": ("public roads that leave the asphalt, over 3 m", 3, lambda: (streets(), metres_off(streets(), asphalt()))),
+    "roads-asphalt": ("public roads that leave the asphalt, over 3 m", 3, lambda: (streets(), metres_off(streets(), carried()))),
     "roads-blocked": ("buildings that stand in a public road, over 3 m²", 3, blocking),
     "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (ridden(), metres_in(ridden(), walls(), -SLACK))),
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
