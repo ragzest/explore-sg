@@ -8,7 +8,7 @@ import { solids } from '../travel/solids';
 import { Estates } from './estate-mesh';
 import { fittingMeshes, showFittings } from './fittings-mesh';
 import { buildingDepth, buildingMaterial } from './facades';
-import { dense, ribbons, type Chunk, type Mesh } from './geometry';
+import { dense, ribbons, upTo, type Chunk, type Mesh } from './geometry';
 import { Labels, type LabelKind } from './labels';
 import { buildLandmarks, lightLandmarks } from './landmarks';
 import shapes from './shapes.json';
@@ -97,7 +97,7 @@ export class Engine {
   private layers: Record<Layer, boolean> = { hdb: true, buildings: true, roads: true, green: true, water: true, mrt: true, schools: true, malls: true, landmarks: true, areas: false, labels: true, traffic: true };
   private roadMeshes: THREE.Object3D[] = [];
   /** Parts of the island-wide layers, with how far off they are still worth drawing on a road trip */
-  private pieces: { o: THREE.Mesh; x: number; z: number; reach: number }[] = [];
+  private pieces: { o: THREE.Mesh; x: number; z: number; /** How far off it shows on a trip, */ reach: number; /** and on the map. */ map?: number }[] = [];
   private streets?: StreetLayer;
   private halos?: Halos;
   private estates?: Estates;
@@ -133,6 +133,9 @@ export class Engine {
   private frame = 0;
   private slow = 0.016;
   private calm = 0;
+  private halted = false;
+  private since = 0;
+  private crawling = 0;
   private behind = 0;
   private pixels = true; // fewer pixels still help
   private tried: { ratio: number; slow: number } | null = null;
@@ -235,7 +238,7 @@ export class Engine {
     sea.setAttribute('aKind', new THREE.Float32BufferAttribute(new Float32Array(at.count).fill(14), 1));
     flat(sea, this.mat.ground, -20);
     loadWater(this.url('shore.webp'));
-    const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number, reach = Infinity) => {
+    const split = (m: Mesh, parts: Chunk[], material: THREE.Material, order: number, reach = Infinity, map = Infinity) => {
       const whole = geometry(m), out: THREE.Mesh[] = [];
       for (const c of parts) {
         const g = new THREE.BufferGeometry();
@@ -245,7 +248,7 @@ export class Engine {
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(...c.centre), c.radius + land.max * 5);
         const o = flat(g, material, order);
         o.frustumCulled = true;
-        if (reach < Infinity) this.pieces.push({ o, x: c.centre[0], z: c.centre[2], reach: reach + c.radius });
+        if (reach < Infinity) this.pieces.push({ o, x: c.centre[0], z: c.centre[2], reach: reach + c.radius, map });
         out.push(o);
       }
       return out;
@@ -253,15 +256,15 @@ export class Engine {
     split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5, 8000);
     split(o.ground, o.groundChunks, this.mat.ground, -17, 8000);
     // The dark edge of far roads is thinner than a pixel from the ground, so road trips leave it out: 4 calls and 100,000 triangles
-    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, -Infinity), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
+    this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, -Infinity, 70000), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
     // Flyovers are solid, so they hide what passes beneath. Their road surface is painted on straight after
-    const body = split(o.deck, o.deckChunks, concreteMaterial(), -9, 2500), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
+    const body = split(o.deck, o.deckChunks, concreteMaterial(), -9, 2500, 14000), under = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
     for (const m of body) { m.castShadow = true; m.customDepthMaterial = under; }
-    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8, 2500));
+    this.roadMeshes.push(...body, ...split(o.deckTop, o.deckTopChunks, this.mat.deckTop, -8, 2500, 14000));
     o.solids.forEach((s, i) => {
       if (!s) { this.far.push(null); return; }
       const m = this.solidMesh(geometry(s), i);
-      m.userData = { tile: i, start: s.start };
+      m.userData = { tile: i, sizes: s.sizes, ends: s.ends };
       m.scale.y = 0.001;
       this.scene.add(m);
       this.far.push(m);
@@ -288,7 +291,7 @@ export class Engine {
     }, () => {});
     this.borders.add(this.outline(this.index.areas, '#5a6d78', 1.1, 'borders', 0.75));
     this.labels = new Labels(this.labelRoot, this.index, (x, y) => land.at(x, y), (k, i) => this.on.label(k, i));
-    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, reach: () => (this.travel.active ? this.reach : 1), ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
+    this.city = new Parts({ index: this.index, scene: this.scene, lite: this.lite, reach: () => this.reach, ground: (x, y) => this.landAt(x, -y), riding: () => this.travel.active, roads: this.host!, rider: () => (this.travel.active ? this.travel.pose : null), focus: () => { const t = this.controls.target; return this.travel.active ? { x: this.travel.pose.x, y: this.travel.pose.y, distance: 0 } : { x: t.x, y: -t.z, distance: this.controls.getDistance() }; }, night: () => this.sky.night, ready: (o) => this.ready(o), speaker: () => this.travel.speaker, redraw: () => { this.renderer.shadowMap.needsUpdate = true; } }, parts, this.opts.city);
     // The parts reflect the sky, and a reflection that turns up later would compile all of their shaders again
     mirrorSky(this.renderer, this.dome, this.sky.ground, true);
     const unpack = this.pack();
@@ -519,15 +522,24 @@ export class Engine {
 
   private get afloat() { return this.travel.active && this.travel.mode?.id === 'boat'; }
 
-  /** Simplified buildings stand in for tiles that are not loaded. On a trip, what is too far off to see is left out; over open water that is twice as far. */
+  /**
+   * Simplified buildings stand in for tiles that are not loaded. From high up, those under two pixels are left out, and on a slow
+   * device those under four. On a trip, what is too far off to see is left out; over open water that is twice as far.
+   */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, limit = trip ? 8000 * far * this.reach : Infinity;
+    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, limit = trip ? 8000 * far * this.reach : Infinity, pixels = trip ? 0 : 2 / this.reach;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
-      if (m) m.visible = !this.tiles.has(i) && Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z) < limit;
+      if (!m) return;
+      const away = Math.hypot((t[0] + 0.5) * s - c.x, -(t[1] + 0.5) * s - c.z);
+      m.visible = !this.tiles.has(i) && away < limit;
+      const count = pixels ? upTo(m.userData as { sizes: Float32Array; ends: Uint32Array }, Math.hypot(away, c.y) * pixels * U.uPx.value) : Infinity;
+      // Without its building, a shadow must not stay behind
+      if (m.visible && Math.abs(count - m.geometry.drawRange.count) > 3000) this.renderer.shadowMap.needsUpdate = true;
+      m.geometry.setDrawRange(0, count);
     });
     // By layer, because `visible` belongs to the switches in the panel
-    for (const p of this.pieces) p.o.layers.set(trip && Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far * this.reach ? 31 : 0);
+    for (const p of this.pieces) p.o.layers.set((trip ? Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far * this.reach : Math.hypot(p.x - c.x, p.z - c.z, c.y) > (p.map ?? Infinity) * this.reach) ? 31 : 0);
   }
 
   private stream() {
@@ -811,18 +823,26 @@ export class Engine {
    * Resolution comes back when there is room. Distance does not, because changing it rebuilds what stands around.
    */
   private adapt(dt: number) {
-    if (this.born < 0 || document.hidden || dt > 0.3) return;
-    this.slow = this.slow * 0.95 + dt * 0.05;
-    if (this.frame % 60) return;
+    if (this.born < 0 || document.hidden) { this.halted = false; return; }
+    // One long pause says nothing about the device, but one after the other does
+    const pause = dt > 0.3, again = this.halted; this.halted = pause;
+    if (pause && !again) return;
+    const w = Math.max(0.05, Math.min(0.5, dt)); // the slower the frames, the more each one counts
+    this.slow += (Math.min(dt, 1) - this.slow) * w;
+    if ((this.since += dt) < 1) return;
+    this.since = 0;
     const max = Math.min(devicePixelRatio, this.lite || this.travel.active ? 1.5 : 2), low = Math.min(max, this.lite ? 0.75 : 1), late = this.slow > 0.021;
     let next = Math.min(max, this.ratio);
+    // Far too slow for three seconds, so more than loading: no time to try things out one by one
+    this.crawling = this.slow > 0.07 ? this.crawling + 1 : 0;
+    if (this.crawling > 2 && (this.reach > 0.5 || this.ratio > low + 0.02)) { this.reach = 0.5; next = low; this.tried = null; this.pixels = true; }
     this.calm = late ? 0 : this.calm + 1;
     if (this.tried) {
       // Fewer pixels that bring nothing only blur the picture
       if (this.slow > this.tried.slow * 0.93) { next = Math.min(max, this.tried.ratio); this.pixels = false; }
       this.tried = null;
     } else if (late && this.pixels && this.ratio > low + 0.02) { next = Math.max(low, this.ratio * 0.8); this.tried = { ratio: this.ratio, slow: this.slow }; }
-    else if (late && this.travel.active && this.reach > 0.5 && ++this.behind > 3) { this.reach = Math.max(0.5, this.reach - 0.25); this.behind = 0; this.pixels = true; }
+    else if (late && this.reach > 0.5 && ++this.behind > 3) { this.reach = Math.max(0.5, this.reach - 0.25); this.behind = 0; this.pixels = true; }
     else if (this.slow < 0.0175 && this.calm > 8) next = Math.min(max, this.ratio * 1.1);
     if (Math.abs(next - this.ratio) > 0.02) { this.calm = 0; this.ratio = next; this.renderer.setPixelRatio(next); this.resize(); }
   }
@@ -851,7 +871,8 @@ export class Engine {
     if (trip) { this.travel.update(dt); this.busStops?.update(this.travel.pose.x, this.travel.pose.y, dt, this.travel.calling); }
     else if (this.flight) {
       const f = this.flight;
-      f.t = Math.min(1, f.t + dt / f.dur);
+      // A slow device gets there in the same time, with fewer pictures on the way
+      f.t = Math.min(1, f.t + (fixed ?? THREE.MathUtils.clamp(real, 0, 0.5)) / f.dur);
       const e = ease(f.t), at = (i: number) => f.from[i] + (f.to[i] - f.from[i]) * e;
       this.place({ x: at(0), y: at(1), dist: Math.exp(at(2)) + f.hop * Math.sin(Math.PI * e), polar: at(3), azimuth: at(4) });
       if (f.t >= 1) this.flight = null;
@@ -920,7 +941,7 @@ export class Engine {
     if (still) { this.renderer.render(this.scene, this.camera); return; }
     // Everything that arrives asks for new shadows, often many frames in a row. A few times a second is enough for all of them
     if (map.needsUpdate || this.owed) { map.needsUpdate = now >= this.nextShadow; this.owed = !map.needsUpdate; }
-    if (map.needsUpdate) this.nextShadow = now + (this.travel.active ? 250 : 60);
+    if (map.needsUpdate) this.nextShadow = now + (this.reach < 1 ? 600 : this.travel.active ? 250 : 60);
     this.gate.render(this.scene, this.camera);
     if (this.gate.shadows) this.owed = true;
   }
