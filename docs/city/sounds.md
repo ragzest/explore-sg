@@ -24,16 +24,19 @@ What people hear around them while travelling. It follows the sound button and p
 - **Hornbills** call where [NParks lists them](https://www.nparks.gov.sg/florafaunaweb/fauna/1/7/174): Pulau Ubin and Changi most, Sungei Buloh and the Central Catchment less.
 - **Planes** pass under the approach of a mapped runway, on the usual 3 degree slope. Sembawang is left out because it is a helicopter base.
 - **Trains** are heard where the `rail` part draws them (`src/city/live.ts`), louder with speed. Those underground or waiting at a platform are silent.
+- **Vehicles** near by are heard one by one, at most four at a time: the same cars, lorries, buses and motorbikes that `solids.movers` moves. Each comes from its real side, gets higher as it nears and lower once it has passed, and a bus lets out air when it stops. The rest is the hum of the road.
+- **Playgrounds, basketball courts and coffee shops** sound where the parts `play` and `shopfronts` draw them, so run `sounds.py` after those.
+- **Weather** comes from `live.weather` (`src/city/live.ts`), which another part may fill. Rain is heard, tyres get louder on wet roads, birds and children go quiet, and bullfrogs call at night. Thunder follows a flash by its distance over the speed of sound.
 - **Side and distance:** single places are heard from their real direction. Area sounds lean to the side where the map has more of them.
 
 ## Made up
 
 - **Most sounds themselves.** `pipeline/city/voices.py` makes them from sine waves and noise. Only the koel, hornbill and cicadas are recorded, and the last two not in Singapore: the insects may be another species than those here. `python pipeline/city/voices.py FOLDER` writes them as MP3.
 - Which bird calls where and how often: species are matched to habitat (forest, garden, homes, marsh), not to sightings.
+- Which playgrounds, courts and coffee shops are busy, and when.
 - Vehicles per hour on each class of road, which 1,300 crossings have sound (the ones nearest to stations are used) and their tone, how often planes pass, and how loud things are against each other.
 
 ## Gaps
 
-- Children in playgrounds, rain and thunder are missing.
 - Noise ignores the shadow of individual buildings and road tunnels.
 - There is no sound on the map view, only on trips.
