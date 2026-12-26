@@ -1,3 +1,5 @@
+import numpy as np
+
 from config import OUT, ROOT
 from container import unpack
 
