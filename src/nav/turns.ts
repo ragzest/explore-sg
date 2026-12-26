@@ -3,7 +3,7 @@ import { TURN, angle, centre, type Leg } from './line';
 
 export type Kind = 'start' | 'left' | 'right' | 'slight-left' | 'slight-right' | 'keep-left' | 'keep-right' | 'back' | 'exit' | 'merge' | 'roundabout' | 'on' | 'arrive';
 /** One thing to do on the way. */
-export interface Turn { /** Metres along the route. */ at: number; /** Estimated seconds from the start. */ time?: number; kind: Kind; /** The road that comes after it, or the place at the end. */ road: string; /** At a roundabout: which way out, counted from 1. */ exit?: number; /** At the end: the side that the place is on. */ side?: 'left' | 'right'; /** How far it goes round, radians, positive to the right. */ by?: number }
+export interface Turn { /** It is the road one is on already. */ stay?: boolean; /** Metres along the route. */ at: number; /** Estimated seconds from the start. */ time?: number; kind: Kind; /** The road that comes after it, or the place at the end. */ road: string; /** At a roundabout: which way out, counted from 1. */ exit?: number; /** At the end: the side that the place is on. */ side?: 'left' | 'right'; /** How far it goes round, radians, positive to the right. */ by?: number }
 
 const long = (e: Edge) => e.d[e.d.length - 1];
 const end = (l: Leg) => (l.way > 0 ? l.e.b : l.e.a);
@@ -109,6 +109,7 @@ function tidy(all: Turn[], path: boolean): Turn[] {
     }
     if (path && t.by !== undefined && Math.abs(t.by) < 0.8 && last?.road === t.road) continue;
     if ((t.kind === 'on' || t.kind === 'merge') && last?.road === t.road) continue;
+    if (t.by !== undefined && t.road && t.road === last?.road) t.stay = true;
     // "Continue" right before a real turn
     if (last?.kind === 'on' && t.at - last.at < 60) out.pop();
     out.push(t);

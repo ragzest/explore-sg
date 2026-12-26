@@ -234,7 +234,7 @@ function Planner({ engine, index, nav, find, warm, state, plan, setPlan, start, 
         </div>
       )}
       {tabs && journey && (
-        <p className="about-way">{[journey.expressway > 0.15 && 'Mostly by expressway', craft === 'bicycle' && journey.paths > 0.2 && `${Math.min(100, Math.round(journey.paths * 100))}% on paths away from cars`, `${journey.turns.filter((q) => q.kind !== 'start' && q.kind !== 'on' && q.kind !== 'arrive').length} turns`, `there by ${arrival(journey.seconds)}`].filter(Boolean).join(', ')}.
+        <p className="about-way">{[journey.expressway > 0.15 && 'Mostly by expressway', craft === 'bicycle' && journey.paths > 0.2 && `${Math.min(100, Math.round(journey.paths * 100))}% on paths away from cars`, `${journey.turns.filter((q) => q.kind !== 'start' && q.kind !== 'on' && q.kind !== 'arrive').length} turns`, `there by ${arrival(journey.seconds)}`].filter(Boolean).join(', ')}.{' '}
           <button aria-expanded={steps} onClick={() => setSteps(!steps)}>{steps ? 'Hide directions' : 'Show directions'}</button></p>
       )}
       {tabs && journey === null && <p className="about-way">There is no way by {craft} between these places. Try the other vehicle, or a place nearby.</p>}
