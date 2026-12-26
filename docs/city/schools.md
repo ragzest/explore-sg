@@ -16,3 +16,7 @@ The grounds of each school, its name and the roads into it are on OpenStreetMap.
 - Letters are plain. There are no crests, and the second flag is a plain colour.
 - **Order:** after the building tiles, the streets, the trees, the footpaths, `fences.py` and `plots.py`. Then `names.py`. It takes about half a minute.
 - The positions are checked against the plots that URA's Master Plan 2019 keeps for four schools. 92 % of the name walls stand within 10 m of a plot for education; the others are mostly private schools and training centres on other land.
+
+## Walls
+
+`schoolBay()` in `src/engine/walls.ts` draws the walls: open corridors with a coloured rail on some sides, classroom windows under a concrete ledge on others, a column of vents where the stairs are, and a blank end with a band of the school's colour. The outlines and heights are real or estimated as for other buildings. **Which side has the corridor, where the stairs are and which colour a school has are made up.** All blocks within the same square of 350 m share one colour. Running tracks and fields are in [fields](fields.md).
