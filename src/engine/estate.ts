@@ -70,6 +70,11 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
             put(true, u, y + 1.04, w, 0.09, 0.1, pale, PART.CONCRETE);
             const c = chance();
             if (c < 0.22) { const at = u + (chance() - 0.5) * w * 0.5, g = 0.5 + chance() * 0.5; put(false, at, y + 1.12, 0.7, 0.16, 0.2, [150, 62, 32], PART.POT, -0.12); put(false, at, y + 1.26, 0.85, 0.3 + 0.3 * g, 0.4, [30 * g, 78 * g, 16], PART.LEAVES, -0.2); }
+            else if (c < 0.33) { // washing on a pole under the ceiling, along the corridor
+              const long = Math.min(w - 0.3, 2.3), high = 0.7 + chance() * 0.25, v = u - long / 2, hue = Math.floor(chance() * 255), way = Math.atan2(tx, ty);
+              set(false, x0 + tx * v + ty * 0.06, y0 + ty * v - tx * 0.06, y + 2.34, 0.03, 0.03, long, way, [170, 150, 100], PART.METAL);
+              set(false, x0 + tx * v + ty * 0.06, y0 + ty * v - tx * 0.06, y + 2.34 - high, 0.02, high, long, way, [hue, Math.floor(chance() * 255), 0], PART.CLOTHES);
+            }
           }
           // Posts that carry the corridor
           if (q % 2 === 0) put(true, (q * w) - from, GROUND, 0.22, Math.max(0, Math.floor((top - 0.75 - GROUND) / FLOOR)) * FLOOR, 0.12, tone, PART.CONCRETE);
@@ -99,6 +104,9 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
           if (kind === ROOM.BATH) continue;
           if (style < 3 || shade !== pale) put(true, u, y + head + 0.08, wide + 0.36, shade === pale ? 0.08 : 0.2, 0.48, shade, PART.CONCRETE);
           if (style === 3 && kind === ROOM.LIVING) put(true, u, y + sill - 0.14, wide + 0.3, 0.14, 0.4, pale, PART.CONCRETE);
+          // Casement windows, some of them open
+          const tall = head - sill - 0.44;
+          if (style > 1 && tall > 0.7) for (const e of [-1, 1]) if (chance() < 0.2) put(false, u + e * (wide / 2 - 0.05), y + sill + 0.03, 0.035, tall, 0.5, [186, 189, 190], PART.METAL);
           if (style < 4 && kind === ROOM.BED && chance() < 0.72) {
             const at = u + (q % 2 ? 0.25 : -0.25);
             put(true, at, y + sill - 0.76, 1.0, 0.07, 0.48, pale, PART.CONCRETE);

@@ -154,8 +154,18 @@ def main():
     screens = box(bx + left[:, 0] * seat + ahead[:, 0] * along, by + left[:, 1] * seat + ahead[:, 1] * along, heading, np.where(size > 0, np.array(LONG)[np.maximum(size, 0)], .1)[:, None], np.where(thin, NARROW, DEEP)[:, None] * .25)
     print("shelters with a path through the seats", len(np.unique(paths.query(screens[size > 0], predicate="intersects")[0])))
     print("without a roof though one is mapped", int(((size <= 0) & np.isin(codes, list(some))).sum()), "moved along", int((along != 0).sum()))
-    # Size (-1 for none), metres along the road, metres from its middle, and 1 for a narrow one
-    out = {c: [int(k), round(float(a), 1), round(float(o), 2)] + [1] * bool(t) for c, k, a, o, t in zip(codes, size, along, off, thin)}
+    # The pole with the services stands past the far end of the roof. Where a covered walkway is over it, at the other end, or it is a low one
+    cover = [STRtree(np.concatenate([*spans("linkways", lambda s: 1.4), *spans("walkways", lambda s: s["p_w"] / 40 + .2)])), STRtree(b["geom"][(b["base"] < 5) & (b["top"] > 1)])]
+
+    def under(end):
+        a, o = along + end * (np.array(LONG)[np.maximum(size, 0)] / 2 + .45), off - 1.1 * np.where(thin, NARROW / DEEP, 1)
+        spot = shapely.buffer(shapely.points(np.stack([bx, by], -1) + ahead * a[:, None] + left * o[:, None]), .35)
+        return np.isin(np.arange(len(rows)), np.concatenate([t.query(spot, predicate="intersects")[0] for t in cover])) & (size > 0)
+
+    post = np.where(under(1), np.where(under(-1), 2, 1), 0)
+    print("poles at the other end", int((post == 1).sum()), "low poles", int((post == 2).sum()))
+    # Size (-1 for none), metres along the road, metres from its middle, 1 for a narrow one, and the pole. Zeros at the end are left out
+    out = {c: [int(k), round(float(a), 1), round(float(o), 2)] + ([int(t), int(p)] if p else [1] * bool(t)) for c, k, a, o, t, p in zip(codes, size, along, off, thin, post)}
     (PUBLIC / "bus/shelters.json").write_text(json.dumps(out, separators=(",", ":")))
 
 

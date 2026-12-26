@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { Crowd, K, mayCross, Paths, readPaths, rolls, type Path } from '../city/people/crowd';
 import { bake, BONES, CLIPS, SEAT, WIDTH } from '../city/people/gait';
 import { guests } from '../city/people/guests';
+import { LAP, PLAY, players, round } from '../city/people/playing';
 import { party } from '../city/people/residents';
 import { FURNITURE } from '../engine/estate';
 import { Shoppers } from '../city/people/shoppers';
@@ -209,6 +210,40 @@ describe('people', () => {
       for (const l of [at, on]) l.forEach((a, i) => l.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.8)));
     }
     expect(tables).toBeGreaterThan(100); expect(benches).toBeGreaterThan(100); expect(empty).toBeGreaterThan(50);
+  });
+  it('go round the slide without a jump, through a post, or into each other', () => {
+    const half = { [PLAY.SMALL]: [2.6, 2.8], [PLAY.MIDDLE]: [4.2, 3.2], [PLAY.LARGE]: [5.5, 4] }, tower = { [PLAY.SMALL]: [0, -0.7], [PLAY.MIDDLE]: [-2.3, -0.6], [PLAY.LARGE]: [-3.4, -0.8] };
+    for (const kind of [PLAY.SMALL, PLAY.MIDDLE, PLAY.LARGE]) for (let k = 0; k < 12; k++) {
+      const heading = k * 0.7, all = players({ x: 50, y: -80, heading, kind }, k * 0.04), kids = all.filter((g) => g.behind !== undefined), [w, d] = half[kind], [tu, tv] = tower[kind];
+      expect(kids.length).toBeGreaterThan(0);
+      const own = (g: { x: number; y: number }) => { const x = g.x - 50, y = g.y + 80; return [x * Math.cos(heading) - y * Math.sin(heading), x * Math.sin(heading) + y * Math.cos(heading)]; };
+      const was = kids.map(() => [NaN, 0, 0]);
+      for (let t = 0; t < LAP + 0.1; t += 0.05) {
+        kids.forEach((g, i) => {
+          round(g, t + g.behind!);
+          const [u, v] = own(g), old = was[i];
+          // Within the room that the pipeline keeps free around the equipment
+          expect(Math.abs(u)).toBeLessThan(w); expect(Math.abs(v)).toBeLessThan(d);
+          if (!Number.isNaN(old[0])) expect(Math.hypot(u - old[0], v - old[1], g.z - old[2])).toBeLessThan(0.16);
+          was[i] = [u, v, g.z];
+          for (const a of [-0.62, 0.62]) for (const b of [-0.62, 0.62]) expect(Math.hypot(u - tu - a, v - tv - b)).toBeGreaterThan(0.3);
+          if (g.pose === 'slide') expect(g.z).toBeGreaterThan(0);
+        });
+        all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(0.6)));
+      }
+    }
+  });
+  it('sit on a slide, not in it', () => {
+    for (let n = 0; n < LOOKS.length; n++) if (LOOKS[n].child) {
+      const joints = jointsOf(casts[n >> 2], n % 4), { data } = bake(joints);
+      for (let row = CLIPS.slide.from; row < CLIPS.slide.from + CLIPS.slide.frames; row++) {
+        const at = (bone: string) => { const o = (row * WIDTH + BONES.indexOf(bone) * 3) * 4, p = joints[BONES.indexOf(bone)], r = (k: number) => data[o + k * 4] * p.x + data[o + k * 4 + 1] * p.y + data[o + k * 4 + 2] * p.z + data[o + k * 4 + 3]; return new THREE.Vector3(r(0), r(1), r(2)); };
+        const hip = at('upperLeg.R'), foot = at('foot.R');
+        expect(hip.y).toBeCloseTo(0.09, 2);
+        // The steepest part drops 0.65 m for every metre ahead
+        expect(foot.z - hip.z).toBeLessThan(-0.4); expect(foot.y).toBeGreaterThan((foot.z - hip.z) * 0.65);
+      }
+    }
   });
   it('wait for the green man and then go over', () => {
     const paths = new Paths(async () => [], () => false), crowd = new Crowd(paths, dice()), over = straight(2, 3, 40, 56, K.SIGNAL);

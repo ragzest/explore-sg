@@ -244,6 +244,10 @@ const FRAG = /* glsl */ `
         if (bold) wall = mix(wall, deep, .92 * ink * step(.24, p.y)); else wall = mix(wall, accent, hdbAccent(st, type, scheme, id.y, floor(bay / (homes < .5 ? 4. : homes + 1.))) * ink);
         if (st == 4 && type == 4) wall = mix(wall, vec3(.36, .38, .40), .7 * ink);
       }
+      if (!bold && !ground_ && side != 1) {
+        vec2 more = hdbSecond(tint, role, id, p, bay, u, L, top, y, px) * ink;
+        wall = mix(mix(wall, accent, more.x), uAccent[int(tint * 7.99) == 3 ? 2 : int(mod(floor(tint * 7.99) + 3., 8.))], side == 0 && p.y > 1.08 ? 0. : more.y);
+      }
     }
     else if (st == 5) { kind = DECK; box = vec4(.25, 1.05, w - .25, 2.62); depth = 7.; }
     else if (cityStyle(st)) {
@@ -338,11 +342,10 @@ const FRAG = /* glsl */ `
             else if (f > .5 && f < 1.45 && q.y < 2.1) { view = mix(vec3(.30, .19, .12), .25 + .3 * cos(6.283 * (d + vec3(0., .33, .67))), step(.6, d)); view = mix(view, vec3(.55), .55 * step(.6, fract(f * 9.)) * fine); }
             else if (f > 2. && f < 2. * w - .5 && q.y > .95 && q.y < 2.15) { view = mix(vec3(.12, .14, .15), vec3(.5, .55, .57), .5 * step(.5, fract(q.y * 8.))); gGlow += vec3(1., .75, .45) * uNight * step(.6, d) * .5; }
           } else if (kind == BALCONY) {
-            view = hdb ? mix(wall * .8, vec3(.12, .14, .15), step(box.x + .5, q.x) * step(q.x, box.z - .5) * step(q.y, 2.3)) : pane(q.xy, box, r, .12, T);
+            view = hdb ? yard(q.xy, box, h21(id + floor(seed * 255.) + 7.), wall, px) : pane(q.xy, box, r, .12, T);
             bool home = (st == 8 || st == 9) && id.y < .5;
             if (home && start < .1 && fract(rc * 5.) < .55) { view = frontDoor(q.xy - vec2(w * .5, 0.), .8, fract(rc * 31.), wall, px); gGlow = keepGlow; }
             else if (!hdb) { float m = abs(q.x - (box.x + box.z) * .5); view = mix(view, vec3(.3), 1. - smoothstep(.03, .03 + px, m)); }
-            else if (r > .45) { float cl = floor(q.x / .35), dye = h21(vec2(cl, r * 90.)); view = mix(view, dye < .45 ? vec3(.58, .57, .54) : pow(.50 + .17 * cos(6.283 * (dye * 7.3 + vec3(0., .33, .67))), vec3(2.)), step(1.45, q.y) * step(q.y, 2.25) * step(.15, fract(q.x / .35)) * fine); }
           } else if (kind == DECK) {
             view = vec3(.10); float c = fract(q.x / 2.5), k = h21(vec2(floor(q.x / 2.5) + id.x * 3., id.y + seed * 60.));
             if (k > .3 && c > .12 && c < .88 && q.y < 1.45) view = mix(vec3(.55), .4 + .35 * cos(6.283 * (k * 3. + vec3(0., .33, .67))), .6) * step(.35, q.y) * (q.y > .95 ? .25 : 1.) * .5;
