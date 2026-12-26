@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CLOSER, NEARER, patch } from './materials';
+import { NEARER, patch } from './materials';
 import type { RoadsideData, Spots } from './roadside';
 import { lampHeads } from './halos';
 import { SIGNAL } from './signals';
@@ -87,21 +87,28 @@ const signs = (map: THREE.Texture | null, key: string, green: boolean) => patch(
     diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.33, .345, .36);`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .35;', // reflective film in the light of lamps
 });
+/** Just above the ground, or just above a flyover. A number decides, not the text of the shader, so that both share one shader. */
+const LAID = NEARER.replace('(3. + .004 * L)', 'mix(3. + .004 * L, .3 + .0024 * L, uDeck)');
+const laid = <T extends THREE.Material>(m: T, deck: boolean) => {
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => { before.call(m, s, r); s.uniforms.uDeck = { value: deck ? 1 : 0 }; };
+  return m;
+};
 /** Flat things on the road, painted straight after its markings. */
 const flat = (deck: boolean) => {
   const m = new THREE.MeshLambertMaterial({ map: new THREE.Texture(), depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-  return patch(m, `roadside-words-${deck}`, {
-    vertPars: 'attribute vec4 aCell; varying float vGone;', vert: `${STAND} vMapUv = aCell.xy + uv * aCell.zw; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`, vertEnd: (deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER) + beyond(400),
+  return laid(patch(m, 'roadside-words', {
+    vertPars: 'uniform float uDeck; attribute vec4 aCell; varying float vGone;', vert: `${STAND} vMapUv = aCell.xy + uv * aCell.zw; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`, vertEnd: LAID + beyond(400),
     fragPars: 'uniform sampler2D uWear; varying float vGone;', frag: `diffuseColor = vec4(vec3(.8, .8, .77), texture2D(map, vMapUv).a * (1. - smoothstep(250., 400., vGone)) * .9);`,
-  });
+  }), deck);
 };
 /** Lamplight brightens what is already there, so the texture of the road stays visible. At street level this is for lamps beyond the reach of lamplight.ts. */
-const pool = (deck: boolean) => patch(new THREE.MeshBasicMaterial({ depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide, toneMapped: false }), `roadside-pool-${deck}`, {
-  vertPars: 'varying vec2 vP; varying float vGone; uniform float uNight;', vert: `${STAND} vP = uv * 2. - 1.; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`,
-  vertEnd: `if (uNight < .02) gl_Position = vec4(0., 0., 2., 1.); else ${deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER} ${beyond(1500)}`,
+const pool = (deck: boolean) => laid(patch(new THREE.MeshBasicMaterial({ depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide, toneMapped: false }), 'roadside-pool', {
+  vertPars: 'uniform float uDeck; varying vec2 vP; varying float vGone; uniform float uNight;', vert: `${STAND} vP = uv * 2. - 1.; vGone = distance(instanceMatrix[3].xz + modelMatrix[3].xz, cameraPosition.xz);`,
+  vertEnd: `if (uNight < .02) gl_Position = vec4(0., 0., 2., 1.); else ${LAID} ${beyond(1500)}`,
   fragPars: 'varying vec2 vP; varying float vGone; uniform float uNight, uStreet;',
   frag: `float r = length(vP); if (r > 1.) discard; float f = 1. - r * r; diffuseColor.rgb = vec3(1., .8, .5) * f * f * uNight * mix(1., smoothstep(190., 270., vGone), uStreet) * (1. - smoothstep(1000., 1500., vGone));`,
-});
+}), deck);
 
 const mats = () => ({ steel: steel(), lights: lights(), icons: signs(iconAtlas(), 'roadside-icons', false), plates: signs(new THREE.Texture(), 'roadside-plates', true), words: flat(false), deckWords: flat(true), pool: pool(false), deckPool: pool(true) });
 const shapes = () => ({
