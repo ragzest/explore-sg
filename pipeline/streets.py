@@ -20,7 +20,7 @@ from config import OUT, TILE_M
 from container import pack, unpack
 from decks import kerbs, on_ground, raised, stations, steady, widths
 from footing import banked
-from roads import geojson, pieces
+from roads import bays, geojson, pieces, seen_paint
 
 SCALE = 40        # units per metre, so a tile fits 16 bits
 CELL = 250        # surfaces are cut into squares, which keeps the browser's triangulation quick
@@ -297,7 +297,7 @@ def asphalt(L, box):
         return shapely.Polygon(), walls
     axis = shapely.union_all(np.array(axis, object))
     yards = shapely.union_all(np.array([shapely.LineString(xy) for r, xy in pairs if L.roads[r][0]["cls"] == 6], object))
-    parts = np.concatenate(parts)
+    parts = np.concatenate([*parts, *[[b] for b in bays() if b.intersects(box)]])
     try:
         body = shapely.union_all(parts, grid_size=0.01)
     except shapely.GEOSException:   # snapping can collapse a sliver to a point
@@ -655,7 +655,7 @@ def repaint(tile):
     room = shapely.buffer(whole, -0.3, quad_segs=1)
     for k in repaint.guess.query(box, predicate="intersects"):
         for g in lines(shapely.intersection(repaint.guess.geometries[k], shapely.intersection(room, box))):
-            if g.length > 4:
+            if g.length > (1 if repaint.guess_style[k] == 16 else 4):       # the lines of a yellow box are short
                 c = np.rint((np.array(shapely.simplify(g, .05).coords) - mid) * SCALE).astype(int)
                 s["m_xy"].append(c), s["m_n"].append(len(c)), s["m_style"].append(repaint.guess_style[k]), s["m_up"].append(0)
     s["m_xy"] = np.concatenate(s["m_xy"]).ravel() if s["m_xy"] else []
@@ -773,7 +773,7 @@ def main():
         from placement import walls
         repaint.walls = STRtree(shapely.buffer(walls(), -0.1, join_style="mitre"))
         repaint.strips = STRtree(missing())
-        guess = guessed(L)
+        guess = guessed(L) + seen_paint()
         repaint.guess, repaint.guess_style = STRtree(np.array([g for g, _ in guess], object)), [int(k) for _, k in guess]
         print(f"{len(guess)} lane lines guessed, {sum(g.length for g, _ in guess) / 1000:.0f} km", flush=True)
         tiles = [t for t in tiles if (OUT / "streets" / f"{t[0]}_{t[1]}.bin").exists()]

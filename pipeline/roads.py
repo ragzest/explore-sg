@@ -14,6 +14,17 @@ TO_SG = pyproj.Transformer.from_crs(CRS_WGS84, CRS_SG, always_xy=True)
 # class -> (id used by the renderer, default width in metres when nothing was surveyed)
 CLASSES = {"motorway": (0, 17), "trunk": (1, 14), "primary": (2, 12), "secondary": (3, 10.5), "tertiary": (4, 9),
            "residential": (5, 6.5), "unclassified": (5, 6.5), "living_street": (5, 5), "service": (6, 4)}
+# Widths read off photographs, for main roads that nobody surveyed and that the usual width would make too wide or too narrow:
+# name, the box in scene metres that the middle of a piece lies in, and metres between the kerbs without bus bays.
+# decks.py, streets.py and nav.py use them. A new row in an existing nav file only needs e_half, see docs/STREETS.md
+SEEN = [("Buangkok Drive", (5068, 3090, 5330, 3190), 9.6)]     # three lanes a side, so that a median fits between them
+# Bus bays seen on photographs, on the left of a one-way road that nobody surveyed: name, a point on the road at the stop, metres from
+# the middle of the road to the kerb of the bay, and metres of full depth. Tapers come on top. streets.py adds them to the asphalt
+BAYS = [("Buangkok Drive", (5170.2, 3160.7), 7.8, 40),
+        ("Buangkok Drive", (5171.8, 3147.3), 6.0, 40)]          # as deep as the mapped footpath behind it allows
+TAPER = 14
+# Yellow boxes there, on the lane beside the kerb: name, a point on the road, and metres from there to its start and end
+BOXES = [("Buangkok Drive", (5171.8, 3147.3), 30, 58)]
 PATHS = {"footway": 7, "cycleway": 7, "pedestrian": 7, "path": 7, "steps": 7}
 
 
@@ -29,6 +40,16 @@ def geojson(name):
     rows = [f for f in json.loads((RAW / f"{name}.geojson").read_text())["features"] if f["geometry"]]
     geoms = shapely.from_geojson([json.dumps(f["geometry"]) for f in rows])
     return [f["properties"] for f in rows], project(shapely.force_2d(geoms))
+
+
+def width_seen(name, line, usual):
+    """The width of a piece of road as photographs show it, or else the usual one."""
+    if any(n == name for n, _, _ in SEEN):
+        c = shapely.line_interpolate_point(line, .5, normalized=True)
+        for n, (x0, y0, x1, y1), wide in SEEN:
+            if n == name and x0 < c.x < x1 and y0 < c.y < y1:
+                return wide
+    return usual
 
 
 def ranges(rules):
@@ -67,7 +88,51 @@ def pieces():
             under = "is_tunnel" in on and (level != 0 or cls[0] > 5)
             through = cls[0] <= 5 and level == 0 and bool(on & {"is_tunnel", "is_covered"}) and "is_bridge" not in on
             part = g if (a, b) == (0, 1) else substring(g, a, b, normalized=True)
-            out.append(dict(id=r["id"], cls=cls[0], width=cls[1], kind=r["class"], sub=r["subclass"], geom=part, oneway=oneway,
-                            name=(r["names"] or {}).get("primary"), level=level, bridge="is_bridge" in on,
+            name = (r["names"] or {}).get("primary")
+            out.append(dict(id=r["id"], cls=cls[0], width=width_seen(name, part, cls[1]), kind=r["class"], sub=r["subclass"], geom=part, oneway=oneway,
+                            name=name, level=level, bridge="is_bridge" in on,
                             tunnel=under, through=through, covered="is_covered" in on, link="is_link" in on))
     return out
+
+
+def beside(line, s, off):
+    """Points at the distances `s` along a line, and `off` metres to its left."""
+    at = lambda d: shapely.get_coordinates(shapely.line_interpolate_point(line, np.clip(d, 0, line.length)))
+    way = at(s + .5) - at(s - .5)
+    return at(s) + np.column_stack([-way[:, 1], way[:, 0]]) / np.hypot(*way.T)[:, None] * np.reshape(off, (-1, 1))
+
+
+def road_at(name, at):
+    """The piece of a road at street level that passes nearest to a point, and how far along it that is."""
+    p = min((p for p in pieces() if p["name"] == name and not p["bridge"]), key=lambda p: p["geom"].distance(shapely.Point(at)))
+    return p["geom"], p["width"] / 2, p["geom"].project(shapely.Point(at))
+
+
+@functools.cache
+def bays():
+    """The ground of each bus bay in BAYS, from the middle of the road to the kerb."""
+    out = []
+    for name, at, reach, long in BAYS:
+        line, half, d = road_at(name, at)
+        s = np.clip(np.arange(d - long / 2 - TAPER, d + long / 2 + TAPER + .1, 2), 0, line.length)
+        deep = np.interp(np.abs(s - d), [long / 2, long / 2 + TAPER], [reach, half])
+        out.append(shapely.Polygon(np.concatenate([beside(line, s, 0), beside(line, s, deep)[::-1]])).buffer(0))
+    return out
+
+
+def seen_paint():
+    """[(line, style)] of the markings that belong to BAYS and BOXES: a broken white line along the open side of a bay, and yellow boxes."""
+    out = []
+    for name, at, _, long in BAYS:
+        line, half, d = road_at(name, at)
+        out.append((beside(line, np.arange(d - long / 2 - TAPER, d + long / 2 + TAPER + .1, 4), half - .1), 25))
+    for name, at, a, b in BOXES:
+        line, half, d = road_at(name, at)
+        lo, hi, a, b = half - 3.1, half - .3, d + a, d + b
+        out += [(beside(line, np.array(q[0]), q[1]), 16) for q in ((((a, b), (lo, lo))), (((a, b), (hi, hi))), (((a, a), (lo, hi))), (((b, b), (lo, hi))))]
+        lean = 2 * (hi - lo)                                # the lines inside cross at a flat angle
+        for s in np.arange(a - lean + 2, b, 2):
+            u, v = max(0, (a - s) / lean), min(1, (b - s) / lean)
+            for x, y in ((lo, hi), (hi, lo)):
+                out.append((beside(line, s + lean * np.array([u, v]), x + (y - x) * np.array([u, v])), 16))
+    return [(shapely.LineString(xy), style) for xy, style in out]

@@ -597,7 +597,7 @@ export class Engine {
    * device those under four. On a trip, what is too far off to see is left out; over open water that is twice as far.
    */
   private showFar() {
-    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, up = this.above, limit = trip && !up ? 8000 * far * this.reach : up ? 26000 * this.reach : Infinity, pixels = trip && !up ? 0 : (up ? 1.5 : 2) / this.reach, wide = up ? 1.5 + Math.min(3, up / 120) : 1;
+    const s = this.index.tileSize, c = this.camera.position, trip = this.travel.active, far = this.afloat ? 2 : 1, up = this.above, limit = trip && !up ? 8000 * far * this.reach : up ? 26000 * this.reach : Infinity, pixels = trip && !up ? 0 : (up && up < 600 ? 1.5 : 2) / this.reach, wide = up ? 1.5 + Math.min(3, up / 120) : 1;
     this.far.forEach((m, i) => {
       const t = this.index.tiles[i];
       if (!m) return;
@@ -627,7 +627,7 @@ export class Engine {
 
   private stream() {
     this.hush();
-    this.halos?.gather(this.camera.position, U.uStreet.value > 0.5 && this.layers.roads);
+    this.halos?.gather(this.camera.position, U.uStreet.value > 0.5 && this.layers.roads, this.above);
     if (this.estates?.update(this.camera)) this.renderer.shadowMap.needsUpdate = true;
     this.showFar();
     const s = this.index.tileSize, dist = this.controls.getDistance(), wanted: number[] = [];
@@ -1036,7 +1036,7 @@ export class Engine {
     U.uSky.value.copy(s.horizon).lerp(a.haze, on); U.uZenith.value.copy(s.top).lerp(a.zenith, on);
     fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
     // Humid air: a building a kilometre away has already paled a little
-    AIR.x = trip ? 1 / (13000 + Math.min(11000, this.above * 40) - 4000 * s.night) + cloud / 9000 + U.uRain.value / 600 : 0;
+    AIR.x = trip ? 1 / (13000 + Math.min(11000, this.above * 40) - 4000 * s.night) + cloud / 9000 + U.uRain.value / (600 + this.above * 7) : 0;
     this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.85 * near);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
     this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);
