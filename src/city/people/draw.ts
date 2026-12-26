@@ -244,7 +244,7 @@ export class Bodies {
     for (let i = Math.min(count, this.shown); i < Math.max(count, this.shown); i++) this.main.setVisibleAt(i, i < count);
     for (let i = 0; i < Math.max(count, this.shown); i++) if (this.flat.getVisibleAt(i) !== i < shadows) this.flat.setVisibleAt(i, i < shadows);
     this.shown = count; this.spots.count = count; this.spots.instanceMatrix.needsUpdate = true; this.table.needsUpdate = true;
-    this.main.visible = this.spots.visible = count > 0; this.flat.visible = shadows > 0 && U.uNight.value < 0.9;
+    this.main.visible = this.spots.visible = count > 0; this.flat.visible = shadows > 0 && U.uNight.value < 0.9 && U.uCloud.value < 0.8; // no sun, no shadow
   }
 }
 

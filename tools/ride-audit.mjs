@@ -58,7 +58,7 @@ function fill(map, bit, rings, ox, oy) {
   }
 }
 /** People may walk through a void deck, but not through its lifts. */
-function underBlock(s, n, [ring, ...holes], ox, oy) {
+function underBlock(map, s, n, [ring, ...holes], ox, oy) {
   if (!isHDB(s.b_style[n]) || s.b_base[n] || s.b_ground?.[n] || s.b_top[n] <= 120) return;
   fill(map, OPEN, [ring, ...holes], ox, oy);
   const flat = [...ring], b = boxOf(flat, flat.length / 2), { w, d, at } = coresOf(b, flat, flat.length / 2), c = Math.cos(b.angle), e = Math.sin(b.angle);
@@ -103,7 +103,7 @@ function audit(place, [x, y]) {
     if (has(`city/traffic/lanes_${k}.bin`)) flow.give(k, readLanes(read(`city/traffic/lanes_${k}.bin`)));
     if (has(`city/people/walk_${k}.bin`)) paths.add(k, readPaths(read(`city/people/walk_${k}.bin`), i, j));
     if (has(`data/streets/${k}.bin`)) polygons(read(`data/streets/${k}.bin`), 'a', 1 / 40, ox, oy, (_, rings) => fill(map, ASPHALT, rings, left, low));
-    if (tiles.has(k)) { const s = read(`data/tiles/${tiles.get(k)}.bin`); polygons(s, 'b', 0.1, ox, oy, (n, rings) => { if (s.b_base[n] < 30) { fill(map, BUILT, rings, left, low); underBlock(s, n, rings, left, low); } }); }
+    if (tiles.has(k)) { const s = read(`data/tiles/${tiles.get(k)}.bin`); polygons(s, 'b', 0.1, ox, oy, (n, rings) => { if (s.b_base[n] < 30) { fill(map, BUILT, rings, left, low); underBlock(map, s, n, rings, left, low); } }); }
   }
   // The ramps up to a bridge are road too, drawn with the bridge
   for (const { from, n, open } of decks.stretches) if (!open) for (let k = from; k < from + n - 1; k++) {

@@ -87,6 +87,8 @@ You keep the copyright in your work. By sending it you agree that your code and 
 
 ## What happens next
 
+> The automatic checks are paused while the city is being built, so please run them yourself, and expect slower answers for now.
+
 - A maintainer looks at it, usually within two weeks. If you hear nothing by then, a friendly reminder is fine.
 - On your first pull request the checks wait until a maintainer has started them. That is a GitHub safety setting and says nothing about you.
 - It is merged when all of these hold: the checks are green, one maintainer has approved it, every question is answered, the licences are clear, and it stays inside the budgets.

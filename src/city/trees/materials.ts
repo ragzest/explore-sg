@@ -3,8 +3,8 @@ import { patch } from '../../engine/materials';
 import { SIZES } from './species';
 
 type Kinds = typeof SIZES;
-/** Every tree is a little lighter, darker or yellower than its neighbour. The shader for the cards does the same sum. */
-export const tint = (seed: number, c: THREE.Color) => { const t = 0.82 + 0.34 * seed; return c.setRGB(t * (1 + 0.22 * (((seed * 7.3) % 1) - 0.4)), t, t * 0.94); };
+/** Every tree is lighter, darker or yellower than its neighbour, and one in sixteen has a flush of young, coppery leaves. The shader for the cards does the same sum. */
+export const tint = (seed: number, c: THREE.Color) => { const t = 0.76 + 0.44 * seed, young = seed * 23.7 % 1 > 0.94 ? 1 : 0; return c.setRGB(t * (1 + 0.34 * (((seed * 7.3) % 1) - 0.36) + 0.3 * young), t, t * (0.94 - 0.2 * young)); };
 
 /** The look of the map view: real greens at street level, lighter in the miniature, pale in the data view. */
 const MOOD = /* glsl */ `
@@ -28,17 +28,17 @@ export const RIDER = { value: new THREE.Vector4() };
 export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], pruned = true) {
   const ring = { value: new THREE.Vector2() };
   const m = patch(new THREE.MeshLambertMaterial({ map: sheet, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, ...SMOOTH }), `tree-near-${far}-${clear}-${pruned}`, {
-    vertPars: 'attribute float aLeaf; uniform float uTime; uniform vec3 uEye; varying float vLeaf, vAway, vUp; varying vec3 vAt;',
+    vertPars: 'attribute float aLeaf; uniform float uTime; uniform vec3 uEye; varying float vLeaf, vAway, vUp; varying vec3 vAt; varying vec2 vFoot;',
     vert: /* glsl */ `
       ${RAISE}
       float tall = length(instanceMatrix[1].xyz);
-      vLeaf = aLeaf; vAway = distance(foot.xyz, uEye);
+      vLeaf = aLeaf; vAway = distance(foot.xyz, uEye); vFoot = foot.xz;
       float gust = sin(uTime * .9 + foot.x * .06 + foot.z * .04) + .5 * sin(uTime * 2.3 + foot.x * .2);
       transformed.x += gust * .0011 * position.y * position.y / max(tall, .5);
       transformed += aLeaf * .035 * sin(uTime * vec3(2.1, 2.7, 1.9) + position.yzx * 2.3 + foot.x);
       transformed.y += terra(foot.xz).x * uLift / tall;
       vAt = (instanceMatrix * vec4(transformed, 1.)).xyz; vUp = vAt.y - terra(vAt.xz).x * uLift;`,
-    fragPars: `varying float vLeaf, vAway, vUp; varying vec3 vAt; uniform vec4 uRider; float gKeep; uniform vec2 uRing; uniform vec3 uAreaCol[18]; uniform float uGlass, uData; ${MOOD}`,
+    fragPars: `varying float vLeaf, vAway, vUp; varying vec3 vAt; varying vec2 vFoot; uniform vec4 uRider; float gKeep; uniform vec2 uRing; uniform vec3 uAreaCol[18]; uniform float uGlass, uData; ${MOOD}`,
     frag: /* glsl */ `
       float grain = ign(gl_FragCoord.xy);
       ${far ? 'if (vAway < uRing.x - 12. || grain > smoothstep(uRing.x - 12., uRing.x - 2., vAway) || grain < smoothstep(uRing.y - 12., uRing.y - 2., vAway)) discard;' : 'if (grain < smoothstep(uRing.x - 12., uRing.x - 2., vAway)) discard;'}
@@ -48,7 +48,14 @@ export function near(sheet: THREE.Texture, far: 0 | 1, clear = [3.5, 8.5], prune
       float seen = distance(cameraPosition, vAt), keep = vLeaf > .5 ? smoothstep(${clear[0].toFixed(1)}, ${clear[1].toFixed(1)}, seen) : smoothstep(1.5, 4., seen);
       if (uRider.w > .5) {
         vec3 way = uRider.xyz - cameraPosition; float t = clamp(dot(vAt - cameraPosition, way) / max(dot(way, way), .01), 0., 1.);
-        keep = min(keep, smoothstep(2.2, 3.4, distance(vAt, cameraPosition + way * t) + 4. * smoothstep(.75, 1., t)));
+        float off = distance(vAt, cameraPosition + way * t), past = 4. * smoothstep(.75, 1., t);
+        if (vLeaf > .5) keep = min(keep, smoothstep(2.2, 3.4, off + past));
+        else {
+          // A trunk goes as a whole or stays as a whole, so no stump is left in the grass. Its limbs go where they are in the way
+          vec2 line = way.xz; float u = clamp(dot(vFoot - cameraPosition.xz, line) / max(dot(line, line), .01), 0., 1.);
+          keep = smoothstep(.8, 1.5, distance(vFoot, cameraPosition.xz + line * u) + 4. * smoothstep(.75, 1., u));
+          if (vUp > 2.4) keep = min(keep, smoothstep(.8, 1.6, off + past));
+        }
         // Street trees are pruned to let people pass. Farther off, the tips stay
         ${pruned ? 'if (vLeaf > .5) keep = min(keep, max(smoothstep(2.2, 3.2, vUp), smoothstep(14., 26., seen)));' : ''}
       }
@@ -140,8 +147,8 @@ export function card(b: Bake) {
       if (vAway < uRing.y - 12. || ign(gl_FragCoord.xy) > smoothstep(uRing.y - 12., uRing.y - 2., vAway)) discard;
       vec4 pic = texture2D(uPic, vPic);
       vec2 px = vPic * vec2(textureSize(uPic, 0)); float lod = .5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px))));
-      float t = .82 + .34 * vSeed;
-      vec3 c = pic.rgb * pic.rgb * vec3(t * (1. + .22 * (fract(vSeed * 7.3) - .4)), t, t * .94);
+      float t = .76 + .44 * vSeed, young = step(.94, fract(vSeed * 23.7));
+      vec3 c = pic.rgb * pic.rgb * vec3(t * (1. + .34 * (fract(vSeed * 7.3) - .36) + .3 * young), t, t * (.94 - .2 * young));
       diffuseColor = vec4(mood(c, 1.), pic.a * (1. + max(0., lod) * .15));`,
   });
   finish(m, { uRing: ring, ...shapes(b) }, (s) => {

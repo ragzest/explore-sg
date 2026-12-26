@@ -60,10 +60,10 @@ export function trackMaterial() {
         diffuseColor.rgb = vec3(.70, .69, .65) * (1. + (vnoise(vec2(vAt.y * .35, vWp.y * 2.4)) - .5) * .16 * (1. - smoothstep(60., 400., d)));
         // Streaks where rain runs down, joints between the segments it was built from, and wider ones between spans
         bool pier = abs(vAt.y - 4.) < .001; vec3 out_ = normalize(cross(dFdx(vWp), dFdy(vWp)));
-        float walk = pier ? vWp.x + vWp.z : vAt.y, close = 1. - smoothstep(40., 220., d), stain = vnoise(vec2(walk * 1.9, vWp.y * .22)) * vnoise(vec2(walk * .23, 7.));
+        float walk = pier ? vWp.x + vWp.z : vAt.y, close = 1. - smoothstep(60., 420., d), stain = vnoise(vec2(walk * 1.9, vWp.y * .22)) * vnoise(vec2(walk * .23, 7.));
         // Black growth on the parapet, heaviest at its top, that thins out on the way down
         if (!pier) diffuseColor.rgb *= 1. - .62 * smoothstep(-.7, .8, vAt.w) * smoothstep(.22, .72, vnoise(vec2(vAt.y * .7, vWp.y * 1.3)) * .6 + vnoise(vec2(vAt.y * .06, 3.)) * .5) * (1. - .75 * smoothstep(60., 500., d));
-        diffuseColor.rgb *= 1. - .34 * smoothstep(.2, .75, stain) * close * (1. - abs(out_.y));
+        diffuseColor.rgb *= 1. - .5 * smoothstep(.16, .66, stain) * close * (1. - abs(out_.y));
         if (!pier) {
           diffuseColor.rgb *= 1. - .22 * strip(fract(vAt.y / 3.2) - .5, .004, grain.y / 3.2) * (1. - smoothstep(.02, .12, grain.y));
           diffuseColor.rgb *= 1. - .35 * strip(fract(vAt.y / 32.) - .5, .0016, grain.y / 32.) * (1. - smoothstep(.1, .5, grain.y));
