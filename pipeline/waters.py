@@ -51,9 +51,10 @@ def moored():
     return out
 
 
-def pillars():
-    """Feet of road bridges and MRT viaducts, as the app draws them (see Decks.piers in src/engine/decks.ts)."""
-    out, bar = [], lambda p, t, w, l: shapely.LineString([p - t * l, p + t * l]).buffer(w, cap_style="flat")
+def feet():
+    """Feet of road bridges and MRT viaducts, as the app draws them (see Decks.piers in src/engine/decks.ts): middle, direction of the deck, and half
+    the width and length."""
+    out = []
     _, s = unpack((OUT / "decks.bin").read_bytes())
     ends = np.cumsum(s["d_n"].astype(int))
     for a, b in zip(np.r_[0, ends[:-1]], ends):
@@ -61,11 +62,15 @@ def pillars():
         for k in np.flatnonzero(s["d_fit"][a:b] & 4):
             t = xy[min(k + 1, len(xy) - 1)] - xy[max(k - 1, 0)]
             t = t / (np.hypot(*t) or 1)
-            out.append(bar(xy[k] + np.array([-t[1], t[0]]) * (left[k] - right[k]) / 2, t, min(1.7, (left[k] + right[k]) * .16), .8))
+            out.append((xy[k] + np.array([-t[1], t[0]]) * (left[k] - right[k]) / 2, t, min(1.7, (left[k] + right[k]) * .16), .8))
     _, s = unpack((ROOT / "public" / "city" / "rail" / "track.bin").read_bytes())
     for p, d in zip(s["q_xy"].reshape(-1, 2) / 10, s["q_dir"] / 128 * np.pi):
-        out.append(bar(p, np.array([np.sin(d), np.cos(d)]), .95, .85))
-    return union(out)
+        out.append((p, np.array([np.sin(d), np.cos(d)]), .95, .85))
+    return out
+
+
+def pillars():
+    return union([shapely.LineString([p - t * l, p + t * l]).buffer(w, cap_style="flat") for p, t, w, l in feet()])
 
 
 class Sources:
