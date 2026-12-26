@@ -45,22 +45,39 @@ def drawn():
     return {k: shapely.union_all(v) for k, v in out.items()}
 
 
+def corners(ring, sharp=35):
+    """How far along a ring its sharp corners lie. Small wobbles do not count."""
+    c = shapely.get_coordinates(ring.simplify(.6))[:-1]
+    if len(c) < 3:
+        return []
+    a, b = c - np.roll(c, 1, 0), np.roll(c, -1, 0) - c
+    turn = np.degrees(np.abs((np.arctan2(b[:, 1], b[:, 0]) - np.arctan2(a[:, 1], a[:, 0]) + np.pi) % (2 * np.pi) - np.pi))
+    return shapely.line_locate_point(ring, shapely.points(c[turn > sharp]))
+
+
 def walk(shape, wet_side):
-    """Middle, heading towards the water and length of every step along the outline of a shape. wet_side is 1 if the water
-    is outside the shape, -1 if the shape is the water."""
+    """Middle, heading towards the water, length, and turn to the steps on its left and right, of every step along the outline
+    of a shape. wet_side is 1 if the water is outside the shape, -1 if the shape is the water."""
     rows = []
     for p in shapely.get_parts(shape):
         if p.geom_type != "Polygon":
             continue
         p = shapely.geometry.polygon.orient(p)     # outside is on the right all the way round, holes included
         for ring in (p.exterior, *p.interiors):
-            n = max(3, round(ring.length / STEP))
-            q = shapely.get_coordinates(shapely.line_interpolate_point(ring, np.linspace(0, ring.length, n + 1)))
+            at = np.linspace(0, ring.length, max(3, round(ring.length / STEP)) + 1)
+            if wet_side < 0:
+                # Walls and railings go into the corners. A step that cuts one off would stand in the water
+                stops = np.unique(np.r_[0, corners(ring), ring.length])
+                at = np.unique(np.concatenate([np.linspace(a, b, max(1, round((b - a) / STEP)) + 1) for a, b in zip(stops[:-1], stops[1:])]))
+            q = shapely.get_coordinates(shapely.line_interpolate_point(ring, at))
             d = np.diff(q, axis=0)
             size = np.hypot(*d.T)
             ok = size > 1
             out = np.column_stack([d[:, 1], -d[:, 0]]) * wet_side
-            rows.append(np.column_stack([(q[:-1] + q[1:]) / 2, np.arctan2(out[:, 0], out[:, 1]) % (2 * np.pi), size])[ok])
+            head = np.arctan2(out[:, 0], out[:, 1]) % (2 * np.pi)
+            turn = lambda other: (other - head + np.pi) % (2 * np.pi) - np.pi
+            left, right = turn(np.roll(head, -wet_side)), turn(np.roll(head, wet_side))      # as seen when looking at the water
+            rows.append(np.column_stack([(q[:-1] + q[1:]) / 2, head, size, left, right])[ok])
     return np.concatenate(rows)
 
 
@@ -83,20 +100,42 @@ def under_road(at, water):
 
 # Mapped as rivers, but they run between concrete walls. Sources in docs/city/shore.md. Boats cannot reach them
 WALLED = {"Whampoa River", "Ulu Pandan River"}
+NARROW, BUILT = 30, .5        # metres, and share of the banks with a building within 50 m. See walled()
+
+
+def walled(rows, g):
+    """Which waters run between concrete walls: canals and drains, the rivers above, and as an estimate every other narrow
+    river through a built-up area. Rivers with mangrove and those that boats use keep their banks."""
+    from canals import sailed, wild
+    out = np.array([r["class"] in ("canal", "drain") or name_of(r["names"]) in WALLED for r in rows])
+    _, houses = load("building", ["geometry"])
+    houses, creeks, boats = shapely.STRtree(houses), shapely.STRtree(wild()), sailed()
+    for i, (r, q) in enumerate(zip(rows, g)):
+        if out[i] or r["class"] != "river" or not q.geom_type.endswith("Polygon") or q.length < 250 or 2 * q.area / q.length > NARROW:
+            continue
+        if len(boats.query(q, predicate="intersects")) or len(creeks.query(q, predicate="dwithin", distance=25)):
+            continue
+        bank = shapely.line_interpolate_point(q.boundary, np.arange(0, q.boundary.length, 25))
+        out[i] = len(np.unique(houses.query(bank, predicate="dwithin", distance=50)[0])) > BUILT * len(bank)
+    return out
+
+
+# The river of Universal Studios' rapids ride, mapped as canals. Its banks are rocks, drawn by the part sentosa
+RAPIDS = shapely.box(-1075, -11925, -925, -11775)
 
 
 def concrete(water):
     """Every open canal and drain: (wide ones, small drains). Most small ones are mapped only as a line, and the map draws
     them 9 m or 3.5 m wide."""
     t, g = load("water", ["class", "names", "source_tags", "geometry"])
-    rows = t.to_pylist()
+    rows, g = t.filter(ours := ~shapely.within(g, RAPIDS)).to_pylist(), g[ours]
     # Mapped as canals, but a tidal strait, a reservoir, and Punggol Waterway with its planted banks
     soft = shapely.box(6860, 4100, 9930, 5760)
     wild = lambda r: (name_of(r["names"]) or "").startswith("Selat") or "Reservoir" in (name_of(r["names"]) or "")
-    walled = lambda r: r["class"] in ("canal", "drain") or name_of(r["names"]) in WALLED
-    wide = shapely.union_all([q for r, q in zip(rows, g) if walled(r) and q.geom_type.endswith("Polygon")
+    hard = walled(rows, g)
+    wide = shapely.union_all([q for r, q, h in zip(rows, g, hard) if h and q.geom_type.endswith("Polygon")
                               and not wild(r) and not (q.area > 5e4 and soft.contains(q))])
-    natural = shapely.union_all([q for r, q in zip(rows, g) if q.geom_type.endswith("Polygon") and not walled(r) and r["class"] not in ("ocean", "strait", "bay")]
+    natural = shapely.union_all([q for r, q, h in zip(rows, g, hard) if q.geom_type.endswith("Polygon") and not h and r["class"] not in ("ocean", "strait", "bay")]
                                 + [q for r, q in zip(rows, g) if q.geom_type.endswith("Polygon") and (wild(r) or (q.area > 5e4 and soft.contains(q)))])
     line = {k: shapely.union_all([q.buffer(WIDTH[k] / 2, cap_style="flat") for r, q in zip(rows, g) if r["class"] == k and q.geom_type.endswith("LineString")
                                   and not buried(r) and not wild(r)]).difference(natural.buffer(1)) for k in ("canal", "drain")}
@@ -126,7 +165,7 @@ def gates(q):
     start, size = (c[0] if along is a else c[1]), np.hypot(*along)
     n = max(1, round(size / STEP))
     mid = start + half + along * ((np.arange(n) + .5) / n)[:, None]
-    return np.column_stack([mid, np.full(n, np.arctan2(-along[1], along[0]) % (2 * np.pi)), np.full(n, size / n)])
+    return np.column_stack([mid, np.full(n, np.arctan2(-along[1], along[0]) % (2 * np.pi)), np.full(n, size / n), np.zeros((n, 2))])
 
 
 def gate_houses():
@@ -208,7 +247,10 @@ def main():
         print(f"  {k}: {n * STEP / 1000:.1f} km")
     lat, lon = zip(*[(c[1], c[2]) for c in CHECKS])
     publish(
-        "shore", "Beaches and sea walls", rows[:, :2], heading=rows[:, 2], kind=kind, items={"p_len": ("u1", np.rint(rows[:, 3] * 10).clip(1, 255))},
+        "shore", "Beaches and sea walls", rows[:, :2], heading=rows[:, 2], kind=kind, items={
+            "p_len": ("u1", np.rint(rows[:, 3] * 10).clip(1, 255)),
+            # Half the turn to the neighbours, as a tangent, so that the browser can cut both ends to fit
+            **{k: ("u1", np.rint(128 + 127 * np.tan(np.clip(rows[:, c], -np.pi / 2, np.pi / 2) / 2))) for k, c in (("p_left", 4), ("p_right", 5))}},
         sources=[open_data("Coastal habitat map", "National Parks Board", HABITAT, date),
                  dict(name="Land and water outlines", publisher="OpenStreetMap contributors, through Overture Maps", url="https://overturemaps.org", licence="ODbL 1.0", date="2026-12-16")],
         measured="where the coast is rock wall, natural rock, beach or mangrove",

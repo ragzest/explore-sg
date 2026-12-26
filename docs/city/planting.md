@@ -24,15 +24,20 @@ Esplanade Bridge has bougainvillea in its median: 134 beds of 2 m, placed by `br
 - `p_kind` from 6 on is a bed: 6 + plant at the wall (0 shrub, 1 hedge, 2 flowering) + 3 × plant in front (0 none, 1 shrub, 2 flowering) + 9 with soil. `src/city/planting/bed.ts` turns it into plants. From more than 70 m away only the row at the wall is drawn.
 - **Order:** after `planting.py`, which drops the beds, and after the tiles, streets, footpaths, `fences.py`, `gardens.py`, `pools.py` and `plots.py`.
 
-## Verges, medians, footpaths and HDB blocks
+## Verges, medians, footpaths, viaduct columns and HDB blocks
 
 `pipeline/city/verges.py` adds runs of 6 m to the same files: trimmed hedges, rows of one shrub, hedges with low flowers in front, and low ground cover. It takes about ten minutes.
 
 - **All of it is an estimate.** Real roads and estates have such beds, but no open data says where, and the canopy map cannot tell something this narrow from the lawn. Which stretch of 36 m has one, and of what, is drawn by lot: 85% of medians, 30% of verges, 30% of footpath edges and 42% of HDB walls. Many of those drop out for want of room, and so does a plain hedge or ground cover with no neighbour. None stand in forest, wetland or golf courses.
-- A run needs grass under all of it, as the app paints it. It keeps clear of asphalt, footpaths, cycling paths, lots, walls, fences, trunks, posts, other plants and water, 5 m from every crossing and 6 m from bus shelters. In medians it is at most 0.9 m high, so that drivers see over it.
+- Runs stand on both sides of 1,000 or so viaduct columns, wherever the map has grass there. No run goes through a column.
+- A run needs grass under all of it, as the app paints it. It keeps clear of asphalt, car parks, footpaths, cycling paths, lots, walls, fences, trunks, posts, other plants and water, 5 m from every crossing and 6 m from bus shelters. In medians it is at most 0.9 m high, so that drivers see over it.
 - `p_kind` from 24 on is a run: 24 hedge, 25 shrubs, 26 hedge and flowers, 27 ground cover. `runOf()` in `src/city/planting/bed.ts` turns it into plants.
 - **Order:** after `beds.py`, and after a change to the streets, footpaths, trees or street furniture.
 
 ## Blades of grass
 
 `src/city/planting/turf.ts` draws tufts of grass within 19 m of the rider, close together along kerbs, paths and lawn edges and thin inside a lawn. In forest they are taller, darker and stand in clumps. They are drawn with one call and at most 2,600 at a time, and they are an estimate with no data file. Where grass may stand comes from the map the app already has: grass in the street files, and lawns, parks and estates in the ground files and `overview.bin`, less paving, roads, playgrounds, buildings and 2.6 m around each building.
+
+## Concrete planters
+
+The part `everyday` places the planters and draws the concrete. `src/city/planting/planters.ts` reads their positions from its files while the app runs and draws the leaves within 65 m of the camera, from the same pools as all other plants: a clipped hedge, or three ixoras where the precinct has flowers. What grows in a planter, and how high, is an estimate that both parts take from `src/city/everyday/planter.ts`. A small green block stays inside the leaves and is all that is seen farther away.

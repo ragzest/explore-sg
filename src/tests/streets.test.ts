@@ -6,7 +6,7 @@ import { Decks } from '../engine/decks';
 import { buildRoadside } from '../engine/roadside';
 import { plateName } from '../engine/sign-sizes';
 import { RED, signal } from '../engine/signals';
-import { STREET, buildStreets } from '../engine/streets';
+import { STREET, buildStreets, zigzag } from '../engine/streets';
 import { Terrain } from '../engine/terrain';
 import { readLanes } from '../city/traffic/lanes';
 
@@ -119,5 +119,14 @@ describe('beside the road', () => {
   it('names real streets on its name plates', () => { expect(r.names).toEqual(expect.arrayContaining(['Orchard Road', 'Bencoolen Street', 'Fort Canning Road'])); });
   it('never shows green both ways', () => {
     for (let t = 0; t < 200; t++) for (const g of [0, 5, 91]) for (const phases of [[0, 1], [2, 3, 4]]) expect(phases.filter((p) => signal(t, g, p) !== RED).length).toBeLessThan(2);
+  });
+});
+
+describe('zigzag lines', () => {
+  it('swing in even steps, wherever the surveyed points are', () => {
+    const z = zigzag([0, 0, 0.3, 0, 0.5, 0, 7, 0, 18, 0]);
+    const step = Array.from({ length: z.length / 2 - 1 }, (_, k) => z[k * 2 + 2] - z[k * 2]);
+    for (const s of step) expect(s).toBeCloseTo(0.9, 1);
+    for (let k = 1; k < z.length / 2; k++) expect(Math.sign(z[k * 2 + 1])).toBe(-Math.sign(z[k * 2 - 1]));
   });
 });

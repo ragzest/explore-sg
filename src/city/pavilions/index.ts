@@ -3,10 +3,12 @@ import { Foliage } from '../../engine/foliage';
 import { Builder } from '../build';
 import { sheet } from '../sheet';
 import type { Open } from '../types';
+import { floral, lattice } from './plaza';
 
-/** Garden shelters, beach huts, palms and umbrellas. The kinds in pipeline/city/pavilions.py. What they look like is made up, see docs/city/pavilions.md. */
-const SHELTER = 0, HUT = 1, CLOSED = 2, PALM = 3, SHADE = 4, STEP = 0.2, FRONDS = ['#9db08a', '#8fa57c', '#a8ae84', '#86997a'];
+/** Garden shelters, beach huts and lodges, palms and umbrellas. The kinds in pipeline/city/pavilions.py. What they look like is made up, see docs/city/pavilions.md. */
+const SHELTER = 0, HUT = 1, CLOSED = 2, PALM = 3, SHADE = 4, LODGE = 5, TOWER = 6, LATTICE = 7, FLORAL = 8, STEP = 0.2, PLAIN = [0.001, 0.001, 0.001, 0.001] as const, FRONDS = ['#9db08a', '#8fa57c', '#a8ae84', '#86997a'];
 type V3 = [number, number, number];
+type V2 = [number, number];
 
 /** Places things in the frame of one item: u to its right, v ahead, z up. */
 function frame(x: number, y: number, turn: number) {
@@ -83,24 +85,76 @@ function shade(b: Builder, x: number, y: number, turn: number, look: number, far
   }
 }
 
-const open: Open = (city) => ({
-  rings: [260, 1600],
-  async block(spots, tile, lod) {
-    const g = new THREE.Group(), b = new Builder(spots[0].x, spots[0].y), leaves = new Foliage(), far = lod > 0, one = spots.find((s) => s.kind === PALM);
-    for (const s of spots) {
-      const turn = s.heading, w = tile.p_w[s.i] * STEP, l = tile.p_l[s.i] * STEP, seed = Math.abs(Math.round(s.x * 7 + s.y * 13));
-      b.at(s.x, s.y);
-      if (s.kind === SHELTER) shelter(b, s.x, s.y, turn, w, l, seed % 3, far);
-      else if (s.kind === HUT) hut(b, s.x, s.y, turn, w, l, seed % 3, far);
-      else if (s.kind === CLOSED) closed(b, s.x, s.y, turn, w, l);
-      else if (s.kind === SHADE) shade(b, s.x, s.y, turn, Math.abs(Math.round((s.x + s.y) / 40)) % 4, far);
-      else if (s.kind === PALM) palm(b, leaves, s.x, s.y, turn, seed, city.ground(s.x, s.y) - city.ground(one!.x, one!.y), one!, far); // the crowns share one height above the ground, and a beach is flat enough for that
+const EAVES = 4.7, TOP = 5.2;     // of a lodge. Its name hangs between them, see LOW in pavilions.py
+/** A restaurant or shop beside the sand: one floor, plaster and timber, glass doors, and a wide flat or thatched roof over a veranda. */
+function lodge(b: Builder, ring: V2[], look: number, shops: boolean, far: boolean) {
+  const [wall, timber, roof] = [['#e9e2d2', '#7a5b3e', '#a39a8a'], ['#d9c7a4', '#6b4f38', '#9c8259'], ['#cfd8d3', '#8a6b4a', '#7f8a88']][look];
+  const n = ring.length, side = ring.map((a, i) => { const c = ring[(i + 1) % n], d = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1; return { a, c, d, u: [(c[0] - a[0]) / d, (c[1] - a[1]) / d], o: [(c[1] - a[1]) / d, -(c[0] - a[0]) / d] }; });
+  // The edge of the roof, further out than the wall. Sharp corners are cut short
+  const out = (m: number): V2[] => ring.map((p, i) => { const e = side[(i + n - 1) % n].o, f = side[i].o, k = m / Math.max(0.45, 1 + e[0] * f[0] + e[1] * f[1]); return [p[0] + (e[0] + f[0]) * k, p[1] + (e[1] + f[1]) * k]; });
+  const edge = out(1.1), inner = out(-0.5), faces = THREE.ShapeUtils.triangulateShape(ring.map(([x, y]) => new THREE.Vector2(x, y)), []);
+  side.forEach(({ a, c, d, u, o }, i) => {
+    const j = (i + 1) % n, h = Math.atan2(o[0], o[1]);
+    b.paint(wall).skirt(a, c, EAVES, [o[0], o[1], 0]);
+    b.paint(timber).quad([...edge[i], EAVES], [...edge[j], EAVES], [...edge[j], TOP], [...edge[i], TOP], [o[0], o[1], 0]);
+    b.paint('#a5855f', 0.3).quad([...a, EAVES], [...c, EAVES], [...edge[j], EAVES], [...edge[i], EAVES], [0, 0, -1]);
+    b.paint(roof).quad([...edge[i], TOP], [...edge[j], TOP], [...inner[j], TOP + 0.35], [...inner[i], TOP + 0.35], [o[0] * 0.3, o[1] * 0.3, 0.95]);
+    if (shops || d < 3) return;
+    const k = Math.max(1, Math.round(d / 3.4)), w = d / k;
+    for (let q = 0; q < k; q++) {
+      const s = (q + 0.5) * w, x = a[0] + u[0] * s, y = a[1] + u[1] * s, open = (q + i) % 4 !== 3;
+      if (!open) continue;
+      b.paint(timber).panel(x, y, h, 0.03, w - 0.5, 0.05, 2.75, PLAIN); b.paint('#33454a', 0.5).panel(x, y, h, 0.06, w - 0.8, 0.12, 2.6, PLAIN);
+      if (!far) { b.paint(timber); for (const e of [-1, 1]) b.panel(x + (u[0] * e * (w - 0.8)) / 6, y + (u[1] * e * (w - 0.8)) / 6, h, 0.09, 0.07, 0.1, 2.6, PLAIN); }
     }
-    if (b.size) g.add(b.mesh(await sheet()));
-    if (one) g.add(city.stand(leaves.mesh(), one.x, one.y));
-    return g;
-  },
-});
+  });
+  b.paint(roof); for (const t of faces) { const [p, q, r] = t.map((i): V3 => [...inner[i], TOP + 0.35]); b.tri(p, q, r, [0, 0, 1]); }
+}
+
+/** The bungy tower at Siloso: four lattice legs, a lift, a covered deck 47 metres up and the walkway that leaves it. */
+function tower(b: Builder, x: number, y: number) {
+  const H = 47, half = (z: number) => 4.6 - (z / H) * 1.8, STEEL = '#c9ced0', leg = (i: number, z: number): V3 => { const h = half(z); return [x + (i === 0 || i === 3 ? -h : h), y + (i < 2 ? -h : h), z]; };
+  const rod = (a: V3, c: V3, r: number) => { const d = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], s = [-d[1], d[0]], m = Math.hypot(s[0], s[1]) || 1, e = m < 1e-3 ? [1, 0] : [s[0] / m, s[1] / m], g = [-e[1], e[0]]; const P = [[e[0], e[1]], [g[0], g[1]], [-e[0], -e[1]], [-g[0], -g[1]]], steep = Math.abs(d[2]) > m; P.forEach((p, k) => { const q = P[(k + 1) % 4], at = (o: V3, v: number[], w: number): V3 => (steep ? [o[0] + v[0] * r, o[1] + v[1] * r, o[2]] : [o[0] + (w % 2 ? 0 : v[0] * r), o[1] + (w % 2 ? 0 : v[1] * r), o[2] + (w === 1 ? r : w === 3 ? -r : 0)]), l = (k + 1) % 4, v: V3 = steep ? [p[0] + q[0], p[1] + q[1], 0] : [k === 0 || k === 3 ? e[0] : -e[0], k === 0 || k === 3 ? e[1] : -e[1], k < 2 ? 1 : -1], w = Math.hypot(...v); b.quad(at(a, p, k), at(a, q, l), at(c, q, l), at(c, p, k), [v[0] / w, v[1] / w, v[2] / w]); }); };
+  const N = 9;
+  for (let k = 0; k < N; k++) {
+    const z0 = (k * H) / N, z1 = ((k + 1) * H) / N;
+    b.paint(k % 2 ? '#c8453a' : STEEL); for (let i = 0; i < 4; i++) rod(leg(i, z0), leg(i, z1), 0.3);
+    b.paint(STEEL); for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; rod(leg(i, z1), leg(j, z1), 0.13); rod(k % 2 ? leg(i, z0) : leg(j, z0), k % 2 ? leg(j, z1) : leg(i, z1), 0.11); }
+  }
+  b.paint('#7f8a90').post(x, y, 0, 2.4, 2.4, H);
+  // The deck, with a rail, a roof on posts and the board people jump from, on the side of the sea
+  b.paint('#5b666b').box(x, y, 0, 9.4, 9.4, H, H + 0.4, true);
+  b.paint('#dfe3e3'); for (const [dx, dy, w, d] of [[0, 4.6, 9.2, 0.08], [0, -4.6, 9.2, 0.08], [4.6, 0, 0.08, 9.2], [-4.6, 0, 0.08, 9.2]]) for (const z of [0.95, 1.5]) b.box(x + dx, y + dy, 0, w, d, H + z, H + z + 0.08);
+  for (const i of [-1, 1]) for (const j of [-1, 1]) b.box(x + i * 4.3, y + j * 4.3, 0, 0.2, 0.2, H + 0.4, H + 3.6);
+  b.paint('#c8453a').box(x, y, 0, 10.4, 10.4, H + 3.6, H + 3.95, true);
+  b.paint('#5b666b').box(x - 2.4, y - 6, 0, 1.6, 3, H + 0.1, H + 0.35, true);
+}
+
+const open: Open = (city) => {
+  let outlines: Promise<V2[][]> | undefined;
+  return {
+    rings: [260, 1600],
+    async block(spots, tile, lod) {
+      const rings = spots.some((s) => s.kind >= LODGE) ? await (outlines ??= city.load('lodges.bin').then((s) => { let o = 0; return Array.from(s.o_n, (n) => Array.from({ length: n }, (): V2 => [s.o_xy[o++], s.o_xy[o++]])); })) : [];
+      const g = new THREE.Group(), b = new Builder(spots[0].x, spots[0].y), leaves = new Foliage(), far = lod > 0, one = spots.find((s) => s.kind === PALM);
+      for (const s of spots) {
+        const turn = s.heading, w = tile.p_w[s.i] * STEP, l = tile.p_l[s.i] * STEP, seed = Math.abs(Math.round(s.x * 7 + s.y * 13));
+        b.at(s.x, s.y);
+        if (s.kind === SHELTER) shelter(b, s.x, s.y, turn, w, l, seed % 3, far);
+        else if (s.kind === HUT) hut(b, s.x, s.y, turn, w, l, seed % 3, far);
+        else if (s.kind === CLOSED) closed(b, s.x, s.y, turn, w, l);
+        else if (s.kind === SHADE) shade(b, s.x, s.y, turn, Math.abs(Math.round((s.x + s.y) / 40)) % 4, far);
+        else if (s.kind === LATTICE) lattice(b, rings[tile.p_l[s.i]], far);
+        else if (s.kind === FLORAL) floral(b, rings[tile.p_l[s.i]], far);
+        else if (s.kind >= LODGE) { lodge(b, rings[tile.p_l[s.i]], seed % 3, tile.p_w[s.i] > 0, far); if (s.kind === TOWER) tower(b, s.x, s.y); }
+        else if (s.kind === PALM) palm(b, leaves, s.x, s.y, turn, seed, city.ground(s.x, s.y) - city.ground(one!.x, one!.y), one!, far); // the crowns share one height above the ground, and a beach is flat enough for that
+      }
+      if (b.size) g.add(b.mesh(await sheet()));
+      if (one) g.add(city.stand(leaves.mesh(), one.x, one.y));
+      return g;
+    },
+  };
+};
 export default open;
 
 /** A coconut palm: a grey stem that bends away from the wind, and a crown of painted fronds. */

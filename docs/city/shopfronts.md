@@ -7,7 +7,7 @@
 - **Checked:** every block with shops whose number exists only once in HDB's register has a shop bay within 60 m of its place on HDB's own map.
 - **Made up:** everything else. Which shop sells what comes from the wall shader (`tradeOf()` in `src/engine/facades.ts`, repeated in `shopfronts.py`), so crates of fruit stand under the sign of a fruit shop. A shop that is shut by day or at night has nothing outside.
 - **Room:** goods, tables and steps are only placed where the strip in front of the shop is clear of roads, car parks, playgrounds, courts, parked cars, water, footpaths, trees, posts and other buildings. Awnings only have to miss buildings, trunks and roads.
-- **On a slope** a block stands level, so some shops are above the pavement. Up to 1 m they get a raised step with stairs at the door. Higher ones get nothing.
+- **On a slope** a block stands level, so some shops are above the pavement. Up to 0.5 m they get a raised step with stairs at the door, where there is room for it. Where the pavement is lower than that, by up to 3.4 m, the shop's door and window reach down to the pavement (`src/engine/facades.ts`), as at People's Park.
 - **Shophouses** get signs that stick out from a pillar, 4 m above the floor, and blinds between the pillars. Both are made up. A sign only hangs on a side that looks onto a street, and stays 35 cm clear of the road, posts and trees. A narrow house has them on its short sides only.
 - **Colours of shophouses** are made up too (`terraceTrim()` in `src/engine/facades-terrace.ts`). About half have mouldings and friezes in a strong second colour, a sixth in a darker shade of the wall, the rest in cream, after a photo of Arab Street. A rain pipe runs down beside each party wall.
 - **Side walls at the end of a row** (`sidewall()` in the same file) are blank on the map, so what is on them is made up: pipes, air conditioners, small shutters, faded advertisements that name a trade and no firm, repaired plaster, and bare brick on one in five. Terrace houses only get pipes and air conditioners.
@@ -25,4 +25,5 @@
 - `src/tests/shopfronts.test.ts` holds the limits and checks that the way in stays free.
 - After a rebuild of the tiles: `sites.py`, `hawkers.py`, `shopnames.py`, `shopfronts.py`, `names.py`.
 - **Inside a place to eat** (`tables()` in `src/engine/facades.ts`) round tables with stools stand in two rows with people at some of them, before stalls or a counter, and a menu hangs on the side wall. All of it is made up and drawn by the wall shader.
+- **Inside other shops without shelves** (`fittings()` in the same file) the side walls carry what the trade needs: chairs to wait on in clinics and tuition centres, places with mirrors at hairdressers, washing machines, glass cases at opticians and jewellers, fish tanks and sofas. All of it is made up.
 - Shops with a [real name on record](shopnames.md) sell what that record says, instead of what the wall shader picks.

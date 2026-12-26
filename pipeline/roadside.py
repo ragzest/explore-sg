@@ -22,6 +22,7 @@ from decks import raised
 from roads import geojson, pieces
 
 sys.path.append(str(Path(__file__).resolve().parent / "city"))
+from placement import footpaths  # noqa: E402
 from space import Space  # noqa: E402
 from streets import heading  # noqa: E402
 
@@ -134,6 +135,29 @@ def signals():
     return xy, kind, face, junction % 65521, phase
 
 
+def off_footpath(xy, space, near=.6, to=1.):
+    """Posts that would stand in the middle of a footpath go to its side, `to` metres from the line people walk. The second value counts them.
+
+    The posts are surveyed, but most footpaths come from a map that gives only their middle, often a metre out."""
+    walk, kind = footpaths()
+    walk = walk[kind == 0]
+    tree, out = STRtree(walk), xy.copy()
+    i, j = tree.query_nearest(shapely.points(xy), max_distance=near, all_matches=False)
+    at, line = shapely.points(xy[i]), walk[j]
+    d = shapely.line_locate_point(line, at)
+    a, b = (shapely.get_coordinates(shapely.line_interpolate_point(line, np.clip(d + e, 0, shapely.length(line)))) for e in (-.3, .3))
+    way = (b - a) / np.maximum(np.hypot(*(b - a).T), 1e-6)[:, None]
+    side, foot = np.column_stack([-way[:, 1], way[:, 0]]), shapely.get_coordinates(shapely.line_interpolate_point(line, d))
+    first = np.where(((xy[i] - foot) * side).sum(1) < 0, -1, 1)
+    todo = np.hypot(*way.T) > .5
+    for turn in (first, -first):        # to the nearer side, or else to the other
+        spot = foot + side * (turn * to)[:, None]
+        good = todo & ~space.road(spot, .35) & ~space.built(spot, .3) & ~space.cycling(spot, .5) & (shapely.distance(shapely.points(spot), walk[tree.nearest(shapely.points(spot))]) > near)
+        out[i[good]] = spot[good]
+        todo &= ~good
+    return out, int((np.hypot(*(out - xy).T) > 0).sum())
+
+
 def main():
     every = [p for p in pieces() if p["cls"] <= 6]
     ps, tunnels = [p for p in every if not p["tunnel"]], Near([p for p in every if p["tunnel"]])
@@ -236,12 +260,13 @@ def main():
 
     # Nothing stands on the asphalt, on a cycling path or in a building. What cannot step aside was surveyed before the road changed, or hangs
     # from a gantry that is not in the data, so it is left out
-    space, moved, gone = Space(), collections.Counter(), collections.Counter()
+    space, moved, gone, aside = Space(), collections.Counter(), collections.Counter(), {}
     for k, at, most in (("l", "xy", 3.2), ("s", "base", 8), ("i", "base", 3.2)):
         v = out[k]
         spot, to = np.unique(np.round(v[at], 1) if k != "i" else np.column_stack([v[at], v["hang"]]), axis=0, return_inverse=True)
         to = to.ravel()
         free, ok = space.clear(spot[:, :2], most if k != "i" else np.where(spot[:, 2] == 2, 12, most), paths=True)
+        free, aside[k] = off_footpath(free, space)
         still = v["up"] | (v["hang"] == 1 if k == "i" else False)
         ok, step = ok[to] | still, np.where(still[:, None], 0, (free - spot[:, :2])[to])
         moved[k], gone[k] = int((np.hypot(*step.T) > 0).sum()), int((~ok).sum())
@@ -253,7 +278,7 @@ def main():
             if k == "i":      # one surveyed beside the road stands on a post like any other
                 v["hang"] = np.where((v["hang"] == 2) & (np.hypot(*(v["base"] - v["xy"]).T) < .5), 0, v["hang"])
         out[k] = {f: a[ok] for f, a in v.items()}
-    print("moved beside the road:", dict(moved), "left out:", dict(gone))
+    print("moved beside the road:", dict(moved), "left out:", dict(gone), "to the side of a footpath:", aside)
 
     _, rails = geojson("lta_guardrail")
     rails = shapely.simplify(shapely.get_parts(rails), 0.05)

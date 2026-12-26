@@ -37,7 +37,8 @@ export class Labels {
   update(cam: THREE.PerspectiveCamera, w: number, h: number, now: number, lift: number) {
     const relayout = now > this.next;
     if (relayout) this.next = now + 180;
-    const boxes: number[][] = [], order = relayout ? [...this.list].sort((a, b) => a.rank - b.rank) : this.list;
+    // On the way, the street name stands at the top left and the search at the top right
+    const boxes: number[][] = this.reach < 1 ? [[0, 0, 400, 145], [w - 320, 0, w, 72]] : [], order = relayout ? [...this.list].sort((a, b) => a.rank - b.rank) : this.list;
     for (const l of order) {
       if (!relayout && !l.on) continue;
       l.pos.y = l.up + l.land * lift;
