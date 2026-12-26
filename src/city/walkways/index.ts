@@ -5,7 +5,7 @@ import type { Open } from '../types';
 
 /** Overhead bridges, footbridges and boardwalks, with their stairs, roofs, piers and lift towers. Kinds are set in walkways.py. */
 const ROOF = 1, STAIRS = 2, GREEN = 4, OPEN = 8, PIER = 16, TOWER = 32;
-const CONCRETE = '#c9c6bd', DECK = '#a59f94', STEEL = '#6f7a7e', TIMBER = '#8d6b4a', ROOFING = '#dfe3e1', SOFFIT = '#eceae2';
+const CONCRETE = '#c9c6bd', DECK = '#a59f94', STEEL = '#6f7a7e', TIMBER = '#8a8073', ROOFING = '#dfe3e1', SOFFIT = '#eceae2';
 const LEAF = ['#4d7f35', '#5b8f3d', '#426f30'], BLOOM = ['#c63a86', '#d8559b', '#b92f74'];
 const hash = (x: number, y: number) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
 
@@ -105,7 +105,7 @@ const open: Open = async () => {
           if (n === 1) beam(b, s, -h, h, 0, 0.08, { under: false, walls: false });
         } else {
           const low = Math.max(s.za, s.zb) < 1, thick = low ? 0.25 : 0.5;
-          b.paint(low ? '#c9b49a' : '#c3bbad');
+          b.paint(low ? '#cfc8bc' : '#c3bbad');
           if (near) strip(b, s, -h, h, 0, low ? CELL.timber : CELL.floor, 8); else { b.paint(low ? TIMBER : DECK); beam(b, s, -h, h, -0.02, 0, { under: false, walls: false }); }
           b.paint(CONCRETE);
           const under = (t: number, o: number) => { const q = on(s, t, o, -thick); return [q[0], q[1], Math.max(0.01, q[2])] as [number, number, number]; };
