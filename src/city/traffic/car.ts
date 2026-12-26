@@ -270,7 +270,7 @@ export function carBody(what: Car | Spec, own?: Strip) {
   const parts = [out.done(), box(s.W * 1.2, 0.04, s.F + s.B - 0.4, 0, s.sill + 0.03, (s.F - s.B) / 2, WELL), box(s.W * 1.84, 0.04, s.axles[0] - s.axles[1] - R * 2, 0, s.sill + 0.03, (s.axles[0] + s.axles[1]) / 2, WELL)];
   // Windows are see-through, so what is behind them is drawn first: the seats, then the far side of the cabin
   if (fine) return [...inside(s, c, !own), lining(s, c, row), ...parts, ...fittings(s, c)];
-  parts.push(...pair(0.15, 0.11, 0.09, s.W + 0.07, deck(s, 0, s.W) + 0.1, s.panes[0][0] - 0.12, PAINT));
+  parts.push(...pair(0.25, 0.11, 0.09, s.W + 0.02, deck(s, 0, s.W) + 0.1, s.panes[0][0] - 0.12, PAINT));
   return parts;
 }
 
@@ -312,7 +312,7 @@ function fittings(s: Spec, c: ReturnType<typeof cabin>) {
   }
   const glass = c.list.filter((p) => p.end > 0), on = (i: number, t: number, sx: number) => { const p = c.at(glass[i], t, -0.012); return [p[0] * sx, p[1] + 0.006, p[2]]; };
   out.push(limb(on(4, 0.015, 1), on(1, 0.07, -1), 0.007, SHUT), limb(on(1, 0.015, 1), on(5, 0.07, -1), 0.007, SHUT));
-  if (s.lines) out.push(look(new THREE.CylinderGeometry(0.032, 0.032, 0.12, 10).rotateX(Math.PI / 2).translate(-s.W * 0.55, s.sill + 0.03, s.B - 0.07), RIM));
+  if (s.lines) out.push(look(new THREE.CylinderGeometry(0.032, 0.032, 0.4, 10).rotateX(Math.PI / 2 - 0.06).translate(-s.W * 0.55, s.sill + 0.02, s.B - 0.24), RIM));
   const top = c.eaves(s.roof.b) + 0.035;
   out.push(box(0.34, 0.02, 0.03, 0, top, s.roof.b + 0.02, REAR));
   // A lip over the back window, an aerial, and bars along the roof
