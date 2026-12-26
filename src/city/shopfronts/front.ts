@@ -1,6 +1,6 @@
 import earcut from 'earcut';
 import type { Builder } from '../build';
-import { TABLETOPS, part, table, type Item } from '../hawkers/hall';
+import { part, table, type Item } from '../hawkers/hall';
 import type { Solid } from '../../travel/solids';
 
 /** What pipeline/city/shopfronts.py says about a shop, added up in p_kind. */
@@ -22,7 +22,10 @@ export interface Front {
 
 const CLOTH = [['#b8322a', '#efe9da'], ['#1f6b45', '#efe9da'], ['#26548f', '#efe9da'], ['#c9791f', '#f3e6c4'], ['#7d2430', '#e9d9b0'], ['#2f7f86', '#eef0ea'], ['#5c6468', '#d9dad4']];
 const CRATE = ['#2f6fa8', '#b89a6c', '#3f8f56', '#c8452f'], CARTON = ['#b8946a', '#a98256', '#c9a77c', '#d8d2c4'], WARES = ['#c62820', '#1f7a3c', '#e8a21e', '#2a56a8', '#e9e6da', '#7a3a90', '#37a0b8'];
-const STOOL = ['#b8432f', '#2f6c8f', '#c9971f', '#3f8059'];
+/** Loose plastic chairs, most often yellow, around white or grey tables. */
+const CHAIR = ['#e8b010', '#e8b010', '#b8302a', '#e8b010', '#2b5fa0', '#e8b010', '#dcdcd6'], TOPS = ['#efeee9', '#c3c6c4', '#efeee9'];
+const PACKS = ['#a8281f', '#d9b45a', '#c8c2b0', '#7d4a26', '#2f6b3f', '#c4702a', '#35588f', '#e0d9c6', '#8c2f3a'];
+const CANS = ['#1f8f4a', '#b81e22', '#1f8f4a', '#d8d9d6', '#2a4fa0'];
 /** Which pictures of produce suit fruit shops, flower shops and so on. */
 const CRATES = [7, 23, 31], CARTONS = [2, 9, 16, 25, 26];
 
@@ -106,6 +109,21 @@ export function front(b: Builder, f: Front, near: boolean): Solid[] {
       } else if (f.slot === 2 && k === 0) { // a drinks fridge
         b.paint('#d8dcdc', 0.1); box(a, 0.4, 0.6, 0.58, base, base + 1.9);
         b.paint('#ffffff', 0.9); b.panel(...at(a, 0.4), f.heading, 0.295, 0.52, base + 0.2, base + 1.65, part('food', pick(8, seed)));
+      } else if (f.slot === 2 || f.slot === 9) { // a minimart: full shelves, crates of fruit at a slant, and trays of cans in shrink wrap
+        const what = pick(4, seed + 1);
+        if (what < 2) {
+          b.paint('#4b4842'); box(a, 0.24, 0.6, 0.36, base, base + 1.75);
+          for (let row = 0; row < 5; row++) { // the same thing stands in runs, over a pale edge of the shelf
+            const z = base + 0.06 + row * 0.33;
+            b.paint('#d6d2c6', 0.15); b.panel(...at(a, 0.24), f.heading, 0.195, 0.6, z - 0.03, z + 0.02, [0.001, 0.001, 0.001, 0.001]);
+            for (let j = 0; j < 4; j++) { b.paint(PACKS[(pick(9, seed + row * 5) + (j >> 1) * 4) % 9], 0.2); b.panel(...at(a + (j - 1.5) * 0.147, 0.24), f.heading, 0.19, 0.13, z + 0.02, z + 0.2 + 0.05 * pick(2, seed + row + (j >> 1)), [0.001, 0.001, 0.001, 0.001]); }
+          }
+          b.paint(CARTON[pick(4, seed)], 0.05); box(a, 0.26, 0.46, 0.34, base + 1.75, base + 2.02);
+        } else if (what === 2) for (const [o, up] of [[0.2, 1.2], [0.38, 0.8], [0.56, 0.4]]) {
+          b.paint('#e0b81c', 0.12); box(a, o, 0.58, 0.3, base + up - 0.26, base + up - 0.04);
+          const q = [[-0.27, 0.15, -0.03], [0.27, 0.15, -0.03], [0.27, -0.15, 0.07], [-0.27, -0.15, 0.07]].map(([c, d, z]): V3 => [...at(a + c, o + d), base + up + z]).reverse() as [V3, V3, V3, V3];
+          b.paint('#ffffff', 0.35); b.quad(...q, [dir[0] * 0.3, dir[1] * 0.3, 0.95], part('goods', [0, 1, 4, 5, 6, 7][pick(6, seed + up)]));
+        } else for (let j = 0, z = base; j < 4 + pick(4, seed); j++, z += 0.17) { b.paint(CANS[pick(5, seed + (j >> 1))], 0.2); box(a + 0.02 * (pick(3, seed + j) - 1), 0.36, 0.5, 0.42, z, z + 0.155); }
       } else if (CARTONS.includes(f.slot)) {
         for (let j = 0, z = base; j < 1 + pick(3, seed); j++) { const up = 0.26 + 0.1 * pick(3, seed + j + 1); b.paint(f.slot === 25 ? WARES[pick(7, seed + j)] : CARTON[pick(4, seed + j)], 0.05); box(a + 0.03 * (pick(3, seed + j) - 1), 0.36, 0.52, 0.46, z, z + up); z += up; }
       } else { // a rack with small goods
@@ -119,7 +137,7 @@ export function front(b: Builder, f: Front, near: boolean): Solid[] {
   for (const t of tablesOf(f)) {
     const { x, y } = t;
     b.at(x, y);
-    table(b, t, 0, TABLETOPS[f.wall % TABLETOPS.length], STOOL[f.wall % 4], near);
+    table(b, t, 0, TOPS[f.wall % TOPS.length], CHAIR[f.wall % CHAIR.length], near, 'chairs');
     out.push({ x, y, heading: f.heading, w: 1.1, l: 1.1, z0: 0, z1: 0.75 });
   }
   return out;

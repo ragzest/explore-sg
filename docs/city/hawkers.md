@@ -9,6 +9,7 @@
 - **Tables in the open** stand in the courtyard of Newton, clear of trees, paths and bins. Their number, places and parasols are made up. Other centres may have some too, but are not drawn with them.
 - **People** at the nearest tables, counters and queues are made up, at most 78 at the food stalls and 50 in the market. They are drawn by the part [people](people.md).
 - **Made up:** what each stall sells and its sign (common dishes, no real stall names), which stalls are shut, colours, roof shape, fans, lamps, the people behind the counters and in the queues. The letters on the front are plain, not the centre's real sign.
+- **Tables:** three halls in five have long tables with fixed stools, the others round ones. One stall in five is shut. Both shares, the air ducts over the stalls of high halls and the tray return signs follow photos of a few centres, and which hall has what is made up.
 - **Upper floor:** where the map gives a height for two storeys and nothing else is known, the ground floor is open and the upper one is a closed wall with windows.
 - **Centres on several floors:** eighteen have open upper floors or closed ones by what is published about them. Where the register only says that the food is upstairs and the centre has a market too, the market is drawn on the ground floor, which is our reading. Only the stalls on the ground floor are laid out one by one. Upstairs shows a row of stalls along the edge, which is made up.
 
