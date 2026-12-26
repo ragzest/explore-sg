@@ -1,7 +1,7 @@
 import { css, disc, fill, joint, line, mix, rnd, TAU, type Ctx, type Palette, type RGB } from './brush';
 
 /**
- * Everything that moves on the title screen: the six rides somebody can choose, and the people, dogs and otters along
+ * Everything that moves on the title screen: the seven rides somebody can choose, and the people, dogs and otters along
  * the bay. All of it is drawn facing right, standing on y = 0. One unit is a third of a metre. The bus is drawn at two thirds of its size.
  */
 export interface Ride {
@@ -158,6 +158,22 @@ function cablecar(c: Ctx, p: Palette, r: Ride) {
   c.restore();
 }
 
+function helicopter(c: Ctx, p: Palette, r: Ride) {
+  const red = dim(p, [212, 45, 37], 0.3), low = dim(p, CREAM, 0.3), dark = dim(p, DARK), go = Math.min(1, Math.abs(r.speed) / 400);
+  c.save(); c.translate(0, 3.4 + Math.sin(r.t * 1.7) * 0.18); c.rotate(go * 0.09);
+  // Tail with its fin and small rotor, then the cabin
+  fill(c, red, 'M-1.500-2.100-8.800-1.850-9.700-3.700-10.500-3.700-10.100-1.500-9.700-.6-9.200-.7-9-1.300-1.800.4Z'); line(c, 0.16, low, -7.4, -1.6, -5.9, -1.6);
+  c.fillStyle = css(DARK, 0.28); c.beginPath(); c.arc(-9.75, -1.7, 1.15, 0, TAU); c.fill(); line(c, 0.12, dark, -9.75 + Math.cos(r.t * 31) * 1.1, -1.7 + Math.sin(r.t * 31) * 1.1, -9.75 - Math.cos(r.t * 31) * 1.1, -1.7 - Math.sin(r.t * 31) * 1.1);
+  fill(c, red, 'M-3-2.200Q-2.200-3.300-.6-3.400L1.200-3.300Q3.800-2.900 4.900-.6 5.200.6 4 1.100L-.8 1.250Q-2.800.9-3.400-.9Z'); fill(c, low, 'M-3.200-.2Q0 .5 5 .05 5 .8 4 1.100L-.8 1.250Q-2.600.9-3.200-.2Z');
+  fill(c, dark, 'M-2.400-2.900Q-1.900-4-.6-4L.6-3.900 1-3.300-.6-3.400Z'); line(c, 0.3, dark, -0.4, -3.9, -0.4, -4.7);
+  fill(c, glass(p), 'M1.500-2.900Q3.500-2.500 4.600-.4L4.600-.1 1.700-.2Q1.300-1.500 1.500-2.900ZM-1.500-2.700 1-2.900Q.8-1.500 1.200-.2L-1.500-.4Z');
+  disc(c, dim(p, [150, 98, 70]), 2.5, -1.35, 0.36, 0.42); disc(c, dark, 2.4, -1.6, 0.4, 0.26); disc(c, dark, 2.35, -1.3, 0.16); fill(c, dim(p, CREAM), 'M1.800-.2Q1.900-.95 2.500-.95 3-.9 3.100-.2Z');
+  line(c, 0.16, dark, -1.3, 1.2, -1.7, 2.3); line(c, 0.16, dark, 2.4, 1.1, 2.8, 2.3); line(c, 0.2, dark, -3.2, 2.35, 4, 2.35, 4.7, 1.95);
+  const w = 8.6 * (0.55 + 0.45 * Math.abs(Math.cos(r.t * 23))); c.fillStyle = css(DARK, 0.24); c.beginPath(); c.ellipse(-0.4, -4.75, 8.7, 0.26, 0, 0, TAU); c.fill(); line(c, 0.17, dark, -0.4 - w, -4.72, -0.4 + w, -4.78);
+  if (p.lamp > 0.3) { if (Math.sin(r.t * 5) > 0.4) disc(c, '#ff4d3d', -10.2, -3.8, 0.24); disc(c, '#fff3cf', 4.4, 0.7, 0.24); }
+  c.restore();
+}
+
 export const RIDES: Record<string, Kind> = {
   bicycle: { half: 2.5, speed: 560, on: 'road', draw: bicycle },
   scooter: { half: 2.1, speed: 480, on: 'road', draw: scooter },
@@ -165,6 +181,7 @@ export const RIDES: Record<string, Kind> = {
   bus: { half: 11.6, speed: 760, on: 'road', draw: bus },
   boat: { half: 11, speed: 420, on: 'water', draw: bumboat },
   cablecar: { half: 3.4, speed: 340, on: 'air', draw: cablecar },
+  helicopter: { half: 9.5, speed: 1150, on: 'air', draw: helicopter },
 };
 
 // ------------------------------------------------------------ people along the bay

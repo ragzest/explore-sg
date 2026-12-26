@@ -19,6 +19,7 @@ import { SearchBar } from './ui/SearchBar';
 import { BusPanel } from './ui/BusPanel';
 import { TravelHud, TravelSwitch } from './ui/TravelBar';
 import { MODES as WAYS } from './travel/modes';
+import { recall } from './ui/AirHud';
 import type { TravelMode, TravelState } from './travel/types';
 
 const MODES: [Mode, string][] = [['mini', 'Miniature'], ['real', 'Realistic'], ['data', 'Data']];
@@ -217,6 +218,7 @@ export default function App() {
     setPop(''); setHint(false); setSel(null);
     // Street level is about the real city, so begin in its colours. The style buttons still work.
     if (!e.travel.active) { setMode('real'); e.setMode('real'); }
+    if (m.flight && !e.travel.flight) recall(e);
     await e.startTravel(m, near);
   };
   /** From the title screen: onto the ride they chose, in the place they chose, or up above the whole island. */
@@ -244,6 +246,7 @@ export default function App() {
     const e = engine.current;
     if (!e || !index) return;
     const mine = ++asked.current, instead = () => { if (mine === asked.current) goPlace(e, h); };
+    if (e.travel.flight) { e.travel.flyTo(h.x, h.y, h.label); return; }
     if (e.travel.mode) { setPlan({ to: { name: h.label, x: h.x, y: h.y } }); return; }
     setPop(''); setHint(false);
     if (h.kind === 'a') goArea(index, h.ref!);
