@@ -3,7 +3,7 @@ import numpy as np
 import shapely
 from shapely import STRtree
 
-import piers
+import deckpiers as piers
 from container import unpack
 from placement import OUT
 

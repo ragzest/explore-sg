@@ -2,7 +2,8 @@
 
 Where people cross is mapped (OpenStreetMap and LTA's lights, see city/people.py). That each of these places has tiles 60 cm deep
 and a kerb that comes down over 2.4 m is an estimate, after the usual layout here. The tiles go into public/data/streets as marking
-29, so running it again replaces them. Kerbs that are cut stay cut until streets.py lays them again.
+29. The pieces of kerb that it takes out stay in the files as c_xy and c_n, which the app ignores, so running it again starts from
+whole kerbs and replaces everything.
 """
 import sys
 from pathlib import Path
@@ -73,14 +74,35 @@ def spots(kerbs):
     return v[kept], tiles[kept]
 
 
+def whole(kerbs, pieces):
+    """The kerbs with the pieces back in that an earlier run took out."""
+    if not len(pieces):
+        return kerbs
+    ends = lambda g: shapely.multipoints(shapely.get_coordinates([shapely.get_point(g, 0), shapely.get_point(g, -1)]))
+    side = STRtree(np.array([ends(g) for g in kerbs], object)).query(np.array([ends(p) for p in pieces], object), predicate="dwithin", distance=.01)[1] if len(kerbs) else []
+    near = np.isin(np.arange(len(kerbs)), side)
+    return np.concatenate([kerbs[~near], shapely.get_parts(shapely.line_merge(shapely.multilinestrings([*kerbs[near], *pieces])))])
+
+
+def lines(s, k, at):
+    if f"{k}_n" not in s or not len(s[f"{k}_n"]):
+        return np.empty(0, object)
+    n = s[f"{k}_n"].astype(int)
+    return shapely.linestrings(s[f"{k}_xy"].reshape(-1, 2) / SCALE + at, indices=np.repeat(np.arange(len(n)), n))
+
+
+def store(s, k, g, at):
+    s[f"{k}_n"] = shapely.get_num_coordinates(g)
+    s[f"{k}_xy"] = np.rint((shapely.get_coordinates(g) - at) * SCALE).astype(int).ravel()
+
+
 def main():
     folder = OUT / "streets"
     files, kerbs, of = {}, [], []
     for f in sorted(folder.glob("*_*.bin")):
         s = unpack(f.read_bytes())[1]
         at = (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M
-        n = s["k_n"].astype(int)
-        g = shapely.linestrings(s["k_xy"].reshape(-1, 2) / SCALE + at, indices=np.repeat(np.arange(len(n)), n)) if len(n) else np.empty(0, object)
+        g = whole(lines(s, "k", at), lines(s, "c", at))
         files[f] = s, at, g
         kerbs.append(g)
     v, tiles = spots(np.concatenate(kerbs))
@@ -89,26 +111,31 @@ def main():
     for f, (s, at, g) in files.items():
         mine = np.flatnonzero((where == [int(x) for x in f.stem.split("_")]).all(1))
         n, old = s["m_n"].astype(int), s["m_style"] == TILES
-        if not len(mine) and not old.any():
+        if not len(mine) and not old.any() and "c_n" not in s:
             continue
+        types = {k: f"{a.dtype.kind}{a.dtype.itemsize}" for k, a in s.items()}
+        types |= {"c_xy": types["k_xy"], "c_n": types["k_n"]}
         keep = ~np.repeat(old, n)
         new = np.rint((shapely.get_coordinates(tiles[mine]) - at) * SCALE).astype(int)
         s = dict(s)
         s["m_xy"] = np.concatenate([s["m_xy"].reshape(-1, 2)[keep], new]).ravel()
         s["m_n"], s["m_style"], s["m_up"] = (np.concatenate([s[k][~old], np.full(len(mine), v)]) for k, v in (("m_n", 2), ("m_style", TILES), ("m_up", 0)))
+        out = []
         if len(mine) and len(g):
             low = shapely.buffer(shapely.points(v[mine, :2]), LOW, quad_segs=2)
             shut = shapely.is_closed(g) & (shapely.length(g) < RING)
             i, j = STRtree(g).query(low, predicate="intersects")
             for k in np.unique(j):
                 if not shut[k]:
-                    g[k] = shapely.difference(g[k], shapely.union_all(low[i[j == k]]))
+                    hole = shapely.union_all(low[i[j == k]])
+                    out.append(shapely.intersection(g[k], hole))
+                    g[k] = shapely.difference(g[k], hole)
                     cut += 1
-            g = shapely.get_parts(g)
-            g = g[shapely.length(g) > .3]
-            s["k_n"] = shapely.get_num_coordinates(g)
-            s["k_xy"] = np.rint((shapely.get_coordinates(g) - at) * SCALE).astype(int).ravel()
-        types = {k: f"{a.dtype.kind}{a.dtype.itemsize}" for k, a in unpack(f.read_bytes())[1].items()}
+        # A crumb that is left between two holes counts as cut
+        g, out = shapely.get_parts(g), shapely.get_parts(np.array(out, object))
+        crumb = shapely.length(g) <= .3
+        store(s, "k", g[~crumb], at)
+        store(s, "c", np.concatenate([out[shapely.length(out) > .03], g[crumb & (shapely.length(g) > .03)]]), at)
         f.write_bytes(pack({k: (types[k], s[k]) for k in types}))
     print(cut, "kerbs lowered")
 

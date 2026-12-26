@@ -6,7 +6,7 @@ people ride. A pier in the way goes to the nearest point of the same deck that i
 none is, that span simply is longer.
 
 Changes public/data/decks.bin in place, so it can run again at any time. Run it after nav.py and footing.py:
-    python piers.py
+    python deckpiers.py
 """
 import numpy as np
 import shapely
