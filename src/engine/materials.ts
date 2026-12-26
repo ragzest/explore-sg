@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LAMP_U } from './lamplight';
+import { WET, WET_PARS } from './wet';
 import { WATER, WATER_U } from './water';
 import { ACCENTS, PALETTES, RAMPS, SOURCE_COLOURS, TYPE_COLOURS, vecs } from './palette';
 
@@ -51,6 +52,8 @@ export const U = {
   uZenith: { value: new THREE.Color('#a9d3e6') },
   /** 0 clear to 1 overcast, 0 dry to 1 downpour, 0 dry to 1 soaked ground, and the light of a lightning flash. */
   uCloud: { value: 0 }, uRain: { value: 0 }, uWet: { value: 0 }, uFlash: { value: 0 },
+  /** The picture of the frame before, for wet ground. The first two of uMirror are the lens, then one over the exposure, and 1 if there is a picture. */
+  uSeen: { value: null as THREE.Texture | null }, uMirror: { value: new THREE.Vector4() },
   /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
   uCover: { value: blank as THREE.Texture },
   /** Fallen leaves, in colour. Also set by `cover`. */
@@ -109,6 +112,8 @@ uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
 vec2 gGrain = vec2(0.);
 // How much of a pixel is asphalt seen from the street. patch() takes some of the yellow sun off it: real tar in full sun is a neutral dark grey
 float gTar = 0.;
+// How well a wet surface mirrors: 1 on hard ground, little between blades of grass, 0 on water, which has waves of its own
+float gSlick = 1.;
 vec2 lean(vec4 t){ vec2 n = t.gb * 2. - 1.; return vec2(-n.x, n.y); }
 // A round iron cover here and there, 65 cm across. Returns how far to blend, and its brightness
 vec2 cover(vec2 p, float away, float cell, float often){
@@ -143,10 +148,13 @@ vec3 paving(vec2 p, float away, bool plain){
   return tone * (.42 + 1.16 * n) * (1. + .4 * w);
 }
 vec3 lawn(vec2 p, float away){
+  gSlick = .1;
   float n = texture2D(uGrass, p / 3.7).r, m = texture2D(uGrass, vec2(p.y, p.x) / 23.).r;
   float dry = smoothstep(.45, .8, vnoise(p * .06) * .6 + vnoise(p * .31) * .4);
   return mix(vec3(.105, .175, .045), vec3(.215, .215, .085), dry * .7) * (.35 + 1.3 * n) * (.6 + .8 * m);
 }`;
+/** The same values under the names that wet.ts uses. */
+Object.assign(U, { uSoak: U.uWet, uDrip: U.uRain, uClock: U.uTime, uGloom: U.uSky });
 /** True where a point lies on a tile that has its own street surfaces. */
 export const PAVED = /* glsl */ `uniform sampler2D uPaved; bool paved(vec2 xz){ return texture2D(uPaved, (floor(vec2(xz.x, -xz.y) / 1500.) + 32.5) / 64.).r > .5; }`;
 
@@ -165,10 +173,11 @@ export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T 
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${placed(p.vert)}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (PLACED * vec4(transformed, 1.)).xz;' : ''}\n${placed(p.vertEnd)}`);
     if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''}\n#ifdef GRAINED\nslope += gGrain;\n#endif\nvec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
+    const lit = s.fragmentShader.includes('#include <lights_fragment_begin>');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n#define USE_LAMPLIGHT\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\n#define USE_LAMPLIGHT\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}\n${lit ? WET_PARS : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.frag ?? ''}`)
-      .replace('#include <opaque_fragment>', `#ifdef GRAINED\noutgoingLight -= reflectedLight.directDiffuse * gTar * vec3(.32, .28, .2);\n#endif\n${p.fragEnd ?? ''}\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `#ifdef GRAINED\noutgoingLight -= reflectedLight.directDiffuse * gTar * vec3(.32, .28, .2);\n#endif\n${p.fragEnd ?? ''}\n${lit ? WET : ''}\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => key;
   return m;
@@ -203,6 +212,7 @@ export function groundMaterial() {
       bool wet = k == 5 || k == 8 || k == 14;
       // Johor and Batam end at the edge of the map, where they turn into sea
       gWet = wet ? 1. : k == 1 ? smoothstep(.72, .97, max(abs(vWp.x) / 32700., abs(vWp.z) / 24000.)) : 0.;
+      gSlick *= 1. - gWet;
       if (gWet > 0.) gBody = waterBody(wet ? k : 14, vWp.xz, dist, gSlope);
       if (wet) {
         col = gBody;

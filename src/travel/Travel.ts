@@ -32,7 +32,7 @@ export class Travel {
   private model?: Model;
   private craft: Craft = { x: 0, y: 0, heading: 0, speed: 0, steer: 0, side: 0 };
   private input?: Input;
-  private rig = new THREE.Group();
+  readonly rig = new THREE.Group();
   private shade: THREE.Mesh;
   private last: Move = { x: 0, y: 0, hit: 0 };
   private distance = 0; private time = 0;
