@@ -26,6 +26,8 @@ const ride = async (hash) => {
     gl.linkProgram = function (p) { since.set(p, performance.now()); linkProgram.call(this, p); };
     gl.getProgramParameter = function (p, k) { return k === DONE ? performance.now() - since.get(p) > 300 : getProgramParameter.call(this, p, k); };
   });
+  // A file that is asked for under a wrong address comes back as the page itself
+  page.on('response', (r) => { if (/\.(bin|json|webp|png|mp3|ogg)(\?|$)/.test(r.url()) && (!r.ok() || /html/.test(r.headers()['content-type'] ?? ''))) errors.push(`no such file: ${new URL(r.url()).pathname}`); });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // Roads arrive late, as on a slow connection

@@ -29,7 +29,7 @@ import { aboard, afloat } from '../travel/modes/boat';
 import { BusStops } from '../travel/stops';
 import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
-import type { Job, OverviewData, StreetTile, TileData } from './worker';
+import type { Job, JobOf, OverviewData, StreetTile, TileData } from './worker';
 
 /** Colour of a street lit by lamps, on what they do not shine at directly. */
 const LAMPS = new THREE.Color('#938d8b');
@@ -184,7 +184,7 @@ export class Engine {
     if (!opts.still) this.renderer.setAnimationLoop(() => this.tick());
   }
 
-  private run<T>(job: Omit<Extract<Job, { type: 'overview' }>, 'id'> | Omit<Extract<Job, { url: string; x: number }>, 'id'>): Promise<T> {
+  private run<T>(job: JobOf<Job>): Promise<T> {
     const id = ++this.jobId;
     if (this.broken) return Promise.reject(this.broken);
     return new Promise<T>((ok, fail) => { this.jobs.set(id, { ok: ok as never, fail }); this.worker.postMessage({ ...job, id }); });
@@ -247,7 +247,7 @@ export class Engine {
       this.scene.add(m);
       this.far.push(m);
     });
-    this.streets = new StreetLayer({ load: (url, x, y) => this.run<StreetTile>({ type: 'streets', url, x, y }), url: (p) => this.url(p), shape: geometry, size: this.index.tileSize, ready: (o) => this.ready(o) }, this.lite ? 4 : 8);
+    this.streets = new StreetLayer({ load: (url, x, y) => this.run<StreetTile>({ type: 'streets', url, lanes: new URL(`${this.opts.city ?? '/city/'}traffic/lanes_${url.split('/').pop()}`, location.href).href, x, y }), url: (p) => this.url(p), shape: geometry, size: this.index.tileSize, ready: (o) => this.ready(o) }, this.lite ? 4 : 8);
     this.streets.show(this.layers.roads);
     this.scene.add(this.streets.root);
     this.scene.add((this.estates = new Estates(this.lite)).root);
