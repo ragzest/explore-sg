@@ -108,7 +108,8 @@ const open: Open = async (city) => {
   return {
     root,
     tick() {
-      const reach = city.lite ? REACH * 0.6 : REACH;
+      // From the street, the drop of a far canal cannot be seen
+      const reach = Math.min(city.lite ? REACH * 0.6 : REACH, 500 + city.eye.y * 8);
       clean.visible = false;
       for (const o of canals.children as THREE.Mesh[]) {
         const b = o.geometry.boundingSphere!;
