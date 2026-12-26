@@ -46,7 +46,14 @@ const DOME_CURVE = [[1, 0], [0.98, 0.2], [0.9, 0.44], [0.76, 0.65], [0.56, 0.83]
 const ONION_CURVE = [[0.9, 0], [1.08, 0.1], [1.14, 0.24], [1.06, 0.38], [0.84, 0.52], [0.52, 0.64], [0.24, 0.74], [0.1, 0.82], [0.05, 0.9], [0, 1]];
 const GOLD = parse('#d8a93f');
 const GREY = parse('#c9c7c1');
-const CLAY = parse('#a5573f');
+const CLAY = parse('#a5573f'), BRICK = parse('#8f4a38'), TERRACOTTA = parse('#bd6740');
+/** Under the eaves of a precinct pavilion, in metres. */
+const EAVES = 3.3;
+/**
+ * Precinct pavilions that HDB finished before 2005 have hipped roofs of clay tiles on posts with a brick foot, as in photographs of Ang Mo Kio.
+ * Which ones exist, and where, is on record. That all of them look like this is an estimate. Roofs in category 12 are bus stops and the like.
+ */
+const pavilion = (s: Sections, i: number) => styleOf(s, i) === STYLE.CANOPY && s.b_cat[i] !== 12 && !s.b_base[i] && s.b_year[i] > 0 && s.b_year[i] < 105;
 
 const DECK = 3.25;        // underside of the first floor over a void deck
 const TURN = 0.3;         // walls bending less than this read as one curved wall
@@ -231,7 +238,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     if (pick && !pick(i)) continue;
     S.push(X.n);
     if (dx || dy) for (let k = 0; k < flat.length; k += 2) { flat[k] -= dx; flat[k + 1] -= dy; }
-    const land = level[i], height = b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
+    const domed = styleOf(s, i) === STYLE.CANOPY && (s.b_roof?.[i] ?? 0) >= DOME && !b_base[i], tiled = !domed && pavilion(s, i), land = level[i], height = tiled || domed ? Math.min(EAVES, b_top[i] / 10) : b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
     const m = b_id ? meta[b_id[i]] : undefined, spot = spotOf(flat);
     const tint = streetTint(m, spot), seed = Math.floor(spot * 255.99);
@@ -284,10 +291,12 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     };
 
     const roofed = b_roof?.[i] ?? 0;
-    if (roofed >= DOME) { bulb(roofed); continue; }
+    if (roofed >= DOME && !domed) { bulb(roofed, foot, top); continue; }
     const b = boxOf(flat, n), tall = height - b_base[i] / 10;
-    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > 15));
+    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 15)));
     const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
+    // Whatever goes less than half a metre into the ground shows through it, so posts of canopies end at the lowest ground
+    const stand = style === H.CANOPY ? Math.min(low[i], land) : foot;
     // The corridor side of a slab faces one way, and which way is not on record
     const flip = isHDB(style) ? liftSide(flat, n, b.angle, seed) : seed % 2 ? 1 : -1, ax = Math.cos(b.angle), ay = Math.sin(b.angle), slab = b.w > b.d * 2.2;
 
@@ -310,14 +319,15 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
         X.push(a, a + 1, a + 2, a, a + 2, a + 3);
         if (open && !from) {   // columns, set just inside the edge
-          const gap = style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = style === H.CANOPY ? 0.09 : 0.22;
+          const gap = style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
           const c = Math.max(1, Math.round(len / gap));
           if (len > 1.6) for (let q = 0; q < c; q++) {
             const f = (q + 0.08) / c, px = x0 + (x1 - x0) * f + inx * 0.45, py = -z0 - (z1 - z0) * f + iny * 0.45;
             // Walls step in and out every few metres, but one column carries a step
             if (style !== H.CANOPY && posts.some(([p, o]) => Math.hypot(p - px, o - py) < 3.8)) continue;
             posts.push([px, py]);
-            box(px, py, style === H.CANOPY ? thin : 0.45, thin, r.dir[e], foot, base, FACE.CONCRETE, -1);
+            box(px, py, style === H.CANOPY ? thin : 0.45, thin, r.dir[e], stand, base, FACE.CONCRETE, -1);
+            if (tiled) { ink = BRICK; box(px, py, 0.26, 0.26, r.dir[e], stand, land + 0.9, FACE.CONCRETE); ink = tone; }
           }
         }
       }
@@ -328,6 +338,10 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     if (open) {
       ink = tone; face = FACE.SOFFIT;
       cap3(flat, holes, base, false);
+      if (tiled || domed) {
+        face = FACE.FLOOR; cap3(flat, holes, land + 0.05); face = FACE.CONCRETE;
+        for (let j = 0; j < n; j++) { const k = (j + 1) % n, a = [flat[j * 2], flat[j * 2 + 1]], b = [flat[k * 2], flat[k * 2 + 1]]; quad([[...a, stand], [...b, stand], [...b, land + 0.05], [...a, land + 0.05]]); }
+      }
       if (style !== H.CANOPY) {
         // Floor slab, then the lift and stair cores that hold the letterboxes
         const lip = inset(flat, n, -0.25), floor = land + 0.14;
@@ -413,7 +427,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     }
 
     /** A solid that is all roof: a dome, an onion dome or a spire, turned from its own footprint. */
-    function bulb(kind: number) {
+    function bulb(kind: number, foot: number, top: number) {
       let cx = 0, cy = 0;
       for (let j = 0; j < n; j++) { cx += flat[j * 2] / n; cy += flat[j * 2 + 1] / n; }
       const steps = kind === SPIRE ? [[1.04, 0], [0, 1]] : kind === ONION ? ONION_CURVE : DOME_CURVE, rise = top - foot;
@@ -425,14 +439,15 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
 
     // ---- roof
     const hint = b_roof?.[i] ?? 0, homely = style === H.HOUSE || style === H.HOUSE_ROW || style === H.SHOPHOUSE;
-    const wantsPitch = hint >= 2 && hint <= 4 ? b.area < 2600 && b.d < 16 : hint !== 1 && homely && b.area < 700 && b.d < 14;
+    if (domed) { bulb(hint, top, land + Math.max(EAVES + 1.5, b_top[i] / 10)); continue; }
+    const wantsPitch = tiled ? b.d < 14 : hint >= 2 && hint <= 4 ? b.area < 2600 && b.d < 16 : hint !== 1 && homely && b.area < 700 && b.d < 14;
     if (wantsPitch && ends.length === 1 && b.fill > 0.72) {
-      ink = tiles; face = FACE.TILES;
+      ink = tiled ? TERRACOTTA : tiles; face = FACE.TILES;
       const row = style === H.SHOPHOUSE || style === H.HOUSE_ROW, narrow = row && b.d < 4.6 && b.w > b.d * 1.5;
       // The ridge follows the street: across a narrow unit, along anything else
       const ang = narrow ? b.angle + Math.PI / 2 : b.angle, w = narrow ? b.d : b.w, d = narrow ? b.w : b.d;
-      const hip = hint === 3 || hint === 4 || (!hint && !row), slope = d > 9 ? 0.36 : 0.48, over = 0.5, side = row ? 0.02 : over;
-      const h = Math.min(6.5, d * slope), drop = over * h / d, c = Math.cos(ang), e = Math.sin(ang), at = (p: number, q: number, z: number) => [b.x + p * c - q * e, b.y + p * e + q * c, z];
+      const hip = tiled || hint === 3 || hint === 4 || (!hint && !row), slope = d > 9 ? 0.36 : 0.48, over = 0.5, side = row ? 0.02 : over;
+      const h = Math.min(tiled ? 2.8 : 6.5, d * slope), drop = over * h / d, c = Math.cos(ang), e = Math.sin(ang), at = (p: number, q: number, z: number) => [b.x + p * c - q * e, b.y + p * e + q * c, z];
       const r = hip ? Math.max(0, w - d) : w + side, ew = w + (hip ? over : side), ed = d + over, lo = top - drop, hi = top + h;
       const l = 2 * ew;
       span = l;
