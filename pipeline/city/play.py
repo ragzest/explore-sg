@@ -15,6 +15,7 @@ from container import unpack
 from space import Space, items, polygons
 
 FACILITIES = "d_14d807e20158338fd578c2913953516e"
+WIDE = 160                  # square metres; above this the floor lies only round the equipment
 UNIT = .05                  # metres per step in the outlines and sizes
 # Kinds, the same as in src/city/play/index.ts
 FLOOR, COURT, KIT = 0, 10, 30
@@ -113,7 +114,16 @@ def box(x, y, heading, size):
     return shapely.Polygon([(x, y) + r * i * w + f * j * d for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
 
-def furnish(area, wishes, stop, first=()):
+def mats(area, things):
+    """The rubber floor under the equipment: a metre and a half round every piece, joined where pieces stand close, inside the outline."""
+    a = shapely.union_all([shapely.buffer(box(*t), 1.4) for t in things])
+    a = shapely.buffer(shapely.buffer(a, 2.5, quad_segs=4), -2.5, quad_segs=4).intersection(area)
+    a = shapely.simplify(shapely.buffer(shapely.buffer(a, -.6), .6, quad_segs=3), .1)
+    # A floor is stored as one ring, so a hole is filled
+    return [shapely.Polygon(p.exterior) for p in shapely.get_parts(a) if p.area > 6]
+
+
+def furnish(area, wishes, stop, first=(), spread=7):
     """Places equipment inside an outline, clear of `stop` and of each other: (x, y, heading, kind)."""
     x0, y0, x1, y1 = area.bounds
     step = max(.6, np.sqrt((x1 - x0) * (y1 - y0)) / 26)
@@ -131,7 +141,7 @@ def furnish(area, wishes, stop, first=()):
         centre = np.hypot(*(grid - middle).T)
         apart = np.min([np.hypot(*(grid - p[:2]).T) for p in out], 0) if out else np.zeros(len(grid))
         # The big set in the middle, seats and signs at the edge looking in, the rest wherever there is most room
-        cost = centre if kind in (SMALL, MIDDLE, LARGE) else edge if kind in (BENCH, SIGN) else -np.minimum(apart, 7) + .15 * centre
+        cost = centre if kind in (SMALL, MIDDLE, LARGE) else edge if kind in (BENCH, SIGN) else -np.minimum(apart, spread) + (.15 if spread > 5 else .4) * centre
         for i in np.argsort(cost, kind="stable")[:260]:
             p = grid[i]
             inward = np.arctan2(*(middle - p)) if kind in (BENCH, SIGN) else main
@@ -154,6 +164,8 @@ def wishes(area, n):
         out += [DOME if n % 2 else SWING, SPRING, BENCH]
     if area > 450:
         out += [MIDDLE, SWING, SPIN, SEESAW, SPRING, BENCH]
+    if area > 900:
+        out += [LARGE, DOME, SWING, SPRING, SPIN, BENCH, BENCH]
     return out, big[1:]
 
 
@@ -211,14 +223,17 @@ def main():
         return shapely.union_all([*shapely.buffer(solid[k], .45), *shapely.buffer(ways[w], .7)]) if len(k) + len(w) else shapely.Point(1e7, 1e7)
 
     def lay(a, things, look):
+        floor(a, look)
+        rows.extend((x, y, h, k, look, 0, 0) for x, y, h, k in things)
+
+    def floor(a, look):
         ring = shapely.get_coordinates(shapely.orient_polygons(shapely.Polygon(a.exterior)))[:-1]
         mid = np.array(a.representative_point().coords[0])
         rows.append((*mid, 0, FLOOR, len(floors), look, 0))
         floors.append((mid, ring))
-        rows.extend((x, y, h, k, look, 0, 0) for x, y, h, k in things)
 
     dragons = scene(*np.array([(lon, lat) for _, lat, lon in DRAGONS]).T)
-    play, grounds = np.flatnonzero(sort == "playground"), []
+    play, grounds, cut = np.flatnonzero(sort == "playground"), [], []
     dragons = [play[np.argmin(shapely.distance(shapes[play], shapely.Point(d)))] for d in dragons]
     for n, i in enumerate(play):
         a = cleared(shapes[i])
@@ -233,11 +248,25 @@ def main():
             print("dragon", [t[3] for t in things], round(a.area))
         else:
             wish, less = wishes(a.area, n)
-            things = furnish(a, wish, stop)
+            wide = a.area > WIDE and not sand
+            seats = [k for k in wish if k in (BENCH, SIGN)]
+            things = furnish(a, [k for k in wish if k not in seats] if wide else wish, stop, spread=4 if wide else 7)
             for k in less:
                 if not any(t[3] in (SMALL, MIDDLE, LARGE) for t in things):
                     things = furnish(a, [k], stop, things)
+            # A mapped outline often holds the lawn and the paths too: the rubber goes only where something stands
+            if wide and things and (under := mats(a, things)):
+                rug = shapely.union_all(under)
+                near = max(shapely.get_parts(shapely.buffer(rug, 2.2).intersection(a)), key=lambda p: p.area)
+                placed = len(things)
+                things = furnish(near, seats, shapely.union_all([stop, shapely.buffer(rug, .15)]), things)
+                for m in under:
+                    floor(m, n % 6)
+                rows.extend((x, y, h, k, n % 6, 0, 0) for x, y, h, k in things)
+                cut.append((a.area, rug.area, placed))
+                continue
         lay(a, things, 15 if sand else n % 6)
+    print(f"{len(cut)} wide playgrounds: median outline {np.median([c[0] for c in cut]):.0f} m2, floor {np.median([c[1] for c in cut]):.0f} m2")
     print(f"{len(grounds)} of {len(play)} playgrounds in the open, {sum(r[3] in (SMALL, MIDDLE, LARGE, DRAGON) for r in rows)} with a climbing set")
 
     # NParks lists playgrounds and fitness areas as points. The size of the mat is a guess
@@ -279,7 +308,7 @@ def main():
         sources=[dict(name="Playgrounds and pitches", publisher="OpenStreetMap contributors, through Overture Maps", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=OVERTURE_RELEASE.split(".")[0]),
                  open_data("Park Facilities", "National Parks Board", FACILITIES, date)],
         measured="the outline of each mapped playground and court, the sport played there, and where other playgrounds and fitness areas in parks are",
-        estimated="the play and exercise equipment, colours, how many courts share an outline, hoops, nets and fences, and the size of playgrounds and fitness areas that are recorded as a point",
+        estimated="the play and exercise equipment, the shape of the rubber floor on large playgrounds, colours, how many courts share an outline, hoops, nets and fences, and the size of playgrounds and fitness areas that are recorded as a point",
         checks=[dict(name=f"Playground in the NParks register, {n}", lat=round(lonlat[k][1], 5), lon=round(lonlat[k][0], 5), within=60, url=f"https://data.gov.sg/datasets/{FACILITIES}/view") for n, k in zip(names, pick)])
 
 
