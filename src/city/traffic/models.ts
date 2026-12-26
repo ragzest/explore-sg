@@ -62,7 +62,7 @@ const cloth: Look = ['#3a4148'], tee: Look = ['#ffffff', DO.paint], skin: Look =
 /** A big scooter with a step-through floor, as many ride here now, with a box on its rack. */
 function scooter() {
   const r = 0.27, sides = [1, -1], fine = detail.fine, plastic: Look = ['#1a1c1e'];
-  const wheel = (f: number) => [look(new THREE.TorusGeometry(r - 0.062, 0.062, fine ? 8 : 4, fine ? 22 : 11).rotateY(Math.PI / 2).translate(0, r, -f), TYRE), look(new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.05, fine ? 14 : 7).rotateZ(Math.PI / 2).translate(0, r, -f), DARK),
+  const wheel = (f: number) => [look(new THREE.TorusGeometry(r - 0.062, 0.062, fine ? 8 : 3, fine ? 22 : 9).rotateY(Math.PI / 2).translate(0, r, -f), TYRE), look(new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.05, fine ? 14 : 7).rotateZ(Math.PI / 2).translate(0, r, -f), DARK),
     ...(fine ? [...[0, 1, 2, 3, 4].map((k) => look(new THREE.BoxGeometry(0.07, 0.17, 0.03).translate(0, 0.09, 0).rotateX((k * 2 * Math.PI) / 5).translate(0, r, -f), RIM)), look(new THREE.TorusGeometry(r * 0.56, 0.02, 5, 18).rotateY(Math.PI / 2).translate(0, r, -f), RIM), look(new THREE.RingGeometry(0.05, 0.1, 14).rotateY(Math.PI / 2).translate(0.052, r, -f), ['#777c80'])] : [])].map((g) => rolls(g, r, f));
   // Rings from the ground up: height, metres back, half width, half depth
   return [...wheel(0.66), ...wheel(-0.63),
