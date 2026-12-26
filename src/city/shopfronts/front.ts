@@ -6,7 +6,7 @@ import type { Solid } from '../../travel/solids';
 /** What pipeline/city/shopfronts.py says about a shop, added up in p_kind. */
 export const AWNING = 1, GOODS = 2, TABLES = 4, MORE = 8, STEP = 16, PAVED = 32, BLADE = 64, BLIND = 128;
 /** Depth of the raised step, and the lowest and highest floor above the pavement that gets one. */
-export const DEEP = 1.6, LOW = 0.18, HIGH = 1;
+export const DEEP = 1.6, LOW = 0.18, HIGH = 0.5;
 type V3 = [number, number, number];
 
 export interface Front {
@@ -31,8 +31,8 @@ const CRATES = [7, 23, 31], CARTONS = [2, 9, 16, 25, 26];
 
 /** The way in, in metres to the right of the shop's middle as seen from inside. The same place as in shop() in facades.ts. */
 export const doorOf = (f: Front) => f.wide / 2 - (0.18 + (f.wide - 0.36) * (0.2 + 0.6 * ((f.own * 7) % 1)));
-/** Is there a step to stand things on, are they on the pavement (0), or is the floor out of reach (null)? */
-export const standing = (f: Front) => (Math.abs(f.floor) <= LOW ? 0 : f.kind & STEP && f.floor > 0 && f.floor <= HIGH ? f.floor : null);
+/** Is there a step to stand things on, are they on the pavement (0), or is the floor out of reach (null)? Above HIGH the wall shader lets the shop begin at the pavement. */
+export const standing = (f: Front) => (Math.abs(f.floor) <= LOW ? 0 : f.kind & STEP && f.floor > 0 && f.floor <= HIGH ? f.floor : f.floor > HIGH && f.floor < 3.4 ? 0 : null);
 
 /** The tables outside a coffee shop. */
 export function tablesOf(f: Front): Omit<Item, 'kind'>[] {
