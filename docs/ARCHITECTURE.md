@@ -99,7 +99,13 @@ Explore, Map and Game are three ways into one city. Game Mode is a guest: `App.t
 
 **To add a mission,** add an entry to `MISSIONS` in `missions.ts`. Its goal is one of four kinds: visit places, find new ones, pass the gates of a route, or travel a distance. Challenges are in `daily.ts` and follow from the date alone, so everybody gets the same ones. Badges are in `badges.ts`.
 
-**Markers add no shader.** Columns, rings and arrows are at most 15 draw calls with the same kind of material as the soft shade under every craft.
+**The garage** is a scene of its own on the city's canvas: while `Guest.stage` is set, the engine draws that instead of the city, through the same gate. It has the same kinds of lamps, and vehicles come from `src/travel/garage.ts` like everywhere else. What has to be done for each vehicle and paint is in `core/garage.ts`. Explore offers all vehicles as before.
+
+**Ghosts.** A ride on a route is kept as the metres along it every two seconds (`core/ghost.ts`), so a ride of ten minutes takes some 300 letters. The best ride of each route goes along the next time, and a link (`#race=...`) carries a ride to a friend. Links are checked before use: anybody can write one.
+
+**Every week has a theme** that pays double and a route of its own, both from the date (`core/daily.ts`).
+
+**Markers add no shader.** Columns, rings and arrows are at most 17 draw calls with the same kind of material as the soft shade under every craft.
 
 ## Level of detail
 

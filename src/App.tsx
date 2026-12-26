@@ -86,7 +86,7 @@ export default function App() {
       setReady(true);
       // Parts of a page that opened during an update may be missing
       void outdated().then((old) => { if (old === 'files' && !dead) renew(); });
-      if (location.hash === '#game') { play(); return; }
+      if (/^#(game$|race=)/.test(location.hash)) { play(); return; }
       const go = /^#go=(\w+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)$/.exec(location.hash), way = go && WAYS.find((m) => m.id === go[1]);
       if (way) { e.flyTo({ x: +go[2], y: +go[3], dist: 500, polar: 1.1 }, true); setMode('real'); e.setMode('real'); void e.startTravel(way, { x: +go[2], y: +go[3], heading: +go[4] }); return; }
       const h = location.hash.slice(1).split(',').map(Number);
@@ -165,6 +165,8 @@ export default function App() {
   useEffect(() => { document.documentElement.dataset.time = time; }, [time]);
   useEffect(() => { if (landing) return; const t = setTimeout(() => setHint(false), 14000); return () => clearTimeout(t); }, [landing]);
 
+  const invited = useRef(''), playRef = useRef(() => {});
+  useEffect(() => { const on = () => { if (location.hash.startsWith('#race=') && !landingRef.current) playRef.current(); }; addEventListener('hashchange', on); return () => removeEventListener('hashchange', on); }, []);
   const play = () => {
     const e = engine.current;
     if (!e || gameRef.current) return;
@@ -173,9 +175,11 @@ export default function App() {
     before.current = t.mode ? { view: { ...e.view, x, y, dist: 900, polar: 0.95 }, ride: WAYS.find((m) => m.id === t.mode!.id), at: { x, y, heading } } : { view: e.view, ...(before.current && { ride: before.current.ride, at: before.current.at }) };
     if (t.active) e.stopTravel();
     close(); setPlan(null); setPop(''); setAbout(false); setHint(false);
+    invited.current = location.hash;
     gameRef.current = true; setGame(true);
     history.replaceState(null, '', '#game');
   };
+  playRef.current = play;
   /** Out of the game. The game itself has put back the engine by the time the next lines run. */
   const [out, setOut] = useState<Experience | null>(null);
   useEffect(() => {
@@ -303,7 +307,7 @@ export default function App() {
       {about && index && <About index={index} parts={engine.current?.city?.list.map((l) => l.m) ?? []} close={() => setAbout(false)} />}
       {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
     </main>
-    {game && !landing && ready && index && engine.current && canvas.current && <Suspense fallback={<p className="panel say">Opening your passport…</p>}><GameMode engine={engine.current} canvas={canvas.current} index={index} trip={trip} switcher={<ModeSwitch now="game" pick={experience} />} onExit={experience} /></Suspense>}
+    {game && !landing && ready && index && engine.current && canvas.current && <Suspense fallback={<p className="panel say">Opening your passport…</p>}><GameMode engine={engine.current} canvas={canvas.current} index={index} trip={trip} switcher={<ModeSwitch now="game" pick={experience} />} onExit={experience} link={invited.current} /></Suspense>}
     {landing && <Landing going={entering} ready={ready} failed={!!error} time={sky} setTime={(t) => { picked.current = true; setSky(t); }} onEnter={enter} onGone={gone} />}
   </>);
 }
