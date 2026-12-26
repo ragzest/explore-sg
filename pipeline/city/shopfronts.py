@@ -16,6 +16,7 @@ import shapely
 from shapely.strtree import STRtree
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
+from hawkers import fronts  # noqa: E402
 from common import TILE_M, UNIT, data_gov, open_data, publish, scene  # noqa: E402
 from config import OUT  # noqa: E402
 from container import unpack  # noqa: E402
@@ -104,6 +105,7 @@ def bays():
     # A part of the city may stand here instead of the block, such as a hawker centre
     here = np.zeros(len(out), bool)
     here[gone.query(shapely.points(out[:, :2] - out[:, 2:4] * .5), predicate="intersects")[0]] = True
+    here[STRtree(fronts()).query(shapely.points(out[:, :2]), predicate="dwithin", distance=.3)[0]] = False      # stalls of a hawker centre
     return out, here, corners, block
 
 

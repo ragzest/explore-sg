@@ -123,10 +123,11 @@ export const seen = (h: Hall, t: Item) => outlines(h).some((ring) => ring.some((
 export function stalls(b: Builder, h: { ref: number }, p: P, q: P, floor: number, turn: number, wide: number) {
   const l = Math.hypot(q[0] - p[0], q[1] - p[1]), m = Math.max(1, Math.round(l / wide));
   if (l < 1) return;
+  const own = floor === 0; // on the ground they follow the land, upstairs they are level
   const o: V3 = [(q[1] - p[1]) / l, (p[0] - q[0]) / l, 0], at = (f: number, z: number): V3 => [p[0] + (q[0] - p[0]) * f + o[0] * 0.1, p[1] + (q[1] - p[1]) * f + o[1] * 0.1, z];
   for (let k = 0; k < m; k++) {
-    b.paint(wide > 5 ? '#6d6a64' : '#ffffff', 0.8); b.quad(at(k / m, floor), at((k + 1) / m, floor), at((k + 1) / m, floor + 1.9), at(k / m, floor + 1.9), o, part('kitchen', k + turn + h.ref), true);
-    b.paint(wide > 5 ? '#8a8782' : '#ffffff', 1); b.quad(at(k / m, floor + 1.9), at((k + 1) / m, floor + 1.9), at((k + 1) / m, floor + 2.6), at(k / m, floor + 2.6), o, part('sign', k * 7 + turn * 5 + h.ref * 3), true);
+    b.paint(wide > 5 ? '#6d6a64' : '#ffffff', 0.8); b.quad(at(k / m, floor), at((k + 1) / m, floor), at((k + 1) / m, floor + 1.9), at(k / m, floor + 1.9), o, part('kitchen', k + turn + h.ref), own);
+    b.paint(wide > 5 ? '#8a8782' : '#ffffff', 1); b.quad(at(k / m, floor + 1.9), at((k + 1) / m, floor + 1.9), at((k + 1) / m, floor + 2.6), at(k / m, floor + 2.6), o, part('sign', k * 7 + turn * 5 + h.ref * 3), own);
   }
 }
 
