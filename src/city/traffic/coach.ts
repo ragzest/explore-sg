@@ -96,7 +96,8 @@ export function cityBus(decks: Decks, bare = false) {
   body.setAttribute('aSkin', new THREE.BufferAttribute(Float32Array.from({ length: body.getAttribute('position').count * 2 }, (_, i) => skin[i] ?? -1), 2));
   const parts: THREE.BufferGeometry[] = [];
   // What is behind the glass is drawn first
-  if (fine) parts.push(...inside(decks, bare));
+  // and stays coarse, since the tinted glass hides the difference
+  if (fine) { detail.fine = false; parts.push(...inside(decks, bare)); detail.fine = true; }
   parts.push(body);
   if (!bare) parts.push(...busWheels(decks), displays(decks));
   // Big mirrors on arms that reach forward from the corners, with the yellow warning about blind spots
