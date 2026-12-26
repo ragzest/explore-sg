@@ -318,6 +318,7 @@ def main():
         return out
 
     span_rows, kinds, widths, towers, lifts = [], [], [], [], collections.Counter()
+    slopes = []                                 # lines from the bridge down, and the height they start at
 
     def put(g, z, breaks, step, wide, kind):
         """Everything outside buildings."""
@@ -360,6 +361,7 @@ def main():
                 down = onward(g, e, top)
                 lifts["slopes" if down else "no room for a slope"] += 1
                 if down:
+                    slopes.append((down, top))
                     put(down, lambda t, far=down.length: max(.05, top * (1 - t / far)), [], 12, WIDE[p["cls"]], APPROACH)
                     continue
             if flag and not any(np.hypot(*(at - t[0])) < 6 for t in towers) and not any(lines[i]["shape"].distance(Point(at)) < HALF_WIDTH[lines[i]["class"]] - 1 for i in road_tree.query(Point(at).buffer(20))):
@@ -387,6 +389,7 @@ def main():
             lifts["folded ramps" if down else "no room for a folded ramp"] += 1
             if down:
                 ramps.append(at)
+                slopes.append((down, top))
                 half = max(WIDE[p["cls"]] for p in on) / 2
                 doors.append((at, first, half))
                 z = lambda t, far=down.length, top=top: max(.05, top * (1 - t / far))
@@ -495,6 +498,13 @@ def main():
             q = g.interpolate(t + .5)
             piers.append((np.array(at.coords[0]), np.arctan2(q.x - at.x, q.y - at.y) % (2 * np.pi), z))
             last = t
+    for g, top in slopes:
+        for t in np.arange(6, g.length * (1 - 2.2 / top), 12):
+            at, q = g.interpolate(t), g.interpolate(t + .5)
+            c = np.array(at.coords[0])
+            if space.road(c[None], .9)[0] or crossed(np.array([at]))[0] or drawn(at, .5) or len(ground_tree.query(at, predicate="dwithin", distance=1.2)) > 1:
+                continue
+            piers.append((c, np.arctan2(q.x - at.x, q.y - at.y) % (2 * np.pi), top * (1 - t / g.length)))
 
     # A lift tower may stand a little aside, but not in the road
     at, good = settle([t[0] for t in towers], space, reach=2, road=1.6, wall=0)
