@@ -137,7 +137,9 @@ export class Scene {
   }
 
   private stage(c: Ctx, middle: number, tall = 1): Stage {
-    const { w, hgt, horizon, pal: p, t, dpr } = this, x = this.x - middle, walk = this.ground - this.unit * 1.25, u = Math.min(this.unit, (walk - this.roof) / tall);
+    const { w, hgt, pal: p, t, dpr } = this, x = this.x - middle, walk = this.ground - this.unit * 1.25, u = Math.min(this.unit, (walk - this.roof) / tall);
+    // A place that shrinks to stay below the logo brings its horizon down with it
+    const horizon = tall > 1 ? Math.max(this.horizon, walk - u * 9.7) : this.horizon;
     return {
       c, w, hgt, horizon, walk, u, p, t, x,
       put: (key, wide, high, X, y, paint, scale = 1) => {
@@ -159,7 +161,7 @@ export class Scene {
   private drawSky(c: Ctx) {
     const { w, horizon: y, pal: p, sun } = this, g = c.createLinearGradient(0, 0, 0, y);
     g.addColorStop(0, css(p.top)); g.addColorStop(0.58, css(p.mid)); g.addColorStop(1, css(p.low));
-    c.fillStyle = g; c.fillRect(0, 0, w, y + 2);
+    c.fillStyle = g; c.fillRect(0, 0, w, this.ground); // down to the road, because a place can have a lower horizon
     if (p.stars > 0.02) {
       for (let i = 0; i < 90; i++) {
         c.globalAlpha = p.stars * (0.25 + 0.6 * rnd(i + 5)) * (0.75 + 0.25 * Math.sin(this.t * 1.4 + i * 9));
