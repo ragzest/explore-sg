@@ -80,7 +80,7 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     if (st == 11 || st == 12) {
       // Offices after hours: most floors are dark, on the others a tenant's stretch of windows is lit alike
       float way = floor(seed * 251.), f = h21(vec2(id.y, way)), t = h21(vec2(floor(id.x / (4. + floor(f * 5.))), id.y * 3. + way));
-      lampOn_ = step(.58, f) * step(.45, t) * step(.12, a) * (.35 + .5 * fract(f * 23.)) + step(.965, a) * .5; cool = step(.3, fract(f * 41.));
+      lampOn_ = step(.58, f) * step(.45, t) * step(.12, a) * (.35 + .5 * fract(f * 23.)) + step(.965, a) * .5; cool = step(.55, fract(f * 41.));
     } else {
       // Homes: about a third, from a reading lamp or a television to a bright kitchen
       lampOn_ = step(.68, a) * (.18 + .82 * b * b);
@@ -330,14 +330,14 @@ ${CITY}${WALLS}${HDB}${SEEN_GLSL}${TERRACE}
   // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
   vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
     size *= exp2(level); vec2 g = at / size, id = floor(g), f = abs(fract(g) - .5);
-    if (cool > .5) many *= mix(1., 2.4 * step(.58, h21(vec2(id.y, floor(seed * 251.)))), 1. - min(level * .5, 1.)); // offices light whole floors
+    if (cool > .4) many *= mix(1., 2.4 * step(.58, h21(vec2(id.y, floor(seed * 251.)))), 1. - min(level * .5, 1.)); // offices light whole floors
     float k = h21(id + seed * 311. + level * 17.), hue = h21(id.yx + seed * 97. + level * 5.);
     float on = smoothstep(1. - many, 1. - many * .75, k) * (.25 + 1.1 * fract(k * 57.));
     return mix(vec3(1., .70, .36), vec3(.80, .90, 1.), step(1. - cool, hue)) * on * (1. - smoothstep(.22, .46, f.x)) * (1. - smoothstep(.22, .46, f.y));
   }
   vec3 afar(int st, vec2 at, vec2 size, float seed, float px){
     // Homes: a quarter is lit, mostly warm. Offices: fewer, and cooler. Sheds, factories and schools: hardly any
-    float many = st == 11 || st == 12 ? .30 : st == 13 ? .30 : st == 14 || st == 15 || st == 16 || st == 5 ? .08 : st == 19 || st == 20 ? 0. : .27, cool = st == 11 || st == 12 ? .6 : .25;
+    float many = st == 11 || st == 12 ? .30 : st == 13 ? .30 : st == 14 || st == 15 || st == 16 || st == 5 ? .08 : st == 19 || st == 20 ? 0. : .27, cool = st == 11 || st == 12 ? .45 : .25;
     many *= .7 + .6 * fract(seed * 43.);
     float l = max(0., log2(px * 2.4 / min(size.x, size.y))), a = floor(l);
     return mix(lights(at, size, many, cool, seed, a), lights(at, size, many, cool, seed, a + 1.), smoothstep(.3, .7, l - a)) * .95 * exp2(-.35 * l);

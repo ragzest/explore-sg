@@ -22,6 +22,7 @@ import { Halos, spills } from './halos';
 import { sunLeft, Weather } from './weather';
 import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
+import { sparkRatio } from './lit';
 import { Gate } from './gate';
 import { hitWall } from './walls-hit';
 import { StreetLayer } from './street-layer';
@@ -1047,7 +1048,7 @@ export class Engine {
     }
     this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
-    this.halos?.tick(this.renderer.getPixelRatio());
+    this.halos?.tick(this.renderer.getPixelRatio()); sparkRatio(this.renderer.getPixelRatio());
     this.shadows(); this.moveTrains(U.uTime.value); this.marks?.tick();
     this.fleet?.update(dt, this.camera.position, this.travel.mode?.id === 'boat' ? { ...this.travel.pose, hull: aboard() } : null);
     if (this.highlight) (this.highlight.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.17 * Math.sin(U.uTime.value * 3.2);

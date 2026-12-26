@@ -38,6 +38,8 @@ export class Builder {
   post(x: number, y: number, heading: number, w: number, d: number, z1: number) { this.feet = true; this.box(x, y, heading, w, d, 0, z1); this.feet = false; }
   /** An upright sheet from under the ground up to `z1` above the anchor, such as the edge of a floor on a slope. It goes deep enough to hide the foot of a wall behind it. */
   skirt(a: V2, b: V2, z1: number, n: V3) { this.feet = true; this.quad([...a, DEEP], [...b, DEEP], [...b, z1], [...a, z1], n); this.feet = false; }
+  /** An upright sheet from the ground up to `za` and `zb` above the anchor, such as the side of a ramp. */
+  side(a: V2, b: V2, za: number, zb: number, n: V3) { this.feet = true; this.quad([...a, 0], [...b, 0], [...b, zb], [...a, za], n); this.feet = false; }
   get size() { return this.p.length / 9; }
 
   /** One triangle. With `own`, every corner stands on its own ground. It faces the side that `n` points to, whatever the order of its corners. */

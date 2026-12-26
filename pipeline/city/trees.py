@@ -1,4 +1,5 @@
 """Trees, found one by one in a satellite map of the canopy. Usage: python pipeline/city/trees.py
+`python pipeline/city/trees.py grove` puts palms round the Supertrees. Run it after the trees were found again.
 After a change of paths or roads, `python pipeline/city/trees.py clear` moves the trees and shrubs that now stand in the way, or takes them out.
 
 Needs public/data (tiles, streets, decks), because trunks are kept out of the buildings and roads that are drawn.
@@ -558,7 +559,41 @@ def clear():
     print(dict(zip(("trees moved", "trees taken out", "pits moved", "shrubs and pits taken out"), n.tolist())))
 
 
+def grove():
+    """The satellite sees the Supertrees and the planting at their feet as one wood. Photographs show palms there, with open ground between them."""
+    trees = np.array(json.loads((ROOT / "src" / "engine" / "shapes.json").read_text())["trees"])
+    where = shapely.MultiPoint(trees[:, :2]).convex_hull.buffer(30)
+    shapely.prepare(where)
+    x0, y0, x1, y1 = np.floor(np.array(where.bounds) / TILE_M).astype(int)
+    for t in [(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]:
+        mid, gone = (np.array(t) + .5) * TILE_M, NO_POINTS
+        for part in ("trees", "planting"):
+            f = DEST / part / f"{t[0]}_{t[1]}.bin"
+            if not f.exists():
+                continue
+            _, s = unpack(f.read_bytes())
+            xy, kind = s["p_xy"].reshape(-1, 2) * UNIT + mid, s["p_kind"].astype(int)
+            if part == "planting":                                  # the soil goes with its tree
+                stay = ~((kind == 0) & (cKDTree(gone).query(xy)[0] < .3)) if len(gone) else np.ones(len(xy), bool)
+            else:
+                inside = shapely.contains_xy(where, xy[:, 0], xy[:, 1]) & (kind & KNOWN == 0) & (kind != PALM)
+                u, foot = noise(xy, 1, 5), cKDTree(trees[:, :2]).query(xy)
+                stay = ~(inside & ((u > .4) | (foot[0] < trees[foot[1], 3] + 2)))
+                gone = xy[~stay]
+                kind[inside], s = PALM, {k: v.copy() for k, v in s.items()}
+                s["p_kind"], s["p_h"][inside], s["p_r"][inside] = kind.astype(s["p_kind"].dtype), np.rint(6 + 6 * noise(xy, 1, 9))[inside], 5
+            if (~stay).any():
+                f.write_bytes(pack({k: ({"int16": "i2", "uint8": "u1"}[str(v.dtype)], v.reshape(len(stay), -1)[stay].ravel()) for k, v in s.items()}))
+                m = DEST / part / "manifest.json"
+                made = json.loads(m.read_text())
+                made.update(count=made["count"] - int((~stay).sum()), bytes=sum((DEST / part / f"{name}.bin").stat().st_size for name in made["tiles"]))
+                m.write_text(json.dumps(made, ensure_ascii=False, separators=(",", ":")))
+                print(part, t, int((~stay).sum()), "taken out")
+
+
 def main():
+    if sys.argv[1:2] == ["grove"]:
+        return grove()
     if sys.argv[1:2] == ["clear"]:
         return clear()
     coast, tree_date = prepare()
