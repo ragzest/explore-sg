@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { KINDS, around } from '../core/data';
-import { currentTasks, left } from '../core/daily';
+import { currentTasks, left, theme, weekly } from '../core/daily';
 import { streak } from '../core/count';
 import { CATEGORIES, inSeason, mission, MISSIONS, steps, type Mission } from '../core/missions';
 import { locked, type Save } from '../core/progress';
 import { progress } from '../core/session';
 import { RIDES, type Game } from '../Game';
-import { Bar, Glyph, Heat } from './parts';
+import { Bar, clock, Face, Glyph, Heat } from './parts';
 
 /** The next thing worth doing: something in season, then the easiest one that is still new. */
 export function suggest(s: Save, now = Date.now()): Mission {
@@ -16,9 +16,9 @@ export function suggest(s: Save, now = Date.now()): Mission {
 const until = (ms: number) => { const h = ms / 3600e3; return h > 47 ? `${Math.round(h / 24)} days left` : h >= 1 ? `${Math.floor(h)} h left` : `${Math.max(1, Math.round(h * 60))} min left`; };
 
 export function Play({ game }: { game: Game }) {
-  const { save } = game, t = game.engine.travel, riding = t.active, [mode, setMode] = useState(t.mode?.id ?? save.at.mode), [now, setNow] = useState(Date.now);
+  const { save, rival } = game, t = game.engine.travel, riding = t.active, [mode, setMode] = useState(t.mode?.id ?? save.at.mode), [now, setNow] = useState(Date.now);
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(i); }, []);
-  const active = save.active && mission.get(save.active.id), next = suggest(save, now), tasks = currentTasks(now), days = streak(save, now);
+  const active = save.active && mission.get(save.active.id), next = suggest(save, now), tasks = currentTasks(now), days = streak(save, now), event = theme(now), race = weekly(now), mine = save.missions[race.id]?.best;
   const here = riding ? t.pose : save.at, near = around(here.x, here.y, 3000).filter(({ p }) => !save.found[p.id] && p.kind !== 'hidden')[0];
   const verb = { car: 'Drive', boat: 'Sail' }[mode] ?? 'Ride';
   const Task = ({ weekly }: { weekly: boolean }) => <>{tasks.filter((q) => q.weekly === weekly).map((q) => { const have = Math.min(q.need, q.have(save)), done = !!save.tasks[q.key]; return (
@@ -26,14 +26,21 @@ export function Play({ game }: { game: Game }) {
   return (
     <div className="play">
       <section className="today" aria-label="Challenges">
+        <p className="theme"><Glyph name={event.icon} size={26} /><span><b>{event.name}</b><small>{event.note}</small></span></p>
         <h3>Today<small>{until(left(now, false))}</small></h3>
         <ul><Task weekly={false} /></ul>
         <h3>This week<small>{until(left(now, true))}</small></h3>
         <ul><Task weekly /></ul>
+        <button className="race" onClick={() => { game.pick = race.id; game.set('missions'); }}><Glyph name="flag" /><span><b>Route of the week</b><small>{race.name}{mine ? `, your best ${clock(mine)}` : ''}</small></span></button>
         {days > 1 && <p className="streak"><Glyph name="flame" /> {days} days in a row</p>}
       </section>
       <section className="next">
-        {active ? <>
+        {rival ? <>
+          <p className="kind">A challenge from {rival.name}</p>
+          <h1>{mission.get(rival.mission)!.name}</h1>
+          <p className="versus"><Face id={rival.avatar} colour={rival.colour} size={64} /><span>{rival.name} took <b>{clock(rival.secs)}</b> and rides along as a ghost. Can you be faster?{active ? ` This ends your mission “${active.name}”.` : ''}</span></p>
+          <div className="acts"><button className="g-go" autoFocus onClick={() => void game.start(mission.get(rival.mission)!, rival)}>Race {rival.name}</button><button className="g-text" onClick={() => { game.rival = null; game.changed(); }}>Not now</button></div>
+        </> : active ? <>
           <p className="kind">Mission under way</p>
           <h1>{active.name}</h1>
           <p>{active.brief}</p>
