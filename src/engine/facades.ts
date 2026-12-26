@@ -656,10 +656,13 @@ const FRAG = /* glsl */ `
       vec2 cells = abs(fract(vec2(in_.x, q) / .158) - .5);
       col = vec3(.018, .032, .07) * (.8 + .4 * h21(floor(vec2(in_.x / 1.7, q / .95 + 7.)))); col += .035 * fine_ * step(.47, max(cells.x, cells.y));
       col = mix(col, vec3(.42, .45, .48), frame_ * mix(.35, .9, close)); col = mix(col, skyIn(reflect(V, vWorldN)), .16);
-    } else if (role == 11 && hdb && abs(vWorldN.y) < .5) { // under the panels: legs in front of deep shade
+    } else if (role == 11 && st != 13 && abs(vWorldN.y) < .5) { // under the panels: legs in front of deep shade
       col = mix(vec3(.05, .05, .048), vec3(.42, .43, .43), step(abs(fract(u / 1.7) - .5), .03) * close); gAo *= .6;
     } else if (role == 11) { vec2 g = abs(fract(vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8)))) - .5); col = mix(vec3(.030, .055, .11), vec3(.35, .40, .46), close * step(.47, max(g.x, g.y))); col = mix(col, skyIn(reflect(V, vWorldN)), .22); }
-    else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
+    else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.));
+      else if (placed) { // the fans of machines, one in each square, see machine() in solids.ts
+        vec2 at = vec2(mod(in_.x + 1., 2.) - 1., in_.y); float far = length(at), blade = fract(atan(at.y, at.x) * .796);
+        col = mix(col, vec3(.09) + .16 * step(.55, blade) + .3 * step(far, .16), (1. - smoothstep(.76, .82, far)) * ink); } }
     else if (role == 13) {
       col *= .92 + .12 * grain;
       if (st == 5) { // car park decks: painted concrete with rain marks under the top edge
