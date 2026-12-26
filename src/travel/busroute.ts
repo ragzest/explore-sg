@@ -1,4 +1,4 @@
-import { BusNetwork, type BusFile, type BusPath, type BusTrip } from '../data/bus';
+import { BusNetwork, type BusDecks, type BusFile, type BusPath, type BusTrip } from '../data/bus';
 import { loadContainer } from '../data/container';
 import { tunnels, type Tunnels } from './tunnels';
 import type { Context, Pose, Route } from './types';
@@ -16,7 +16,9 @@ export function busNetwork(ctx: Pick<Context, 'index' | 'url'>) {
       fetch(ctx.url('../bus/bus.json')).then((r) => { if (!r.ok) throw new Error(`bus.json: HTTP ${r.status}`); return r.json() as Promise<BusFile>; }),
       loadContainer(ctx.url('../bus/bus.bin')),
       loadContainer(ctx.url('../bus/lanes.bin')),
-    ]).then(([file, s, lanes]) => new BusNetwork(file, s, lanes));
+      // Without it every service has a double decker
+      fetch(ctx.url('../bus/decks.json')).then((r) => (r.ok ? (r.json() as Promise<BusDecks>) : undefined)).catch(() => undefined),
+    ]).then(([file, s, lanes, decks]) => new BusNetwork(file, s, lanes, decks));
     p.catch(() => nets.delete(ctx.index));
     nets.set(ctx.index, p);
   }
