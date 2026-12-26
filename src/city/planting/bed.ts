@@ -16,3 +16,14 @@ export function plantsOf(s: At, high: number, lod: number) {
   if (paved) out.push(put(0, 0, SOIL));
   return out;
 }
+
+/** Kinds from here on are runs six metres long, written by pipeline/city/verges.py. The heading is square to the run and points at the road. */
+export const RUN = 24;
+/** What grows in a run: a trimmed hedge, a row of one shrub, a hedge with low flowers in front, or low ground cover. */
+export function runOf(s: At, high: number) {
+  const mix = s.kind - RUN, f = Math.sin(s.heading), c = Math.cos(s.heading);
+  const put = (kind: number, side: number, off: number, tall: number) => ({ x: s.x + f * off + c * side, y: s.y + c * off - f * side, kind, high: tall });
+  const row = (kind: number, off: number, tall: number) => [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5].map((a, i) => put(kind, a, off, tall * (i % 2 ? 1 : 0.9)));
+  const hedge = (off: number) => [-2, 0, 2].map((a) => put(2, a, off, high));
+  return mix === 0 ? hedge(0) : mix === 2 ? [...hedge(-0.45), ...row(3, 0.45, 0.6)] : row(1, 0, high);
+}

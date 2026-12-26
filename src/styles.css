@@ -231,3 +231,13 @@ kbd { font: inherit; font-size: 12px; color: var(--soft); border: 1px solid var(
 @media (max-height: 620px) { .bus { width: 262px; } }
 /* The stop list reaches down to the key hints. The pause menu has every key. */
 .trip:has(.bus:not(.small)) .keys-hint { display: none; }
+
+/* Explore, Map and Game, at the same place in all three */
+.switcher { position: absolute; left: 20px; top: 84px; z-index: 6; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--panel); box-shadow: var(--shadow); }
+.switcher button { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px 0 10px; border-radius: 999px; color: var(--soft); font-weight: 620; transition: background 0.2s, color 0.2s; }
+.switcher button:hover { color: var(--ink); background: var(--tint); }
+.switcher [aria-current='true'] { background: #0f5148 !important; color: #fff8ea !important; }
+.pause .switcher { position: static; width: max-content; margin-top: 24px; background: rgb(255 255 255 / 0.12); box-shadow: none; } .pause .switcher button { color: #fffdf8; } .pause .switcher button:hover { background: rgb(255 255 255 / 0.14); }
+.gaming .labels { display: none; }
+@media (max-width: 860px) { .switcher { left: 12px; top: 118px; } }
+@media (max-width: 720px) { .switcher button { padding: 0 11px 0 8px; font-size: 14px; gap: 4px; } }

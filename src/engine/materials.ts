@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { LAMP_U } from './lamplight';
+import { WET, WET_PARS } from './wet';
 import { WATER, WATER_U } from './water';
 import { ACCENTS, PALETTES, RAMPS, SOURCE_COLOURS, TYPE_COLOURS, vecs } from './palette';
 
@@ -51,6 +52,8 @@ export const U = {
   uZenith: { value: new THREE.Color('#a9d3e6') },
   /** 0 clear to 1 overcast, 0 dry to 1 downpour, 0 dry to 1 soaked ground, and the light of a lightning flash. */
   uCloud: { value: 0 }, uRain: { value: 0 }, uWet: { value: 0 }, uFlash: { value: 0 },
+  /** The picture of the frame before, for wet ground. The first two of uMirror are the lens, then one over the exposure, and 1 if there is a picture. */
+  uSeen: { value: null as THREE.Texture | null }, uMirror: { value: new THREE.Vector4() },
   /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
   uCover: { value: blank as THREE.Texture },
   /** Fallen leaves, in colour. Also set by `cover`. */
@@ -61,11 +64,18 @@ export const U = {
 
 /** Grass, trees and soil from pipeline/city/cover.py. p is x and z in scene metres. */
 const CANOPY = /* glsl */ `uniform sampler2D uCrowns;
-// A closed forest from above: crowns about ten metres wide, lit from the sun's side, with dark gaps between them. 1 is the plain colour
+// A closed forest from above: crowns about ten metres wide, lit from the sun's side, with dark gaps between them. 1 is the plain colour.
+// Here and there a taller tree with a crown twice as wide stands over the rest, and some trees flush with young leaves
 vec3 canopy(vec2 p, vec2 sun){
-  vec4 c = texture2D(uCrowns, p / 160.);
-  float patchy = vnoise(p * .018) * .6 + vnoise(p * .0052) * .4;
-  return (1.12 - .95 * c.b - .55 * dot(c.rg * 2. - 1., sun)) * (.72 + .5 * c.a) * (.72 + .56 * patchy) * mix(vec3(.86, .97, .9), vec3(1.22, 1.08, .8), c.a);
+  vec4 c = texture2D(uCrowns, p / 160.), e = texture2D(uCrowns, (mat2(.8, .6, -.6, .8) * p) / 330.);
+  float patchy = vnoise(p * .018) * .6 + vnoise(p * .0052) * .4, wild = vnoise(p * .0023 + 11.);
+  float tall = .7 * smoothstep(.8 - .16 * wild, .84 - .16 * wild, e.a) * (1. - smoothstep(.25, .5, e.b));
+  vec3 low = (1.12 - .95 * c.b - .55 * dot(c.rg * 2. - 1., sun)) * (.66 + .5 * c.a) * mix(vec3(.84, .97, .9), vec3(1.24, 1.08, .76), c.a);
+  low *= mix(vec3(1.), vec3(1.3, .98, .72), step(.93, c.a)) * mix(vec3(1.), vec3(.78, .9, 1.02), step(c.a, .12));
+  // The shadow of the tall crown falls on its neighbours, away from the sun
+  low *= 1. - .3 * smoothstep(.7, .8, texture2D(uCrowns, (mat2(.8, .6, -.6, .8) * (p + sun * 9.)) / 330.).a);
+  vec3 high = (1.3 - 1.1 * e.b - .75 * dot((e.rg * 2. - 1.) * mat2(.8, .6, -.6, .8), sun)) * mix(vec3(.98, 1.05, .82), vec3(1.2, 1.12, .8), fract(e.a * 17.)) * (.9 + .25 * c.a);
+  return mix(low, high, tall) * (.68 + .6 * patchy);
 }`;
 const LITTER = /* glsl */ `uniform sampler2D uLitter;
 // Fallen leaves with thin grass coming through. Two scales, so the scan does not show as tiles
@@ -103,12 +113,14 @@ float band(float x, float a, float b, float w){ return smoothstep(a-w, a+w, x) *
 export const SURFACE = /* glsl */ `
 uniform sampler2D uGrain, uWear, uPaving, uGrass; uniform float uStreet;
 // Even light from the lamps along a street, which the pools under each post stand out from
-#define LAMPLIGHT (vec3(1., .88, .72) * .08)
+#define LAMPLIGHT (vec3(1., .88, .72) * .11)
 // The grain of a scanned surface tilts the ground a little, which patch() adds to the slope of a flat layer
 #define GRAINED
 vec2 gGrain = vec2(0.);
 // How much of a pixel is asphalt seen from the street. patch() takes some of the yellow sun off it: real tar in full sun is a neutral dark grey
 float gTar = 0.;
+// How well a wet surface mirrors: 1 on hard ground, little between blades of grass, 0 on water, which has waves of its own
+float gSlick = 1.;
 vec2 lean(vec4 t){ vec2 n = t.gb * 2. - 1.; return vec2(-n.x, n.y); }
 // A round iron cover here and there, 65 cm across. Returns how far to blend, and its brightness
 vec2 cover(vec2 p, float away, float cell, float often){
@@ -144,6 +156,7 @@ vec3 paving(vec2 p, float away, bool plain){
 }
 // Cow grass, as on most verges and lawns here: broad short blades, yellow where it is dry, worn to the soil in places, with fallen leaves on it
 vec3 lawn(vec2 p, float away){
+  gSlick = .1;
   float n = texture2D(uGrass, p / 2.).r * .6 + texture2D(uGrass, (mat2(.8, .6, -.6, .8) * p) / 3.1).r * .4, m = texture2D(uGrass, vec2(p.y, p.x) / 23.).r;
   float dry = smoothstep(.45, .8, vnoise(p * .06) * .6 + vnoise(p * .31) * .4), tint = vnoise(p * 1.1 + 40.);
   vec3 c = mix(mix(vec3(.112, .178, .043), vec3(.158, .205, .05), tint), vec3(.225, .215, .092), dry * .75) * (.16 + 1.75 * n) * (.7 + .62 * m);
@@ -157,6 +170,8 @@ vec3 lawn(vec2 p, float away){
   }
   return c;
 }`;
+/** The same values under the names that wet.ts uses. */
+Object.assign(U, { uSoak: U.uWet, uDrip: U.uRain, uClock: U.uTime, uGloom: U.uSky });
 /** True where a point lies on a tile that has its own street surfaces. */
 export const PAVED = /* glsl */ `uniform sampler2D uPaved; bool paved(vec2 xz){ return texture2D(uPaved, (floor(vec2(xz.x, -xz.y) / 1500.) + 32.5) / 64.).r > .5; }`;
 
@@ -175,10 +190,11 @@ export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T 
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${placed(p.vert)}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (PLACED * vec4(transformed, 1.)).xz;' : ''}\n${placed(p.vertEnd)}`);
     if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''}\n#ifdef GRAINED\nslope += gGrain;\n#endif\nvec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
+    const lit = s.fragmentShader.includes('#include <lights_fragment_begin>');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n#define USE_LAMPLIGHT\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\n#define USE_LAMPLIGHT\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}\n${lit ? WET_PARS : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${p.frag ?? ''}`)
-      .replace('#include <opaque_fragment>', `#ifdef GRAINED\noutgoingLight -= reflectedLight.directDiffuse * gTar * vec3(.32, .28, .2);\n#endif\n${p.fragEnd ?? ''}\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `#ifdef GRAINED\noutgoingLight -= reflectedLight.directDiffuse * gTar * vec3(.32, .28, .2);\n#endif\n${p.fragEnd ?? ''}\n${lit ? WET : ''}\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => key;
   return m;
@@ -213,6 +229,7 @@ export function groundMaterial() {
       bool wet = k == 5 || k == 8 || k == 14;
       // Johor and Batam end at the edge of the map, where they turn into sea
       gWet = wet ? 1. : k == 1 ? smoothstep(.72, .97, max(abs(vWp.x) / 32700., abs(vWp.z) / 24000.)) : 0.;
+      gSlick *= 1. - gWet;
       if (gWet > 0.) gBody = waterBody(wet ? k : 14, vWp.xz, dist, gSlope);
       if (wet) {
         col = gBody;
@@ -321,6 +338,7 @@ function withRibbon<T extends THREE.Material>(m: T, grow: number, minPx: number)
 export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; opacity?: number; grow?: number; depthTest?: boolean; key: string }) {
   const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, depthTest: opts.depthTest ?? true, opacity: opts.opacity ?? 1, toneMapped: false });
   const vert = RIBBON_VERT.replace(/float wantPx[^;]*;/, 'float wantPx = uMinPx;');
+  m.forceSinglePass = true; // flat lines have no back to draw first, and that would take a second shader
   patch(m, `line-${opts.key}`, {
     vertPars: RIBBON_PARS, vert, vertEnd: NEARER,
     fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uLine[10];`,
@@ -332,11 +350,13 @@ export function lineMaterial(colours: THREE.Vector3[], opts: { minPx: number; op
   return withRibbon(m, opts.grow ?? 0, opts.minPx);
 }
 
-const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare; uniform vec3 uSunDir, uEye; varying float vT, vShade; ${COVER} float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
+const TREE_PARS = `attribute vec2 aPos; uniform float uTime, uBare, uGlass; uniform vec3 uSunDir, uEye; varying float vT, vShade; ${COVER} float th(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
 const TREE_VERT = /* glsl */ `
   float r1 = th(aPos), r2 = th(aPos.yx + 1.7);
   vT = r2;
   float sz = 2.6 + 3.1 * r1 * r1 + 1.2 * r2;
+  // In the realistic view some trees stand over the rest
+  sz *= 1. + uGlass * (.38 * smoothstep(.8, .98, r2) - .1);
   float ca = cos(r1 * 6.28), sa = sin(r1 * 6.28);
   transformed.xz = mat2(ca, sa, -sa, ca) * transformed.xz;
   transformed *= vec3(sz, sz * (.85 + .4 * r2), sz);
@@ -356,7 +376,7 @@ export const treeMaterial = () => patch(new THREE.MeshLambertMaterial({ flatShad
   fragPars: 'varying float vT, vShade; uniform vec3 uAreaCol[18]; uniform float uData, uGlass;',
   // Pink trees belong to the miniature. In the realistic view crowns are as dark as the forest around them
   frag: `diffuseColor.rgb = mix(mix(uAreaCol[3] * .84, uAreaCol[2] * .93, vT), vec3(.93, .70, .72), step(.985, vT) * .8 * (1. - uData) * (1. - uGlass)) * mix(1., vShade, .75);
-    diffuseColor.rgb = mix(uAreaCol[3] * vec3(.62, .68, .60) * (.75 + .6 * vT) * mix(1., vShade, .5), diffuseColor.rgb, max(1. - uGlass, uData));`,
+    diffuseColor.rgb = mix(uAreaCol[3] * vec3(.62, .68, .60) * (.62 + .8 * vT) * mix(vec3(.86, 1., 1.02), vec3(1.3, 1.05, .76), fract(vT * 13.7)) * mix(1., vShade, .5), diffuseColor.rgb, max(1. - uGlass, uData));`,
 });
 export const treeDepth = () => patch(new THREE.MeshDepthMaterial(), 'treeDepth', { vertPars: TREE_PARS, vert: TREE_VERT });
 
