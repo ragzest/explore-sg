@@ -3,9 +3,10 @@ import { patch } from '../../engine/materials';
 import { shiny } from '../kit';
 import { ON_SHEET, skins } from './car';
 import { LIVERY, STRIP_OF } from './coach';
+import { VERSION } from './truck';
 
 /** Turns the wheels as far as the vehicle has driven. */
-const ROLL = `vTall = position.y; vDust = .5 * fract(aLook.g * 617. + aLook.b * 311.) * fract(aLook.r * 419.); vDo = aDo; vBrake = aLook.w; vSkin = aSkin; ${STRIP_OF}
+const ROLL = `vTall = position.y; vDust = .5 * fract(aLook.g * 617. + aLook.b * 311.) * fract(aLook.r * 419.); vDo = aDo; vBrake = aLook.w; vSkin = aSkin; ${STRIP_OF} ${VERSION}
   if (aDo > 6.5 && aDo < 7.5 && aLook.w < -.5) transformed = vec3(0.); // nobody sits in a parked car
   if (aHub.x > 0.) { float a = -aRun / aHub.x, c = cos(a), s = sin(a); vec2 q = transformed.yz - aHub; transformed.yz = aHub + vec2(c * q.x - s * q.y, s * q.x + c * q.y); }`;
 /** What a shiny side sees in a street: open sky above, walls and trees along the horizon, and the road below. The pictures slide past as the vehicle moves. */
@@ -74,7 +75,7 @@ function lacquered() {
       // Walls and trees stand before the sky in the mirror, and lacquer shines more than a picture of the sky can show
       .replace(RADIANCE, `${RADIANCE}\niblRadiance *= skyline(inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix), cameraPosition);`)
       .replace(COAT, `${COAT}\nclearcoatRadiance *= 1.5 * skyline(inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix), cameraPosition);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nbool wears = vSkin.x >= 0., lacquered = does > .5 && does < 1.5, smoothed = does > 1.5 && does < 4.5, rim = !wears && does < .5 && diffuseColor.r > .3; if (smoothed) roughnessFactor = .03; else if (rim) roughnessFactor = .28; else if (wears && !lacquered) roughnessFactor = mix(.85, .08, sleek); else if (!lacquered) roughnessFactor = .8;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nbool wears = vSkin.x >= 0., lacquered = does > .5 && does < 1.5, smoothed = does > 1.5 && does < 4.5, rim = !wears && does < .5 && diffuseColor.r > .3 && diffuseColor.r < .65; if (smoothed) roughnessFactor = .03; else if (rim) roughnessFactor = .28; else if (wears && !lacquered) roughnessFactor = mix(.85, .08, sleek); else if (!lacquered) roughnessFactor = .8;')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (rim) metalnessFactor = .75;\nif (does > 3.5 && does < 4.5) { metalnessFactor = 1.; diffuseColor.rgb = vec3(.15, .17, .18); }') // tinted glass, as a dark mirror
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nif (!lacquered) material.clearcoat = 0.;');
   };

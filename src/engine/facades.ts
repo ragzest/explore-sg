@@ -72,6 +72,20 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     up += .16 * (1. - uNight) * smoothstep(.45, .8, vnoise(r.xz / max(r.y + .25, .1) * 2.2)) * step(0., r.y);
     return mix(uSky * vec3(.42, .46, .44), up, smoothstep(-.06, .05, r.y));
   }
+  /** Whether the room behind this window has its light on, how bright it is, and its colour. Set for each window by rooms(). */
+  float lampOn_ = 0.; vec3 lampHue = vec3(1.);
+  void rooms(int st, vec2 id, float r, float seed){
+    float a = fract(r * 17.31), b = fract(r * 57.7), cool = step(.72, fract(r * 41.));
+    if (st == 11 || st == 12) {
+      // Offices after hours: most floors are dark, on the others a tenant's stretch of windows is lit alike
+      float way = floor(seed * 251.), f = h21(vec2(id.y, way)), t = h21(vec2(floor(id.x / (4. + floor(f * 5.))), id.y * 3. + way));
+      lampOn_ = step(.58, f) * step(.45, t) * step(.12, a) * (.35 + .5 * fract(f * 23.)) + step(.965, a) * .5; cool = step(.3, fract(f * 41.));
+    } else {
+      // Homes: about a third, from a reading lamp or a television to a bright kitchen
+      lampOn_ = step(.68, a) * (.18 + .82 * b * b);
+    }
+    lampHue = mix(vec3(1., .70, .36), vec3(.86, .93, 1.), cool);
+  }
   /** Glass over a dim room, with curtains in some and lights in others after dark. */
   vec3 pane(vec2 q, vec4 box, float h, float strength, vec3 T){
     vec3 V = normalize(vWp - cameraPosition), n = normalize(vWorldN + (h - .5) * .03 * T + vec3(0., (fract(h * 7.) - .5) * .02, 0.));
@@ -82,9 +96,7 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     float side = fract(h * 13.), drawn = step(.45, h) * smoothstep(.02, .0, side < .5 ? g.x - .2 - .5 * fract(h * 5.) : .8 - .5 * fract(h * 5.) - g.x);
     vec3 cloth = mix(vec3(.62, .58, .50), vec3(.45, .50, .52), fract(h * 29.)) * (.75 + .25 * sin(q.x * 38.));
     room = mix(room, cloth * .55, drawn);
-    float lit = step(.52, fract(h * 17.31));
-    vec3 lamp = mix(vec3(1., .70, .36), vec3(.86, .93, 1.), step(.72, fract(h * 41.)));
-    gGlow += lamp * lit * uNight * (.55 + .5 * g.y) * (1. - .45 * drawn);
+    gGlow += lampHue * lampOn_ * uNight * (.55 + .5 * g.y) * (1. - .45 * drawn);
     return mix(room, skyIn(r), f);
   }
   float line(float x, float at, float half_, float w){ return 1. - smoothstep(half_, half_ + w, abs(x - at)); }
@@ -229,13 +241,14 @@ ${CITY}${WALLS}${HDB}${TERRACE}
   // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
   vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
     size *= exp2(level); vec2 g = at / size, id = floor(g), f = abs(fract(g) - .5);
+    if (cool > .5) many *= mix(1., 2.4 * step(.58, h21(vec2(id.y, floor(seed * 251.)))), 1. - min(level * .5, 1.)); // offices light whole floors
     float k = h21(id + seed * 311. + level * 17.), hue = h21(id.yx + seed * 97. + level * 5.);
-    float on = smoothstep(1. - many, 1. - many * .75, k) * (.55 + .9 * fract(k * 57.));
+    float on = smoothstep(1. - many, 1. - many * .75, k) * (.25 + 1.1 * fract(k * 57.));
     return mix(vec3(1., .70, .36), vec3(.80, .90, 1.), step(1. - cool, hue)) * on * (1. - smoothstep(.22, .46, f.x)) * (1. - smoothstep(.22, .46, f.y));
   }
   vec3 afar(int st, vec2 at, vec2 size, float seed, float px){
-    // Homes: a good third is lit, mostly warm. Offices: fewer, and cooler. Sheds, factories and schools: hardly any
-    float many = st == 11 || st == 12 ? .26 : st == 13 ? .30 : st == 14 || st == 15 || st == 16 || st == 5 ? .08 : st == 19 || st == 20 ? 0. : .36, cool = st == 11 || st == 12 ? .6 : .25;
+    // Homes: a quarter is lit, mostly warm. Offices: fewer, and cooler. Sheds, factories and schools: hardly any
+    float many = st == 11 || st == 12 ? .30 : st == 13 ? .30 : st == 14 || st == 15 || st == 16 || st == 5 ? .08 : st == 19 || st == 20 ? 0. : .27, cool = st == 11 || st == 12 ? .6 : .25;
     many *= .7 + .6 * fract(seed * 43.);
     float l = max(0., log2(px * 2.4 / min(size.x, size.y))), a = floor(l);
     return mix(lights(at, size, many, cool, seed, a), lights(at, size, many, cool, seed, a + 1.), smoothstep(.3, .7, l - a)) * .95 * exp2(-.35 * l);
@@ -377,6 +390,7 @@ const FRAG = /* glsl */ `
     if (kind != 0) mask = band(p.x, box.x, box.z, px * .7) * band(p.y, box.y, box.w, px * .7) * (st == 10 && kind == LOUVRE && way == 1 ? arched(p, box, px) : 1.);
     vec3 paneFar = kind == CURTAIN ? mix(vBase * 1.25, uSky * .85, .42) : mix(vec3(.10, .12, .13), uSky * .62, glassy + .22);
     if (kind == CORRIDOR || kind == BALCONY || kind == DECK) paneFar = wall * (kind == DECK ? .16 : .42);
+    rooms(st, id, r, seed);
     float litFar = kind == 0 ? 0. : kind == CORRIDOR ? .5 : kind == DECK ? .3 : .38;
     if (mask > 0. && near > 0.) {
       vec3 n = vWorldN, keepGlow = gGlow; float sun = 1., ao = 1.;
@@ -485,9 +499,8 @@ const FRAG = /* glsl */ `
       col = mix(wall, paneFar, mix(cover, mask, shown) * .85);
     }
     if (near < 1. && kind != 0) {
-      vec3 lamp = mix(vec3(1., .72, .38), vec3(.85, .92, 1.), step(.72, fract(r * 41.)) * .8);
       float shown = 1. - smoothstep(.3, 1.2, px / 1.1), cover = clamp((box.z - box.x) * (box.w - box.y) / (w * h), 0., 1.);
-      gGlow += lamp * uNight * (1. - near) * shown * mask * step(1. - litFar, fract(r * 17.31)) * .8;
+      gGlow += lampHue * uNight * (1. - near) * shown * mask * (kind == WINDOW || kind == CURTAIN || kind == BALCONY ? lampOn_ : step(1. - litFar, fract(r * 17.31))) * .8;
     }
     if (uNight > 0. && role != 3 && y > start && y < roomTop) gGlow += afar(st, vec2(u, y), vec2(w, h), seed, px) * uNight * smoothstep(.3, 1.2, px / 1.1);
 
@@ -529,10 +542,23 @@ const FRAG = /* glsl */ `
       float pond = vnoise(xz * .13 + seed * 40.) * .7 + vnoise(xz * .55) * .3, some = ink * (1. - smoothstep(1.5, 5., w2));
       col *= 1. - some * (.20 * smoothstep(.52, .72, pond) + .12 * smoothstep(.03, .0, abs(pond - .53)) + .10 * (h21(sheet + floor(seed * 91.)) - .5));
       col = mix(col, vec3(.30, .31, .30), some * .5 * step(.955, h21(sheet * 1.7 + floor(seed * 37.))));
+      if (hdb && placed) { // thin concrete slabs on stubs keep the sun off the roof below. Some were changed, some are dark with moss
+        vec2 cell = in_ / vec2(1.2, .6), id = floor(cell), at = abs(fract(cell) - .5) * vec2(1.2, .6), size = vec2(.6, .3) - at;
+        float seen = 1. - smoothstep(.15, .7, w2), shade = h21(id + floor(seed * 71.)), fine_ = 1. - smoothstep(.02, .10, w2);
+        col *= 1. + seen * (.24 * shade - .12 + (shade > .97 ? .18 : 0.)); col *= 1. - .55 * fine_ * (1. - smoothstep(.012, .012 + w2, min(size.x, size.y)));
+      }
     }
     else if (role == 10) {
       float s = fract(u / .28); gN = normalize(vWorldN + T * (s - .5) * .9 * close); float row = fract(vWp.y / .16);
       col *= (.88 + .24 * vnoise(vec2(u * 1.7, vWp.y * 3.))) * (1. - .28 * close * step(.82, row));
+    } else if (role == 11 && placed) { // rows of panels, two deep, in pale frames, see SOLAR_ROW in solids.ts
+      float q = (fract(in_.y / 2.6 + .5) - .5) * 2.6; vec2 at = vec2(abs(fract(in_.x / 1.7) - .5) * 1.7, abs(abs(q) - .475));
+      float frame_ = 1. - smoothstep(.0, .03 + w2, min(.85 - at.x, .475 - at.y)), fine_ = 1. - smoothstep(.01, .05, w2);
+      vec2 cells = abs(fract(vec2(in_.x, q) / .158) - .5);
+      col = vec3(.018, .032, .07) * (.8 + .4 * h21(floor(vec2(in_.x / 1.7, q / .95 + 7.)))); col += .035 * fine_ * step(.47, max(cells.x, cells.y));
+      col = mix(col, vec3(.42, .45, .48), frame_ * mix(.35, .9, close)); col = mix(col, skyIn(reflect(V, vWorldN)), .16);
+    } else if (role == 11 && hdb && abs(vWorldN.y) < .5) { // under the panels: legs in front of deep shade
+      col = mix(vec3(.05, .05, .048), vec3(.42, .43, .43), step(abs(fract(u / 1.7) - .5), .03) * close); gAo *= .6;
     } else if (role == 11) { vec2 g = abs(fract(vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8)))) - .5); col = mix(vec3(.030, .055, .11), vec3(.35, .40, .46), close * step(.47, max(g.x, g.y))); col = mix(col, skyIn(reflect(V, vWorldN)), .22); }
     else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
     else if (role == 13) {

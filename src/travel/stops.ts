@@ -4,7 +4,7 @@ import { sheet } from '../city/sheet';
 import { guests, host, type Guest } from '../city/people/guests';
 import { compareServices, type BusNetwork, type BusStop } from '../data/bus';
 import { busNetwork } from './busroute';
-import { Boards, DEEP, distant, FLOOR, gap, LONG, mast, NARROW, paint, pole, SEAT, seats, shelter, slab } from './shelter';
+import { Boards, DEEP, distant, FLOOR, fullName, gap, LONG, mast, NARROW, paint, platform, pole, SEAT, seats, shelter, slab } from './shelter';
 import type { Context } from './types';
 
 const REACH = 480, MOST = 70, PEOPLE = 6, SIGNS = 8;
@@ -54,7 +54,7 @@ export class BusStops {
   private net?: BusNetwork;
   private places: Record<string, Place> = {};
   private serve = new Map<number, string[]>();
-  /** Shelters in full by size, then the simple ones for far away, the poles, the slabs of busy stops, and the old kind of shelter. */
+  /** Shelters in full by size, then the simple ones for far away, the poles, the slabs of busy stops, the old kind of shelter, and the platforms of interchanges. */
   private models: THREE.InstancedMesh[] = []; private shirts: THREE.InstancedMesh; private rest: THREE.InstancedMesh;
   private boards = new Boards(SIGNS);
   private shown: Shown[] = [];
@@ -74,7 +74,7 @@ export class BusStops {
       for (const t of net.trips) for (const s of t.stops) { const l = this.serve.get(s); if (!l) this.serve.set(s, [t.no]); else if (!l.includes(t.no)) l.push(t.no); }
       for (const l of this.serve.values()) l.sort(compareServices);
       const all = paint((look as THREE.MeshLambertMaterial).map);
-      this.models = [shelter(1), shelter(2), shelter(3), distant(), mast(), slab(), shelter(2, true)].map((g) => new THREE.InstancedMesh(g, all, MOST));
+      this.models = [shelter(1), shelter(2), shelter(3), distant(), mast(), slab(), shelter(2, true), platform(2), platform(3)].map((g) => new THREE.InstancedMesh(g, all, MOST));
       this.models.forEach(add);
       this.places = places;
       this.net = net;
@@ -107,7 +107,7 @@ export class BusStops {
     // Farthest first, because the glass of one shelter would hide the next one behind it
     for (let i = this.shown.length - 1; i >= 0; i--) {
       const { stop, m, size, post } = this.shown[i];
-      if (size > 0 && around[i].d < FULL) put(size === 2 && old(stop) ? 6 : size - 1, m);
+      if (size > 0 && around[i].d < FULL) put(size > 1 && fullName(stop.name) ? size + 5 : size === 2 && old(stop) ? 6 : size - 1, m);
       else if (size > 0) put(3, turn.makeScale(1, 1, LONG[size]).premultiply(m));
       const { x, z, tall } = pole(size, post);
       put(size === 3 ? 5 : 4, turn.makeScale(1, tall, 1).setPosition(x, 0, z).premultiply(m));

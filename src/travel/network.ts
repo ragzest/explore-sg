@@ -38,8 +38,15 @@ function along(e: Edge, at: number) {
   const l = d[i] - d[i - 1] || 1, f = Math.max(0, Math.min(1, (at - d[i - 1]) / l)), dx = p[i * 2] - p[i * 2 - 2], dy = p[i * 2 + 1] - p[i * 2 - 1], n = Math.hypot(dx, dy) || 1;
   return { x: p[i * 2 - 2] + dx * f, y: p[i * 2 - 1] + dy * f, dx: dx / n, dy: dy / n, half: w[i - 1] + (w[i] - w[i - 1]) * f };
 }
+const up0 = (e: Edge) => e.up[0], up1 = (e: Edge) => e.up[e.up.length - 1];
 /** Level a road is drawn at. */
 const levelOf = (e: Edge) => (e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level));
+/** Metres up or down that no wheel takes at once. */
+const RISE = 0.8;
+/** Added to the number of a junction for the paths that meet high above it. */
+const HIGH = 2 ** 33;
+/** Metres above the ground, as far as it is known: the height of a road on a bridge is that of its deck. */
+const heightOf = (e: Edge, up: number) => (e.cls > 6 ? up : levelOf(e) > 0 ? Infinity : 0);
 const PATHS = ['Shared path', 'Cycling path'];
 
 /** Roads and paths as a graph, streamed in 1.5 km tiles. */
@@ -96,10 +103,40 @@ export class Network {
       }
       const e: Edge = { id: `${key}:${i}`, a: s.e_a[i], b: s.e_b[i], p, d, w, up, cls: s.e_cls[i], half, limit: s.e_limit[i], flags: s.e_flags[i], level: s.e_level[i] - 5, name: names[s.e_name[i]] };
       this.fence(e);
+      // A path that jumps up on its way, where a stair or a lift is, carries no bicycle
+      if (e.cls > 6) for (let j = 1; j < n; j++) if (Math.abs(up[j] - up[j - 1]) > (d[j] - d[j - 1]) * 0.4 + RISE) { e.flags &= ~F.BIKE; break; }
       es.push(e); this.edges.set(e.id, e);
       for (const v of e.a === e.b ? [e.a] : [e.a, e.b]) { const l = this.at.get(v); if (l) l.push(e); else this.at.set(v, [e]); }
     }
     this.held.set(key, es);
+    const high = new Set<number>();
+    for (const e of es) if (e.cls > 6) { if (up0(e) > RISE) high.add(e.a % HIGH); if (up1(e) > RISE) high.add(e.b % HIGH); }
+    // The other end of the stair may have come with a tile before this one
+    for (const e of es) for (const n of [e.a, e.b]) if (this.steps.has(n % HIGH)) high.add(n % HIGH);
+    for (const n of high) this.part(n);
+  }
+  /** Junctions where a bridge ends above the ground, with only a stair or a lift between the two. */
+  private steps = new Set<number>();
+  /** True where the way goes on, but only by a stair or a lift. */
+  stair(node: number) { return this.steps.has(node % HIGH); }
+  /** Gives the paths that meet at different heights a junction of their own each, so that nobody rides from the ground onto the end of a bridge. */
+  private part(node: number) {
+    const ends: { e: Edge; b: boolean; up: number }[] = [];
+    for (let k = 0; k < 4; k++) {
+      const all = this.at.get(node + k * HIGH);
+      if (!all) continue;
+      for (const e of all) { if (e.a === node + k * HIGH) ends.push({ e, b: false, up: heightOf(e, up0(e)) }); if (e.b === node + k * HIGH) ends.push({ e, b: true, up: heightOf(e, up1(e)) }); }
+      this.at.delete(node + k * HIGH);
+    }
+    ends.sort((p, q) => p.up - q.up || 0);
+    let k = 0;
+    ends.forEach(({ e, b, up }, i) => {
+      if (i && up < Infinity && up - ends[i - 1].up > RISE) k = Math.min(3, k + 1);
+      const n = node + k * HIGH, l = this.at.get(n);
+      if (b) e.b = n; else e.a = n;
+      if (!l) this.at.set(n, [e]); else if (!l.includes(e)) l.push(e);
+    });
+    if (k) this.steps.add(node); else this.steps.delete(node);
   }
   /** The mapped width of a road can reach beyond the bridge it runs over, so there it ends at the barriers. Looked at every 5 m. */
   private fence(e: Edge) {
@@ -273,9 +310,12 @@ export class NetworkCourse implements Course {
   private stay(from: Pose, to: Pose, body: Body): Move {
     if (!this.now) return { x: from.x, y: from.y, hit: 0 };
     let inside: Near | null = null, score = Infinity, out: Near | null = null, over = Infinity;
-    const hx = Math.sin(to.heading), hy = Math.cos(to.heading);
+    const hx = Math.sin(to.heading), hy = Math.cos(to.heading), at = nearest(this.now, from.x, from.y), up = heightOf(this.now, at.up);
     for (const e of this.near) {
-      const n = nearest(e, to.x, to.y), room = this.room(n, body, to.heading), s = n.dist - room;
+      const n = nearest(e, to.x, to.y), rise = e === this.now ? 0 : Math.abs(heightOf(e, n.up) - up);
+      // It passes above or below
+      if (rise > RISE && rise < Infinity) continue;
+      const room = this.room(n, body, to.heading), s = n.dist - room;
       if (s <= 0) {
         // Of the roads underneath, take the one that points where the craft points
         const k = n.dist / room - Math.abs(n.dx * hx + n.dy * hy) * 1.5 - (e === this.now ? 0.35 : 0) + (e.d[e.d.length - 1] < 10 && !this.goes(e, Math.sign(n.dx * hx + n.dy * hy) || 1) ? 1.5 : 0);
@@ -295,7 +335,7 @@ export class NetworkCourse implements Course {
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
     const wrong = this.wrong(e, forward ? 1 : -1);
     const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
-    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? 'The road ends here' : wrong ? 'Wrong way' : undefined };
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.net.stair(forward ? e.b : e.a) ? 'Only stairs or a lift from here' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
   }
 
   /** Follows the road ahead, through junctions, taking the branch the user leans towards. */

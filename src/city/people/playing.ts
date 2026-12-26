@@ -1,14 +1,15 @@
 import type { City } from '../types';
 import { guests, type Guest } from './guests';
+import { ball, play, SPOTS, TURN } from './hoops';
 
 /** How far away anybody plays, metres, and how many at most. */
 const REACH = 90, MOST = 26;
 /** Seconds until others may be there, and how far off that has to be not to be seen happening. */
 const STAY = 360, AWAY = 45;
 /** Kinds, the same as in pipeline/city/play.py. */
-export const PLAY = { SMALL: 30, MIDDLE: 31, LARGE: 32, SWING: 33, SPRING: 36, SEESAW: 37, BENCH: 38, PRESS: 41, BAR: 42, TWIST: 44, PEDAL: 45 } as const;
+export const PLAY = { BASKET: 11, HALF: 12, SMALL: 30, MIDDLE: 31, LARGE: 32, SWING: 33, SPRING: 36, SEESAW: 37, BENCH: 38, PRESS: 41, BAR: 42, TWIST: 44, PEDAL: 45 } as const;
 /** Shares of each that are in use by day. All of them are made up. */
-const USED: Record<number, number> = { 30: 0.6, 31: 0.75, 32: 0.9, 33: 0.5, 36: 0.3, 37: 0.4, 38: 0.4, 41: 0.35, 42: 0.4, 44: 0.4, 45: 0.35 };
+const USED: Record<number, number> = { 11: 0.75, 12: 0.75, 30: 0.6, 31: 0.75, 32: 0.9, 33: 0.5, 36: 0.3, 37: 0.4, 38: 0.4, 41: 0.35, 42: 0.4, 44: 0.4, 45: 0.35 };
 const TILE = 1500, UNIT = 1 / 40, SEAT = 0.45, FLOOR = 0.05;
 const hash = (n: number) => { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); };
 
@@ -34,9 +35,9 @@ const AROUND = -1.35, ROUND: Key[] = [];
 /** Seconds that one round takes. */
 export const LAP = ROUND[ROUND.length - 1][3];
 
-interface Item { x: number; y: number; heading: number; kind: number }
+interface Item { x: number; y: number; heading: number; kind: number; /** For a court, metres from its middle to the rim. */ rim?: number }
 /** Somebody on a piece of equipment. Whoever goes round the slide has a place in the queue, seconds behind the first. */
-interface One extends Guest { item: Item; /** Height over the ground of the item. */ z: number; behind?: number; turn: number }
+interface One extends Guest { item: Item; /** Height over the ground of the item. */ z: number; behind?: number; /** Which of the three at a basket. */ spot?: number; turn: number }
 
 /** Puts somebody at (u, v) in the frame of the equipment: u to the right, v to the front. */
 function place(g: One, u: number, v: number) {
@@ -60,12 +61,19 @@ export function round(g: One, t: number) {
   g.heading = g.item.heading + way + turn * late;
 }
 
+/** As court() and hoop() in ../play draw it: the lines shrink to fit, and the rim is 1.58 m inside the end line. */
+const rimOf = (kind: number, a: number, b: number) => { const long = kind === PLAY.BASKET ? 28 : 14; return kind > PLAY.HALF ? undefined : (long / 2) * Math.min(1, (a * 0.05) / 15, (b * 0.05) / long) - 1.58; };
+
 /** Who is at a piece of equipment for one visit. `r` decides, from 0 to 1. */
 export function players(item: Item, r: number): One[] {
   const { kind } = item, p = (k: number) => hash(r * 91 + k * 7.3), out: One[] = [];
   if (r > (USED[kind] ?? 0)) return out;
   const add = (u: number, v: number, z: number, turn: number, more: Partial<One>) => { const g: One = { id: p(out.length + 20), x: 0, y: 0, up: 0, heading: item.heading + turn, speed: 0, item, z, turn, ...more }; place(g, u, v); out.push(g); return g; };
-  if (TOWER[kind]) {
+  if (item.rim !== undefined) {
+    const { rim } = item;
+    SPOTS.forEach(([u, v], spot) => add(u, v - rim, 0, Math.atan2(-u, -v), { spot, sporty: true }));
+    add(0, -rim, 1, 0, { ball: true });
+  } else if (TOWER[kind]) {
     const [u, v] = TOWER[kind], many = 1 + Math.floor(Math.sqrt(p(1)) * 2.99);
     for (let k = 0; k < many; k++) round(add(u, v, 0, 0, { child: true, behind: (LAP * k) / 3 }), 0);
     // A grown-up who watches, on the side where nobody runs
@@ -90,11 +98,19 @@ export class Playing {
     if ((this.wait -= dt) <= 0) { this.wait = 0.7; this.choose(time); }
     const { city } = this;
     for (const g of this.now) {
+      if (g.item.rim !== undefined) { this.shoot(g, time + hash(g.item.x) * TURN * 3); continue; }
       if (g.behind !== undefined) round(g, time + g.behind + hash(g.item.x) * LAP);
       // Equipment stands level on the ground of its middle, while whoever is beside it stands on their own
       const own = city.ground(g.x, g.y) + FLOOR, on = Math.min(1, g.z / 0.3);
       g.up = own + (city.ground(g.item.x, g.item.y) + g.z - own) * on;
     }
+  }
+  /** One of the players at a basket, or their ball. */
+  private shoot(g: One, t: number) {
+    const { city } = this, under = city.ground(g.item.x, g.item.y) + FLOOR;
+    if (g.ball) { const [u, v, z] = ball(t); place(g, u, v - g.item.rim!); g.up = under + z; g.air = z; return; }
+    const { pose, at, hop } = play(t, g.spot!);
+    g.pose = pose; g.at = pose && at; g.up = city.ground(g.x, g.y) + FLOOR + hop;
   }
   clear() { guests.delete('playing'); this.now = []; this.wait = 0; }
 
@@ -121,7 +137,7 @@ export class Playing {
   private async load(k: string, i: number, j: number) {
     try {
       const s = await this.city.load(`../play/${k}.bin`), list: Item[] = [];
-      for (let n = 0; n < s.p_kind.length; n++) if (USED[s.p_kind[n]]) list.push({ x: s.p_xy[n * 2] * UNIT + (i + 0.5) * TILE, y: s.p_xy[n * 2 + 1] * UNIT + (j + 0.5) * TILE, heading: (s.c_dir[n] / 65536) * Math.PI * 2, kind: s.p_kind[n] });
+      for (let n = 0; n < s.p_kind.length; n++) if (USED[s.p_kind[n]]) list.push({ rim: rimOf(s.p_kind[n], s.c_a[n], s.c_b[n]), x: s.p_xy[n * 2] * UNIT + (i + 0.5) * TILE, y: s.p_xy[n * 2 + 1] * UNIT + (j + 0.5) * TILE, heading: (s.c_dir[n] / 65536) * Math.PI * 2, kind: s.p_kind[n] });
       this.tiles.set(k, list);
     } catch { /* tiles without a playground have no file */ }
   }
