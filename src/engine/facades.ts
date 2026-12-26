@@ -154,7 +154,23 @@ const FRAG_PARS = /* glsl */ `${TERRA}
       col = mix(col, goods.rgb * (k == 0 ? .95 : .6), goods.a);
     }
     return mix(vec3(dot(col, vec3(.3, .6, .1))), col, .74);
-  }${CITY}${WALLS}${HDB}${TERRACE}`;
+  }${CITY}${WALLS}${HDB}${TERRACE}
+  // Lit windows too far away to draw one by one. Each point of light stands for a block of 1, 2, 4... bays and floors, so that it never
+  // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
+  vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
+    size *= exp2(level); vec2 g = at / size, id = floor(g), f = abs(fract(g) - .5);
+    float k = h21(id + seed * 311. + level * 17.), hue = h21(id.yx + seed * 97. + level * 5.);
+    float on = smoothstep(1. - many, 1. - many * .75, k) * (.55 + .9 * fract(k * 57.));
+    return mix(vec3(1., .70, .36), vec3(.80, .90, 1.), step(1. - cool, hue)) * on * (1. - smoothstep(.22, .46, f.x)) * (1. - smoothstep(.22, .46, f.y));
+  }
+  vec3 afar(int st, vec2 at, vec2 size, float seed, float px){
+    // Homes: a good third is lit, mostly warm. Offices: fewer, and cooler. Sheds, factories and schools: hardly any
+    float many = st == 11 || st == 12 ? .26 : st == 13 ? .30 : st == 14 || st == 15 || st == 16 || st == 5 ? .08 : st == 19 || st == 20 ? 0. : .36, cool = st == 11 || st == 12 ? .6 : .25;
+    many *= .7 + .6 * fract(seed * 43.);
+    float l = max(0., log2(px * 2.4 / min(size.x, size.y))), a = floor(l);
+    return mix(lights(at, size, many, cool, seed, a), lights(at, size, many, cool, seed, a + 1.), smoothstep(.3, .7, l - a)) * .95 * exp2(-.35 * l);
+  }
+`;
 
 const FRAG = /* glsl */ `
   vec3 col = vBase; gGlow = vec3(0.); gN = vWorldN; gSun = 1.; gAo = 1.;
@@ -393,8 +409,9 @@ const FRAG = /* glsl */ `
     if (near < 1. && kind != 0) {
       vec3 lamp = mix(vec3(1., .72, .38), vec3(.85, .92, 1.), step(.72, fract(r * 41.)) * .8);
       float shown = 1. - smoothstep(.3, 1.2, px / 1.1), cover = clamp((box.z - box.x) * (box.w - box.y) / (w * h), 0., 1.);
-      gGlow += lamp * uNight * (1. - near) * mix(cover * .22, mask * step(1. - litFar, fract(r * 17.31)) * .8, shown);
+      gGlow += lamp * uNight * (1. - near) * shown * mask * step(1. - litFar, fract(r * 17.31)) * .8;
     }
+    if (uNight > 0. && role != 3 && y > start && y < roomTop) gGlow += afar(st, vec2(u, y), vec2(w, h), seed, px) * uNight * smoothstep(.3, 1.2, px / 1.1);
 
     // ---------------- shop signs and awnings sit on the wall above the opening
     if (shops && fits && near > 0.) {
