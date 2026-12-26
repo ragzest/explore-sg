@@ -90,7 +90,7 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
         if (kind === next && (style === 1 || style === 4) && (q + 1) * w < from + len) put(true, (q + 1) * w - from, GROUND, style === 4 ? 0.2 : 0.14, floors * FLOOR, style === 4 ? 0.5 : 0.42, pale, PART.CONCRETE);
         for (let y = GROUND; fits(y) && y < TALL; y += FLOOR) {
           if (kind === ROOM.YARD) {
-            if (style < 4 && chance() < 0.34) { // washing on poles held in sockets under the yard
+            if (style < 4 && chance() < 0.34 && !(s.b_ground?.[i] && y < GROUND + FLOOR)) { // washing on poles held in sockets under the yard, but not in front of the signs of shops
               const poles = 1 + Math.floor(chance() * 3);
               for (let p = 0; p < poles; p++) {
                 const at = u + (p - (poles - 1) / 2) * 0.42, long = 1.9 + chance() * 0.5, h = 0.75 + chance() * 0.35, hue = Math.floor(chance() * 255);
