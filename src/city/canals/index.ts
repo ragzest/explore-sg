@@ -9,7 +9,7 @@ import type { Open } from '../types';
  * Canals below street level, without a hole in the ground. The outline is drawn into the stencil at street level, where
  * hills may hide it. Then the low water and the sides are drawn only inside it, before the roads that cross.
  */
-const CHUNK = 1500, REACH = 2200;
+const CHUNK = 3000, REACH = 2200;
 /** Bit 1 of the stencil belongs to canals, see docs/STANDARDS.md. */
 const BIT = { stencilWrite: true, stencilRef: 1, stencilFuncMask: 1, stencilWriteMask: 1 };
 /** After the painted ground (-16) and before the roads (-14). */

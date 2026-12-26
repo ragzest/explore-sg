@@ -74,11 +74,15 @@ def rework(path, scale, o, tree, pipes, count):
             hit = tree.query(p, predicate="intersects")
             if len(hit):
                 left = p.difference(shapely.union_all(pipes[hit]))
-                if left.area < p.area - max(8, .002 * p.area) or left.is_empty:
+                if left.area < p.area - max(20, .01 * p.area) or left.is_empty:
                     # Slivers beside a pipe come from rounding, not from open water
                     new = [q for q in polygons(left.buffer(-.8, join_style="mitre").buffer(.8, join_style="mitre").intersection(left)) if q.area > 25]
                     new = [r for q in new for r in polygons(shapely.set_precision(q, scale)) if r.area > 25]
-                    count["water"] += p.area - sum(q.area for q in new)
+                    gone = p.area - sum(q.area for q in new)
+                    if gone < max(8, .002 * p.area) and new:     # only the rounding of an earlier run
+                        new = None
+                    else:
+                        count["water"] += gone
         if new is None and scale == 1:
             new = sound(rings)
             count["crossed"] += new is not None
@@ -111,7 +115,8 @@ def main():
     pipes = np.array([p.difference(shapely.union_all(clear[b[a == i]])) for i, p in enumerate(pipes)], object)
     print(f"{shapely.length(g[pipe]).sum() / 1000:.0f} km underground")
     tree, count = STRtree(pipes), dict(water=0, crossed=0, files=0)
-    rework(OUT / "overview.bin", 1, np.zeros(2), tree, pipes, count)
+    for _ in range(2):                       # rounding to whole metres can leave a strip along a pipe
+        rework(OUT / "overview.bin", 1, np.zeros(2), tree, pipes, count)
     for i, (tx, ty, *_) in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
         rework(OUT / "tiles" / f"{i}.bin", .1, np.array([tx + .5, ty + .5]) * TILE_M, tree, pipes, count)
     print(f"{count['water'] / 1e4:.1f} ha of water taken away, {count['crossed']} crossed outlines, {count['files']} files changed")
