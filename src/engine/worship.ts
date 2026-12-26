@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Pile } from './landmark-kit';
+import { faces, Pile, type V } from './landmark-kit';
 
 /**
  * Thian Hock Keng Temple, CHIJMES Hall, the Cathedral of the Good Shepherd, and the pagoda of the Chinese Garden.
@@ -8,17 +8,6 @@ import { Pile } from './landmark-kit';
  */
 const TILE = '#86604c', RIDGE = '#5f8079', TIMBER = '#5e2a20', RED = '#a32c22', STONE = '#b8afa0', GOLD = '#c99a3b', DARK = '#3c4a52';
 const WHITE = '#f4f1e9', CREAM = '#ece5d4', SLATE = '#8d8f8c', BRICK = '#74402f';
-type V = [number, number, number];
-
-/** Four-sided faces with their own corners, so that every edge stays sharp. */
-function faces(p: Pile, quads: V[][], color: string) {
-  const at: number[] = [];
-  for (const [a, b, c, d] of quads) at.push(...a, ...b, ...c, ...a, ...c, ...d);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
-  g.computeVertexNormals();
-  p.add(g, color);
-}
 /** A tiled roof of southern Fujian: hollow slopes to the front (+z) and back, and a ridge that sags in the middle and ends in swallowtails. Half sizes w and d. */
 function swallow(p: Pile, x: number, y: number, z: number, w: number, d: number, rise: number, dragons = false) {
   const N = dragons ? 10 : 6, K = dragons ? 5 : 3, lift = (s: number) => rise * 0.42 * Math.abs(s) ** 3;
