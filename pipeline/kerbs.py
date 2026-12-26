@@ -23,6 +23,7 @@ import overlaps as O
 import styles as S
 from config import OUT, ROOT, TILE_M
 from container import unpack
+from openings import opened
 
 sys.path.insert(0, str(ROOT / "pipeline" / "city"))
 from nearroads import carriageways  # noqa: E402
@@ -56,14 +57,15 @@ def lanes():
     core = shapely.buffer(np.array(line, object), .8 * np.array(half), cap_style="flat")
     wide = shapely.buffer(np.array(line, object), np.array(half) + BAY_M, cap_style="flat")
     c, d = STRtree(drawn).query(wide, predicate="intersects")
-    return np.concatenate([shapely.intersection(strips[a], drawn[b]), core]), np.concatenate([shapely.intersection(wide[c], drawn[d]), core])
+    # A street that runs under a building through an opening leaves the building as it is
+    return opened(np.concatenate([shapely.intersection(strips[a], drawn[b]), core])), opened(np.concatenate([shapely.intersection(wide[c], drawn[d]), core]))
 
 
 def driven():
     """The asphalt under the lines that buses and cars drive, which run nearer to the kerb than the centre line tells."""
     path = np.concatenate([shapely.buffer(buses(), BUS_HALF, cap_style="flat"), shapely.buffer(car_lanes(), CAR_HALF, cap_style="flat")])
     a, b = STRtree(asphalt()).query(path, predicate="intersects")
-    return shapely.intersection(path[a], asphalt()[b])
+    return opened(shapely.intersection(path[a], asphalt()[b]))
 
 
 def shelters():

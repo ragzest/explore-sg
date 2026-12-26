@@ -5,18 +5,19 @@ import { parseContainer } from '../../data/container';
 import { Decks } from '../../engine/decks';
 import { Terrain } from '../../engine/terrain';
 import { Network } from '../../travel/network';
+import { RAMP, Tunnels } from '../../travel/tunnels';
 
 const file = (p: string) => new URL(`../../../public/${p}`, import.meta.url);
 export const read = (p: string) => { const b = gunzipSync(readFileSync(file(p))); return parseContainer(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
 const names = JSON.parse(readFileSync(file('data/nav/index.json'), 'utf8')).names, index = JSON.parse(readFileSync(file('data/index.json'), 'utf8'));
-let land: Terrain, decks: Decks;
+let land: Terrain, decks: Decks, holes: Tunnels;
 export const ROAD = 1, BUILT = 2, KERBED = 4;
 
 /** Real streets around a point: the lanes, and a map of 25 cm squares of what is road, building or pavement. */
 export function streetWorld(cx: number, cy: number, kinds: Kind[], seed = 7, half = 420) {
-  land ??= new Terrain(read('data/terrain.bin')); decks ??= new Decks(read('data/decks.bin'));
+  land ??= new Terrain(read('data/terrain.bin')); decks ??= new Decks(read('data/decks.bin')); holes ??= new Tunnels(read('city/tunnels/roads.bin'));
   const net = new Network((p) => p, 1500), random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const flow = new Traffic(net, { ground: (x, y) => land.at(x, y), deck: (x, y, a, b, l) => decks.at(x, y, a, b, l) }, kinds, () => Promise.reject(new Error('given below')), random);
+  const flow = new Traffic(net, { ground: (x, y) => land.at(x, y), deck: (x, y, a, b, l) => decks.at(x, y, a, b, l), below: (x, y, a, b) => { const h = holes.find(x, y, a, b, 1.2); return h ? { down: h.down, covered: h.cover !== RAMP } : null; } }, kinds, () => Promise.reject(new Error('given below')), random);
   const C = 0.25, N = Math.ceil((half * 2) / C), grid = new Uint8Array(N * N), x0 = cx - half, y0 = cy - half;
   /** Fills the squares inside rings, odd and even. */
   const fill = (rings: number[][], bit: number) => {

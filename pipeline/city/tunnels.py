@@ -126,7 +126,7 @@ def sort():
             out.append(dict(p, skip=True))
         elif p["tunnel"] and p["level"] < 0 and (not hub or name in SUNKEN):
             out.append(dict(p, cover=TUNNEL))
-        elif bus and tree.query(line, predicate="intersects").size:
+        elif (bus or p["through"]) and tree.query(line, predicate="intersects").size:
             last = 0
             for a, b in indoor(line, walls, tree, p["half"]):
                 if a - last > .5:

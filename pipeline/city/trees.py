@@ -1,5 +1,5 @@
 """Trees, found one by one in a satellite map of the canopy. Usage: python pipeline/city/trees.py
-After a change of paths alone, `python pipeline/city/trees.py clear` moves the trees and shrubs that now stand in the way, or takes them out.
+After a change of paths or roads, `python pipeline/city/trees.py clear` moves the trees and shrubs that now stand in the way, or takes them out.
 
 Needs public/data (tiles, streets, decks), because trunks are kept out of the buildings and roads that are drawn.
 The method and its limits are in docs/city/trees.md.
@@ -469,8 +469,8 @@ CHECKS = [("Tembusu Lawn, Botanic Gardens", 1.3096, 103.8155), ("Rain trees of C
           ("East Coast Park", 1.3010, 103.9120), ("Bukit Timah summit", 1.3547, 103.7764), ("Sungei Buloh", 1.4467, 103.7300), ("Orchard Road", 1.3035, 103.8330)]
 
 
-def step_aside(xy, room, tile, walls, own):
-    """Moves points that are nearer than `room` metres to a path to the nearest free ground, at most ASIDE metres away.
+def step_aside(xy, room, tile, walls, road, own):
+    """Moves points that are nearer than `room` metres to a path, or on a road, to the nearest free ground, at most ASIDE metres away.
 
     Returns the new places and which points found none. `walls` is what else a trunk cannot stand in or within .9 m of."""
     paths = keepclear.around(tile)
@@ -478,6 +478,8 @@ def step_aside(xy, room, tile, walls, own):
     bad = np.zeros(len(xy), bool)
     if len(xy) and len(paths):
         bad[T.query(shapely.points(xy), predicate="dwithin", distance=room)[0]] = True
+    if len(xy) and len(road):
+        bad[STRtree(road).query(shapely.points(xy), predicate="intersects")[0]] = True
     out, lost = xy.copy(), np.zeros(len(xy), bool)
     taken = cKDTree(xy) if len(xy) else None
     ring = np.array([(np.sin(a) * r, np.cos(a) * r) for r in np.arange(.25, ASIDE + .01, .25) for a in np.arange(0, 2 * np.pi, np.pi / 12)])
@@ -509,7 +511,7 @@ def clear_tile(name):
     xy, kind = s["p_xy"].reshape(-1, 2) * UNIT + mid, s["p_kind"].astype(int)
     shape, r = kind % CLUMP, s["p_r"] / 2
     one = kind & CLUMP == 0                                         # a clump unfolds into trees that keep off paths by themselves
-    new, lost = step_aside(xy, np.where(one, np.maximum(keepclear.TRUNK[shape] * r, .1) + VERGE, 0), t, solid, own)
+    new, lost = step_aside(xy, np.where(one, np.maximum(keepclear.TRUNK[shape] * r, .1) + VERGE, 0), t, solid, A.road, own)
     new[~one], lost[~one] = xy[~one], False
     blocks = in_the_way(np.column_stack([new, s["p_h"], r, np.zeros(len(xy))]), *t)
     lost |= blocks & one & (kind & KNOWN == 0)
@@ -532,6 +534,8 @@ def clear_tile(name):
         paths, low = keepclear.around(t), np.flatnonzero((kind > 0) & (kind != 5))      # 5 is on Esplanade Bridge
         if len(paths) and len(low):
             gone[low[np.unique(STRtree(paths).query(shapely.points(at[low]), predicate="dwithin", distance=LEAFY)[0])]] = True
+        if len(A.road) and len(low):
+            gone[low[np.unique(STRtree(A.road).query(shapely.points(at[low]), predicate="intersects")[0])]] = True
         if gone.any() or (to != at).any():
             save(g, s, to, ~gone)
         count[2:] = int((~gone & (to != at).any(1)).sum()), int(gone.sum())
