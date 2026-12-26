@@ -179,6 +179,8 @@ const ASKEW = 0.7;
 
 /** Metres of the grass beside a path that a guided bicycle may use to pass a post or a walker. Only one path in a thousand has a wall that near. */
 const GRASS = 0.4;
+/** The same for a car on a service road, which is drawn wider than the network knows: enough to pass one that is parked half on it. */
+const BESIDE = 0.9;
 
 export class NetworkCourse implements Course {
   private now: Edge | null = null;
@@ -449,7 +451,7 @@ export class NetworkCourse implements Course {
   }
   off(at: Pose, body: Body) {
     let least = Infinity;
-    for (const e of this.near) { const n = nearest(e, at.x, at.y); least = Math.min(least, n.dist - this.room(n, body, at.heading) - (this.bit === F.BIKE && e.cls > 6 && !(e.flags & F.BRIDGE) && n.half > e.half - 0.1 && n.up < 0.3 ? GRASS : 0)); if (least <= 0) return 0; }
+    for (const e of this.near) { const n = nearest(e, at.x, at.y); least = Math.min(least, n.dist - this.room(n, body, at.heading) - (e.cls > 5 && !(e.flags & F.BRIDGE) && e.level >= 0 && n.half > e.half - 0.1 && n.up < 0.3 ? (e.cls === 6 ? BESIDE : this.bit === F.BIKE ? GRASS : 0) : 0)); if (least <= 0) return 0; }
     return least;
   }
   private clear(at: Pose, to: { x: number; y: number }, body: Body) {

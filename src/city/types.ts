@@ -35,6 +35,8 @@ export interface City {
   readonly focus: { x: number; y: number; distance: number };
   /** Whoever is out on the roads. */
   readonly rider: (Pose & { speed: number }) | null;
+  /** The rider is in a road tunnel or an indoor bus interchange, out of the weather. */
+  readonly covered: boolean;
   /** What the travel modes know about roads: drawn heights of the ground and flyovers. Pass it to network(). */
   readonly roads: Context;
   /** Where the camera looks, radians clockwise from north. */

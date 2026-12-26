@@ -5,6 +5,8 @@ this takes the longest one that suits the number of services and stands clear of
 footbridges, trees, lamp posts and the paths people walk on. Run it after buslanes.py, city/linkways.py, city/walkways.py, city/trees.py, city/people.py and city/fences.py.
 """
 import json
+import re
+import sys
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -12,6 +14,7 @@ import shapely
 from shapely.strtree import STRtree
 
 from placement import CANOPY, CITY, OUT, PUBLIC, SHELTER, asphalt, base, files, footpaths, red, walls
+from config import RAW
 from container import unpack
 from space import items
 
@@ -167,8 +170,25 @@ def main():
     print("poles at the other end", int((post == 1).sum()), "low poles", int((post == 2).sum()))
     # Size (-1 for none), metres along the road, metres from its middle, 1 for a narrow one, and the pole. Zeros at the end are left out
     out = {c: [int(k), round(float(a), 1), round(float(o), 2)] + ([int(t), int(p)] if p else [1] * bool(t)) for c, k, a, o, t, p in zip(codes, size, along, off, thin, post)}
+    write(out)
+
+
+# Read from a photo, because LTA's record has no number for the stop
+SEEN = {"67799": "B02B"}
+
+
+def write(places):
+    """Adds the number that stands on the roof beside the name of the road, such as B08, where LTA's record has a proper one."""
+    rows = [f["properties"] for f in json.loads((RAW / "lta_bus_stop.geojson").read_text())["features"]]
+    number = {r["BUS_STOP_NUM"]: r["BUS_ROOF_NUM"] for r in rows if re.fullmatch(r"B\d\d[A-Z]?", r["BUS_ROOF_NUM"] or "")} | SEEN
+    out = {c: (p + [0] * (5 - len(p)) + [number[c]] if c in number and p[0] > 0 else p) for c, p in places.items()}
+    print("roofs with a number", sum(len(p) == 6 for p in out.values()), "of", sum(p[0] > 0 for p in out.values()))
     (PUBLIC / "bus/shelters.json").write_text(json.dumps(out, separators=(",", ":")))
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["numbers"]:
+        kept = json.loads((PUBLIC / "bus/shelters.json").read_text())
+        write({c: p[:4] if len(p) > 5 and not p[4] and p[3] else p[:3] if len(p) > 5 and not p[4] else p[:5] for c, p in kept.items()})
+    else:
+        main()

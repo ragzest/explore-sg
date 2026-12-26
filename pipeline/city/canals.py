@@ -39,6 +39,13 @@ def sailed():
     return shapely.STRtree(np.concatenate(cells))
 
 
+def wild():
+    """Mangrove, surveyed by the National Parks Board."""
+    path, _ = data_gov(HABITAT, "coastal_habitat.geojson")
+    out = [shapely.geometry.shape(f["geometry"]) for f in json.loads(path.read_text())["features"] if f["geometry"] and f["properties"]["HABITAT_TYPE"] == "Mangrove"]
+    return shapely.make_valid(shapely.transform(shapely.force_2d(np.array(out)), lambda c: scene(c[:, 0], c[:, 1])))
+
+
 def mistakes(own):
     """Points inside the traced outlines that stand in a canal. Whatever a person mapped, or gave a use or a name, stays."""
     t, g = load("building", ["class", "names", "sources", "geometry"])
@@ -58,10 +65,7 @@ def main():
     wide, small = concrete(water)
     own = shapely.union(wide, small)
     shapely.prepare(small)
-    path, date = data_gov(HABITAT, "coastal_habitat.geojson")
-    wild = [shapely.geometry.shape(f["geometry"]) for f in json.loads(path.read_text())["features"] if f["geometry"] and f["properties"]["HABITAT_TYPE"] == "Mangrove"]
-    wild = shapely.transform(shapely.force_2d(np.array(wild)), lambda c: scene(c[:, 0], c[:, 1]))
-    boats, creeks = sailed(), shapely.STRtree(shapely.make_valid(wild))
+    boats, creeks = sailed(), shapely.STRtree(wild())
     parts = [p for q in (wide, small) for p in shapely.get_parts(q) if p.geom_type == "Polygon" and p.area > 60]
     parts = [p for p in parts if not len(boats.query(p, predicate="intersects")) and not len(creeks.query(p, predicate="dwithin", distance=20))]
     other = water.difference(own.buffer(.2))

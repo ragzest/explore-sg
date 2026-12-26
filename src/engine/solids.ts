@@ -4,7 +4,7 @@ import { EDGE, FINS, GREENS, SEEN, planOf, planTone, planTrim, seenParts } from 
 import { Buf, hash, longestEdge, pointInRing, polygons, type Lay, type Mesh } from './geometry';
 
 /** What a face is, so the shader knows how to paint it. Keep in step with facades.ts. */
-export const FACE = { SIDE: 0, FRONT: 1, END: 2, PARTY: 3, ROOF: 9, TILES: 10, SOLAR: 11, PLANT: 12, CONCRETE: 13, SOFFIT: 14, FLOOR: 15, CORE: 16, METAL: 17, PARKING: 18 } as const;
+export const FACE = { SIDE: 0, FRONT: 1, END: 2, PARTY: 3, ROOF: 9, TILES: 10, SOLAR: 11, PLANT: 12, CONCRETE: 13, SOFFIT: 14, FLOOR: 15, CORE: 16, METAL: 17, PARKING: 18, GARDEN: 19 } as const;
 
 export interface Solids extends Mesh {
   normal: Int8Array; aInfo: Uint8Array; aWall: Float32Array; aSpan: Float32Array; aStyle: Uint8Array; aTone: Uint8Array;
@@ -47,6 +47,7 @@ const DOME_CURVE = [[1, 0], [0.98, 0.2], [0.9, 0.44], [0.76, 0.65], [0.56, 0.83]
 const ONION_CURVE = [[0.9, 0], [1.08, 0.1], [1.14, 0.24], [1.06, 0.38], [0.84, 0.52], [0.52, 0.64], [0.24, 0.74], [0.1, 0.82], [0.05, 0.9], [0, 1]];
 const GOLD = parse('#d8a93f');
 const GREY = parse('#c9c7c1');
+const DUCT = parse('#aeb4b6');
 const CLAY = parse('#a5573f'), BRICK = parse('#8f4a38'), TERRACOTTA = parse('#bd6740');
 /** Under the eaves of a precinct pavilion, in metres. */
 const EAVES = 3.3;
@@ -167,6 +168,7 @@ export function kin(s: Sections, scale: number, dx = 0, dy = 0) {
     const reach = home ? 120 : style === STYLE.FACTORY ? 60 : 30;
     // Everything else picks its own colour: a row of shophouses changes from door to door
     if (!SHARED.includes(style)) { out[i] = hash(`${Math.round((x - dx) / 3)},${Math.round((y - dy) / 3)},${top}`) % 256; continue; }
+    if (s.b_ground?.[i]) { out[i] = s.b_ground[i]; continue; } // a design known from photographs, see LOOKS in pipeline/malls.py
     let l = heads.get(style);
     if (!l) heads.set(style, (l = []));
     let h = l.find((o) => Math.hypot(o.x - x, o.y - y) < reach && (!home || Math.abs(o.top - top) < 0.25 * o.top));
@@ -233,6 +235,8 @@ export const decksOf = (s: Sections, i: number, area: number): Decks | null => {
   const height = s.b_top[i] / 10, shops = s.b_ground?.[i] && height > 6.4 ? 3.6 : 0, count = Math.max(1, Math.round((height - 1.2 - shops) / 2.9));
   return styleOf(s, i) === H.CARPARK && !s.b_base[i] && height > 3.6 && area > 250 ? { count: count + (shops ? 1 : 0), pitch: (height - 1.1 - shops) / count, shops } : null;
 };
+/** A car park under a whole precinct, with a garden on its roof. pipeline/precinct.py marks it in the field that holds the flat type of a block. */
+export const gardenOn = (s: Sections, i: number) => styleOf(s, i) === H.CARPARK && s.b_flat?.[i] === 7;
 /** Height of a deck above the ground floor. */
 export const deckAt = (d: Decks, l: number) => (l ? (d.shops || d.pitch) + (l - 1) * d.pitch : 0);
 /** Stair and lift towers of a car park, along its middle line. */
@@ -281,7 +285,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const domed = (styleOf(s, i) === STYLE.CANOPY || tent(s, i)) && (s.b_roof?.[i] ?? 0) >= DOME && !b_base[i], tiled = !domed && pavilion(s, i), land = level[i], height = tiled || domed ? Math.min(EAVES, b_top[i] / 10) : b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
     const m = b_id ? meta[b_id[i]] : undefined, spot = spotOf(flat);
-    const tint = streetTint(m, spot), plan = isHDB(style) ? planOf(m) : 0, seed = Math.floor(spot * 255.99);
+    // The blocks of one school share its colour, so it goes by a square of 350 m rather than by the street
+    const tint = style === STYLE.SCHOOL ? spotOf([Math.round((flat[0] + dx) / 350) + 0.5, Math.round((flat[1] + dy) / 350) + 0.25]) : streetTint(m, spot), plan = isHDB(style) ? planOf(m) : 0, seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
     const tone = plan ? planTone[plan - 1] : isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? weathered(b_roofc[i], pickTone(TILE_RGB, spot)) : pickTone(TILE_RGB, spot);
@@ -314,7 +319,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       return r;
     };
     const cap3 = (pts: number[], hole: number[], y: number, up = true) => {
-      const k = v, tri = earcut(pts, hole), was = span, inside = face === FACE.SOFFIT || face === FACE.FLOOR || face === FACE.PARKING || (isHDB(style) && (face === FACE.ROOF || face === FACE.SOLAR));
+      const k = v, tri = earcut(pts, hole), was = span, inside = face === FACE.SOFFIT || face === FACE.FLOOR || face === FACE.PARKING || face === FACE.GARDEN || face === FACE.SOLAR || (isHDB(style) && face === FACE.ROOF);
       // Beams, tiles and painted lots line up with the building, so floors and ceilings carry their place in it: metres from the middle, along and across
       const o = inside ? boxOf(flat, n) : null, c = o ? Math.cos(o.angle) : 0, e = o ? Math.sin(o.angle) : 0, size = o ? roundBox(o) : [0, 0];
       for (let j = 0; j < pts.length / 2; j++) {
@@ -333,8 +338,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const roofed = b_roof?.[i] ?? 0;
     if (roofed >= DOME && !domed) { bulb(roofed, foot, top); continue; }
     const b = boxOf(flat, n), tall = height - b_base[i] / 10;
-    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 2)));
-    const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
+    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 45 && b.area > (tiled || domed ? 6 : 2)));
+    const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - (height > 9 ? 0.8 : 0.35)) : DECK) : 0, base = open ? land + rise : foot;
     // Whatever goes less than half a metre into the ground shows through it, so posts of canopies end at the lowest ground
     const stand = style === H.CANOPY ? Math.min(low[i], land) : foot;
     // The corridor side of a slab faces one way, and which way is not on record
@@ -360,7 +365,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         vert(x1, top, z1, nx, 0, nz, u + len); vert(x0, top, z0, nx, 0, nz, u);
         X.push(a, a + 1, a + 2, a, a + 2, a + 3);
         if (open && !from) {   // columns, set just inside the edge
-          const gap = style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
+          const high = style === H.CANOPY && height > 9, gap = high ? 9 : style === H.CANOPY ? 5 : 6.2, inx = -(flat[k * 2 + 1] - flat[j * 2 + 1]) / len, iny = (x1 - x0) / len, thin = high ? 0.4 : tiled || domed ? 0.15 : style === H.CANOPY ? 0.09 : 0.22;
           const c = Math.max(1, Math.round(len / gap));
           if (len > 1.6) for (let q = 0; q < c; q++) {
             const f = (q + 0.08) / c, px = x0 + (x1 - x0) * f + inx * 0.45, py = -z0 - (z1 - z0) * f + iny * 0.45;
@@ -398,6 +403,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
 
     /** Open decks on columns, with a parapet round each. */
     function parking(decks: Decks) {
+      const garden = gardenOn(s, i);
       const { count, pitch, shops } = decks, LIP = 1.1, BEAM = 0.45, bottom = land + (shops && deckAt(decks, 1)), ring = (z: number, start: number, end: number, k: number, lower: number, back: boolean) => {
         const j = k + 1 === end ? start : k + 1, a = [flat[k * 2], flat[k * 2 + 1]], c = [flat[j * 2], flat[j * 2 + 1]], len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
         const ix = (-(c[1] - a[1]) / len) * 0.18, iy = ((c[0] - a[0]) / len) * 0.18, d = [c[0] + ix, c[1] + iy], e = [a[0] + ix, a[1] + iy], u = [0, len, len, 0];
@@ -408,11 +414,11 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         quad([[...d, z], [...e, z], [...e, z + LIP], [...d, z + LIP]], u);
       };
       // Every deck above the ground is open over the ramps, which lie one above the other
-      const ramp = holes.length ? null : rampOf(b, flat, n, pitch), at = (p: number, q: number, z: number) => [b.x + p * ax - q * ay, b.y + p * ay + q * ax, z];
+      const ramp = holes.length || garden ? null : rampOf(b, flat, n, pitch), at = (p: number, q: number, z: number) => [b.x + p * ax - q * ay, b.y + p * ay + q * ax, z];
       const { long, wide } = ramp ?? { long: 0, wide: 0 }, well = ramp ? [...flat, ...[[-long, -wide], [-long, wide], [long, wide], [long, -wide]].flatMap(([p, q]) => at(p, q, 0).slice(0, 2))] : flat, gaps = ramp ? [n] : holes;
       for (let l = shops ? 1 : 0; l <= count; l++) {
         const z = land + deckAt(decks, l) + (l ? 0 : 0.08);
-        ink = tone; face = l === count ? FACE.PARKING : FACE.FLOOR;
+        ink = tone; face = l < count ? FACE.FLOOR : garden ? FACE.GARDEN : FACE.PARKING;
         const open = l > (shops ? 1 : 0); // the lowest deck is whole, for the ramp starts on it
         cap3(open ? well : flat, open ? gaps : holes, z);
         if (ramp && l < count) {
@@ -504,7 +510,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       continue;
     }
     ink = tone; span = 1;
-    face = style === H.CARPARK ? FACE.PARKING : style === H.SHED || style === H.CANOPY || style === H.TANK ? FACE.METAL : FACE.ROOF;
+    face = style === H.CARPARK ? (gardenOn(s, i) ? FACE.GARDEN : FACE.PARKING) : style === H.SHED || style === H.CANOPY || style === H.TANK ? FACE.METAL : FACE.ROOF;
     if (b_roofc?.[i]) ink = tiles;
     const edge = detail && ends.length === 1 && face !== FACE.METAL && height > 6 && b.d > 3 ? (style === H.CARPARK ? 1.1 : 0.9) : 0;
     if (!edge) { cap3(flat, holes, top); }
@@ -520,6 +526,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       }
       furnish(roof, lid);
     }
+    if (detail && style === H.SHED && !holes.length && !hint && b.area > 900) furnish(top, FACE.METAL);
 
     /** A small hipped roof of clay tiles. */
     function hat(x: number, y: number, w: number, d: number, z: number, h: number) {
@@ -534,32 +541,53 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
 
     /** Things that stand on flat roofs: lift rooms, tanks, solar panels, cooling plant. */
     function furnish(roof: number, lid: number) {
-      if (lid === FACE.PARKING || tall < 9) return;
+      if (lid === FACE.PARKING || lid === FACE.GARDEN || tall < (lid === FACE.METAL ? 5 : 9)) return;
       const put = (p: number, q: number, w: number, d: number, h: number, side: number, top_ = side, lift = 0) => {
         const x = b.x + p * ax - q * ay, y = b.y + p * ay + q * ax;
         if (![[w, d], [-w, d], [w, -d], [-w, -d]].every(([g, h_]) => pointInRing(flat, n, x + g * ax - h_ * ay, y + g * ay + h_ * ax))) return false;
         box(x, y, w, d, b.angle, roof + lift, roof + lift + h, side, top_, lift > 0);
         return true;
       };
+      const taken: number[][] = []; // half length and depth of what stands there, with room to walk around it
+      /** Boxes along the block, as long as the roof and what stands on it allow. */
+      const along = (q: number, half: number, least: number, each: (from: number, to: number) => void) => {
+        const STEP = 1.2, last = Math.ceil(b.w / STEP);
+        let from = NaN;
+        for (let k = -last; k <= last + 1; k++) {
+          const p = k * STEP, on = k <= last && [-1, 1].every((g) => [-1, 1].every((e) => { const [x, y] = [p + (g * STEP) / 2, q + e * (half + 0.5)]; return pointInRing(flat, n, b.x + x * ax - y * ay, b.y + x * ay + y * ax); }))
+            && !taken.some(([x, y, w, h]) => Math.abs(p - x) < w + STEP / 2 && Math.abs(q - y) < h + half);
+          if (on && Number.isNaN(from)) from = p - STEP / 2;
+          if (!on && !Number.isNaN(from)) { if (p - STEP / 2 - from > least) each(from, p - STEP / 2); from = NaN; }
+        }
+      };
+      const flat_ = (from: number, to: number, q: number, half: number, z0: number, z1: number, side: number, lid = side) => {
+        const p = (from + to) / 2;
+        return box(b.x + p * ax - q * ay, b.y + p * ay + q * ax, (to - from) / 2, half, b.angle, roof + z0, roof + z1, side, lid);
+      };
+      /** Solar panels in rows on short legs, with a walk between them. */
+      const panels = (step = 1) => {
+        for (let k = -Math.floor(b.d / SOLAR_ROW); k <= b.d / SOLAR_ROW; k++) if (step === 1 || (k + 400) % step) {
+          const q = k * SOLAR_ROW;
+          along(q, 0.95, 3, (from, to) => {
+            const r = flat_(from, to, q, 0.95, 0, 0.5, FACE.SOLAR, -1); // the shader paints legs and shade on the sides
+            face = FACE.SOLAR; cap3(r.flat(), [], roof + 0.5);
+          });
+        }
+      };
+      /** An open concrete frame around the edge of the roof. */
+      const frame = (z: number, gap: (k: number) => number) => {
+        const rim = inset(flat, n, 0.7), r = runs(rim, 0, n);
+        for (let k = 0; k < n; k++) {
+          const j = (k + 1) % n, len = r.len[k], x0 = rim[k * 2], y0 = rim[k * 2 + 1], x1 = rim[j * 2], y1 = rim[j * 2 + 1], step = gap(k);
+          if (len < 2.5 || !step) continue;
+          box((x0 + x1) / 2, (y0 + y1) / 2, len / 2 + 0.25, 0.25, r.dir[k], z - 0.6, z, FACE.CONCRETE, FACE.CONCRETE, true);
+          const c = Math.max(1, Math.round(len / step));
+          for (let q = 0; q < c; q++) box(x0 + (x1 - x0) * (q / c), y0 + (y1 - y0) * (q / c), 0.25, 0.25, r.dir[k], roof, z - 0.6, FACE.CONCRETE, -1);
+        }
+      };
       if (isHDB(style)) {
         // What stands on the roof follows the generation of the block. The kind is typical, the exact place is a guess
         const cores = Math.max(1, Math.round(b.w / 16)), year = 1900 + b_year[i], solar = seed % 10 < 6, d = Math.min(2.6, b.d * 0.4), pitched = year > 1987 && year < 2006 && seed % 10 < 7;
-        const taken: number[][] = []; // half length and depth of what stands there, with room to walk around it
-        /** Boxes along the block, as long as the roof and what stands on it allow. */
-        const along = (q: number, half: number, least: number, each: (from: number, to: number) => void) => {
-          const STEP = 1.2, last = Math.ceil(b.w / STEP);
-          let from = NaN;
-          for (let k = -last; k <= last + 1; k++) {
-            const p = k * STEP, on = k <= last && [-1, 1].every((g) => [-1, 1].every((e) => { const [x, y] = [p + (g * STEP) / 2, q + e * (half + 0.5)]; return pointInRing(flat, n, b.x + x * ax - y * ay, b.y + x * ay + y * ax); }))
-              && !taken.some(([x, y, w, h]) => Math.abs(p - x) < w + STEP / 2 && Math.abs(q - y) < h + half);
-            if (on && Number.isNaN(from)) from = p - STEP / 2;
-            if (!on && !Number.isNaN(from)) { if (p - STEP / 2 - from > least) each(from, p - STEP / 2); from = NaN; }
-          }
-        };
-        const flat_ = (from: number, to: number, q: number, half: number, z0: number, z1: number, side: number, lid = side) => {
-          const p = (from + to) / 2;
-          return box(b.x + p * ax - q * ay, b.y + p * ay + q * ax, (to - from) / 2, half, b.angle, roof + z0, roof + z1, side, lid);
-        };
         for (let q = 0; q < cores; q++) {
           const p = ((q + 0.5) / cores - 0.5) * 2 * b.w;
           // Point blocks bend, so the middle line can lie outside: look to both sides of it
@@ -571,37 +599,98 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
           if (put(p + 5.2, e, 1.6, Math.min(1.6, d), 2.3, FACE.PLANT)) taken.push([p + 5.2, e, 2.2, 2.2]);
           if (put(p - 4.6, e, 0.05, 0.05, 6.5, FACE.PLANT)) taken.push([p - 4.6, e, 0.5, 0.5]);
         }
-        // Solar panels in rows on short legs, with a walk between them. Elsewhere a water pipe runs from core to core
-        if (solar) for (let k = -Math.floor(b.d / SOLAR_ROW); k <= b.d / SOLAR_ROW; k++) {
-          const q = k * SOLAR_ROW;
-          along(q, 0.95, 3, (from, to) => {
-            const r = flat_(from, to, q, 0.95, 0, 0.5, FACE.SOLAR, -1); // the shader paints legs and shade on the sides
-            face = FACE.SOLAR; cap3(r.flat(), [], roof + 0.5);
-          });
-        }
+        // Where there are no panels, a water pipe runs from core to core
+        if (solar) panels();
         else along(b.d * 0.55, 0.12, 4, (from, to) => flat_(from, to, b.d * 0.55, 0.12, 0, 0.24, FACE.PLANT));
         // Newer towers end in an open concrete frame
         if ((style === H.HDB_TOWER || year > 2009) && height > 40) {
-          const rim = inset(flat, n, 0.7), r = runs(rim, 0, n), z = roof + 4.6;
           ink = plan === FINS ? planTrim[plan - 1] : tone;
-          for (let k = 0; k < n; k++) {
-            const j = (k + 1) % n, len = r.len[k], x0 = rim[k * 2], y0 = rim[k * 2 + 1], x1 = rim[j * 2], y1 = rim[j * 2 + 1];
-            if (len < 2.5 || (plan === GREENS && parts![k] !== EDGE.MIDDLE)) continue;
-            box((x0 + x1) / 2, (y0 + y1) / 2, len / 2 + 0.25, 0.25, r.dir[k], z - 0.6, z, FACE.CONCRETE, FACE.CONCRETE, true);
-            const c = Math.max(1, Math.round(len / (plan === GREENS ? 1.1 : 7)));
-            for (let q = 0; q < c; q++) box(x0 + (x1 - x0) * (q / c), y0 + (y1 - y0) * (q / c), 0.25, 0.25, r.dir[k], roof, z - 0.6, FACE.CONCRETE, -1);
-          }
+          frame(roof + 4.6, (k) => (plan !== GREENS ? 7 : parts![k] === EDGE.MIDDLE ? 1.1 : 0));
         }
         return;
       }
-      if (style === H.CONDO_TOWER || style === H.CONDO_LOW) { put(0, 0, Math.min(4, b.w * 0.35), Math.min(3, b.d * 0.35), 3.2, FACE.CONCRETE); put(b.w * 0.45, 0, 1.4, 1.4, 2, FACE.PLANT); return; }
       if (style === H.SHOPHOUSE || homely) return;
-      // Offices, malls, factories: a plant room and rows of cooling units
+      // Everything below is typical of such buildings. No source says what stands on which roof
+      const chance = (k: number) => ((seed * (2 * k + 1) * 37 + k * 101) % 256) / 256;
+      const room = (p: number, q: number, w: number, d: number) => !taken.some(([x, y, g, h]) => Math.abs(p - x) < w + g && Math.abs(q - y) < d + h);
+      /** A box that keeps clear of what stands there already. */
+      const place = (p: number, q: number, w: number, d: number, h: number, side: number, lid = side) => room(p, q, w, d) && put(p, q, w, d, h, side, lid) && !!taken.push([p, q, w + 0.5, d + 0.5]);
+      /** Fans on top of a machine, one for each square of its lid. The shader draws them, see FACE.PLANT in facades.ts. */
+      const machine = (p: number, q: number, w: number, d: number, h: number) => {
+        if (!room(p, q, w, d) || !put(p, q, w, d, h, FACE.PLANT, -1)) return false;
+        const c = Math.max(1, Math.round(w / d)), k = v;
+        face = FACE.PLANT;
+        for (const [g, e] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { span = e; vert(b.x + (p + g * w) * ax - (q + e * d) * ay, roof + h, -(b.y + (p + g * w) * ay + (q + e * d) * ax), 0, 1, 0, g * c + c - 1, -1); }
+        X.push(k, k + 1, k + 2, k, k + 2, k + 3);
+        return !!taken.push([p, q, w + 0.3, d + 0.3]);
+      };
+      /** A round tank. */
+      const drum = (p: number, q: number, w: number, h: number) => {
+        if (!room(p, q, w, w) || ![[w, w], [-w, w], [w, -w], [-w, -w]].every(([g, e]) => pointInRing(flat, n, b.x + (p + g) * ax - (q + e) * ay, b.y + (p + g) * ay + (q + e) * ax))) return;
+        const x = b.x + p * ax - q * ay, y = b.y + p * ay + q * ax, ring = Array.from({ length: 10 }, (_, k) => [x + w * Math.cos(k * 0.6283), y + w * Math.sin(k * 0.6283)]);
+        face = FACE.CONCRETE; span = 1;
+        ring.forEach((a, k) => { const e = ring[(k + 1) % 10]; quad([[...a, roof], [...e, roof], [...e, roof + h], [...a, roof + h]]); });
+        cap3(ring.flat(), [], roof + h);
+        taken.push([p, q, w + 0.5, w + 0.5]);
+      };
+      const lifts = (count: number, w: number, d: number, h: number) => {
+        for (let q = 0; q < count; q++) {
+          const p = ((q + 0.5) / count - 0.5) * 2 * b.w, e = [0, 0.3, -0.3, 0.55, -0.55].map((f) => f * b.d).find((o) => place(p, o, w, d, h, FACE.CONCRETE));
+          if (e !== undefined) put(p, e, w + 0.25, d + 0.25, 0.2, FACE.CONCRETE, FACE.ROOF, h);
+        }
+      };
+      if (style === H.CONDO_TOWER || style === H.CONDO_LOW) {
+        lifts(Math.min(4, Math.max(1, Math.round(b.w / 18))), Math.min(3.6, b.w * 0.35), Math.min(2.8, b.d * 0.35), 3.3);
+        for (let q = 0; q < 2; q++) place(b.w * (q ? 0.42 : -0.42), b.d * 0.15, 1.7, 1.4, 2.1, FACE.CONCRETE);
+        if (style === H.CONDO_TOWER && height > 45 && b_year[i] > 95 && chance(1) < 0.5) frame(roof + 4.2 + 2 * chance(2), () => 5);
+        return;
+      }
+      if (lid === FACE.METAL) { // a large shed: panels, or ventilators along the ridge
+        if (chance(1) < 0.4) panels(5);
+        else for (let k = Math.floor(b.w / 12), q = -k; q <= k; q++) { ink = GREY; put(q * 11, 0, 0.7, 0.7, 0.9, FACE.CONCRETE); }
+        return;
+      }
+      const plant = style === H.FACTORY, mall = style === H.MALL, tower = tall > 45 && !mall && !plant;
+      // Towers hide their machines behind a screen, set back from the edge
+      if (tower && n < 15 && b.d > 9 && chance(3) < 0.75) {
+        const far = 1.5 + 1.5 * chance(4), wall = inset(flat, n, far), back = inset(flat, n, far + 0.25), z = roof + 3.4 + 3 * chance(5);
+        if (Array.from({ length: n }, (_, k) => pointInRing(flat, n, back[k * 2], back[k * 2 + 1]) && runs(back, 0, n).len[k] > 1 && Math.cos(runs(back, 0, n).dir[k] - runs(flat, 0, n).dir[k]) > 0.9).every(Boolean)) {
+          const louvred = chance(6) < 0.6;
+          for (let k = 0; k < n; k++) {
+            const j = (k + 1) % n, [a, c, d, e] = [[wall, k], [wall, j], [back, j], [back, k]].map(([l, o]) => [(l as number[])[(o as number) * 2], (l as number[])[(o as number) * 2 + 1]]);
+            face = louvred ? FACE.PLANT : FACE.CONCRETE;
+            quad([[...a, roof], [...c, roof], [...c, z], [...a, z]]); quad([[...d, roof], [...e, roof], [...e, z], [...d, z]]);
+            face = FACE.CONCRETE; quad([[...a, z], [...c, z], [...d, z], [...e, z]]);
+          }
+        }
+      }
       ink = GREY;
-      put(-b.w * 0.25, 0, Math.min(7, b.w * 0.25), Math.min(5, b.d * 0.3), tall > 60 ? 5 : 3.4, FACE.CONCRETE);
-      const cols = Math.min(6, Math.floor(b.w / 7)), rows = b.d > 14 ? 2 : 1;
-      for (let q = 0; q < cols; q++) for (let r = 0; r < rows; r++) put(b.w * 0.12 + q * 4.6, (r - (rows - 1) / 2) * 5, 1.5, 1.1, 1.8, FACE.PLANT);
-      if (style === H.FACTORY && seed % 3 === 0) for (let q = 0; q < 3; q++) put(-b.w * 0.7 + q * 3, b.d * 0.55, 1.3, b.d * 0.2, 0.12, FACE.SOLAR, FACE.SOLAR, 0.7);
+      lifts(Math.min(3, Math.max(1, Math.round(b.w / 24))), Math.min(6, b.w * 0.22), Math.min(4.5, b.d * 0.3), tower ? 5 : 3.4);
+      if (b.area < 250) { machine(b.w * 0.45, 0, 0.9, 0.9, 1.5); return; }
+      // Cooling towers in a row, each with its fan
+      const cool = Math.min(6, Math.max(2, Math.round(b.area / 700))), size = tower || b.area > 2500 ? 1.8 : 1.3, off = (chance(7) - 0.5) * b.d;
+      // An L or a U has no roof in one corner of its box, so look for a side where they fit
+      for (const [f, o] of [[0.5, off], [-0.5, off], [0.5, -off], [-0.5, -off]]) {
+        let up = 0;
+        for (let q = 0; q < cool; q++) if (machine(b.w * f + (q - (cool - 1) / 2) * (size * 2 + 0.7), o, size, size, size * 1.7)) up++;
+        if (up) break;
+      }
+      if (tower) { // the crane that lowers the window cleaners
+        if (tall > 70 && place(-b.w * 0.6, -b.d * 0.4, 1.3, 1, 2, FACE.CONCRETE)) put(-b.w * 0.6 + 3, -b.d * 0.4, 4.2, 0.25, 0.5, FACE.CONCRETE, FACE.CONCRETE, 2);
+        return;
+      }
+      // Long glass roofs over the halls of malls, and the air ducts of malls and factories
+      if (mall && b.area > 1500) along(-b.d * 0.3, 1.6, 9, (from, to) => { const p = (from + to) / 2, half = Math.min(16, (to - from) / 2); flat_(p - half, p + half, -b.d * 0.3, 1.6, 0, 1.1, FACE.SOLAR); taken.push([p, -b.d * 0.3, half + 0.6, 2.2]); });
+      if (plant && chance(8) < 0.45) { drum(-b.w * 0.7, -b.d * 0.5, 1.5, 2.6); drum(-b.w * 0.7 + 3.8, -b.d * 0.5, 1.5, 2.6); }
+      if (b.area > 700) {
+        ink = DUCT;
+        for (const f of b.area > 2500 ? [0.62, -0.62] : [0.62]) along(f * b.d, 0.45, 8, (from, to) => { const p = (from + to) / 2, half = Math.min(20, (to - from) / 2); flat_(p - half, p + half, f * b.d, 0.45, 0.35, 1.15, FACE.CONCRETE); taken.push([p, f * b.d, half, 0.8]); });
+        ink = GREY;
+        // Outdoor units of shops and workshops, in rows
+        const rows_ = Math.min(4, Math.floor(b.area / 1200) + 1);
+        for (let r = 0; r < rows_; r++) for (let q = 0; q < 5; q++) machine(-b.w * 0.55 + q * 2.6 + (r % 2) * b.w * 0.8, (r < 2 ? 0.36 : -0.1) * b.d, 0.95, 0.48, 1.25);
+      }
+      if (plant && chance(1) < 0.45) panels(6);
     }
   }
   S.push(X.n);

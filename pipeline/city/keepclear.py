@@ -1,6 +1,6 @@
 """Ground that belongs to people on foot and on bicycles, where no trunk or shrub may stand: footpaths and cycling paths as
-the street files draw them, park connectors as the part `pcn` draws them, and all decks of the part `walkways`:
-a trunk under a footbridge would come up through it."""
+the street files draw them, park connectors as the part `pcn` draws them, and all decks of the part `walkways`: a trunk under a
+footbridge would come up through it. The paved yards of bus interchanges count as well."""
 from functools import lru_cache
 
 import numpy as np
@@ -33,10 +33,24 @@ def spans(part, tile, read):
 
 
 @lru_cache(None)
+def yards(tile):
+    """The paving and the bays of bus interchanges, as interchanges.py stores them with one tile."""
+    f = DEST / "interchanges" / f"{tile[0]}_{tile[1]}.bin"
+    if not f.exists():
+        return np.empty(0, object)
+    s = unpack(f.read_bytes())[1]
+    mid, bay = s["p_xy"].reshape(-1, 2) * UNIT + (np.array(tile) + .5) * TILE_M, s["p_kind"] == 0
+    way = s["p_way"][bay] / 65536 * 2 * np.pi
+    ahead, side = np.column_stack([np.sin(way), np.cos(way)]) * s["p_long"][bay, None] / 20, np.column_stack([np.cos(way), -np.sin(way)]) * s["p_wide"][bay, None] / 40
+    corners = np.stack([s[f"p_{k}"] for k in ("ax", "ay", "bx", "by", "cx", "cy")], 1).reshape(-1, 3, 2) / 100
+    return np.concatenate([shapely.polygons(np.stack([mid[bay] + ahead * a + side * b for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1))], 1)), shapely.polygons(mid[~bay, None] + corners[~bay])])
+
+
+@lru_cache(None)
 def ground(tile):
     """Every such surface that is stored with one tile."""
     out = [spans("pcn", tile, lambda s: (np.ones(len(s["p_kind"]), bool), np.maximum(s["p_la"], s["p_lb"]) / 50, np.maximum(s["p_ra"], s["p_rb"]) / 50)),
-           spans("walkways", tile, lambda s: (s["p_kind"] & POSTS == 0, s["p_w"] / 20 + .1, s["p_w"] / 20 + .1))]
+           spans("walkways", tile, lambda s: (s["p_kind"] & POSTS == 0, s["p_w"] / 20 + .1, s["p_w"] / 20 + .1)), yards(tile)]
     f = OUT / "streets" / f"{tile[0]}_{tile[1]}.bin"
     if f.exists():
         s = unpack(f.read_bytes())[1]

@@ -26,25 +26,108 @@ pick = R.choice
 u = R.uniform
 
 
-def shelf(d, x0, y0, x1, y1, rows, tones, size=.028, back="#5c5046", fill=.95, round_=True):
-    """Rows of goods in repeating runs, as a shopkeeper lines them up."""
+def pack(d, kind, x, base, b, t, c):
+    """One article on a shelf or in the window, b wide and t high, with its label."""
+    dark = sum(rgb(c)) < 380
+    ink, light, shade, paper = rgb(c, 1.7 if dark else .5), rgb(c, 1.3), rgb(c, .72), pick(("#f5f0e2", "#f7f4ec", "#f0c12c"))
+    y, e = lambda k: base - t * k, x + b
+    at = lambda k: x + b * k
+    if kind in ("bottle", "flask"):         # shoulders, neck and cap
+        n = .3 if kind == "bottle" else .2
+        d.polygon([(x, base), (x, y(.62)), (at(.5 - n / 2), y(.78)), (at(.5 + n / 2), y(.78)), (e, y(.62)), (e, base)], fill=c)
+        d.rectangle((at(.5 - n / 2), y(.95), at(.5 + n / 2), y(.76)), fill=c)
+        d.rectangle((at(.44 - n / 2), y(1), at(.56 + n / 2), y(.9)), fill=ink)
+        d.rectangle((x, y(.5), e, y(.18)), fill=paper)
+        d.rectangle((at(.2), y(.42), at(.8), y(.33)), fill=shade)
+        d.rectangle((at(.08), y(.6), at(.2), base), fill=light)
+    elif kind in ("tin", "jar"):            # a round body with a lid
+        d.rounded_rectangle((x, y(.92), e, base), b * .1, fill=c)
+        d.rectangle((at(.8), y(.88), e, base - 1), fill=shade)
+        d.rectangle((at(.1), y(.88), at(.24), base - 1), fill=light)
+        d.rectangle((x, y(.66), e, y(.24)), fill=paper if kind == "jar" else ink)
+        d.ellipse((at(.32), y(.6), at(.68), y(.3)), fill=c if kind == "tin" else shade)
+        d.rectangle((at(.02), y(1), at(.98), y(.87)), fill="#c9ccca" if kind == "tin" else pick(("#b3342a", "#d8b25a", "#f1efe8")))
+    elif kind == "bag":                     # a filled packet with crimped ends and a picture
+        d.polygon([(at(.06), y(1)), (at(.94), y(1)), (at(.9), y(.9)), (e, y(.5)), (at(.92), base), (at(.08), base), (x, y(.5)), (at(.1), y(.9))], fill=c)
+        d.polygon([(at(.7), y(.9)), (at(.9), y(.9)), (e, y(.5)), (at(.92), base), (at(.76), base)], fill=shade)
+        d.rectangle((at(.06), y(1), at(.94), y(.93)), fill=light)
+        d.rounded_rectangle((at(.16), y(.84), at(.84), y(.62)), b * .08, fill=paper)
+        d.ellipse((at(.24), y(.5), at(.76), y(.14)), fill=pick(("#e8a838", "#c8641e", "#e6c878", "#8a4a26", "#f1e2bd")))
+    elif kind == "tub":                     # round cream pots
+        d.rounded_rectangle((x, y(.5), e, base), b * .15, fill=c)
+        d.rectangle((at(.03), y(.66), at(.97), y(.44)), fill=ink)
+        d.rectangle((at(.1), y(.62), at(.22), base), fill=light)
+    elif kind == "book":                    # the back of a book: title and publisher's mark
+        d.rectangle((x, y(1), e, base), fill=c)
+        d.rectangle((x, y(1), at(.2), base), fill=light)
+        d.rectangle((at(.3), y(.86), at(.75), y(.42)), fill=ink)
+        d.rectangle((at(.3), y(.14), at(.75), y(.08)), fill=paper)
+    elif kind == "cover":                   # a book, a magazine or a case seen from the front
+        d.rectangle((x, y(1), e, base), fill=c)
+        d.rectangle((at(.1), y(.94), at(.9), y(.8)), fill=paper)
+        d.rectangle((at(.1), y(.72), at(.9), y(.22)), fill=pick(BRIGHT))
+        d.ellipse((at(.28), y(.64), at(.72), y(.34)), fill=pick(SKIN + ("#e8c078", "#dfe5e8")))
+        d.rectangle((at(.1), y(.14), at(.6), y(.08)), fill=ink)
+    elif kind == "window":                  # a toy behind the clear front of its box
+        d.rectangle((x, y(1), e, base), fill=c)
+        d.rectangle((at(.12), y(.72), at(.88), y(.1)), fill="#dfeaf0")
+        q = pick(BRIGHT)
+        d.ellipse((at(.34), y(.68), at(.66), y(.44)), fill=q)
+        d.rounded_rectangle((at(.26), y(.46), at(.74), y(.12)), b * .1, fill=rgb(q, .8))
+        d.rectangle((at(.15), y(.94), at(.85), y(.8)), fill=paper)
+    elif kind == "loaf":
+        d.rounded_rectangle((x, y(.6), e, base), b * .2, fill=c)
+        for k in (.12, .38, .64):
+            d.ellipse((at(k), y(.78), at(k + .28), y(.36)), fill=light)
+    elif kind == "appliance":               # rice cookers, kettles and fans in plain boxes with a picture
+        d.rectangle((x, y(1), e, base), fill="#c9a878" if R.random() < .3 else c)
+        d.rectangle((at(.12), y(.84), at(.88), y(.24)), fill="#f3f2ee")
+        d.rounded_rectangle((at(.28), y(.7), at(.72), y(.3)), b * .12, fill=pick(("#3a3f44", "#b9c0c2", "#c62820", "#7f9aa8")))
+        d.rectangle((at(.4), y(.78), at(.6), y(.68)), fill="#2b2e30")
+        d.rectangle((at(.12), y(.16), at(.6), y(.08)), fill=ink)
+    else:                                   # a printed carton
+        d.rectangle((x, y(1), e, base), fill=c)
+        d.rectangle((at(.86), y(1), e, base), fill=shade)
+        d.rectangle((x, y(1), e, y(.95)), fill=light)
+        d.rectangle((at(.1), y(.86), at(.78), y(.66)), fill=paper)
+        d.rectangle((at(.18), y(.8), at(.66), y(.73)), fill=shade)
+        d.ellipse((at(.16), y(.56), at(.72), y(.16)), fill=ink)
+
+
+def shelf(d, x0, y0, x1, y1, rows, tones, size=.028, back="#5c5046", fill=.95, kinds=("box", "tin", "bottle", "bag", "jar")):
+    """Rows of goods in repeating runs, as a shopkeeper lines them up: one kind of article to a stretch of shelf, a few brands of it side by side."""
     w, h = d.w, (y1 - y0) / rows
+    wide = {"bottle": .62, "flask": .7, "tin": .85, "book": .5, "bag": 1.25, "loaf": 1.6, "window": 1.4, "cover": 1.2, "appliance": 1.5}
+    tall = {"tin": (.36, .5), "jar": (.4, .55), "tub": (.3, .42), "bottle": (.68, .86), "book": (.62, .88), "loaf": (.42, .52)}
     d.rectangle((x0, y0, x1, y1), fill=back)
     for r in range(rows):
         base, x = y0 + h * (r + 1) - h * .08, x0 + 3
+        d.rectangle((x0, y0 + h * r, x1, y0 + h * (r + .22)), fill=back if isinstance(back, tuple) else rgb(back, .62))      # the shade of the board above
         while x < x1 - 4:
-            c, b, t = pick(tones), w * size * u(.7, 1.4), h * u(.45, .85)
-            for _ in range(R.randrange(2, 6)):
-                if x + b > x1 - 2:
-                    break
-                if R.random() < fill:
-                    q = rgb(c, u(.85, 1.1))
-                    (d.rounded_rectangle((x, base - t, x + b * .9, base), b * .18, fill=q) if round_ else d.rectangle((x, base - t, x + b * .92, base), fill=q))
-                    d.rectangle((x + b * .06, base - t * .62, x + b * .84, base - t * .3), fill=rgb(c, 1.5 if sum(q) < 380 else .55))
-                    d.line((x + b * .15, base - t * .95, x + b * .15, base), fill=rgb(c, 1.35), width=2)
-                x += b
-            x += b * .15
+            kind, end = pick(kinds), x + w * u(.12, .24)
+            low, high = tall.get(kind, (.55, .84))
+            grow = h * u(low, high)
+            while x < min(end, x1 - 4):
+                c, b, t = pick(tones), w * size * wide.get(kind, 1.) * u(.85, 1.2), grow * u(.9, 1.08)
+                for _ in range(1 if kind == "book" else R.randrange(2, 5)):
+                    if x + b > x1 - 2:         # the row is full
+                        x = x1
+                        break
+                    if R.random() < fill:
+                        n = 2 if kind in ("tin", "tub") and t * 2 < h * .84 and R.random() < .8 else 1
+                        for k in range(n):
+                            pack(d, kind, x, base - k * t, b * .93, t, c)
+                    x += b
+                    if x > end:
+                        break
+                if kind != "book":
+                    x += b * .06
+            x += w * .006
         d.rectangle((x0, base, x1, base + h * .08), fill="#d9d4c8")
+        for k in range(int((x1 - x0) / (w * .05))):       # price tickets
+            if R.random() < .75:
+                a = x0 + w * (.012 + k * .05)
+                d.rectangle((a, base + h * .005, a + w * .022, base + h * .075), fill=pick(("#ffffff", "#ffffff", "#f7d23a", "#e2483a")))
         d.line((x0, base + h * .09, x1, base + h * .09), fill="#2e2822", width=3)
 
 
@@ -90,9 +173,9 @@ def lamps(d):
 
 
 # ---- the backs of the shops. d has the size as d.w and d.h; the floor is the lower edge
-def goods(tones, rows=5, size=.03, desk=WOOD, wall=PLASTER, clerk=True, boxes=True):
+def goods(tones, rows=5, size=.03, desk=WOOD, wall=PLASTER, clerk=True, kinds=("box", "tin", "bottle", "bag", "jar")):
     def paint(im, d):
-        shelf(d, d.w * .02, d.h * .1, d.w * .98, d.h * .98, rows, tones, size, round_=boxes)
+        shelf(d, d.w * .02, d.h * .1, d.w * .98, d.h * .98, rows, tones, size, kinds=kinds)
         for k in (.33, .66):
             d.rectangle((d.w * k - 5, d.h * .08, d.w * k + 5, d.h), fill="#cfc9bc")
         if clerk:
@@ -155,7 +238,7 @@ def clinic(tone="#dce9ea", accent="#2a7f8c", cross=True):
     def paint(im, d):
         d.rectangle((0, 0, d.w, d.h), fill=tone)
         d.rectangle((0, d.h * .3, d.w * .62, d.h * .34), fill=accent)
-        shelf(d, d.w * .1, d.h * .37, d.w * .56, d.h * .62, 2, ("#f3f3ee", "#cfe0e4", "#e8d9b0", "#d9e6d0"), .02, "#b9c9cc")
+        shelf(d, d.w * .1, d.h * .37, d.w * .56, d.h * .62, 2, ("#f3f3ee", "#cfe0e4", "#e8d9b0", "#d9e6d0"), .02, "#b9c9cc", kinds=("box", "bottle", "jar"))
         if cross:
             x, y, s = d.w * .31, d.h * .19, d.h * .045
             d.rectangle((x - s * 2, y - s * .7, x + s * 2, y + s * .7), fill="#c8322b")
@@ -218,7 +301,7 @@ def crates(tones, sign=True):
 
 def drawers(im, d):
     """A Chinese medical hall: a wall of small wooden drawers below jars."""
-    shelf(d, 0, d.h * .06, d.w, d.h * .42, 3, ("#c9a25a", "#8a5a30", "#e6d6b0", "#a83a2a", "#dfe6e0"), .034, "#4a2d1c")
+    shelf(d, 0, d.h * .06, d.w, d.h * .42, 3, ("#c9a25a", "#8a5a30", "#e6d6b0", "#a83a2a", "#dfe6e0"), .034, "#4a2d1c", kinds=("jar",))
     for r in range(8):
         for k in range(16):
             x, y = d.w * k / 16, d.h * (.43 + r * .072)
@@ -387,7 +470,7 @@ def cafe(tone="#6a5240"):
             d.rectangle((d.w * (.2 + k * .21), d.h * .1, d.w * (.39 + k * .21), d.h * .32), fill="#1d1f1e")
             for q in range(5):
                 d.line((d.w * (.22 + k * .21), d.h * (.14 + q * .035), d.w * (.22 + k * .21) + u(40, 90), d.h * (.14 + q * .035)), fill="#e8e2d0", width=3)
-        shelf(d, d.w * .2, d.h * .37, d.w * .8, d.h * .58, 2, ("#e9e6da", "#c98a3c", "#3a2a20", "#b9c0c2"), .022, rgb(tone, .7))
+        shelf(d, d.w * .2, d.h * .37, d.w * .8, d.h * .58, 2, ("#e9e6da", "#c98a3c", "#3a2a20", "#b9c0c2"), .022, rgb(tone, .7), kinds=("jar", "bottle", "tub"))
         for x in (.36, .58):
             person(d, d.w * x, d.h * 1.0, shirt="#26322c")
         counter(d, d.w * .15, d.w * .85, "#a8794c", 1.1)
@@ -430,31 +513,34 @@ VEG = ("#4f8a2c", "#e07a22", "#c22a1e", "#dcb932", "#79a83c", "#8a3f7a", "#e8a02
 CLOTH = ("#c8bca8", "#2a4a70", "#a83a3a", "#e4dfd2", "#3a3a40", "#7a9a8a", "#d8a0a8", "#c98a3c")
 # English, other languages, two colours that the signs no longer use, back of the shop, goods in front: kind and colours
 SHOPS = [
-    ("KOPITIAM", "咖啡店", RED, WHITE, kopitiam(), ("diners", SHIRTS)), ("BAKERY", "面包西饼", YELLOW, MAROON, goods(FOOD, 5, .04, "#c9a070"), ("buns", FOOD)),
+    ("KOPITIAM", "咖啡店", RED, WHITE, kopitiam(), ("diners", SHIRTS)), ("BAKERY", "面包西饼", YELLOW, MAROON, goods(FOOD, 5, .04, "#c9a070", kinds=("loaf", "loaf", "bag")), ("buns", FOOD)),
     ("MINIMART", "迷你市场", GREEN, WHITE, goods(PACKS, 6, .024), ("boxes", PACKS)), ("CLINIC & SURGERY", "诊所", WHITE, BLUE, clinic(), ("film", ("#dfeaec",))),
     ("HAIR SALON", "美发院", MAROON, WHITE, salon, ("film", ("#d8a0a8",))), ("HARDWARE", "五金", BLUE, YELLOW, pegs(("#c62820", "#f0c12c", "#8f989b", "#2a56a8", "#3a3d3f")), ("buckets", BRIGHT)),
     ("LAUNDRY", "洗衣店", WHITE, TEAL, drums(), None), ("FLORIST", "花店", GREEN, YELLOW, crates(("#d83c6a", "#f2d34a", "#f4f0ea", "#c02c3a", "#8a4ab0", "#e88ca0")), ("plants", ("#d83c6a", "#f2d34a", "#f4f0ea"))),
-    ("CHICKEN RICE", "海南鸡饭", ORANGE, WHITE, kopitiam(), ("diners", SHIRTS)), ("PROVISION SHOP", "杂货店", WHITE, RED, goods(("#c9a25a", "#c62820", "#e9e6da", "#1f7a3c", "#f0c12c", "#8a5a30"), 6, .03), ("sacks", ("#d8c49a", "#b88a4a", "#e6dcc0"))),
-    ("OPTICAL", "眼镜公司", BLUE, WHITE, cases("#26425a", ("#26262a", "#8a5a30", "#b33a30")), ("cards", ("#c9dbe4",))), ("DENTAL SURGERY", "牙科", TEAL, WHITE, clinic("#e4eee9", "#3f9a80", False), ("film", ("#dcece6",))),
+    ("CHICKEN RICE", "海南鸡饭", ORANGE, WHITE, kopitiam(), ("diners", SHIRTS)), ("PROVISION SHOP", "杂货店", WHITE, RED, goods(("#c9a25a", "#c62820", "#e9e6da", "#1f7a3c", "#f0c12c", "#8a5a30"), 6, .03, kinds=("tin", "bag", "jar", "bottle", "box")), ("sacks", ("#d8c49a", "#b88a4a", "#e6dcc0"))),
+    ("OPTICAL", "眼镜公司", BLUE, WHITE, cases("#26425a", ("#26262a", "#8a5a30", "#b33a30")), ("covers", ("#c9dbe4",))), ("DENTAL SURGERY", "牙科", TEAL, WHITE, clinic("#e4eee9", "#3f9a80", False), ("film", ("#dcece6",))),
     ("TUITION CENTRE", "补习中心", YELLOW, BLUE, desks, ("film", ("#f0dc8a",))), ("BUBBLE TEA", "珍珠奶茶", BLACK, WHITE, cafe("#c9a78a"), ("diners", SHIRTS)),
-    ("PET SHOP", "宠物店", ORANGE, BLACK, tanks, ("sacks", ("#c8322b", "#2a56a8", "#e8a02c"))), ("BOOKS & STATIONERY", "书局文具", BLUE, WHITE, goods(BRIGHT, 7, .012, boxes=False), ("cards", BRIGHT)),
+    ("PET SHOP", "宠物店", ORANGE, BLACK, tanks, ("sacks", ("#c8322b", "#2a56a8", "#e8a02c"))), ("BOOKS & STATIONERY", "书局文具", BLUE, WHITE, goods(BRIGHT, 6, .02, kinds=("book", "book", "book", "cover")), ("covers", BRIGHT)),
     ("MEDICAL HALL", "中药行", RED, YELLOW, drawers, ("jars", ("#c9a25a", "#8a5a30", "#e6d6b0"))), ("NASI LEMAK", "MAKANAN MELAYU", GREEN, WHITE, kopitiam(), ("diners", SHIRTS)),
     ("ROTI PRATA", "INDIAN MUSLIM FOOD", TEAL, YELLOW, kopitiam(), ("diners", SHIRTS)), ("TAILOR", "裁缝 · ALTERATIONS", CREAM, MAROON, rolls, ("jars", CLOTH)),
-    ("MOBILE & REPAIR", "手机配件", BLACK, YELLOW, pegs(("#26262a", "#e27a9a", "#37a0b8", "#e9e6da", "#7a3a90")), ("cards", ("#26262a", "#37a0b8", "#e27a9a"))), ("BICYCLES", "脚车店", RED, WHITE, bikes, ("cycles", BRIGHT)),
+    ("MOBILE & REPAIR", "手机配件", BLACK, YELLOW, pegs(("#26262a", "#e27a9a", "#37a0b8", "#e9e6da", "#7a3a90")), ("gadgets", ("#26262a", "#37a0b8", "#e27a9a"))), ("BICYCLES", "脚车店", RED, WHITE, bikes, ("cycles", BRIGHT)),
     ("SEAFOOD RESTAURANT", "海鲜餐馆", MAROON, YELLOW, kopitiam(tone="#e8d6c0"), ("diners", SHIRTS)), ("FRUITS & VEGETABLES", "水果蔬菜", GREEN, WHITE, crates(VEG), ("crates", VEG)),
-    ("NOODLE HOUSE", "面家", BLACK, WHITE, kopitiam(tone="#d8c4a4"), ("diners", SHIRTS)), ("TOYS & GIFTS", "玩具礼品", ORANGE, WHITE, goods(BRIGHT, 5, .045), ("boxes", BRIGHT)),
-    ("ELECTRICAL", "电器", YELLOW, RED, goods(("#e9e6da", "#dfe5e8", "#2c3036", "#c62820"), 4, .06), ("fans", ("#dfe5e8", "#37a0b8"))), ("KOPI & TOAST", "咖啡土司", CREAM, RED, cafe("#a8c4b8"), ("diners", SHIRTS)),
-    ("TEXTILES", "布庄 · SAREES", MAROON, YELLOW, rolls, ("jars", ("#c22a5a", "#e0a030", "#2a7f8c", "#6a3a90"))), ("TEA HOUSE", "茶庄", GREEN, CREAM, goods(("#7a4422", "#c9a25a", "#a83a2a", "#3d6b4a"), 5, .035, "#5c3420"), ("jars", ("#a83a2a", "#c9a25a", "#3d6b4a"))),
+    ("NOODLE HOUSE", "面家", BLACK, WHITE, kopitiam(tone="#d8c4a4"), ("diners", SHIRTS)), ("TOYS & GIFTS", "玩具礼品", ORANGE, WHITE, goods(BRIGHT, 5, .04, kinds=("window", "box", "window", "cover")), ("toys", BRIGHT)),
+    ("ELECTRICAL", "电器", YELLOW, RED, goods(("#e9e6da", "#dfe5e8", "#2c3036", "#c62820"), 4, .055, kinds=("appliance",)), ("fans", ("#dfe5e8", "#37a0b8"))), ("KOPI & TOAST", "咖啡土司", CREAM, RED, cafe("#a8c4b8"), ("diners", SHIRTS)),
+    ("TEXTILES", "布庄 · SAREES", MAROON, YELLOW, rolls, ("jars", ("#c22a5a", "#e0a030", "#2a7f8c", "#6a3a90"))), ("TEA HOUSE", "茶庄", GREEN, CREAM, goods(("#7a4422", "#c9a25a", "#a83a2a", "#3d6b4a"), 5, .032, "#5c3420", kinds=("jar", "tin", "box")), ("jars", ("#a83a2a", "#c9a25a", "#3d6b4a"))),
     ("FURNITURE", "家具", WHITE, BLACK, room, None), ("SPICES", "REMPAH · MASALA", ORANGE, WHITE, crates(("#c8641e", "#a8321f", "#e0b030", "#7a4a26", "#8a8a3a")), ("sacks", ("#c8641e", "#e0b030", "#a8321f"))),
     ("DEPARTMENT STORE", "", MAROON, WHITE, clothes(CLOTH, wall="#f1ebe0"), ("models", CLOTH)), ("FASHION", "", BLACK, WHITE, clothes(("#26262a", "#e4dfd2", "#8a8478", "#c98a8a")), ("models", ("#26262a", "#e4dfd2", "#a83a3a"))),
-    ("SHOES", "", WHITE, BLACK, shoes, ("pairs", ("#26262a", "#8a4a26", "#c8322b", "#e4dfd2"))), ("BEAUTY", "", "#d98a98", WHITE, goods(("#e27a9a", "#f1d8d0", "#26262a", "#d8b25a", "#f5f3ec"), 6, .016, "#e8d0cc"), ("bottles", ("#e27a9a", "#d8b25a", "#f1d8d0"))),
+    ("SHOES", "", WHITE, BLACK, shoes, ("pairs", ("#26262a", "#8a4a26", "#c8322b", "#e4dfd2"))), ("BEAUTY", "", "#d98a98", WHITE, goods(("#e27a9a", "#f1d8d0", "#26262a", "#d8b25a", "#f5f3ec"), 6, .018, "#e8d0cc", kinds=("flask", "tub", "box", "bottle")), ("bottles", ("#e27a9a", "#d8b25a", "#f1d8d0"))),
     ("JEWELLERY", "", MAROON, YELLOW, cases("#4a1c22", ("#e8b83a", "#f3d88a", "#dfe5e8")), ("busts", ("#e8b83a",))), ("SPORTS", "", BLUE, WHITE, clothes(("#c62820", "#2a56a8", "#f2c62c", "#26262a", "#1f7a3c"), wall="#d8dcde"), ("models", ("#c62820", "#2a56a8", "#f2c62c"))),
     ("CAFE", "", GREEN, WHITE, cafe(), ("diners", SHIRTS)), ("FOOD HALL", "", ORANGE, WHITE, kopitiam(tone="#efe6d2"), ("diners", SHIRTS)),
     ("CINEMA", "", RED, WHITE, cinema, None), ("WATCHES", "", BLACK, CREAM, cases("#26323a", ("#dfe5e8", "#d8b25a", "#26262a")), ("busts", ("#d8b25a", "#dfe5e8"))),
-    ("SUPERMARKET", "", GREEN, WHITE, goods(PACKS, 6, .02), ("boxes", PACKS)), ("ELECTRONICS", "", BLUE, WHITE, screens, ("cards", ("#26262a", "#2a56a8", "#37a0b8"))),
-    ("BOOKSTORE", "", TEAL, WHITE, goods(BRIGHT, 7, .012, boxes=False), ("cards", BRIGHT)), ("HOME & LIVING", "", CREAM, BLACK, room, ("jars", ("#7a9a8a", "#d8a0a8", "#e4dfd2"))),
-    ("KIDS", "", YELLOW, BLUE, goods(BRIGHT, 5, .045), ("boxes", BRIGHT)), ("EYEWEAR", "", WHITE, BLACK, cases("#d8dcde", ("#26262a", "#8a5a30", "#b33a30")), ("cards", ("#c9dbe4", "#f1ebe0"))),
+    ("SUPERMARKET", "", GREEN, WHITE, goods(PACKS, 6, .02), ("boxes", PACKS)), ("ELECTRONICS", "", BLUE, WHITE, screens, ("gadgets", ("#26262a", "#2a56a8", "#37a0b8"))),
+    ("BOOKSTORE", "", TEAL, WHITE, goods(BRIGHT, 6, .02, kinds=("book", "book", "book", "cover")), ("covers", BRIGHT)), ("HOME & LIVING", "", CREAM, BLACK, room, ("jars", ("#7a9a8a", "#d8a0a8", "#e4dfd2"))),
+    ("KIDS", "", YELLOW, BLUE, goods(BRIGHT, 5, .04, kinds=("window", "box", "window", "cover")), ("toys", BRIGHT)), ("EYEWEAR", "", WHITE, BLACK, cases("#d8dcde", ("#26262a", "#8a5a30", "#b33a30")), ("covers", ("#c9dbe4", "#f1ebe0"))),
 ]
+
+
+ARTICLES = {"boxes": ("box", "bag", "tin", "bottle"), "toys": ("window", "box", "window"), "covers": ("cover",), "gadgets": ("appliance", "window")}
 
 
 def front(d, kind, tones):
@@ -499,12 +585,15 @@ def front(d, kind, tones):
     x = 0.
     while x < w - 6:
         c = pick(tones)
-        if kind in ("boxes", "cards"):
-            b, t = w * u(.045, .1), h * u(.3, .9)
-            d.rectangle((x, h - t, x + b, h), fill=rgb(c, u(.85, 1.05)))
-            d.rectangle((x + b * .12, h - t * .8, x + b * .88, h - t * .45), fill=rgb(c, 1.6 if sum(rgb(c)) < 380 else .5))
-            d.line((x + 2, h - t, x + 2, h), fill=rgb(c, 1.35), width=3)
-            b *= pick((1.02, 1.1, 1.5))
+        if kind in ARTICLES:
+            what = pick(ARTICLES[kind])
+            low, high = {"tin": (.3, .36), "cover": (.5, .72), "bag": (.5, .7), "window": (.45, .7)}.get(what, (.4, .85))
+            b, t = w * {"bottle": .032, "tin": .045, "cover": .07, "window": .075}.get(what, .055), h * u(low, high)
+            for _ in range(R.randrange(2, 4)):
+                for k in range(2 if what in ("tin", "box") and t < h * .45 else 1):
+                    pack(d, what, x, h - k * t, b * .94, t, c)
+                x += b
+            b = w * u(.004, .03)
         elif kind == "buns":
             b = w * .11
             d.rectangle((x, h * .55, x + b, h), fill=rgb(WOOD, 1.1))

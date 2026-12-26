@@ -18,11 +18,15 @@ from decks import Ground
 from space import Space, polygons
 
 ATTRACTIONS = "d_0f2f47515425404e6c9d2a040dd87354"
-GLOBE, CASTLE, COASTER, RIBBED, CANOPY, SKYWALK, HELIX, CHAIRS, TEMPLE, LOOKOUT = range(10)
-BUILDINGS = {"e0f414ed": CASTLE, "c1af974e": RIBBED, "e64f2c11": CANOPY, "0e468dcc": CANOPY, "0a657a05": TEMPLE}
+GLOBE, CASTLE, COASTER, RIBBED, CANOPY, SKYWALK, HELIX, CHAIRS, TEMPLE, LOOKOUT, STAND, STAGE = range(12)
+BUILDINGS = {"e0f414ed": CASTLE, "c1af974e": RIBBED, "e64f2c11": CANOPY, "0e468dcc": CANOPY, "0a657a05": TEMPLE, "20f33b42": STAND}
 GONE = {"05137f00", "037e4665"}         # outlines of the skywalk's lift tower and of SkyHelix, which have models here
 TOWERS = "35edb5e4"                     # the two linked lookouts at Palawan Beach, mapped as one outline
-STAYS = {TEMPLE}                        # only its front is new
+# WaterWorld's set, by eye on and around its mapped lagoon: six points along the wall at the back, then the tall tower, the
+# crane, the fuel tank, the lookout, the middle of the floating dock, and the point the rows of seats run round
+SET = [(-886, -11769), (-873, -11781), (-859.5, -11791), (-857.5, -11808), (-859.5, -11822), (-864, -11833),
+       (-873, -11797), (-886, -11787), (-866, -11812), (-868, -11828), (-896, -11815), (-898, -11797)]
+STAND_TOP = 12.                          # metres, the wall round the grandstand. names.py hangs its name below that
 # Top of the ride in metres, and a colour. Battlestar Galactica's 42.5 m is published, the rest are estimates.
 RIDES = [("Battlestar Galactica: Cylon", None, 42.5, 0), ("Battlestar Galactica: Human", None, 42.5, 1),
          (None, (-1120, -11615), 13, 2), (None, (-985, -11730), 11, 3), (None, (-955, -11670), 9, 4)]
@@ -95,7 +99,7 @@ def main():
     items = []                          # kind, option, x, y, points as x, y, z
     ring = lambda g: np.column_stack([(c := shapely.get_coordinates(shapely.get_exterior_ring(shapely.orient_polygons(g)).simplify(.4))[:-1]), np.zeros(len(c))])
     flat = lambda c: np.column_stack([c, np.zeros(len(c))])
-    replaces = []
+    replaces, low = [], []
     for r, g in zip(*table("building", ["id"])):
         kind = BUILDINGS.get(r["id"][:8])
         if r["id"].startswith(TOWERS):
@@ -109,9 +113,11 @@ def main():
             replaces.append(g.representative_point().coords[0])
         if kind is None or g.distance(shapely.Point(-1250, -11600)) > 700:
             continue
+        if kind == STAND:
+            low.append((*g.representative_point().coords[0], STAND_TOP))
+            items.append((STAGE, 0, *SET[6], flat(np.array(SET, float))))
         items.append((kind, int(r["id"][:8] == "0e468dcc"), *g.centroid.coords[0], ring(g)))
-        if kind not in STAYS:
-            replaces.append(g.representative_point().coords[0])
+        replaces.append(g.representative_point().coords[0])
     ground, space = Ground(), Space(without=False)
     tree, tops = roofs(shapely.multipoints(replaces))
     rows, shapes = table("infrastructure", ["class", "names"])
@@ -155,7 +161,7 @@ def main():
     publish(
         "sentosa", "Sentosa's attractions", [i[2:4] for i in items], kind=[i[0] for i in items],
         items={"ref": ("u1", np.arange(len(items)))},
-        extra={"shapes.bin": dict(s_n=("u2", [len(i[4]) for i in items]), s_opt=("u1", [i[1] for i in items]),
+        extra={"shapes.bin": dict(s_n=("u2", [len(i[4]) for i in items]), s_opt=("u1", [i[1] for i in items]), s_low=("f4", np.array(low).ravel()),
                                   s_free=("u1", np.concatenate([i[5] for i in items])),
                                   s_xyz=("f4", np.concatenate([i[4] for i in items]).ravel()))},
         sources=[dict(name="Buildings, coaster tracks, bridges and lifts in Overture Maps, from OpenStreetMap", publisher="OpenStreetMap contributors",

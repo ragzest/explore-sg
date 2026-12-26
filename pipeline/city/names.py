@@ -1,7 +1,7 @@
 """Names on the walls of malls, hotels, offices, factories, schools and condominiums. Usage: python pipeline/city/names.py
 
 Follows the buildings in public/data/tiles and the entrances of mallfronts.py and schools.py, so run it again whenever
-build.py, terrain.py or one of those two has run.
+build.py, terrain.py, pavilions.py, sentosa.py or one of those two has run.
 """
 import collections
 import json
@@ -18,9 +18,11 @@ from common import DEST, publish, scene
 from config import ROOT, TILE_M
 from container import unpack
 from obstacles import UNIT, tiles
+from pavilions import LOW
 
 DATA = ROOT / "public" / "data"
 CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL = 4, 6, 7, 8, 9, 10, 13
+ENTRY = 64                              # as in gardens.py: the way into an office, a hotel or a tower
 WAY_IN = 200             # p_kind of a name over the doors of a mall
 DOORS, CANOPY = 6.6, 4.1  # metres, as in src/city/mallfronts/front.ts
 HIGH, DOOR = 0, 1        # where the letters go: under the roof, or over the entrance
@@ -76,6 +78,11 @@ def main():
     at, solids, found = ground(), [], []
     # Still being built, or drawn by a part that puts up the name itself
     gone = STRtree(shapely.points(np.concatenate([np.reshape(json.loads((DEST / p / "manifest.json").read_text())["replaces"], (-1, 2)) for p in ("sites", "hawkers")])))
+    # Drawn lower than the tiles have them: a point inside, and the height
+    lodges, stands = (unpack((DEST / p / f).read_bytes())[1] for p, f in (("pavilions", "lodges.bin"), ("sentosa", "shapes.bin")))
+    inside = lodges["o_in"].reshape(-1, 2)
+    lower = np.concatenate([np.column_stack([inside, np.full(len(inside), LOW)]), stands["s_low"].reshape(-1, 3)]).astype(float)
+    low = STRtree(shapely.points(lower[:, :2]))
     for i, (tx, ty, *_) in enumerate(json.loads((DATA / "index.json").read_text())["tiles"]):
         _, s = unpack((DATA / "tiles" / f"{i}.bin").read_bytes())
         meta = json.loads((DATA / "tiles" / f"{i}.json").read_text())
@@ -91,6 +98,9 @@ def main():
             name = clean(meta[b].get("n"))
             if any(len(gone.query(Polygon(r), predicate="intersects")) for r, *_ in parts):
                 continue
+            hit = np.concatenate([low.query(Polygon(r), predicate="intersects") for r, *_ in parts])
+            if len(hit):
+                parts = [(r, base, min(top, lower[hit, 2].min()), *rest) for r, base, top, *rest in parts]
             if name and parts[0][3] in (CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL):
                 found.append((name, parts, land))
     tree = STRtree([s[0] for s in solids])
@@ -159,6 +169,20 @@ def main():
             size = min(.95 if hung else .6, wide * .86 / (len(name) * WIDTH))
             if size > .3 and doors > CANOPY + 1.2:
                 signs.append((name, p + out * ((deep if hung else .93) - .5 + .04), heading % (2 * np.pi), size, (CANOPY + .5 + size / 2 if hung else doors - .45) - lift, land, DOOR, WAY_IN))
+
+    # On the edge of the roof over the way into each office and hotel
+    named = [(name, land, Polygon(p[0])) for name, parts, land in found if parts[0][3] in (OFFICE, HOTEL) for p in parts if p[1] < 1]
+    offices = STRtree([m[2] for m in named])
+    for mid, s in tiles(DEST / "gardens"):
+        for i in np.flatnonzero(s["p_kind"] & ENTRY):
+            heading, wide, deep, lift = (s["p_dir"][i] + s["p_turn"][i] / 100) / 256 * 2 * np.pi, *(s[f"p_{k}"][i] / d for k, d in (("wide", 10), ("deep", 10), ("lift", 20)))
+            out, p = np.array([np.sin(heading), np.cos(heading)]), s["p_xy"].reshape(-1, 2)[i] * UNIT + mid
+            j = offices.query(shapely.points(p - out * (deep / 2 + 1.5)), predicate="within")
+            if len(j):
+                name, land, _ = named[j[0]]
+                size = min(.55, wide * .86 / (len(name) * WIDTH))
+                if size > .28:
+                    signs.append((name, p + out * (deep / 2 - .06), heading % (2 * np.pi), size, max(2.9, lift + 3.5) + .37 + size / 2 - lift, land, DOOR, WAY_IN))
 
     # On the wall beside the gate of each school
     _, s = unpack((DEST / "schools" / "signs.bin").read_bytes())

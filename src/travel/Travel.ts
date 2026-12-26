@@ -499,7 +499,8 @@ export class Travel {
     return low < from.y + 0.6 ? Infinity : low - 0.3;
   }
   /** Something is overhead on the guided route. */
-  private get covered() { const g = this.rails; if (!g) return this.course?.covered?.(this.craft.x, this.craft.y) ?? false; const c = g.path.below(g.s).cover; return c !== 255 && c !== RAMP; }
+  /** In a road tunnel or an indoor bus interchange. */
+  get covered() { const g = this.rails; if (!g) return this.course?.covered?.(this.craft.x, this.craft.y) ?? false; const c = g.path.below(g.s).cover; return c !== 255 && c !== RAMP; }
   /** Brings the camera along behind the craft, between the walls and under the roof of a tunnel. False out on the street. */
   private tuck(pos: THREE.Vector3, back: number) {
     const g = this.rails;

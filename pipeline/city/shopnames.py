@@ -57,6 +57,8 @@ BY_KIND = {"restaurant": 24, "casual_eatery": 38, "coffee_shop": 38, "cafe": 38,
            "preschool": 12, "place_of_learning": 12, "bank_or_credit_union": 3, "travel_service": 15, "gym": 37, "fitness_studio": 37, "art_gallery": 45, "shipping_or_delivery_service": 15, "musical_instrument_and_pro_audio_store": 43,
            "warehouse_club_store": 42, "gaming_venue": 43, "vehicle_parts_store": 5, "shopping": 25, "food_service": 0}
 DINING = (24, 38, 22, 0, 27)
+FOOD = {"restaurant", "casual_eatery", "coffee_shop", "cafe", "food_court", "fast_food_restaurant", "smoothie_juice_bar", "non_alcoholic_beverage_venue", "food_and_drink", "bar", "lounge", "brewery", "alcoholic_beverage_venue", "food_service"}
+COOKED = {0, 1, 8, 13, 17, 18, 22, 24, 27, 38}            # what those can be, whatever their name says: Soi Thai Kitchen sells no kitchens
 KIND = [("bakery", 1), ("hardware", 5), ("furniture", 30), ("home", 45), ("mobile", 20), ("jewel", 36), ("shoe", 34), ("eyewear", 10), ("watch", 41), ("seafood", 22), ("indian", 18), ("halal", 17), ("malay", 17), ("indonesian", 17),
         ("barber", 4), ("hair", 4), ("grocery", 42), ("supermarket", 42), ("fruit", 23), ("butcher", 23), ("florist", 7), ("gift", 25), ("tea", 13), ("dessert", 13), ("bicycle", 21), ("veterinar", 14), ("fabric", 28), ("children", 46), ("tailor", 19)]
 HOMELY = {"personal_or_beauty_service", "wellness_service", "tutoring_service", "specialty_school", "place_of_learning", "shopping", "flowers_and_gifts_store", "printing_service", "arts_crafts_and_hobby_store", "specialty_store"}
@@ -67,6 +69,7 @@ QUARTERS = {"LITTLE INDIA": [(28, "SAREES & TEXTILES", "புடவைகள்
             "CHINATOWN": [(16, "MEDICAL HALL", "中药行"), (29, "TEA MERCHANT", "茶庄"), (9, "DRIED SEAFOOD", "海味"), (24, "NOODLE HOUSE", "面家"), (25, "SOUVENIRS", "手信"), (1, "CONFECTIONERY", "饼家"), (36, "GOLDSMITH", "金铺")]}
 SUBZONES, TAMIL = "d_8594ae9ff96d0c708bc2af633048edfb", "FreeSerif:bold"
 UNIT = re.compile(r"#\s*(B?\d+)|\b(?:level|floor)\s*(\d+)|\b(B\d)-\d", re.I)
+INNER = re.compile(r"\bB[1-5]\d*\b|\b0\d{2}[A-Z]?\d*\b|food (opera|court|hall|republic|junction)|foodcourt|basement|stall|medical|clinic|hospital|healthcare|dental|surgery|physio|laborator|associates|holdings|heart|cancer", re.I)      # deep inside a mall, whatever else the address says
 UPPER = re.compile(r"^\W*\d+[A-D]\b")                    # 30B Temple Street is a floor above the shop
 SKIP = re.compile(r"\b(atm|cdm|closed|former|relocated|carpark|car park|mscp|bus stop|station|temple|church|mosque|escort|office|hq|headquarters|warehouse|stall|home[- ]?based|freelance|void deck|lobby|test)\b|https?|www\.|\.com|@\w|[#$%*=<>{}\[\]^~_\\]|\d{5,}|^(blk|block|no)\b|^\W*\d+\w?\W*$"
                   r"|\b(road|street|avenue|ave|lane|drive|crescent|close|central|link)\b( \d+)?$", re.I)
@@ -90,10 +93,10 @@ def tidy(name):
 
 def sells(name, han, kind, fine):
     for pattern, slot in BY_NAME:
-        if re.search(pattern, name, re.I):
+        if (kind not in FOOD or slot in COOKED) and re.search(pattern, name, re.I):
             return slot
     for word, slot in KIND:
-        if word in fine:
+        if word in fine and (kind not in FOOD or slot in COOKED):
             return slot
     if kind == "restaurant":                             # nothing says what they cook: one of four rooms, always the same for a name
         return DINING[sum(map(ord, name + han)) % len(DINING)]
@@ -151,14 +154,15 @@ def match(found, xy, b, sort, streets, corners):
         taken[best] = True
         seen[key].append(xy[i])
         out[best] = i
-    # Large malls: many records only give the middle of the building. A shop that is known to be on the ground floor gets the free front that suits it best
+    # Large malls: many records only give the middle of the building. A shop on the ground floor gets the free
+    # front that suits it best, then shops of the mall whose floor is not on record
     malls = np.unique(b[sort == CITY, 7].astype(int))
     outline, done = STRtree([shapely.Polygon(corners[i]) for i in malls]), set(out.values())
     at = shapely.points(xy)
-    for i in order:
-        name, han, slot, ground, *_ = found[i]
+    for i in sorted(order, key=lambda i: not found[i][3]):
+        name, han, slot, ground, place, _, _, kind = found[i]
         key = re.sub(r"\W", "", (name or han).lower())
-        if i in done or not ground or any(np.hypot(*(xy[i] - q)) < 90 for q in seen[key]):
+        if i in done or not ground and (kind in HOMELY or INNER.search(f"{name} {place}")) or any(np.hypot(*(xy[i] - q)) < 90 for q in seen[key]):
             continue
         inside = outline.query(at[i], predicate="dwithin", distance=8)
         free = np.flatnonzero(~taken & (sort == CITY) & (b[:, 7] == malls[inside[0]])) if len(inside) else ()
