@@ -295,7 +295,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const roofed = b_roof?.[i] ?? 0;
     if (roofed >= DOME && !domed) { bulb(roofed, foot, top); continue; }
     const b = boxOf(flat, n), tall = height - b_base[i] / 10;
-    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 15)));
+    const open = detail && !b_base[i] && ((isHDB(style) && !b_ground?.[i] && height > 12) || (style === H.CANOPY && height < 9 && b.area > (tiled || domed ? 6 : 2)));
     const rise = open ? (style === H.CANOPY ? Math.max(2.2, height - 0.35) : DECK) : 0, base = open ? land + rise : foot;
     // Whatever goes less than half a metre into the ground shows through it, so posts of canopies end at the lowest ground
     const stand = style === H.CANOPY ? Math.min(low[i], land) : foot;

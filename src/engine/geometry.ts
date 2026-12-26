@@ -111,7 +111,9 @@ export interface Chunk { index: Uint32Array; centre: [number, number, number]; r
 export function chunks(m: { position: Float32Array; index: Uint32Array }, size: number): Chunk[] {
   const { position: P, index } = m, all = new Map<string, { X: Buf<Uint32Array>; lo: number[]; hi: number[] }>();
   for (let t = 0; t < index.length; t += 3) {
-    const a = index[t] * 3, key = `${Math.floor(P[a] / size)},${Math.floor(P[a + 2] / size)}`;
+    // By the middle, not a corner: a corner on the border of a square would send water to one square and the land under it
+    // to the next, and land that is drawn later covers the water
+    const mid = (d: number) => Math.floor((P[index[t] * 3 + d] + P[index[t + 1] * 3 + d] + P[index[t + 2] * 3 + d]) / 3 / size), key = `${mid(0)},${mid(2)}`;
     let c = all.get(key);
     if (!c) all.set(key, (c = { X: new Buf(new Uint32Array(1 << 10)), lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] }));
     for (let k = 0; k < 3; k++) {

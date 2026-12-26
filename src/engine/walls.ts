@@ -35,22 +35,25 @@ export const WALLS = /* glsl */ `
     float near = 1. - smoothstep(.03, .16, px), close = 1. - smoothstep(.006, .03, px);
     float alt = fract(seed * 5.7);
     bool home = st == 8 || st == 9; // owners repaint their houses every few years
-    bool stone = (st == 12 && va < 4.) || (st == 11 && va == 3.) || (st == 13 && va == 3.) || st == 17, bricks = (st == 8 || st == 9 || st == 16 || st == 7) && ground_ && alt < .22;
+    bool stone = (st == 12 && va < 4.) || (st == 11 && va == 3.) || (st == 13 && va == 3.) || st == 17, clad = stone && st != 17, bricks = (st == 8 || st == 9 || st == 16 || st == 7) && ground_ && alt < .22;
     if (bricks) wall = mix(wall, vec3(.40, .17, .11), .85 * ink);
     // From across the street and beyond: slabs of slightly different tone with joints between them, and rain marks from the roof edge
     float far = 1. - smoothstep(.25, 1.1, px);
     if (far > .01 && st != 14 && !home) {
-      vec2 slab = stone ? vec2(1.2, .8) : vec2(w, h), n = at / slab, e = abs(fract(n) - .5) * slab;
-      if (stone) n.x += .5 * mod(floor(n.y), 2.), e.x = abs(fract(n.x) - .5) * slab.x;
-      float tone = (h21(floor(n) + floor(seed * 97.)) - .5) * (stone ? .17 : .09) * (1. - smoothstep(slab.y * .3, slab.y, px));
-      float gap = max(step(slab.x * .5 - max(.012, px * .5), e.x), step(slab.y * .5 - max(.012, px * .5), e.y)) * min(1., .03 / px) * (stone ? .30 : .34);
+      vec2 slab = clad ? vec2(1.2, .6) : stone ? vec2(1.2, .8) : vec2(w, h), n = at / slab, e = abs(fract(n) - .5) * slab;
+      if (stone && !clad) n.x += .5 * mod(floor(n.y), 2.), e.x = abs(fract(n.x) - .5) * slab.x;
+      float tone = (h21(floor(n) + floor(seed * 97.)) - .5) * (clad ? .05 : stone ? .17 : .09) * (1. - smoothstep(slab.y * .3, slab.y, px));
+      float gap = max(step(slab.x * .5 - max(.012, px * .5), e.x), step(slab.y * .5 - max(.012, px * .5), e.y)) * min(1., .03 / px) * (clad ? .15 : stone ? .30 : .34);
       float run = vnoise(vec2(at.x * 1.3, at.y * .045) + seed * 53.), under = exp(-max(top - at.y, 0.) * .22);
       float mark = smoothstep(.45, .9, run) * (.08 + .20 * under) + (vnoise(at * .11 + seed * 7.) - .5) * .12;
-      wall *= 1. + far * ink * (tone - gap - mark * (st == 11 ? .4 : 1.));
+      wall *= 1. + far * ink * (tone - gap - mark * (st == 11 || clad ? .4 : 1.));
     }
     if (near < .01 || st == 14) return wall;
     vec3 before = wall;
     if (bricks) wall *= skin(uBrick, at, 1.5, 1.1, T, close);
+    else if (clad) { // polished granite: a fine grain without relief, that mirrors the street at a low angle
+      wall *= mix(1., skin(uGranite, at, .9, .05, T, close), .45);
+    }
     else if (stone) wall *= skin(uGranite, at, 1.2, .8, T, close);
     else { float k = skin(uPlaster, at, 2.6, .9, T, close); wall *= home ? mix(1., k, .45) : k; }
     float drip = vnoise(vec2(at.x * 7., at.y * .35) + seed * 31.), patchy = vnoise(at * .45 + seed * 17.);
@@ -65,7 +68,7 @@ export const WALLS = /* glsl */ `
       wall = mix(wall, mix(before, vec3(.74, .73, .70), .6) * 1.12, sill);
       wall *= 1. - .42 * band(p.x, box.x - .06, box.z + .06, .02) * band(p.y, box.y - .2, box.y - .1, .015);
     }
-    wall = mix(wall, wall * vec3(.42, .43, .38), clamp(wet, 0., .7) * mix(.5, 1., uStreet) * (st == 11 || home ? .4 : 1.) * ink);
+    wall = mix(wall, wall * vec3(.42, .43, .38), clamp(wet, 0., .7) * mix(.5, 1., uStreet) * (st == 11 || home || clad ? .4 : 1.) * ink);
     return mix(before, wall, near);
   }
   /** The foundation of a building on a slope, under its ground floor: blocks of stone below a coping, with stains from the weep holes. deep is in metres below the floor. */
