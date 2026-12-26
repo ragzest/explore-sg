@@ -40,11 +40,11 @@ export function entrance(b: Builder, s: Spot, near: boolean, rise: number, steps
   if (ramp) {
     b.paint(CONCRETE);
     b.quad(q(from, inner, rise), q(to, inner, foot), q(to, DEEP, foot), q(from, DEEP, rise), [right[0] * way / SLOPE, right[1] * way / SLOPE, 1]);
-    // Its sides reach into the ground, so they are cut into pieces that follow it
+    // Its sides are cut into pieces that follow the ground
     const n = Math.max(1, Math.round(long / 2));
     for (const [f, k] of [[inner, -1], [DEEP, 1]]) for (let i = 0; i < n; i++) {
       const r0 = from + (ramp * i) / n, r1 = from + (ramp * (i + 1)) / n, z = (r: number) => rise - Math.abs(r - from) / SLOPE;
-      b.quad(q(r0, f, Math.min(0, foot) - 0.4), q(r1, f, Math.min(0, foot) - 0.4), q(r1, f, z(r1)), q(r0, f, z(r0)), [out[0] * k, out[1] * k, 0]);
+      b.side(at(s, r0, f), at(s, r1, f), z(r0), z(r1), [out[0] * k, out[1] * k, 0]);
     }
     if (near) { // a kerb on the open side, and a landing at the foot
       const c = (r: number, f: number, up: number): V3 => q(r, f, rise - Math.abs(r - from) / SLOPE + up);
