@@ -76,3 +76,14 @@ def choose_height(category, hdb_levels, osm_height, osm_levels, neighbour_levels
         return clamp_height(height_from_levels(category, n)), n, SRC_NEIGHBOURS
     n = DEFAULT_LEVELS[category]
     return clamp_height(height_from_levels(category, n)), n, SRC_TYPE
+
+
+HUT_M2 = 60
+
+
+def hut_height(area):
+    """Metres for a small building that stands alone and has no recorded height: one storey.
+
+    Where storeys are recorded, half of the buildings of 15 to 30 square metres have one. The satellite sees 5 m on average
+    for 15 to 60 square metres, and it reads about 2 m too high for low buildings."""
+    return round(2.7 + area / 100, 1)
