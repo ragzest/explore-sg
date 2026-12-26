@@ -277,7 +277,7 @@ export function roadMaterial(kind: 'case' | 'fill' | 'deck') {
     vertPars: deck ? 'attribute vec4 aRoad; varying vec3 vR; flat varying float vCls; varying float vD;' : RIBBON_PARS + (kind === 'case' ? '' : 'varying float vD;'),
     vert: deck ? 'transformed.y *= uLift; vR = vec3(aRoad.z, aRoad.w, aRoad.y); vCls = aRoad.x; vD = 0.;' : RIBBON_VERT + (kind === 'case' ? '' : 'vD = dcam;'),
     vertEnd: deck ? CLOSER : NEARER,
-    fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uRoadCol[8]; uniform float uTime, uNight, uTraffic, uData; ${kind === 'case' ? '' : 'varying float vD;'} vec3 gGlow; ${PAVED} ${deck ? SURFACE : ''}`,
+    fragPars: `varying vec3 vR; flat varying float vCls; uniform vec3 uRoadCol[8]; uniform float uTime, uNight, uTraffic, uData; ${kind === 'case' ? '' : 'varying float vD;'} vec3 gGlow; ${PAVED} ${deck ? SURFACE : 'uniform float uStreet;'}`,
     frag: kind === 'case'
       ? `gGlow = vec3(0.); if (paved(vGround)) discard; diffuseColor.rgb = uRoadCol[int(vCls + .5)] * .80; if (vCls > 6.5) discard;`
       : /* glsl */ `

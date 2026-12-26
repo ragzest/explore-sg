@@ -103,6 +103,8 @@ const drawing = async (page) => {
 const search = async () => {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  // The rides below never see the map, so its shaders are checked here. The live version does not report a broken one by itself
+  await page.addInitScript(() => { const gl = WebGL2RenderingContext.prototype, link = gl.linkProgram; window.programs = []; gl.linkProgram = function (p) { link.call(this, p); window.programs.push([this, p]); }; });
   await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; }; });
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.click('.landing .over');
@@ -111,6 +113,8 @@ const search = async () => {
   await page.fill('input', '415B Fernvale'); await page.waitForSelector('[role=option]', { timeout: 60000 }); await page.keyboard.press('Enter');
   // The address follows the view: x, y and distance, and then the building
   const there = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v.length === 7 && v[2] < 2000; }, null, { timeout: 60000 }).then(() => true, () => false);
+  errors.push(...await page.evaluate(() => window.programs.filter(([gl, p]) => gl.isProgram(p) && !gl.getProgramParameter(p, gl.LINK_STATUS))
+    .map(([gl, p]) => `shader: ${gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s)).join(' ').trim().slice(0, 120) || gl.getProgramInfoLog(p)}`)));
   console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
   await page.close();
   return there && alive && !errors.length ? 0 : 1;
