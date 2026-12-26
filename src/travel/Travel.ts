@@ -105,13 +105,36 @@ export class Travel {
   get pose(): Pose & { speed: number } { return this.craft; }
   /** The car or bicycle of a mode, and its paint. */
   chosen(mode: string) { const v = usual(mode); return this.picked.get(mode) ?? (v && { vehicle: v, colour: v.colours[0] }); }
+  /** Which car or bicycle the model of its mode is. Each mode keeps one model, so changing between modes builds nothing. */
+  private worn = new Map<string, string>();
+  /** Puts the craft of a mode into the scene. */
+  private wear(mode: TravelMode) {
+    const old = this.model, pick = this.chosen(mode.id), key = pick ? `${pick.vehicle.id} ${pick.colour}` : mode.id;
+    let model = this.models.get(mode.id);
+    if (!model || this.worn.get(mode.id) !== key) {
+      const before = model;
+      model = mode.model(this.host, pick && { id: pick.vehicle.id, colour: pick.colour });
+      // Drawn after tunnels and halls, which push everything drawn before them out of sight
+      for (const part of [model.root, model.cockpit]) part?.traverse((o) => { o.renderOrder += 20; });
+      this.models.set(mode.id, model); this.worn.set(mode.id, key);
+      (before?.root.userData.dispose as (() => void) | undefined)?.();
+    }
+    if (old) { this.rig.remove(old.root); if (old.cockpit) this.rig.remove(old.cockpit); }
+    this.model = model;
+    this.rig.add(model.root);
+    if (model.cockpit) this.rig.add(model.cockpit);
+  }
   /** Chooses the car or bicycle to go by, standing or on the way. Start its mode as usual if that is not running yet. */
   choose(id: string, colour?: string) {
     const v = vehicle(id);
     if (!v) return;
-    this.picked.set(v.mode, { vehicle: v, colour: colour ?? v.colours[0] });
+    const was = this.chosen(v.mode), now = { vehicle: v, colour: colour ?? v.colours[0] };
+    this.picked.set(v.mode, now);
     if (this.mode?.id !== v.mode) return;
     this.mode = fitted(this.mode, v);
+    const paint = this.model?.root.userData.paint as ((colour: string) => void) | undefined;
+    if (was?.vehicle !== v) this.wear(this.mode);
+    else if (paint && was.colour !== now.colour) { paint(now.colour); this.worn.set(v.mode, `${v.id} ${now.colour}`); }
     this.shade.scale.set(v.body.width * 1.7, 1, v.body.length * 1.25);
     this.craft.speed = Math.min(this.craft.speed, v.body.maxSpeed);
     this.push();
@@ -144,16 +167,7 @@ export class Travel {
       if (this.blend) { const back = Math.min(260, high * 0.5); this.blend.via = new THREE.Vector3(at.x - Math.sin(at.heading) * back, h.ground(at.x, at.y) + back * 0.42, -at.y + Math.cos(at.heading) * back); }
     }
     this.silence();
-    if (this.model) { this.rig.remove(this.model.root); if (this.model.cockpit) this.rig.remove(this.model.cockpit); }
-    let model = this.models.get(mode.id);
-    if (!model) {
-      this.models.set(mode.id, (model = mode.model(h)));
-      // Drawn after tunnels and halls, which push everything drawn before them out of sight
-      for (const part of [model.root, model.cockpit]) part?.traverse((o) => { o.renderOrder += 20; });
-    }
-    this.model = model;
-    this.rig.add(model.root);
-    if (model.cockpit) this.rig.add(model.cockpit);
+    this.wear(mode);
     this.shade.scale.set(mode.body.width * 1.7, 1, mode.body.length * 1.25);
     this.mode = mode; this.course = course; this.guided = null;
     this.jump(at);
@@ -308,7 +322,7 @@ export class Travel {
   }
   stops() { return this.guided?.path.stops ?? []; }
 
-  private ride(dt: number) {
+  private drive(dt: number) {
     const g = this.guided!, c = this.craft, body = this.mode!.body, i = this.input!;
     const trip = g.path.route.trip;
     if (g.arrived) { c.speed = 0; if (this.time - g.arrived > 1.5 && (i.steer || i.throttle || i.brake)) this.follow(null); return; }
@@ -378,7 +392,7 @@ export class Travel {
     this.time += dt;
     input.update(dt, Math.abs(c.speed));
     if (this.menu) { input.throttle = input.steer = 0; input.brake = c.speed > 0.25 ? 1 : 0; }
-    if (this.rails) this.ride(dt);
+    if (this.rails) this.drive(dt);
     else this.free(dt);
     this.distance += Math.abs(c.speed) * dt;
     this.where.tend();
