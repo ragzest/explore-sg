@@ -43,6 +43,7 @@ try {
   console.log((await page.innerText('.crafts')).replace(/\s+/g, ' '), '|', await page.innerText('.about-way'));
   await page.click('.planner .primary');
   await page.waitForFunction(() => window.sg.travel.trip(), null, { timeout: 60000 });
+  console.log(`Vehicle: ${await page.evaluate(() => window.sg.travel.chosen(window.sg.travel.mode.id)?.vehicle.id)}, route ${await page.evaluate(() => (window.sg.travel.trip().length / 1000).toFixed(2))} km`);
   let t = 0, last = null, still = 0;
   for (const at of [...stops, limit]) {
     while (t < at) {
