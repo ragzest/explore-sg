@@ -27,7 +27,7 @@ export const gap = (z: number, size: number) => { const n = Math.floor(LONG[size
  * Where the pole with the numbers of the services stands: past the end of the roof that buses reach last. `post` is 1 where a
  * covered walkway leaves room at the other end only, and 2 where there is one at both ends, so that the pole has to be low.
  */
-export const pole = (size: number, post = 0) => (size > 0 ? { x: -1.1, z: (LONG[size] / 2 + 0.45) * (post === 1 ? -1 : 1), tall: post === 2 ? 0.75 : 1 } : { x: 0, z: 0, tall: 1 });
+export const pole = (size: number, post = 0) => (size > 0 ? { x: -1.1, z: (LONG[size] / 2 + 0.45) * (post === 1 ? -1 : 1), tall: post < 2 ? 1 : size === 3 ? 0.92 : 0.75 } : { x: 0, z: 0, tall: 1 });
 
 type Look = { uv?: Uv; glow?: number; /** How much of the light glass stops: 1 for everything else. */ solid?: number };
 class Kit {
@@ -53,9 +53,9 @@ class Kit {
 const under = (x: number) => 2.72 - x * 0.09;
 
 /** The roof as a slab that curves down at the back, with its underside, edges and ends. */
-function roof(k: Kit, long: number) {
+function roof(k: Kit, long: number, old = false) {
   const N = 7, top: number[] = [], low: number[] = [], h = DEEP / 2;
-  for (let i = 0; i <= N; i++) { const x = -h + (DEEP * i) / N, y = under(x) - Math.max(0, x - 0.5) ** 2 * 0.22; top.push(x, y + 0.11); low.push(x, y); }
+  for (let i = 0; i <= N; i++) { const x = -h + (DEEP * i) / N, y = old ? 2.95 - (x + 0.1) ** 2 * 0.24 : under(x) - Math.max(0, x - 0.5) ** 2 * 0.22; top.push(x, y + 0.11); low.push(x, y); }
   const sheet = (line: number[], up: boolean, colour: string, look: Look) => {
     const p: number[] = [], uv: number[] = [];
     for (let i = 0; i < N; i++) {
@@ -68,8 +68,17 @@ function roof(k: Kit, long: number) {
     g.computeVertexNormals();
     k.add(g, colour, look);
   };
-  sheet(top, true, '#9aa0a1', {});
-  sheet(low, false, '#eceeea', { glow: 0.42 });
+  sheet(top, true, old ? '#4aa39f' : '#9aa0a1', {});
+  sheet(low, false, old ? '#a9d6d2' : '#eceeea', { glow: old ? 0.25 : 0.42 });
+  if (old) {
+    // Arched ribs of steel with sheets of plastic between them
+    for (let z = -long / 2; z <= long / 2 + 0.01; z += long / Math.round(long / 1.3)) for (let i = 0; i < N; i++) {
+      const [x0, y0, x1, y1] = low.slice(i * 2, i * 2 + 4);
+      k.add(new THREE.BoxGeometry(Math.hypot(x1 - x0, y1 - y0) + 0.02, 0.2, 0.06).rotateZ(Math.atan2(y1 - y0, x1 - x0)).translate((x0 + x1) / 2, (y0 + y1) / 2 + 0.045, z), '#58777a');
+    }
+    for (const x of [-h, h]) k.box(0.06, 0.1, long + 0.06, x, 2.95 - (x + 0.1) ** 2 * 0.24 + 0.04, 0, '#58777a');
+    return;
+  }
   // A slim edge along the front, ribs below, a gutter behind, and both ends
   k.box(0.07, 0.17, long + 0.08, -h - 0.02, under(-h) + 0.05, 0, EDGE);
   for (let z = -long / 2 + 0.6; z < long / 2 - 0.3; z += 1.2) k.add(new THREE.BoxGeometry(2.3, 0.07, 0.05).rotateZ(-0.09).translate(-0.2, under(-0.2) - 0.035, z), '#d5d9d6', { glow: 0.3 });
@@ -87,17 +96,18 @@ function roof(k: Kit, long: number) {
   }
 }
 
-/** A covered stop: curved roof on posts behind the seats, rain screens, a street map, a lit panel, a bin and safety bollards. */
-export function shelter(size: number) {
+/** A covered stop. `old` ones, as in many HDB estates, have an arched turquoise roof on posts with yellow feet. The others have a slim roof on posts behind the seats, rain screens, a street map, a lit panel, a bin and safety bollards. */
+export function shelter(size: number, old = false) {
   const k = new Kit(), L = LONG[size], end = L / 2, bays = size === 1 ? 1 : size;
   k.box(DEEP + APRON, FLOOR, L + 1.4, -APRON / 2, FLOOR / 2, 0, '#b9b5ab', { glow: 0.3 });
   // Slabs, a little apart
   for (let z = -end - 0.7 + 1.2; z < end + 0.6; z += 1.2) k.box(DEEP + APRON - 0.02, 0.004, 0.018, -APRON / 2, FLOOR + 0.002, z, '#8d897f');
-  roof(k, L);
+  roof(k, L, old);
   const span = (L - 0.7) / bays;
   for (let i = 0; i <= bays; i++) {
     const z = -end + 0.35 + i * span;
     k.box(0.12, 2.39, 0.14, 1.22, FLOOR + 1.195, z, STEEL);
+    if (old) continue;
     k.add(new THREE.BoxGeometry(2.45, 0.13, 0.08).rotateZ(-0.09).translate(-0.05, under(-0.05) - 0.16, z), STEEL);
     k.box(0.24, 0.03, 0.26, 1.22, FLOOR + 0.015, z, DARK);
   }
@@ -128,7 +138,13 @@ export function shelter(size: number) {
   }
   const bin = end + 0.35;
   k.tube(0.21, 0.82, 0.9, FLOOR + 0.41, -bin, '#3e6b4b').tube(0.225, 0.06, 0.9, FLOOR + 0.85, -bin, '#22282a').box(0.3, 0.12, 0.02, 0.9, FLOOR + 0.68, -bin + 0.215, '#15191b');
-  for (let z = -Math.floor(end / APART) * APART - APART / 2; z < end + 0.6; z += APART) if (Math.abs(z) < end + 0.6) {
+  let nth = 0;
+  for (let z = -Math.floor(end / APART) * APART - APART / 2; z < end + 0.6; z += APART, nth++) if (Math.abs(z) < end + 0.6) {
+    if (old) {
+      // Every other one carries the roof
+      k.add(new THREE.CylinderGeometry(0.1, 0.16, 0.62, 10).translate(BOLLARDS, FLOOR + 0.31, z), '#e5b02c').tube(0.07, nth % 2 ? 2.45 : 0.28, BOLLARDS, FLOOR + (nth % 2 ? 1.5 : 0.75), z, nth % 2 ? '#8f989a' : '#e5b02c');
+      continue;
+    }
     k.tube(0.085, 0.96, BOLLARDS, FLOOR + 0.48, z, '#474d50').tube(0.09, 0.24, BOLLARDS, FLOOR + 0.8, z, '#ef9420', { glow: 0.35 }).tube(0.12, 0.03, BOLLARDS, FLOOR + 0.015, z, DARK);
     // The black arrow on the band, for drivers
     for (const s of [-1, 1]) k.add(new THREE.BoxGeometry(0.02, 0.05, 0.13).rotateX(s * 0.75).translate(BOLLARDS - 0.085, FLOOR + 0.8 + s * 0.045, z), '#17191a');
@@ -147,12 +163,19 @@ export function distant() {
   return k.done();
 }
 
-/** Metres of the plates on the pole: middle across from the pole, middle above the ground, width and height. */
+/** Metres of the plates on the pole and on the slab: middle across from its foot, middle above the ground, width and height. */
 const PLATE = { icon: [0, 3.17, 0.42, 0.42], flag: [0.36, 2.88, 0.58, 0.25], times: [0, 1.42, 0.34, 0.84] } as const;
 /** Metres of one row of services below the flag. */
 const ROW = 0.115;
 /** How the services stand on their tiles. */
 const grid = (n: number) => { const cols = n > 24 ? 5 : n > 15 ? 4 : 3; return { cols, rows: Math.max(2, Math.ceil(n / cols)) }; };
+/** Busy stops have a slab with the same things below each other. */
+const SLAB = { icon: [0.08, 2.5, 0.42, 0.42], flag: [0.08, 2.16, 0.5, 0.21], times: [0.08, 0.98, 0.4, 0.86] } as const;
+export function slab() {
+  const k = new Kit(), [x] = SLAB.icon, [, ty, tw, th] = SLAB.times;
+  for (const s of [-1, 1]) k.box(0.06, 2.78, 0.13, x + s * 0.31, 1.39, 0, STEEL);
+  return k.box(0.56, 1.32, 0.1, x, 2.1, 0, BLUE).box(0.56, 1.02, 0.1, x, ty, 0, STEEL).box(tw, th, 0.106, x, ty, 0, '#e9ebe2', { glow: 0.5 }).box(0.74, 0.05, 0.15, x, 2.79, 0, DARK).box(0.8, 0.03, 0.24, x, FLOOR + 0.015, 0, DARK).done();
+}
 /** The pole: a blue plate with a bus on top, a flag with the number, name and services of the stop, and the times lower down. */
 export function mast() {
   const k = new Kit().tube(0.045, 3.0, 0, 1.5, 0, STEEL, {}, 8).tube(0.11, 0.04, 0, FLOOR + 0.02, 0, DARK, {}, 8), [ix, iy, iw, ih] = PLATE.icon, [fx, fy, fw, fh] = PLATE.flag, [tx, ty, tw, th] = PLATE.times;
@@ -232,10 +255,10 @@ export class Boards {
         }
       };
       const { x, z, tall } = at;
-      const { rows } = grid(serve(stop.id).length), [fx, fy, fw, fh] = PLATE.flag, tiles = [fx, fy - fh / 2 - (ROW * rows) / 2, fw, ROW * rows] as const;
-      for (const [[a, b, w, h], out, px, py, pw, ph] of [[PLATE.icon, 0.018, 304, 0, 136, 136], [PLATE.flag, 0.018, 0, 0, 296, 132], [tiles, 0.018, 0, 132, 296, 308], [PLATE.times, 0.053, 304, 144, 128, 296]] as const) {
-        face(x + a - w / 2, (b - h / 2) * tall, z + out, 1, 0, w, h * tall, px + 1, py + 1, pw - 2, ph - 2);
-        face(x + a + w / 2, (b - h / 2) * tall, z - out, -1, 0, w, h * tall, px + 1, py + 1, pw - 2, ph - 2);
+      const { rows } = grid(serve(stop.id).length), plate = size === 3 ? SLAB : PLATE, [fx, fy, fw, fh] = plate.flag, row = size === 3 ? Math.min(0.1, 0.58 / rows) : ROW, tiles = [fx, fy - fh / 2 - (row * rows) / 2, fw, row * rows] as const, out = size === 3 ? 0.052 : 0.018;
+      for (const [[a, b, w, h], o, px, py, pw, ph] of [[plate.icon, out, 304, 0, 136, 136], [plate.flag, out, 0, 0, 296, 132], [tiles, out, 0, 132, 296, 308], [plate.times, 0.056, 304, 144, 128, 296]] as const) {
+        face(x + a - w / 2, (b - h / 2) * tall, z + o, 1, 0, w, h * tall, px + 1, py + 1, pw - 2, ph - 2);
+        face(x + a + w / 2, (b - h / 2) * tall, z - o, -1, 0, w, h * tall, px + 1, py + 1, pw - 2, ph - 2);
       }
     }
     this.mesh.visible = n > 0; this.mesh.geometry.setDrawRange(0, n);
