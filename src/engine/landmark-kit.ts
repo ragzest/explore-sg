@@ -170,3 +170,20 @@ export function frame(l: Landmark, i = 0, front = l.front ?? [0, -1]): Frame {
   group.rotation.y = a + Math.PI / 2; // (east, north) at angle a is (cos a, -sin a) in x/z
   return { group, w: turn % 2 ? b.w : b.d, d: turn % 2 ? b.d : b.w, h: l.shapes[i].h };
 }
+
+export type V = [number, number, number];
+/** Paints four-sided faces with their own corners, so that every edge stays sharp. */
+export function faces(p: Pile, quads: V[][], color: string) {
+  const at: number[] = [];
+  for (const [a, b, c, d] of quads) at.push(...a, ...b, ...c, ...a, ...c, ...d);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.computeVertexNormals();
+  p.add(g, color);
+}
+/** A straight bar of w by h between two points. */
+export function bar(p: Pile, a: THREE.Vector3, b: THREE.Vector3, w: number, h: number, color: string) {
+  const d = b.clone().sub(a), flat = Math.hypot(d.x, d.z), g = new THREE.BoxGeometry(d.length(), h, w);
+  g.rotateZ(Math.atan2(d.y, flat)).rotateY(-Math.atan2(d.z, d.x));
+  p.add(g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), color);
+}
