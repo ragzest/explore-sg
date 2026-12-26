@@ -5,7 +5,7 @@ import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, type Edge } from '../travel/network';
 import { Path } from '../travel/path';
-import { depth, solids, type Mover, type Solid } from '../travel/solids';
+import { depth, Solids, solids, type Mover, type Solid } from '../travel/solids';
 
 const car = MODES.find((m) => m.id === 'car')!.body, bike = MODES.find((m) => m.id === 'bicycle')!.body;
 /** One straight road to the north, 600 m long. */
