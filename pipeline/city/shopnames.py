@@ -128,7 +128,7 @@ def places():
     return out, scene(*np.array(xy).T)
 
 
-def match(found, xy, b, sort, streets):
+def match(found, xy, b, sort, streets, corners):
     """Gives each place a bay: the best known first, near its point, on a street, and where a shop of its kind already is."""
     tree, order = cKDTree(b[:, :2]), sorted(range(len(found)), key=lambda i: (-found[i][3], -found[i][6], found[i][0], *xy[i]))
     taken, seen, out = np.zeros(len(b), bool), collections.defaultdict(list), {}
@@ -151,6 +151,22 @@ def match(found, xy, b, sort, streets):
         taken[best] = True
         seen[key].append(xy[i])
         out[best] = i
+    # Large malls: many records only give the middle of the building. A shop that is known to be on the ground floor gets the free front that suits it best
+    malls = np.unique(b[sort == CITY, 7].astype(int))
+    outline, done = STRtree([shapely.Polygon(corners[i]) for i in malls]), set(out.values())
+    at = shapely.points(xy)
+    for i in order:
+        name, han, slot, ground, *_ = found[i]
+        key = re.sub(r"\W", "", (name or han).lower())
+        if i in done or not ground or any(np.hypot(*(xy[i] - q)) < 90 for q in seen[key]):
+            continue
+        inside = outline.query(at[i], predicate="dwithin", distance=8)
+        free = np.flatnonzero(~taken & (sort == CITY) & (b[:, 7] == malls[inside[0]])) if len(inside) else ()
+        if len(free):
+            best = free[np.argmin(np.hypot(*(b[free, :2] - xy[i]).T) + 15 * (b[free, 5] != slot) + 40 * ~streets[free])]
+            taken[best] = True
+            seen[key].append(xy[i])
+            out[best] = i
     return out
 
 
@@ -226,7 +242,7 @@ def main():
     streets = np.zeros(len(b), bool)
     streets[STRtree(asphalt()).query(shapely.linestrings(np.stack([at + way, at + way * 16], 1)), predicate="intersects")[0]] = True
     found, xy = places()
-    given = match(found, xy, b, sort, streets)
+    given = match(found, xy, b, sort, streets, corners)
     extras, zoned = quarters(b, sort, streets, given)
     real = len(given)
     found += extras.values()

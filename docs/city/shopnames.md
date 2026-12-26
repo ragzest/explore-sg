@@ -11,7 +11,7 @@
 
 ## How a name finds its shop front
 
-`bays()` in `shopfronts.py` lists every shop front that the walls show, malls and offices included. The places with a ground floor unit and the most certain ones choose first. Each takes the free front of its building that costs least: metres from its point, 6 more if the wall shows another trade there, 10 more if no road runs in front. Under a block it may be up to 45 m away, because the record often marks the middle of the block. On shophouses, 14 m.
+`bays()` in `shopfronts.py` lists every shop front that the walls show, malls and offices included. The places with a ground floor unit and the most certain ones choose first. Each takes the free front of its building that costs least: metres from its point, 6 more if the wall shows another trade there, 10 more if no road runs in front. Under a block it may be up to 45 m away, because the record often marks the middle of the block. On shophouses, 14 m. In a large mall many records only give the middle of the building, so a shop that is known to be on the ground floor and is still without a place gets a free front of that mall: the name and the mall are right, the wall is a guess.
 
 What the shop sells comes from its name, or else from its kind (`BY_NAME`, `KIND` and `BY_KIND`). For a plain "restaurant" nothing says what they cook, so it gets one of five rooms. The part writes the trades of the shops near the rider into a small map (`src/engine/trades.ts`), and the wall shader looks there first. So the goods behind the glass suit the name. `shopfronts.py` reads the same trades for what stands outside.
 
