@@ -17,14 +17,19 @@ A few follow published descriptions:
 | Kallang to Pasir Ris | A row of shallow domes | [Art and architecture on the MRT](https://en.wikipedia.org/wiki/Art_and_architecture_on_the_Mass_Rapid_Transit_(Singapore)) |
 | Eunos | One long gable in two tiers, after Malay houses, with timber struts at its open ends | same, and [photo of September 2026](https://commons.wikimedia.org/wiki/File:(SGP-Singapore)_Eunos_MRT_Station_Exterior_2026-09-25_-_1.jpg) by S5A-0043 |
 | Bukit Batok, Boon Lay | A gable of orange tiles with two short raised roofs on its ridge | Photos of [Bukit Batok, 2024](https://commons.wikimedia.org/wiki/File:Bukit_Batok_MRT_Station_Exterior_202411.jpg) by Fanz226 and [Boon Lay, 2021](https://commons.wikimedia.org/wiki/File:EW27_Boon_Lay_MRT_station_exterior_20210120_171717.jpg) by ZKang123 |
+| Bukit Gombak, Choa Chu Kang (MRT and LRT), Yishun, Khatib | The same tiled gable in red to brown | Photos of [Bukit Gombak, 2025](https://commons.wikimedia.org/wiki/File:NS3_Bukit_Gombak_MRT_Station_Exterior_202501.jpg), [Choa Chu Kang](https://commons.wikimedia.org/wiki/File:NS4_Choa_Chu_Kang_NSL_exterior.jpg), [Yishun](https://commons.wikimedia.org/wiki/File:NS13_Yishun_Exterior_1.jpg), [Khatib, 2024](https://commons.wikimedia.org/wiki/File:NS14_Khatib_MRT_Station_Exterior_202411_2.jpg) |
+| Admiralty, Sembawang | A lower metal gable, blue-grey or dark red, that covers the tracks | Photos of [Admiralty](https://commons.wikimedia.org/wiki/File:NS10_Admiralty_exterior_1.jpg), [Sembawang, 2024](https://commons.wikimedia.org/wiki/File:NS11_Sembawang_MRT_Station_Exterior_202412.jpg) |
+| Woodlands | One grey arch | Photos of [Woodlands, 2020](https://commons.wikimedia.org/wiki/File:NS9_TE2_Woodlands_MRT_Exterior_20201118_115759.jpg) |
 | Riviera | Curved and blue-green. Other rounded LRT roofs take this colour too, which is a guess | [Photo of 2022](https://commons.wikimedia.org/wiki/File:PE4_Riviera_LRT_exterior_20221015_093406.jpg) by ZKang123 |
 | Chinese Garden, Lakeside | Curved, with raised eaves | same |
-| Jurong East | Flat space frame | same |
+| Jurong East | Flat space frame, dark red | same, and [photo of 2020](https://commons.wikimedia.org/wiki/File:NS1_EW24_Jurong_East_MRT_exterior_close_up_20200918_141808.jpg) |
 | Expo | A long ellipse, and a disc 38 m wide over the hall | same, and [State of Buildings](https://stateofbuildings.sg/places/expo-mrt-station) |
 | Ang Mo Kio | Flat, with dark panels | [Photo of November 2024](https://commons.wikimedia.org/wiki/File:View_of_Ang_Mo_Kio_MRT_Station_202411_2.jpg) |
-| Canberra | Waves | [Indesign Live](https://www.indesignlive.com/singapore/project-news/canberra-mrt-station-goes-nautical) |
+| Canberra | A long grey wave on slanting white legs, over glass walls | [Photo of 2025](https://commons.wikimedia.org/wiki/File:NS12_Canberra_MRT_Station_Exterior_202501.jpg) and [Indesign Live](https://www.indesignlive.com/singapore/project-news/canberra-mrt-station-goes-nautical) |
 
 The photos were looked at and are not part of the app. Sizes read from them are by eye. All other roofs are estimates: a low pitched roof, or a rounded one for Tuas, Sengkang and Punggol.
+
+Colours of single stations are in `src/city/stations/looks.ts`.
 
 ## What is worked out
 
