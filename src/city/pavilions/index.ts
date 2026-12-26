@@ -3,9 +3,10 @@ import { Foliage } from '../../engine/foliage';
 import { Builder } from '../build';
 import { sheet } from '../sheet';
 import type { Open } from '../types';
+import { floral, lattice } from './plaza';
 
 /** Garden shelters, beach huts and lodges, palms and umbrellas. The kinds in pipeline/city/pavilions.py. What they look like is made up, see docs/city/pavilions.md. */
-const SHELTER = 0, HUT = 1, CLOSED = 2, PALM = 3, SHADE = 4, LODGE = 5, TOWER = 6, STEP = 0.2, PLAIN = [0.001, 0.001, 0.001, 0.001] as const, FRONDS = ['#9db08a', '#8fa57c', '#a8ae84', '#86997a'];
+const SHELTER = 0, HUT = 1, CLOSED = 2, PALM = 3, SHADE = 4, LODGE = 5, TOWER = 6, LATTICE = 7, FLORAL = 8, STEP = 0.2, PLAIN = [0.001, 0.001, 0.001, 0.001] as const, FRONDS = ['#9db08a', '#8fa57c', '#a8ae84', '#86997a'];
 type V3 = [number, number, number];
 type V2 = [number, number];
 
@@ -143,6 +144,8 @@ const open: Open = (city) => {
         else if (s.kind === HUT) hut(b, s.x, s.y, turn, w, l, seed % 3, far);
         else if (s.kind === CLOSED) closed(b, s.x, s.y, turn, w, l);
         else if (s.kind === SHADE) shade(b, s.x, s.y, turn, Math.abs(Math.round((s.x + s.y) / 40)) % 4, far);
+        else if (s.kind === LATTICE) lattice(b, rings[tile.p_l[s.i]], far);
+        else if (s.kind === FLORAL) floral(b, rings[tile.p_l[s.i]], far);
         else if (s.kind >= LODGE) { lodge(b, rings[tile.p_l[s.i]], seed % 3, tile.p_w[s.i] > 0, far); if (s.kind === TOWER) tower(b, s.x, s.y); }
         else if (s.kind === PALM) palm(b, leaves, s.x, s.y, turn, seed, city.ground(s.x, s.y) - city.ground(one!.x, one!.y), one!, far); // the crowns share one height above the ground, and a beach is flat enough for that
       }
