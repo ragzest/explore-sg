@@ -27,7 +27,7 @@ export function rolls(g: THREE.BufferGeometry, r: number, f: number) {
 export const box = (w: number, h: number, l: number, x: number, y: number, f: number, k: Look) => look(new THREE.BoxGeometry(w, h, l).translate(x, y, -f), k);
 /** A box with well rounded corners, for lamps and mirrors. */
 export function pebble(w: number, h: number, l: number, x: number, y: number, f: number, k: Look, turn = 0) {
-  const g = new THREE.SphereGeometry(0.5, detail.fine ? 14 : 7, detail.fine ? 8 : 4), p = g.getAttribute('position'), soft = (v: number) => Math.sign(v) * 0.5 * Math.pow(Math.abs(v) * 2, 0.6);
+  const small = Math.max(w, h, l) < 0.3, g = new THREE.SphereGeometry(0.5, detail.fine ? (small ? 8 : 12) : 7, detail.fine ? (small ? 5 : 8) : 4), p = g.getAttribute('position'), soft = (v: number) => Math.sign(v) * 0.5 * Math.pow(Math.abs(v) * 2, 0.6);
   for (let i = 0; i < p.count; i++) p.setXYZ(i, soft(p.getX(i)) * w, soft(p.getY(i)) * h, soft(p.getZ(i)) * l);
   g.computeVertexNormals();
   return look(g.rotateY(turn).translate(x, y, -f), k);
@@ -38,18 +38,24 @@ export const pair = (w: number, h: number, l: number, x: number, y: number, f: n
   if (k === FRONT || k === REAR) return pebble(w * 1.05, h * 0.9, 0.16, s * x, y, f - Math.sign(f) * 0.015, k, -s * Math.sign(f) * 0.32);
   return pebble(w, h, l * 1.3, s * x, y, f, k);
 });
+const DISC: Look = ['#5b6064'], ALLOY: Look = ['#b4b9bc'], SMOKE: Look = ['#4a4f53'];
 export function wheels(x: number, r: number, width: number, at: number[], arch = true) {
+  const q = r * 0.72;
   if (detail.fine) return at.flatMap((f) => [1, -1].flatMap((s) => {
     const put = (g: THREE.BufferGeometry, k: Look) => look(g.rotateY((s * Math.PI) / 2).translate(s * (x + 0.026), r, -f), k);
-    const tyre = new THREE.LatheGeometry([[r * 0.66, -0.012], [r * 0.9, 0], [r * 0.985, -0.03], [r, -0.06], [r, -width + 0.03], [r * 0.93, -width]].reverse().map(([a, b]) => new THREE.Vector2(a, b)), 28).rotateX(Math.PI / 2);
-    // Ten spokes in five pairs over a dark well
-    const spokes = Array.from({ length: 10 }, (_, i) => put(new THREE.BoxGeometry(r * 0.09, r * 0.58, 0.02).translate(0, r * 0.35, 0.004).rotateZ((Math.floor(i / 2) * 2 * Math.PI) / 5 + (i % 2 ? 0.17 : -0.17)), RIM));
-    return [...[put(tyre, TYRE), put(new THREE.CircleGeometry(r * 0.66, 24).translate(0, 0, -0.006), DARK), put(new THREE.RingGeometry(r * 0.58, r * 0.67, 28).translate(0, 0, 0.001), RIM), put(new THREE.CircleGeometry(r * 0.14, 12).translate(0, 0, 0.016), RIM), ...spokes].map((g) => rolls(g, r, f)),
+    const lathe = (p: [number, number][], k: Look, n = 26) => put(new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), n).rotateX(Math.PI / 2), k);
+    // Five forked spokes, wider at the hub, with a brake disc in the dark behind them
+    const spoke = (turn: number, lean: number) => { const g = new THREE.BoxGeometry(1, 1, 0.022, 1, 1).translate(0, 0.5, 0), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) { const up = p.getY(i), y = q * (0.12 + 0.86 * up); p.setXYZ(i, p.getX(i) * r * (0.15 - 0.05 * up) + lean * up * q * 0.2, y, p.getZ(i) - 0.012 * (1 - up) + 0.002); } g.computeVertexNormals(); return put(g.rotateZ(turn), ALLOY); };
+    const spokes = Array.from({ length: 5 }, (_, i) => [spoke((i * 2 * Math.PI) / 5, 1), spoke((i * 2 * Math.PI) / 5, -1)]).flat();
+    return [...[lathe([[r * 0.93, -width], [r, -width + 0.03], [r, -0.05], [r * 0.985, -0.024], [r * 0.93, -0.004], [r * 0.82, 0.001], [q, -0.01]], TYRE), lathe([[q * 0.93, -0.1], [q * 0.94, -0.02], [q, -0.004], [q * 1.02, -0.012]], ALLOY), put(new THREE.CircleGeometry(q, 24).translate(0, 0, -0.09), DARK),
+      put(new THREE.RingGeometry(q * 0.22, q * 0.7, 20).translate(0, 0, -0.07), DISC), put(new THREE.CircleGeometry(q * 0.2, 12).translate(0, 0, 0.004), SMOKE), ...spokes].map((g) => rolls(g, r, f)),
+      put(new THREE.BoxGeometry(q * 0.3, q * 0.62, 0.05).translate(q * 0.56 * s * Math.sign(f), 0, -0.05), SMOKE),
       ...(arch ? [put(new THREE.CircleGeometry(r * 1.13, 28, -0.12, Math.PI + 0.24).translate(0, 0, -0.014), DARK)] : [])];
   }));
   return at.flatMap((f) => [1, -1].flatMap((s) => {
     const put = (g: THREE.BufferGeometry, out: number, k: Look) => look(g.rotateY((s * Math.PI) / 2).translate(s * out, r, -f), k);
-    return [look(new THREE.CylinderGeometry(r, r, width, 14, 1, true).rotateZ(Math.PI / 2).translate(s * (x - width / 2), r, -f), TYRE), put(new THREE.RingGeometry(r * 0.62, r, 14, 1), x, TYRE), put(new THREE.CircleGeometry(r * 0.64, 10), x - 0.01, ['#6f7477']),
+    const star = Array.from({ length: 5 }, (_, i) => rolls(put(new THREE.CircleGeometry(q * 0.98, 1, i * 1.2566, 0.62), x + 0.004, ALLOY), r, f));
+    return [look(new THREE.CylinderGeometry(r, r, width, 12, 1, true).rotateZ(Math.PI / 2).translate(s * (x - width / 2), r, -f), TYRE), put(new THREE.RingGeometry(q, r, 12, 1), x, TYRE), put(new THREE.CircleGeometry(q * 1.02, 10), x - 0.006, SMOKE), ...star,
       ...(arch ? [put(new THREE.CircleGeometry(r * 1.2, 14, 0, Math.PI), x - 0.02, DARK)] : [])];
   }));
 }

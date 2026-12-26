@@ -93,36 +93,7 @@ export function heavyWheels(x: number, r: number, width: number, axles: number[]
 const mirror = (x: number, y: number, f: number, tall: number, arm: [number, number]) => [1, -1].flatMap((s) => detail.fine ? [pebble(0.17, tall, 0.1, s * x, y, f, DARK), limb([s * (x - 0.03), y + tall * 0.42, f], [s * arm[0], y + tall * 0.5, arm[1]], 0.018, DARK)] : [box(0.17, tall, 0.1, s * x, y, f, DARK)]);
 const lampUnit = (x: number, y: number, f: number, w: number, h: number) => [1, -1].flatMap((s) => !detail.fine ? [box(w, h, 0.1, s * x, y, f, FRONT)] : [box(w + 0.05, h + 0.05, 0.05, s * x, y, f, DARK), pebble(w * 0.6, h * 0.9, 0.09, s * (x - w * 0.18), y, f + 0.02, FRONT), pebble(w * 0.3, h * 0.8, 0.07, s * (x + w * 0.32), y, f + 0.01, ['#c9742a'])]);
 const tails = (x: number, y: number, f: number, w: number, h: number) => [1, -1].flatMap((s) => !detail.fine ? [box(w, h * 0.8, 0.05, s * x, y, f, REAR)] : [box(w + 0.04, h + 0.04, 0.04, s * x, y, f, DARK), box(w, h * 0.5, 0.05, s * x, y + h * 0.22, f - 0.01, REAR), box(w, h * 0.2, 0.05, s * x, y - h * 0.14, f - 0.01, ['#c9742a']), box(w, h * 0.18, 0.05, s * x, y - h * 0.36, f - 0.01, ['#c8cbc9'])]);
-const BLACK: Look = ['#101214'], SEAM: Look = ['#1a1d1f'], GREY: Look = ['#74777a'];
-const near = (v: number, list: number[], by: number) => list.some((q) => Math.abs(q - v) < by);
-
-/** A one-box van like the ones most tradesmen here drive. */
-export function panelVan() {
-  const F = 2.36, B = -2.36, W = 0.9, fine = detail.fine, g = fine ? 0.012 : 0, seams = [0.62, -0.5];
-  const y = [0.24, 0.34, 0.52, 0.86, 1.08, 1.2, 1.72, 1.8, 1.9, 1.96, 1.98];
-  return [hull({
-    F, B, W, rf: 0.24, rb: 0.1, y, along: [1.45, 0.72, 0.56, -0.56, ...(fine ? seams.flatMap((f) => [f - g, f + g]) : [])], across: [-0.72, 0.72], bow: 0.1,
-    lean: [[0.24, 0.1], [0.36, 0.02], [0.52, 0], [0.86, 0.05], [1.08, 0.24], [1.2, 0.36], [1.72, 0.82], [1.9, 1.05], [1.98, 1.3]], inward: [[0, 0.03], [0.4, 0], [1.1, 0.01], [1.72, 0.1], [1.9, 0.18], [1.96, 0.28], [1.98, 0.42]],
-    skin({ side, corner, f, x, y }) {
-      if (y < 0.34) return DARK;
-      if (side === 'front') return y > 1.08 && y < 1.8 ? (corner ? SEAM : GLASS) : !corner && y > 0.52 && y < 0.86 && Math.abs(x) < 0.5 ? BLACK : y < 0.52 && !corner ? DARK : PAINT;
-      if (side === 'back') return !corner && y > 1.08 && y < 1.72 && Math.abs(x) < 0.72 ? GLASS : y < 0.34 ? DARK : PAINT;
-      if (fine && near(f, seams, g) && y < 1.8) return SEAM;
-      return y > 1.08 && y < 1.72 && f > 0.72 ? GLASS : PAINT;
-    },
-  }), ...[1, -1].flatMap((s) => [...(fine ? [pebble(0.34, 0.24, 0.16, s * 0.68, 0.82, F - 0.06, FRONT, -s * 0.4), pebble(0.15, 0.2, 0.14, s * 1.0, 1.2, 1.55, DARK)] : [box(0.3, 0.2, 0.14, s * 0.66, 0.82, F - 0.06, FRONT), box(0.15, 0.2, 0.14, s * 1.0, 1.2, 1.55, DARK)]), box(0.03, 0.02, 0.12, s * W, 0.98, 0.75, SEAM),
-    // Upright lamps at the corners: red above, then amber and white
-    ...(fine ? [pebble(0.15, 0.3, 0.12, s * 0.805, 0.98, B + 0.03, REAR), pebble(0.14, 0.1, 0.12, s * 0.812, 0.79, B + 0.03, ['#c9742a']), pebble(0.13, 0.08, 0.12, s * 0.815, 0.71, B + 0.03, ['#d9dcdc'])] : [box(0.12, 0.4, 0.03, s * 0.8, 0.94, B - 0.005, REAR)])]),
-  box(0.72, 0.05, 0.04, 0, 0.8, F + 0.08, RIM), box(0.72, 0.03, 0.04, 0, 0.64, F + 0.09, GREY), box(1.5, 0.14, 0.1, 0, 0.43, B - 0.02, GREY), ...(fine ? vanTrim(B, W) : [])];
-}
-
-/** The tailgate of a van with its wiper and handle, and the rail, flap and handles on its sides. */
-const vanTrim = (B: number, W: number) => [
-  box(1.46, 0.012, 0.02, 0, 0.53, B - 0.002, SEAM), ...[1, -1].map((s) => box(0.012, 0.5, 0.02, s * 0.72, 0.78, B - 0.002, SEAM)), box(0.5, 0.05, 0.03, 0, 0.99, B - 0.012, RIM), box(0.3, 0.05, 0.03, 0, 1.79, B + 0.06, REAR),
-  limb([0.05, 1.1, B - 0.02], [0.5, 1.16, B - 0.012], 0.009, DARK), pebble(0.07, 0.05, 0.04, 0.03, 1.09, B - 0.015, DARK), box(0.16, 0.05, 0.012, -0.46, 0.93, B - 0.006, GREY),
-  // The door behind the driver's slides back along a rail; panels are pressed in where a minibus has windows
-  ...[1, -1].flatMap((s) => [box(0.014, 0.03, 1.45, s * (W - 0.002), 1.02, -1.3, SEAM), box(0.016, 0.03, 0.13, s * W, 0.98, 0.42, SEAM), ...[[0.06, 0.84], [-1.32, 1.3]].flatMap(([f, l]) => [1.14, 1.62].map((y) => box(0.012, 0.012, l, s * (W - 0.012 - (y - 1.1) * 0.145), y, f, GREY)))]),
-  box(0.012, 0.17, 0.17, -W, 0.86, -1.85, SEAM), box(0.014, 0.15, 0.15, -W - 0.001, 0.86, -1.85, PAINT)];
+const SEAM: Look = ['#1a1d1f'];
 
 /** The cab of a lorry: upright, with the windscreen above the engine flap. `W` is half its width and `y0` its floor. */
 export function cab(F: number, B: number, W: number, y0: number, top: number) {

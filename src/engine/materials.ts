@@ -45,6 +45,10 @@ export const U = {
   /** Where the camera is, also in shadow passes. Base trees nearer to it than uBare are left to a city part. */
   uEye: { value: new THREE.Vector3() },
   uBare: { value: 0 },
+  /** The sky straight above. uSky is the horizon. Both follow the hour and the weather. */
+  uZenith: { value: new THREE.Color('#a9d3e6') },
+  /** 0 clear to 1 overcast, 0 dry to 1 downpour, 0 dry to 1 soaked ground, and the light of a lightning flash. */
+  uCloud: { value: 0 }, uRain: { value: 0 }, uWet: { value: 0 }, uFlash: { value: 0 },
   /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
   uCover: { value: blank as THREE.Texture },
   /** Fallen leaves, in colour. Also set by `cover`. */
@@ -225,7 +229,11 @@ export function groundMaterial() {
           else if (k == 3 || k == 11) real = forestFloor(p, dist);
           else if (k == 7) real = mix(col, lawn(p, dist), .55);
           else if (k == 9) real = paving(p, dist, false);
-          else if (k == 6) real = col * (.8 + .4 * texture2D(uGrain, p / 3.).r);
+          else if (k == 6) {
+            // Imported sand: pale and dry in patches, trodden into small hollows
+            float trod = texture2D(uGrain, p / 1.7).r - .5, dry = smoothstep(.3, .7, vnoise(p * .09) * .6 + vnoise(p * .5) * .4);
+            real = mix(vec3(.43, .335, .215), vec3(.60, .495, .345), dry) * (.86 + .28 * texture2D(uGrain, p / 5.3).r + trod * .5 * (1. - smoothstep(15., 90., dist)));
+          }
           else real = paving(p, dist, true) * .92;
           if (k == 0) {
             real = mix(real, vec3(.34, .25, .165) * (.7 + .6 * texture2D(uGrain, p / 3.).r) * (.8 + .4 * vnoise(p * .15)), grown.b);

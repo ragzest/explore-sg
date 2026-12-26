@@ -5,9 +5,9 @@ import { built, type Uv } from './build';
  * One picture sheet and one material for petrol stations, chargers, walkways, street furniture and mall entrances. All of it is drawn here:
  * no logos, no real advertisements, and made-up goods and notices.
  */
-const S = 1024, H = 1280;
+const S = 1024, WIDE = 2048, HIGH = 1280;
 /** Left, top, right, bottom in pixels. The bottom left corner of the sheet stays white, for plain colours. */
-const cell = (l: number, t: number, r: number, b: number): Uv => [(l + 1.5) / S, 1 - (b - 1.5) / H, (r - 1.5) / S, 1 - (t + 1.5) / H];
+const cell = (l: number, t: number, r: number, b: number): Uv => [(l + 1.5) / WIDE, 1 - (b - 1.5) / HIGH, (r - 1.5) / WIDE, 1 - (t + 1.5) / HIGH];
 export const PLAIN: Uv = [0.001, 0.001, 0.001, 0.001];
 export const CELL = {
   brand: (i: number) => cell(0, i * 64, 256, i * 64 + 64),
@@ -15,15 +15,20 @@ export const CELL = {
   recycle: cell(896, 0, 1024, 128), ev: cell(896, 128, 1024, 256), screen: cell(896, 256, 1024, 320), letters: cell(896, 320, 1024, 384),
   shop: cell(0, 384, 1024, 640), map: cell(0, 640, 256, 832), notices: cell(256, 640, 512, 832), lift: cell(512, 640, 640, 896),
   leaves: cell(640, 640, 896, 768), blooms: cell(640, 768, 896, 896), roof: cell(896, 640, 1024, 896),
+  // The right half: bridges, covered walkways, petrol station signs, substations
+  girder: cell(1024, 0, 1536, 128), stamped: cell(1024, 128, 1536, 256), path: cell(1024, 256, 1536, 384), dismount: cell(1536, 0, 1792, 128),
+  totem: (i: number) => cell(1024 + i * 128, 384, 1152 + i * 128, 768), banner: (i: number) => cell(1536 + i * 64, 128, 1600 + i * 64, 384),
+  danger: cell(1792, 0, 1920, 128), plate: cell(1920, 0, 2048, 64), vent: cell(1920, 64, 2048, 128), door: cell(1792, 384, 2048, 768), tiles: cell(1024, 768, 1536, 1024),
   floor: cell(0, 832, 512, 960), timber: cell(512, 896, 1024, 960),
-  hall: cell(0, 960, 512, 1216), gallery: cell(512, 960, 1024, 1088), advert: (i: number) => cell(512 + i * 128, 1088, 640 + i * 128, 1216),
+  // Under them: the inside of a mall and made-up advertisements
+  hall: cell(1024, 1024, 1536, 1280), gallery: cell(1536, 1024, 2048, 1152), advert: (i: number) => cell(1536 + i * 128, 1152, 1664 + i * 128, 1280),
 };
 /** Name, fascia, stripe, lettering, pump. In the order of BRANDS in pipeline/city/petrol.py. Plain names, no logos. */
 export const BRANDS = [
   ['Shell', '#f6c800', '#d8201c', '#d8201c', '#f6c800'],
-  ['Esso', '#f4f5f6', '#1447a4', '#d6202a', '#1447a4'],
-  ['Caltex', '#0b7f86', '#e23b32', '#ffffff', '#0b7f86'],
-  ['SPC', '#f4f5f6', '#d7261e', '#1d4f9f', '#d7261e'],
+  ['Esso', '#f4f5f6', '#d6202a', '#d6202a', '#1447a4'],
+  ['Caltex', '#c8202f', '#8f1420', '#ffffff', '#1d3246'],
+  ['SPC', '#dfe3e4', '#d7261e', '#d7261e', '#d7261e'],
   ['Sinopec', '#d9261c', '#f4f5f6', '#ffffff', '#d9261c'],
   ['Cnergy', '#1f8f4e', '#f4f5f6', '#ffffff', '#1f8f4e'],
 ] as const;
@@ -31,7 +36,7 @@ const GOODS = ['#d8402f', '#e9b430', '#3c8a4e', '#2f6fb0', '#e7e3d6', '#8d3f7c',
 
 function draw() {
   const c = document.createElement('canvas');
-  c.width = S; c.height = H;
+  c.width = WIDE; c.height = HIGH;
   const x = c.getContext('2d')!, font = '"Bricolage Grotesque Variable", Arial, sans-serif';
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
@@ -47,7 +52,7 @@ function draw() {
     }
     for (let i = l; i < l + w; i += 64) box('#6d685d', i, t, 2, h);
   };
-  box('#fff', 0, 0, S, H);
+  box('#fff', 0, 0, WIDE, HIGH);
   x.textAlign = 'center'; x.textBaseline = 'middle';
   BRANDS.forEach(([name, back, , ink], i) => { box(back, 0, i * 64, 256, 64); say(name, ink, 50, 128, i * 64 + 35, 240); });
   // Fuels on the price sign. No prices, because none are recorded
@@ -111,6 +116,42 @@ function draw() {
     for (let k = 0; k < 5; k++) { x.fillStyle = 'rgba(62,48,34,.2)'; x.fillRect(l + 2 + rnd() * 5, 896 + rnd() * 44, 1, 8 + rnd() * 26); }
     for (const t of [900, 954]) box('#6d675d', l + 4, t, 1, 2);
   }
+  // ---- right half. Concrete girder, 64 pixels a metre: rain draws dark streaks down from the top edge
+  box('#cdcac1', 1024, 0, 512, 128);
+  for (let i = 0; i < 260; i++) { const g = 150 + Math.floor(rnd() * 60); x.fillStyle = `rgba(${g},${g - 3},${g - 12},.16)`; x.beginPath(); x.ellipse(1034 + rnd() * 490, rnd() * 128, 8 + rnd() * 30, 4 + rnd() * 14, 0, 0, 7); x.fill(); }
+  for (let i = 0; i < 150; i++) { const l = 1026 + rnd() * 504, h = 18 + rnd() * rnd() * 110, w = 1.5 + rnd() * 7, f = x.createLinearGradient(0, 0, 0, h); f.addColorStop(0, `rgba(58,56,48,${0.3 + rnd() * 0.3})`); f.addColorStop(1, 'rgba(58,56,48,0)'); x.fillStyle = f; x.fillRect(l, 0, w, h); }
+  box('rgba(60,58,50,.35)', 1024, 0, 512, 5); for (let i = 1; i < 4; i++) box('rgba(70,68,60,.45)', 1024 + i * 128, 0, 1.5, 128);
+  // Stamped concrete in brick red, as in many estates, and the grey path beside a road
+  box('#8d6a58', 1024, 128, 512, 128);
+  for (let i = 0; i < 12; i++) for (let k = 0; k < 5; k++) { const v = rnd() * 26, w = 512 / 12; box(`rgb(${150 + v},${108 + v},${88 + v})`, 1024 + i * w + 1, 128 + k * 25.6 + 1, w - 2, 23.6); }
+  for (const t of [128, 246]) box('#77726b', 1024, t, 512, 10); box('#77726b', 1024, 128, 10, 128);
+  box('#9d9b95', 1024, 256, 512, 128); for (let i = 0; i < 2600; i++) { const g = 120 + Math.floor(rnd() * 80); box(`rgba(${g},${g},${g - 5},.5)`, 1024 + rnd() * 510, 256 + rnd() * 126, 2, 2); } for (let i = 0; i < 4; i++) box('#85837d', 1024 + i * 128, 256, 2, 128);
+  // Riders get off under a roof beside the road
+  box('#fff', 1536, 0, 256, 128); box('#1d3f94', 1540, 4, 248, 120); say('Dismount', '#fff', 36, 1704, 46, 160); say('and Push', '#fff', 36, 1704, 86, 160);
+  x.strokeStyle = '#f2c21b'; x.lineWidth = 4; for (const cx of [1564, 1602]) { x.beginPath(); x.arc(cx, 90, 13, 0, 7); x.stroke(); } x.beginPath(); x.moveTo(1564, 90); x.lineTo(1574, 68); x.lineTo(1596, 68); x.lineTo(1602, 90); x.moveTo(1574, 68); x.lineTo(1584, 90); x.lineTo(1596, 68); x.stroke();
+  x.fillStyle = '#f2c21b'; x.beginPath(); x.arc(1583, 24, 8, 0, 7); x.fill(); x.lineWidth = 9; x.beginPath(); x.moveTo(1582, 36); x.lineTo(1580, 64); x.lineTo(1574, 100); x.moveTo(1580, 64); x.lineTo(1590, 100); x.stroke(); x.lineWidth = 5; x.beginPath(); x.moveTo(1582, 42); x.lineTo(1597, 62); x.stroke();
+  // Tall signs of petrol stations: name, fuels, and what else there is
+  BRANDS.forEach(([name, back, stripe, ink, pump], i) => {
+    const l = 1024 + i * 128, base = i === 2 ? '#1d3246' : i === 1 || i === 3 ? '#f4f5f6' : back, text = i === 0 ? '#d8201c' : i === 1 || i === 3 ? stripe : '#fff';
+    box(base, l, 384, 128, 384); box(stripe, l, 384, 128, 8); box(i === 2 ? '#c8202f' : back, l + 6, 400, 116, 62); say(name, i === 2 ? '#fff' : ink, 36, l + 64, 432, 104);
+    ['92', '95', '98', 'Diesel'].forEach((f, k) => { box(['#2f9a55', '#e0a92e', '#c8372d', '#30363a'][k], l + 6, 470 + k * 38, 116, 34); say(f, '#fff', 25, l + 64, 488 + k * 38, 100); });
+    box('#fff', l + 6, 628, 116, 36); say('SHOP', '#2f6fb0', 25, l + 64, 647); box(pump, l + 6, 670, 116, 36); say('AIR  WATER', i === 0 ? '#d8201c' : '#fff', 17, l + 64, 689, 106); say('24 hours', text, 21, l + 64, 730, 110);
+  });
+  // Banners on the verge
+  ([['#c8372d', 'SAVE', 'MORE'], ['#2f6fb0', 'CAR', 'CARE'], ['#fff', 'FRESH', 'COFFEE'], ['#e9b430', 'EARN', 'POINTS']] as const).forEach(([col, p, q], i) => {
+    const l = 1536 + i * 64; box(col, l, 128, 64, 256); const ink = i === 2 ? '#7a4a2a' : '#fff'; say(p, ink, 20, l + 32, 160, 56); say(q, ink, 20, l + 32, 184, 56); box('rgba(255,255,255,.85)', l + 8, 208, 48, 74); box(pick(GOODS), l + 14, 216, 36, 40); for (let k = 0; k < 3; k++) box(ink, l + 12, 300 + k * 14, 28 + rnd() * 14, 4);
+  });
+  // Substations: warning in four languages, a plate, louvres and steel doors
+  box('#fff', 1792, 0, 128, 128); box('#c8201c', 1795, 3, 122, 122); box('#fff', 1799, 7, 114, 114); x.fillStyle = '#f2c21b'; x.beginPath(); x.moveTo(1826, 12); x.lineTo(1850, 54); x.lineTo(1802, 54); x.fill();
+  x.fillStyle = '#15191b'; x.beginPath(); x.moveTo(1829, 22); x.lineTo(1819, 40); x.lineTo(1826, 40); x.lineTo(1822, 51); x.lineTo(1833, 35); x.lineTo(1826, 35); x.fill();
+  say('DANGER', '#c8201c', 17, 1882, 34, 60); say('危险', '#c8201c', 20, 1828, 74); say('BAHAYA', '#c8201c', 15, 1880, 74, 58); say('அபாயம்', '#c8201c', 17, 1856, 104, 100);
+  box('#2b6b4a', 1920, 0, 128, 64); say('SUBSTATION', '#fff', 18, 1984, 22, 116); say('Keep clear', '#dfe9e2', 15, 1984, 46, 110);
+  box('#7d857f', 1920, 64, 128, 64); for (let i = 0; i < 8; i++) { box('#3d4541', 1924, 67 + i * 7.5, 120, 3); box('#a5ada7', 1924, 70 + i * 7.5, 120, 1.5); }
+  box('#5d7468', 1792, 384, 256, 384); for (const l of [1798, 1922]) { box('#4c6156', l, 390, 120, 378); box('#66806f', l + 4, 394, 112, 370); for (const [t, h] of [[404, 92], [664, 88]] as const) { box('#2f3f37', l + 14, t, 92, h); for (let k = 0; k < h / 8 - 1; k++) box('#7f978a', l + 16, t + 3 + k * 8, 88, 4); } box('#54695e', l + 14, 512, 92, 136); } box('#22292a', 1918, 384, 4, 384); box('#c7cbc6', 1902, 556, 8, 40); box('#c7cbc6', 1930, 556, 8, 40); box('#e0a92e', 1908, 572, 24, 10);
+  // Wall tiles, 5 by 23 cm
+  box('#b8a898', 1024, 768, 512, 256); for (let r = 0; r < 32; r++) for (let k = -1; k < 16; k++) { const v = 196 + rnd() * 34, l = Math.max(1024, 1024 + k * 32 + (r % 2) * 16), w = Math.min(30, 1536 - l, 1024 + k * 32 + (r % 2) * 16 + 30 - l); if (w > 0) box(`rgb(${v},${v - 10},${v - 22})`, l, 768 + r * 8, w, 7); }
+  // ---- under the right half: malls
+  x.save(); x.translate(S, 64);
   // Inside a mall, seen through the doors: 512 pixels for 15 m. A pale floor, shops on both sides, escalators in the middle
   /** A row of lit shops behind glass, each with a blank coloured sign over it. */
   const units = (l: number, t: number, w: number, h: number, wide: number) => {
@@ -143,6 +184,7 @@ function draw() {
     say(word, '#ffffff', 34, l + 46, 1112, 84); box('#ffffff', l + 10, 1202, 44, 4);
     x.restore();
   });
+  x.restore();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;

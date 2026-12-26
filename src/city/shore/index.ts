@@ -14,8 +14,32 @@ const rnd = (a = 0, b = 1) => a + (b - a) * ((seed = (seed * 16807) % 2147483647
 function tinted(g: THREE.BufferGeometry, colour: string, vary = 0) {
   const out = g.index ? g.toNonIndexed() : g, n = out.getAttribute('position').count, a = new Float32Array(n * 3), c = new THREE.Color(colour).multiplyScalar(1 + rnd(-vary, vary));
   for (let i = 0; i < n; i++) c.toArray(a, i * 3);
-  out.deleteAttribute('uv'); out.setAttribute('color', new THREE.BufferAttribute(a, 3));
+  out.deleteAttribute('uv'); out.setAttribute('color', new THREE.BufferAttribute(a, 3)); out.setAttribute('aBlade', new THREE.BufferAttribute(new Float32Array(n), 1));
   return out;
+}
+
+/**
+ * Tufts of sedge, lalang and cattail: thin blades that arch away from their root, dark at the foot and pale at the tip.
+ * aBlade says how high up a plant a corner is. The shader makes whole clumps taller, lower or missing with it, so the step
+ * does not repeat, and bends them in the wind.
+ */
+function reeds(clumps: number) {
+  const p: number[] = [], n: number[] = [], c: number[] = [], b: number[] = [], foot = new THREE.Color(), tip = new THREE.Color();
+  const put = (x: number, y: number, z: number, high: number, col: THREE.Color, lx: number, lz: number) => { p.push(x, y, z); n.push(lx * 0.45, 0.85, lz * 0.45); c.push(col.r, col.g, col.b); b.push(high); };
+  for (let i = 0; i < clumps; i++) {
+    const cx = ((i + rnd(0, 1)) / clumps - 0.5) * STEP, z0 = rnd(-0.55, 1), kind = i % 5, tall = kind === 0 ? rnd(1.3, 1.9) : kind < 3 ? rnd(0.45, 0.8) : rnd(0.8, 1.25);
+    foot.set(['#3d4a22', '#465226', '#39481f'][i % 3]); tip.set(['#8a9a52', '#6f8c40', '#a39f62', '#7f9a48', '#5f7f38'][kind]);
+    for (let k = 0; k < (kind === 0 ? 6 : 8); k++) {
+      const a = rnd(0, Math.PI * 2), lx = Math.cos(a), lz = Math.sin(a), h = tall * rnd(0.65, 1.1), lean = h * rnd(0.12, kind === 0 ? 0.3 : 0.65), w = rnd(0.011, 0.023) * (kind === 0 ? 1.2 : 1);
+      const x = cx + lx * rnd(0, 0.16), z = z0 + lz * rnd(0, 0.16), sx = -lz * w, sz = lx * w, mid = foot.clone().lerp(tip, 0.6);
+      const m = [x + lx * lean * 0.3, h * 0.6, z + lz * lean * 0.3] as const, e = [x + lx * lean, h * 0.94, z + lz * lean] as const;
+      put(x - sx, -0.12, z - sz, 0, foot, lx, lz); put(x + sx, -0.12, z + sz, 0, foot, lx, lz); put(m[0] + sx, m[1], m[2] + sz, m[1], mid, lx, lz);
+      put(x - sx, -0.12, z - sz, 0, foot, lx, lz); put(m[0] + sx, m[1], m[2] + sz, m[1], mid, lx, lz); put(m[0] - sx, m[1], m[2] - sz, m[1], mid, lx, lz);
+      put(m[0] - sx, m[1], m[2] - sz, m[1], mid, lx, lz); put(m[0] + sx, m[1], m[2] + sz, m[1], mid, lx, lz); put(...e, e[1], tip, lx, lz);
+    }
+  }
+  const g = new THREE.BufferGeometry(), at = (v: number[], k: number) => new THREE.BufferAttribute(new Float32Array(v), k);
+  return g.setAttribute('position', at(p, 3)).setAttribute('normal', at(n, 3)).setAttribute('color', at(c, 3)).setAttribute('aBlade', at(b, 1));
 }
 const box = (w: number, h: number, d: number, x: number, y: number, z: number, colour: string) => tinted(new THREE.BoxGeometry(w, h, d).translate(x, y, z), colour);
 
@@ -59,10 +83,9 @@ function promenade() {
   return mergeGeometries(parts)!;
 }
 function bank() {
-  const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 9; i++) parts.push(boulder(rnd(0.22, 0.5), rnd(-STEP / 2, STEP / 2), 0.02, rnd(-1, 0.4), GRANITE[i % 4]));
-  // Tufts of reed and sedge
-  for (let i = 0; i < 12; i++) { const h = rnd(0.6, 1.5); parts.push(tinted(new THREE.ConeGeometry(rnd(0.12, 0.26), h, 3, 1, true).rotateZ(rnd(-0.25, 0.25)).translate(rnd(-STEP / 2, STEP / 2), h / 2 - 0.1, rnd(-0.5, 1.4)), ['#6f8a3c', '#587a35', '#8a9a4c'][i % 3], 0.15)); }
+  const parts: THREE.BufferGeometry[] = [reeds(14)];
+  // Stones that hold the bank, half sunk in mud and water
+  for (let i = 0; i < 14; i++) { const size = i % 7 ? rnd(0.1, 0.22) : rnd(0.24, 0.4); parts.push(boulder(size, ((i + rnd(0, 1)) / 14 - 0.5) * STEP, -size * 0.3, rnd(-0.4, 0.3), ['#7d776a', '#8b8475', '#6f6a5c', '#979080'][(i * 7) % 4], i % 7 ? 0 : 1)); }
   return mergeGeometries(parts)!;
 }
 /** Low concrete wall with a grass verge behind it and the green railing of every town canal. */
@@ -98,8 +121,18 @@ const DRAPE = /* glsl */ `
   #ifdef USE_INSTANCING
     transformed.y = max(transformed.y + terra((instanceMatrix * vec4(transformed, 1.)).xz).x * uLift, .02);
   #endif`;
-const solid = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'shore-solid', { vert: DRAPE });
-const depth = patch(new THREE.MeshDepthMaterial(), 'shore-depth', { vert: DRAPE });
+const BLADE = 'attribute float aBlade; uniform float uTime;';
+/** Reeds grow in patches and sway. */
+const GROW = /* glsl */ `
+  #ifdef USE_INSTANCING
+    if (aBlade > 0.) {
+      vec2 at = (instanceMatrix * vec4(position, 1.)).xz; float sway = sin(uTime * 1.3 + at.x * .5 + at.y * .3) * .035 * aBlade * aBlade;
+      float grow = .5 + .26 * sin(at.x * .31 + at.y * .17) + .24 * sin(at.y * .43 - at.x * .19 + 1.7);
+      transformed.y *= smoothstep(.12, .4, grow) * (.5 + .8 * grow); transformed.xz += vec2(sway, sway * .6);
+    }
+  #endif`;
+const solid = patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'shore-solid', { vertPars: BLADE, vert: GROW + DRAPE });
+const depth = patch(new THREE.MeshDepthMaterial(), 'shore-depth', { vertPars: BLADE, vert: GROW + DRAPE });
 
 /** Wet sand and foam. x runs along the shore, and the strip reaches 4 m up the beach and 14 m out. */
 const strip = new THREE.PlaneGeometry(STEP * 1.02, 18, 1, 3).rotateX(-Math.PI / 2).translate(0, 0.05, -5);
@@ -133,7 +166,7 @@ function lay(model: THREE.BufferGeometry, material: THREE.Material, spots: Spot[
 }
 
 const open: Open = ({ lite }) => ({
-  rings: [170, 900],
+  rings: [150, 900],
   block(spots, tile, lod) {
     const g = new THREE.Group(), size = tile.p_len, models = lod ? FAR : NEAR;
     for (const kind of [BUND, ROCKS, WALL, BANK, PROMENADE, CANAL, GATE]) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batched } from '../../engine/batch';
 import { CATEGORIES } from '../../data/schema';
 import { patch } from '../../engine/materials';
 import type { Open } from '../types';
@@ -30,9 +31,9 @@ const open: Open = async () => {
   await document.fonts.load(FACE, 'A').catch(() => []); // the glyph sheet is drawn once
   const { map, wide } = sheet();
   // Heights go by the building's own floor, and stretch with the building
-  const ink = patch(new THREE.MeshLambertMaterial({ map, transparent: true, depthWrite: false, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 'names', {
+  const ink = batched(patch(new THREE.MeshLambertMaterial({ map, transparent: true, depthWrite: false, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), 'names', {
     vertPars: 'attribute float aLand;', vert: 'transformed.y = (transformed.y + aLand) * uLift;', fragPars: 'uniform float uNight;', fragEnd: 'outgoingLight += mix(diffuseColor.rgb * 1.1, vec3(1., .93, .8), .35) * uNight * .9;',
-  });
+  }));
   return {
     rings: [450, 1500],
     block(spots, tile, lod) {

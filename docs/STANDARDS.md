@@ -1,6 +1,10 @@
 # Building standards
 
-Rules for everyone who adds to the city. The system behind the map is in [ARCHITECTURE.md](ARCHITECTURE.md), the datasets in [DATA.md](DATA.md).
+Rules for everyone who adds to the city. How to send in a change is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+This page began as notes between people who each looked after one area, in "threads". Read "the integration thread", "the streets thread" and so on as whoever maintains that area. From outside the project, ask by opening an issue. "The user's Mac" is the machine the speed is measured on.
+
+The system behind the map is in [ARCHITECTURE.md](ARCHITECTURE.md), the datasets in [DATA.md](DATA.md).
 
 ## Add a city part
 
@@ -166,6 +170,7 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 | --- | --- |
 | `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
 | `materials.ts` road and ground, `decks`, `palette.ts` except its lights | Streets |
+| `air.ts`, `sky.ts`, `hours.ts`, `palette.ts` (lights), the light and shadows in `Engine.ts`, weather | Light and weather |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |
 | `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18), from the void deck up | HDB |
