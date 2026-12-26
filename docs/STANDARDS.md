@@ -152,6 +152,7 @@ Nothing passes through anything, and nothing stands where it cannot. One list se
 - `measured` and `estimated` are shown to users in plain words. Say what is recorded and what is made up.
 - `sources` needs name, publisher, link, licence and date. How you matched, cleaned and estimated goes in your own note, `docs/city/<id>.md`. Leave `docs/DATA.md` alone, or every branch conflicts there.
 - Accepted: Singapore Open Data Licence, ODbL, CC BY, CC0, MIT, public domain, CDLA-Permissive-2.0, Apache-2.0. The last two ask that their text goes with the data: it is in `public/licences/`, link it from the source's `credit`. In Overture's places layer check the licence of each record. CC BY-SA 3.0 and 4.0 are accepted for sound recordings only: each clip stays a file of its own, the manifest names the author, page, licence and what was changed, and a `LICENCE.txt` beside the files says the clips are under the same licence. Not accepted: Google Maps or Street View, OneMap content that needs a token, anything marked proprietary, non-commercial or no-derivatives.
+- **Notices.** Whoever adds a scan, model, sound, font or data source from outside also adds it to `THIRD_PARTY_NOTICES.md`, in the same pull request.
 - Prefer the official register over OpenStreetMap, and OpenStreetMap over a guess. Do not mix duplicates: match the two within a stated distance.
 
 ## Location checks
@@ -199,6 +200,7 @@ Where two kinds of thing meet:
 - **A tile rebuild gets a pause.** All the reruns below take about 25 minutes. When yours are ready to start, ask the integration thread: until your merge, nobody else merges `public/data/nav`, `public/data/streets`, `public/bus/lanes.bin` or `public/city/{traffic,parked,people,names,sites}`. Code may still be merged.
 - After a tile rebuild, rerun what reads the buildings: `lines.py`; in `city/`: `rail`, `stations`, `exits`, `petrol`, `utilities`, `tanks`, `sites`, `names`, `airport`, `ports`; then `nav.py`, `footing.py` and `tours.py`; then `city/traffic.py`, `city/parked.py`, `buslanes.py`, `city/trees.py clear` for trees that stand on the new lines, and `city/people.py walk` followed by `city/people.py files`. In this order. If the tests still name a missing building, rerun the part they name.
 - After a rebuild of `public/data/streets`, rerun in `city/`: `furniture`, `chargers`, `utilities`, `petrol`, `walkways`, `linkways`, in any order. They keep off the asphalt.
+- **Addresses.** The live site serves `public/data` and `public/city` from folders named after their contents. Use `city.url()` or `ctx.url()`, and never write `/data/` or `/city/` into code. `node tools/ride.mjs` fails on a file that is not there.
 - Do not reformat or rename in files you do not own.
 
 ## Pull requests
