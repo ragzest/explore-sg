@@ -106,13 +106,14 @@ vec3 waterTop(vec3 body, vec2 slope, vec3 at, float away, int kind){
   vec3 zenith = uSky * mix(vec3(.40, .60, .86), vec3(.55, .62, .82), uNight), sky = mix(uSky, zenith, mix(smoothstep(.02, .75, R.y), pow(smoothstep(0., .75, rise), .62), real));
   // Trees and buildings on the far bank stand upside down in the water. The map of distances to land leads there in a few steps
   if (real > .01 && uData < .5 && away < 6000. && kind != 8) {
-    vec2 d = normalize(R.xz + vec2(1e-5, 0.)), hit = at.xz; float wave = max(rise + dot(slope, d) * 3.5, .01), t = max(shoreAt(at.xz).x, 8.), seen = 0., high = 0., town = 0.;
+    vec2 d = normalize(R.xz + vec2(1e-5, 0.)), hit = at.xz; float tip = dot(slope, d) * 3.5, t = max(shoreAt(at.xz).x, 8.), seen = 0., high = 0., town = 0.;
     for (int i = 0; i < 6; i++) {
       vec2 q = at.xz + d * t; vec3 s = texture2D(uShore, shoreUv(q)).rgb;
       float gap = s.r * s.r * 2000., lit = smoothstep(.15, .7, s.b);
       // The ground next to the water is lawn or a path more often than trees
       float tall = mix(9., 42., lit) * mix(.3 + .9 * vnoise(q * .021), 1., .5 * lit);
-      float cover = (1. - smoothstep(.2, 1., gap / (9. + t * .06))) * (1. - smoothstep(.45, 1.35, wave * (t + 6.) / tall));
+      // A single wave is too small to flick a far bank in and out of sight
+      float wave = max(rise + tip / (1. + t / 90.), .01), cover = (1. - smoothstep(.2, 1., gap / (9. + t * .06))) * (1. - smoothstep(.25, 1.6, wave * (t + 6.) / tall)) * (1. - smoothstep(300., 1200., t));
       if (cover > seen) { seen = cover; hit = q; high = wave * t; town = lit; }
       t += max(gap, 8.);
     }
