@@ -38,6 +38,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Search | `src/search/`, addresses from `pipeline/addresses.py` |
 | Journeys: planning, directions, the line on the road | `src/nav/`, road map from `pipeline/routing.py`, see [NAVIGATION.md](NAVIGATION.md) |
 | Interface | `src/App.tsx`, `src/ui/` |
+| Game Mode | `src/game/`, places and routes from `pipeline/game.py` |
 | Title screen and logo | `src/landing/`, see [BRAND.md](BRAND.md) |
 
 ## Decisions
@@ -68,7 +69,7 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 
 **Calculated trips never jump.** A `Route` with `trip: true` is followed from where the craft stands: it takes up the line with its own place, direction and speed, and drives the difference away. Steering gives the user the wheel, on the same physics as free movement. After 2.5 s without a key the craft takes the line up again if it is within 8 m and points the same way (`travel.auto = false` turns that off). `travel.trip()` gives the distance along the route, what is left, the nearest point, `arrived`, and `off` when a new route is needed.
 
-**Cars and bicycles come in kinds.** `vehicles.ts` lists them for the interface and `handling.ts` has their size, power, grip, lean and eye point. `travel.choose(id, colour)` works standing or on the way.
+**Cars and bicycles come in kinds.** `vehicles.ts` lists them for the interface, `garage.ts` has their models, sizes, paints and the driver's eye, and `handling.ts` their power, grip and lean. `travel.choose(id, colour)` works standing or on the way.
 
 **Four cameras.** From behind, from the seat, from above (it gets steeper rather than closer when a building is in the way, and comes down under a roof), and a free one that stays where the user turns it. Looking around never interrupts a trip.
 
@@ -85,6 +86,20 @@ Open `#go=car,2290,-8135,3.1` (mode, x, y, heading) to start a trip at a place.
 **Other vessels are one draw call per kind.** `Fleet` draws ships at anchor and small boats as instances, on the map and on trips, under the Moving traffic layer. Small boats more than 2.5 km from the camera are not drawn. `Sailing` moves the boats without graphics: they give way to the traveller and wait outside narrow stretches (`Lane.tight`), and `WaterCourse` stops the traveller from passing through any boat in the shared list (`src/travel/solids.ts`), where `Fleet` puts them.
 
 **Map files get a new address whenever they change.** Pages ask for `data-<hash>/` instead of `data/`, so a browser never mixes new code with map files it cached earlier. Any such address leads to the newest files (`vercel.json`), and a new version takes along the scripts of the last day (`vite.config.ts`), so a page that is open during an update goes on. It loads the new version once nobody has touched it for a minute. Code must build addresses from the `DATA` base in `App.tsx`, never from a fixed `/data/`.
+
+## Game Mode
+
+Explore, Map and Game are three ways into one city. Game Mode is a guest: `App.tsx` loads `src/game/` only when somebody opens it, and nothing outside that folder imports from it.
+
+**It touches the engine in few places.** `Engine.invite()` adds a group to the scene and calls it once a frame (`Guest`). The game rides with `startTravel()` like everybody else, and reads `travel.pose` and the counter `travel.knocks`. On its way out it puts back the camera, the steering help and the chosen vehicles, and `App.tsx` puts back the style, the time of day, and the ride or the view from before. `node tools/modes.mjs` goes through all three modes and checks that.
+
+**Rules are apart from everything else.** `src/game/core/` has no screen, clock or storage. `apply(save, event, now)` in `progress.ts` is the only code that changes a player's progress, and `advance()` in `session.ts` the only code that moves a mission on. Both are plain functions, so a server could run the same files over the same events and check a result. `Store` in `store.ts` is where progress is kept: this browser for now. A server would be a second `Store`.
+
+**What there is to find** is listed by hand in `pipeline/game.json`. `pipeline/game.py` gives every place a point that a car, bicycle or boat can reach and writes `src/game/data/places.json`, with the routes of the missions. Rerun it after `nav.py`, `footing.py` or `tours.py`. The short notes about places are our own words.
+
+**To add a mission,** add an entry to `MISSIONS` in `missions.ts`. Its goal is one of four kinds: visit places, find new ones, pass the gates of a route, or travel a distance. Challenges are in `daily.ts` and follow from the date alone, so everybody gets the same ones. Badges are in `badges.ts`.
+
+**Markers add no shader.** Columns, rings and arrows are at most 15 draw calls with the same kind of material as the soft shade under every craft.
 
 ## Level of detail
 

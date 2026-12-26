@@ -1,4 +1,4 @@
-import { GARAGE, carModel } from '../garage';
+import { GARAGE, rideModel } from '../garage';
 import { F, NetworkCourse, network } from '../network';
 import { engineSound } from '../sounds';
 import { tours } from '../tours';
@@ -11,6 +11,6 @@ export const car: TravelMode = {
   home: { x: 2560, y: -8170, heading: 1 },
   course: (ctx) => new NetworkCourse(network(ctx), F.CAR, { oneWay: true, prefer: (e) => (e.cls > 5 ? 40 : 0) }),
   routes: (ctx) => tours(ctx, 'car', 13),
-  model: () => carModel('sedan'),
+  model: (_, chosen) => rideModel(chosen?.id ?? 'sedan', chosen?.colour),
   sound: (a, out) => engineSound(a, out),
 };
