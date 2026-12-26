@@ -17,14 +17,14 @@ const KINDS: (Kind & { name: Name; width: number })[] = [
   kind('tipper', 1.4, 7.8, 2.4, 16, 4), kind('mixer', 1.1, 8.3, 2.4, 16, 4), kind('trailer', 1.5, 13.7, 2.45, 16, 4), kind('bus', 2, 12, 2.55, 16, 4), kind('single', 2, 12, 2.55, 16, 4), kind('bike', 9, 1.95, 0.8, 24), kind('courier', 4, 1.95, 0.8, 19), kind('police', 0.6, 4.6, 1.9, 25), kind('ambulance', 0.5, 4.75, 1.9, 22),
 ];
 const times = (n: number, c: string) => Array<string>(n).fill(c);
-const CARS = ['#e9eaea', '#e9eaea', '#e9eaea', '#17181a', '#17181a', '#6d7276', '#6d7276', '#a9aeb2', '#a9aeb2', '#24344f', '#7d1a1c', '#4a3a30', '#31513f', '#2f6f9f'];
+const CARS = ['#c3c6c7', '#c3c6c7', '#c3c6c7', '#101113', '#101113', '#101113', '#4c5054', '#4c5054', '#8d9296', '#8d9296', '#1c2c48', '#6d1215', '#3b2f28', '#26443a', '#225c8c'];
 // Each operator's main colour, in proportion to its fleet in March 2026
 const TAXIS = [...times(22, '#1766b5'), ...times(9, '#e9bd1f'), ...times(8, '#c9202b'), ...times(7, '#6d1f2c'), ...times(2, '#a9683c'), '#0f5a3c'];
-const WHITE = '#eeeeec';
+const WHITE = '#c8caca';
 /** Eight in ten buses are green by now, the rest still wear the white or grey of their operator: an estimate. The shades differ a little because the display of a bus follows from its shade, see coach.ts. */
 const BUSES = [...Array.from({ length: 26 }, (_, i) => `#${(0x7c + (i % 5)).toString(16)}${(0xc6 + ((i * 3) % 7)).toString(16)}1c`), ...['#efefed', '#eeefee', '#efeeed', '#eeeeef'], ...['#9b9d9e', '#9c9d9d']];
 export const PAINTS: Record<Name, string[]> = {
-  hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, suv: CARS, mpv: [...CARS, '#e9eaea', '#5d4a5c'], taxi: TAXIS, van: [WHITE, WHITE, WHITE, '#b9bcbd'], lorry: [WHITE, '#3e6fa8', WHITE, '#c5a23c'], crew: [WHITE, '#3e6fa8', WHITE, '#4f8a63'],
+  hatch: [...CARS, '#d9b34a', '#b5392f'], saloon: CARS, fast: CARS, suv: CARS, cross: CARS, mpv: [...CARS, '#c3c6c7', '#101113', '#4b3b4a'], taxi: TAXIS, van: [WHITE, WHITE, WHITE, '#b9bcbd'], lorry: [WHITE, '#3e6fa8', WHITE, '#c5a23c'], crew: [WHITE, '#3e6fa8', WHITE, '#4f8a63'],
   tipper: ['#d8792a', '#3b6ea5', '#c9a227', '#7c8488'], mixer: ['#3b7d4f', '#2f62a3', '#c23b30'], trailer: ['#a8402f', '#2c5f8a', '#d17a2c', '#3f7a58', '#8d9296'], bus: BUSES, single: BUSES,
   parked: ['#8d9296'],
   bike: ['#31343a', '#5d7f9f', '#8a2f2c', '#dedcd4', '#4d5a45'], courier: ['#12a150', '#12a150', '#e0568f', '#e8692c'], police: [WHITE], ambulance: [WHITE],
@@ -62,13 +62,16 @@ const lettering = () => patch(new THREE.MeshLambertMaterial({ map: plates() }), 
   fragPars: 'uniform float uNight;', fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .5;',
 });
 /** Metres ahead and up of the front and back plates, and how far each leans. */
-const PLATE: Partial<Record<Name, [number, number, number, number]>> = { saloon: [2.325, 0.5, -2.315, 0.6], taxi: [2.325, 0.5, -2.315, 0.6], police: [2.325, 0.5, -2.315, 0.6], suv: [2.295, 0.5, -2.255, 0.72], mpv: [2.355, 0.48, -2.375, 0.76], hatch: [2.005, 0.5, -1.975, 0.62], van: [2.385, 0.5, -2.41, 0.62], ambulance: [2.385, 0.5, -2.41, 0.62], lorry: [3.12, 0.6, -3.155, 0.62], crew: [3.12, 0.6, -3.155, 0.62] };
+const PLATE: Partial<Record<Name, [number, number, number, number]>> = { saloon: [2.31, 0.4, -2.305, 0.69], fast: [2.33, 0.4, -2.285, 0.7], taxi: [2.29, 0.38, -2.265, 0.72], police: [2.31, 0.4, -2.305, 0.69], suv: [2.26, 0.5, -2.225, 0.785], cross: [2.25, 0.52, -2.205, 0.775], mpv: [2.34, 0.4, -2.335, 0.71], hatch: [1.99, 0.37, -1.955, 0.7], van: [2.37, 0.52, -2.365, 0.61], ambulance: [2.37, 0.52, -2.365, 0.61], lorry: [3.12, 0.6, -3.155, 0.62], crew: [3.12, 0.6, -3.155, 0.62] };
+/** Some saloons and high cars are of another design. Which ones follows from the vehicle itself, so it never changes. */
+const OTHER: Partial<Record<Name, [Name, number]>> = { saloon: ['fast', 0.35], suv: ['cross', 0.45] };
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 /** How many moving and parked vehicles are drawn at most. Of those, CLOSE of a kind and FINE together are in full detail. */
 const MOST = 180, PARKED = 420, CLOSE = 8, FINE = 15;
 /** Cars farther than this are simple shapes, in metres. */
 const PLAIN = 140;
 const SIZE = Object.fromEntries(KINDS.map((k) => [k.name, k])) as unknown as Record<Name, { length: number; width: number }>;
+SIZE.fast = SIZE.saloon; SIZE.cross = SIZE.suv;
 SIZE.parked = { length: 1.95, width: 0.8 };
 
 const open: Open = (city) => {
@@ -126,9 +129,12 @@ const open: Open = (city) => {
     parked = still.map(({ s }) => ({ id: s, kind: wheels(s.name), speed: 0, parked: true, x: s.x, y: s.y, heading: s.heading, w: SIZE[s.name].width, l: SIZE[s.name].length, z0: 0, z1: 1.4 }));
   };
   /** Puts a vehicle standing at `p`, turned by `q`, in the right batch, with its shade and number plates. */
-  const draw = (name: Name, p: THREE.Vector3, r: number, g: number, b: number, state: number, run: number, tone: number) => {
+  const draw = (as: Name, p: THREE.Vector3, r: number, g: number, b: number, state: number, run: number, tone: number) => {
+    const other = OTHER[as], name = other && (tone * 7.31) % 1 < other[1] ? other[0] : as;
     const s = sets[name], d = Math.hypot(p.x - city.eye.x, p.y - city.eye.y, p.z - city.eye.z), { width, length } = SIZE[name], plate = PLATE[name];
     const near = s.close && d < 38 && s.close.m.count < CLOSE && fine < FINE, far = d > PLAIN && width > 1.5 && length < 5, to = far ? plain : near ? s.close! : s;
+    // No two are quite the same shade. The display of a bus follows from its shade, so that stays
+    if (width < 2.5) { const k = 0.86 + 0.28 * ((tone * 53.7) % 1); r *= k; g *= k; b *= k; }
     if (to.m.count < to.most) {
       const i = to.m.count++;
       to.m.setMatrixAt(i, m4.compose(p, q, far ? size.set(width, 1, length) : size.setScalar(1)));
