@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { patch } from '../../engine/materials';
+import { own, patch } from '../../engine/materials';
 import { berthServices, busBerths, busNetwork } from '../../travel/busroute';
 import { HALL, HIGH, RAMP, TUNNEL, tunnels } from '../../travel/tunnels';
 import { unpack } from '../blocks';
@@ -29,38 +29,42 @@ const wipe = (all: boolean) => new THREE.ShaderMaterial({ ...BIT, stencilFunc: a
   vertexShader: 'void main(){ gl_Position = vec4(position.xy, 1., 1.); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.); }' });
 
 /** Concrete outside. Inside, asphalt with lane lines, light wall panels and two rows of lamps. Lit by itself: the sun does not reach in. */
-const concrete = (cover: number) => patch(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, fog: false }), `tunnel-${cover}`, {
+const concrete = (cover: number) => own(patch(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, fog: false }), 'tunnel', {
   vertPars: 'attribute vec4 aAt; varying vec4 vAt; varying vec3 vW;', vert: `transformed.y += terra(position.xz).x * uLift; vAt = aAt; vW = transformed;`,
-  fragPars: 'varying vec4 vAt; varying vec3 vW; uniform float uNight; uniform vec3 uSunDir;',
+  fragPars: 'varying vec4 vAt; varying vec3 vW; uniform float uNight; uniform vec3 uSunDir; uniform int uCovered;',
   frag: /* glsl */ `{
-    int kind = int(vAt.w + .5);
+    int kind = int(vAt.w + .5); bool ramp = uCovered == ${RAMP}, tunnel = uCovered == ${TUNNEL}, hall = uCovered == ${HALL};
     float fine = 1. - smoothstep(.04, .5, fwidth(vAt.y)), grain = vnoise(vW.xz * 2.7 + vW.y * 3.1) * .6 + vnoise(vW.xz * 19. + vW.y * 13.) * .4 * fine, x = vAt.x, s = vAt.y;
     float day = mix(.78, .1, uNight);
     vec3 col = vec3(.52, .51, .48) * (.85 + .3 * grain);
-    #define LINE(d, w) (1. - smoothstep(w, w + max(fwidth(d), .01), abs(d)))
+    // Measured on abs(d): where a pattern starts again d jumps, which left dotted lines between the lanes
+    #define LINE(d, w) (1. - smoothstep(w, w + max(fwidth(abs(d)), .01), abs(d)))
     if (kind == 0) {
       col = vec3(.115, .118, .122) * (.75 + .5 * grain);
-      ${cover === HALL ? 'if (vAt.z > 5.2) col = vec3(.2, .2, .195) * (.85 + .3 * grain); else col *= 1.5; // concrete in an interchange, asphalt where a street passes through' : `
+      if (hall) { if (vAt.z > 5.2) col = vec3(.2, .2, .195) * (.85 + .3 * grain); else col *= 1.5; } // concrete in an interchange, asphalt where a street passes through
+      else {
       float edge = vAt.z - .5;
       col = mix(col, vec3(.72), LINE(abs(x) - edge, .07));
       if (vAt.z > 5.) { float n = floor(edge * 2. / 3.5), lane = edge * 2. / n, g = (x + edge) / lane, d = (fract(g + .5) - .5) * lane;
-        if (g > .5 && g < n - .5) col = mix(col, vec3(.72), LINE(d, .07) * step(fract(s / 6.), .45)); }`}
+        if (g > .5 && g < n - .5) col = mix(col, vec3(.72), LINE(d, .07) * step(fract(s / 6.), .45)); }
+      }
     } else if (kind == 1) {
-      col = vec3(${cover === HALL ? '.55, .55, .53' : '.16, .165, .17'}) * (.9 + .2 * grain);
+      col = (hall ? vec3(.55, .55, .53) : vec3(.16, .165, .17)) * (.9 + .2 * grain);
     } else if (kind == 2) {
-      float joint = fine * LINE((fract(s / ${cover === RAMP ? '6.' : '3.'}) - .5) * ${cover === RAMP ? '6.' : '3.'}, .025);
-      ${cover === RAMP ? 'float streak = vnoise(vec2(s * 2.1, x * .25)); col *= 1. - .35 * smoothstep(.45, .8, streak);' : cover === TUNNEL
-      ? 'if (x > .8 && x < 3.6) col = vec3(.70, .69, .62) * (.94 + .1 * grain); else if (x >= 3.6) col = vec3(.2, .205, .21); col = mix(col, vec3(.8, .55, .1), LINE(x - .72, .06));'
-      : 'if (x > .5 && x < 2.9) col = mix(vec3(.16, .25, .27), vec3(.75, .77, .74), step(.93, fract(s / 3.)) + step(2.7, x)); else col = vec3(.66, .66, .62); if (x < .5) col *= .6;'}
+      float slab = ramp ? 6. : 3., joint = fine * LINE((fract(s / slab) - .5) * slab, .025);
+      if (ramp) { float streak = vnoise(vec2(s * 2.1, x * .25)); col *= 1. - .35 * smoothstep(.45, .8, streak); }
+      else if (tunnel) { if (x > .8 && x < 3.6) col = vec3(.70, .69, .62) * (.94 + .1 * grain); else if (x >= 3.6) col = vec3(.2, .205, .21); col = mix(col, vec3(.8, .55, .1), LINE(x - .72, .06)); }
+      else { if (x > .5 && x < 2.9) col = mix(vec3(.16, .25, .27), vec3(.75, .77, .74), step(.93, fract(s / 3.)) + step(2.7, x)); else col = vec3(.66, .66, .62); if (x < .5) col *= .6; }
       col *= 1. - .5 * joint;
     }
     float light = day;
-    ${cover === RAMP ? 'light *= kind == 0 ? .95 : .62 + .38 * clamp(x / max(vAt.z, .1), 0., 1.); light += uNight * .1;' : `
+    if (ramp) { light *= kind == 0 ? .95 : .62 + .38 * clamp(x / max(vAt.z, .1), 0., 1.); light += uNight * .1; }
+    else {
     if (gl_FrontFacing || kind == 0) {
       // Pools of light under the lamps
       float lamp = abs(fract(s / 8.) - .5) * 2., row = abs(abs(x) - vAt.z * .5);
-      light = ${cover === HALL ? '.72' : '.5'} + .16 * (1. - lamp);
-      if (kind == 1) { light = .55; float on = step(lamp, .42) * LINE(row, .13); col = mix(col, vec3(${cover === HALL ? '1., .98, .92' : '1., .93, .8'}) * 2.2, on); }
+      light = (hall ? .72 : .5) + .16 * (1. - lamp);
+      if (kind == 1) { light = .55; float on = step(lamp, .42) * LINE(row, .13); col = mix(col, (hall ? vec3(1., .98, .92) : vec3(1., .93, .8)) * 2.2, on); }
       if (kind == 2) light *= .75 + .25 * smoothstep(0., 3., x);
     }
     if (kind == 4) {
@@ -92,10 +96,11 @@ const concrete = (cover: number) => patch(new THREE.MeshBasicMaterial({ side: TH
       col *= 1. - .3 * smoothstep(.5, .9, vnoise(vW.xz * 1.3)) - .16 * max(LINE(x - .75, .16), LINE(x - 2.85, .16));
     }
     if (kind == 7) { col = vAt.xyz; light = .8; }
-    if (kind == 3) { col = vec3(.52, .51, .48) * (.85 + .3 * grain); light = day + uNight * .12; if (x < .4) { col = mix(vec3(.05), vec3(.85, .6, .05), step(.5, fract((s + x) / 1.2))); } }`}
+    if (kind == 3) { col = vec3(.52, .51, .48) * (.85 + .3 * grain); light = day + uNight * .12; if (x < .4) { col = mix(vec3(.05), vec3(.85, .6, .05), step(.5, fract((s + x) / 1.2))); } }
+    }
     diffuseColor.rgb = col * light;
   }`,
-});
+}), { uCovered: cover });
 
 const full = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
 
