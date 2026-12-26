@@ -158,6 +158,40 @@ export const WALLS = /* glsl */ `
     wall = mix(wall, vec3(.86, .85, .80), shade * ink); wall *= 1. - .3 * band(p.y, 2.65, 2.78, px); // the ledge, and its shadow
     wall *= 1. - .12 * line(min(p.x, w - p.x), 0., .14, px); // columns
   }
+  /** The wall of a landed house: frames and ledges round the windows, and stone, brick, timber or a second colour. Which one a house has is made up. */
+  vec3 houseWall(vec3 wall, vec2 id, vec2 p, float w, float h, float u, float y, vec4 box, bool window_, float top, float seed, float rc, float ink, float mid, float fine, float px){
+    float look = fract(seed * 7.7) * 5., tone = fract(seed * 17.3); vec3 white = vec3(.88, .87, .83), shaded = wall * .62;
+    if (look < 1.) { // a darker ground floor under a white band
+      wall = mix(wall, shaded, step(y, h) * .75 * ink); wall = mix(wall, white, band(y, h - .1, h + .16, px) * ink);
+    } else if (look < 2.) { // rough stone on the ground floor
+      float row = floor(y / .22), at = u / .55 + .37 * row; vec2 g = vec2(fract(at), fract(y / .22)); float one = h21(vec2(floor(at), row) + floor(seed * 90.));
+      vec3 stone = mix(vec3(.30, .26, .21), vec3(.42, .40, .36), tone) * (.72 + .5 * mix(.5, one, mid));
+      stone *= 1. - .4 * mid * max(1. - smoothstep(.02, .02 + px / .55, min(g.x, 1. - g.x)), 1. - smoothstep(.06, .06 + px / .22, min(g.y, 1. - g.y)));
+      wall = mix(wall, stone, step(y, h - .05) * ink);
+    } else if (look < 3.) { // upright timber battens beside the windows upstairs
+      vec3 wood = mix(vec3(.15, .095, .06), vec3(.27, .18, .115), tone); float slat = fract(u / .13);
+      wall = mix(wall, wood * (1. - .55 * step(.68, slat) * fine), step(.5, id.y) * step(2.2, top - y + p.y) * step(.5, mod(id.x + floor(tone * 7.), 2.)) * band(p.y, .12, h - .12, px) * ink);
+    } else if (look < 4.) { // brick between the floors
+      float row = floor(y / .075); vec2 g = vec2(fract(u / .23 + .5 * mod(row, 2.)), fract(y / .075));
+      vec3 brick = vec3(.36, .16, .10) * (.85 + .3 * h21(vec2(floor(u / .23 + .5 * mod(row, 2.)), row))) * (1. + .5 * fine * step(.86, g.y));
+      wall = mix(wall, brick, band(y, h - .9, h + .8, px) * step(.3, tone) * ink);
+    }
+    if (window_) {
+      vec4 o = box + vec4(-.11, -.11, .11, .11); float hood = band(p.x, box.x - .28, box.z + .28, px), rim = band(p.x, o.x, o.z, px) * band(p.y, o.y, o.w, px);
+      if (look > 3.5 || look < 1.) wall = mix(wall, white, rim * ink);
+      wall *= 1. - .34 * hood * band(p.y, box.w, box.w + .16, px) * step(1., look); // the shadow of the ledge over the window
+      wall = mix(wall, white, hood * band(p.y, box.w + .16, box.w + .27, px) * ink);
+      wall = mix(wall, white * .92, band(p.x, box.x - .1, box.z + .1, px) * band(p.y, box.y - .09, box.y, px) * ink);
+      wall *= 1. - .13 * mid * band(p.x, box.x, box.z, .25) * smoothstep(box.y - .8, box.y - .1, p.y) * step(p.y, box.y - .09) * vnoise(vec2(u * 7., 3.));
+      if (id.y > .5 && rc > .62 && box.y > .75) { // the outdoor unit of an air conditioner under the sill
+        vec2 q = p - vec2(mix(box.x + .5, box.z - .5, step(.8, rc)), box.y - .43), e = abs(q); float far = length(q - vec2(-.13, 0.));
+        wall *= 1. - .3 * step(e.x, .44) * step(abs(q.y + .06), .33);
+        vec3 unit = vec3(.74, .74, .71) * (1. - .55 * step(far, .21) * (.7 + .3 * step(.5, fract(far * 22.)) * fine)); wall = mix(wall, unit, band(e.x, -1., .39, px) * band(e.y, -1., .27, px) * ink);
+      }
+    }
+    wall *= 1. - .22 * mid * (1. - smoothstep(.05, .5, y)); // splashed by rain at the foot
+    return wall;
+  }
   /** A lamp on the wall beside a way in. Returns how much of this pixel is lamp and adds its light. */
   vec4 wallLamp(vec2 p, float x, float y, float px){
     vec2 d = p - vec2(x, y);

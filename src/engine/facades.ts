@@ -365,7 +365,7 @@ const FRAG = /* glsl */ `
     float bw = 3., fh = 3.3, gh = 0.;
     if (hdb) { bw = st == 1 ? 3.3 : 3.; fh = 2.8; gh = 3.6; }
     else if (st == 5) { bw = 7.5; fh = 2.9; if (below > .5) gh = 3.6; }
-    else if (st == 8 || st == 9) { bw = 3.2; fh = 3.2; }
+    else if (st == 8 || st == 9) { bw = 3.2; fh = 3.2; float room_ = top - .6; if (room_ > 2.) fh = min(room_ / max(1., floor(room_ / 2.68)), 4.); } // whole floors up to the eaves
     else if (st == 10) { bw = 5.; fh = 3.6; gh = 3.8; }
     else if (st == 14) { bw = 6.; fh = 5.2; }
     else if (st == 16) { bw = 4.; fh = 3.5; }
@@ -433,6 +433,7 @@ const FRAG = /* glsl */ `
     else if (st == 8 || st == 9) {
       if (id.y < .5) { bool door = mod(id.x + floor(seed * 3.), 3.) < 1.; kind = door && L > 6. ? BALCONY : WINDOW; box = door ? vec4(.3, .05, w - .3, 2.6) : vec4(w * .2, .9, w * .8, 2.35); depth = door ? 1.1 : .16; }
       else { bool b = seed > .55 && mod(id.x, 2.) < 1.; kind = b ? BALCONY : WINDOW; box = b ? vec4(.15, .95, w - .15, 2.7) : vec4(w * .22, .8, w * .78, 2.3); depth = b ? 1.2 : .16; }
+      box.w = min(box.w, h - .22);
     }
     else if (st == 10) { kind = way == 2 ? WINDOW : LOUVRE; box = terraceBox(way, p, w, h, depth); }
     else if (st == 14) { if (id.y < .5 && rc > .45) { kind = ROLLER; box = vec4(.8, 0., w - .8, 4.2); depth = .35; } else if (id.y > .5 || top < 6.) { kind = WINDOW; box = vec4(.4, h - 1.5, w - .4, h - .6); } }
@@ -458,6 +459,7 @@ const FRAG = /* glsl */ `
     }
     wall *= 1. + mid * (.10 * (vnoise(vec2(u * .5, y * .4) + seed * 40.) - .5) - .09 * smoothstep(.55, .95, vnoise(vec2(u * 3.1, y * .16) + seed * 9.)));
     wall *= 1. + fine * .07 * (vnoise(vec2(u, y) * 18.) - .5);
+    if ((st == 8 || st == 9) && role != 3) wall = houseWall(wall, id, p, w, h, u, y, box, kind == WINDOW, top, seed, rc, ink, mid, fine, px);
     if (hdb && y > top - 1.1) wall = mix(wall, plan > 0 ? seenTrim(plan) : accent, (plan > 0 ? 1. : .5) * ink);
     if (st == 10) {
       if (!ground_ && role != 3 && upstairs) wall = stucco(way, wall, p, w, h, box, seed, terraceTrim(seed, col), ink, px);
