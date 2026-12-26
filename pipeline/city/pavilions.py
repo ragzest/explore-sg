@@ -22,8 +22,9 @@ EXITS = "https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view"
 CHECKS = [dict(name="Gardens by the Bay, by the Singapore Tourism Board", lon=103.863613, lat=1.282, within=100, url=f"https://data.gov.sg/datasets/{ATTRACTIONS}/view"),
           dict(name="Bayfront station, exit B, by LTA", lon=103.859759, lat=1.282705, within=250, url=EXITS),
           dict(name="Gardens by the Bay station, exit 1, by LTA", lon=103.868587, lat=1.280371, within=250, url=EXITS)]
-SHELTER, HUT, CLOSED, PALM, SHADE, LODGE, TOWER = range(7)
+SHELTER, HUT, CLOSED, PALM, SHADE, LODGE, TOWER, LATTICE, FLORAL = range(9)
 BUNGY = "24480fe4"                      # AJ Hackett's tower, mapped as one outline with the building at its foot
+PLAZA = {"d2de4165": LATTICE, "d803e3a3": FLORAL, "18bc1b2f": FLORAL}    # the SG50 Lattice, Floral Fantasy and Bayfront Pavilion
 LOW = 5.2                               # metres, the top of a lodge. names.py hangs its name below that
 GARDENS = shapely.box(3000, -9200, 3900, -8300)
 SENTOSA = shapely.box(-2700, -13300, -200, -11350)
@@ -103,6 +104,14 @@ def main():
             closed = len(toilets.query(g, predicate="dwithin", distance=4)) > 0
             items.append((CLOSED if closed else SHELTER if garden else HUT, *mid, turn, w, l))
         # Restaurants and shops beside the sand that the map gives no height would be drawn like offices of three to six floors
+        elif r["id"][:8] in PLAZA:
+            lodges.append((g, spot.coords[0]))
+            items.append((PLAZA[r["id"][:8]], *spot.coords[0], 0, 0, len(lodges) - 1))
+        elif garden and not r["height"] and not r["class"] and w < 8 and l > 40:
+            pass                        # traced from the air: Dragonfly Bridge and a boardwalk, which other parts draw
+        elif garden and not r["height"] and not r["num_floors"] and not r["class"] and g.area >= 420:
+            lodges.append((g, spot.coords[0]))
+            items.append((LODGE, *spot.coords[0], 0, len(fronts.query(g, predicate="dwithin", distance=1.5)) > 0, len(lodges) - 1))
         elif r["id"].startswith(BUNGY) or r["id"] in tall and sand.distance(g) < 25 and SENTOSA.contains(spot):
             lodges.append((g, spot.coords[0]))
             items.append((TOWER if r["id"].startswith(BUNGY) else LODGE, *spot.coords[0], 0, len(fronts.query(g, predicate="dwithin", distance=1.5)) > 0, len(lodges) - 1))
@@ -148,7 +157,7 @@ def main():
     palms = palms[np.isin(np.arange(len(palms)), shade.query(shapely.points(palms), predicate="dwithin", distance=2.6)[0], invert=True)]
     items += [(PALM, *p, rng.uniform(0, 2 * np.pi), 0, 0) for p in palms]
     a = np.array(items, float)
-    print({n: int((a[:, 0] == k).sum()) for k, n in enumerate(("shelters", "huts", "closed", "palms", "umbrellas", "lodges", "towers"))})
+    print({n: int((a[:, 0] == k).sum()) for k, n in enumerate(("shelters", "huts", "closed", "palms", "umbrellas", "lodges", "towers", "lattices", "halls"))})
     release = re.search(r"\d{4}-\d\d-\d\d", (ROOT / "pipeline" / "config.py").read_text().split("OVERTURE_RELEASE")[1])[0]
     return a, replaces, release, lodges
 
@@ -162,7 +171,7 @@ def write(a, replaces, release, lodges):
         extra={"lodges.bin": dict(o_n=("u2", [len(q) for q in rings]), o_xy=("f4", np.concatenate(rings).ravel()), o_in=("f4", np.array([q for _, q in lodges]).ravel()))},
         sources=[dict(name="Building outlines and beaches in Overture Maps, from OpenStreetMap", publisher="OpenStreetMap contributors",
                       url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=release)],
-        measured="where the shelters, huts and beaches are, and the size of each shelter and hut",
+        measured="the size of the SG50 Lattice (almost 50 m wide, 16 m tall, by its award entry), where the shelters, huts and beaches are, and the size of each shelter and hut",
         estimated="what the shelters and huts look like, how high they are, and every palm and umbrella",
         checks=CHECKS, replaces=replaces, stands="any")
 
