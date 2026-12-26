@@ -95,7 +95,7 @@ def main():
     r = np.array(rows, float)
     print((r[:, 3] == TRACK).sum(), "running tracks,", (r[:, 3] == FIELD).sum(), "football fields")
     way = np.column_stack([np.sin(r[:, 2]), np.cos(r[:, 2])])
-    publish("fields", "Running tracks and football fields", r[:, :2], heading=r[:, 2], kind=r[:, 3].astype(int),
+    publish("fields", "Running tracks and fields", r[:, :2], heading=r[:, 2], kind=r[:, 3].astype(int),
             items={"c_a": ("u2", np.rint(r[:, 4]).astype(int)), "c_b": ("u2", np.rint(r[:, 5]).astype(int)), "p_turn": ("i2", turn_rest(way))},
             extra={"rings.bin": {"r_n": ("u2", [len(q) for q in rings]), "r_xy": ("i2", np.concatenate(rings).ravel())}},
             sources=[OSM], measured="where each track and field lies, its outline, and the sport",
@@ -104,8 +104,8 @@ def main():
 
 
 PLOTS = "https://data.gov.sg/datasets/d_a8c3546b26712e35021f3a681d0353ae/view"
-CHECKS = [("Raffles Institution, plot in URA's Master Plan", 1.34562, 103.83984, 300, PLOTS), ("Keming Primary School, plot in URA's Master Plan", 1.34520, 103.75629, 300, PLOTS),
-          ("Bedok South Secondary School, plot in URA's Master Plan", 1.32535, 103.95098, 300, PLOTS)]
+CHECKS = [("Xingnan Primary School, plot in URA's Master Plan", 1.34271, 103.68748, 150, PLOTS), ("St. Joseph's Institution, plot in URA's Master Plan", 1.32410, 103.82824, 150, PLOTS),
+          ("Hougang Stadium, plot in URA's Master Plan", 1.36966, 103.88685, 150, PLOTS)]
 
 if __name__ == "__main__":
     main()
