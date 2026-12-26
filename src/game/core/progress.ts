@@ -1,7 +1,8 @@
 import { AREAS, course, KINDS, place } from './data';
 import { BADGES } from './badges';
 import { areaShare, ridden } from './count';
-import { currentTasks } from './daily';
+import { currentTasks, theme } from './daily';
+import { earned, item } from './garage';
 import { medal, mission, today, type Mission } from './missions';
 
 /**
@@ -20,7 +21,7 @@ export interface Save {
   found: Record<string, number>;
   /** Metres by mode, and metres since the last bump. */
   metres: Record<string, number>; clean: number; cleanest: number;
-  missions: Record<string, { n: number; first: number; best?: number; medal?: number }>;
+  missions: Record<string, { n: number; first: number; best?: number; medal?: number; /** The best ride, see ghost.ts. */ run?: string }>;
   badges: Record<string, number>;
   /** What the player owns and rides, by mode. Colours by vehicle. */
   vehicles: Record<string, number>; ride: Record<string, string>; paint: Record<string, string>;
@@ -36,13 +37,14 @@ export interface Save {
   at: { mode: string; x: number; y: number; heading: number };
 }
 export interface Day { metres: Record<string, number>; seen: string[]; found: number; missions: number; clean: number; medals: number }
-export interface Active { id: string; /** Places reached, or found. */ got: string[]; /** Next gate. */ gate: number; metres: number; secs: number; knocks: number; at?: { mode: string; x: number; y: number; heading: number } }
+export interface Active { id: string; /** Places reached, or found. */ got: string[]; /** Next gate. */ gate: number; metres: number; secs: number; knocks: number; /** Metres along the route, every two seconds. */ run?: number[]; at?: { mode: string; x: number; y: number; heading: number } }
 
 export type Happened =
   | { type: 'moved'; mode: string; m: number }
   | { type: 'bump' }
   | { type: 'reached'; place: string }
-  | { type: 'done'; mission: string; secs: number; knocks: number }
+  | { type: 'done'; mission: string; secs: number; knocks: number; run?: string }
+  | { type: 'aboard'; vehicle: string }
   | { type: 'named'; name: string; avatar: string; colour: string };
 
 export interface Gain { kind: 'place' | 'area' | 'level' | 'badge' | 'vehicle' | 'task' | 'mission'; id: string; title: string; text: string; xp: number; /** For missions: best time or medal so far. */ best?: boolean; medal?: number }
@@ -88,8 +90,15 @@ export function apply(before: Save, e: Happened, now: number): { save: Save; gai
       if (!day.seen.includes(p.id)) day.seen = [...day.seen, p.id];
       if (s.found[p.id]) break;
       s.found = { ...s.found, [p.id]: now }; day.found++;
-      gain({ kind: 'place', id: p.id, title: p.name, text: p.note ?? (p.area || 'On the water'), xp: KINDS[p.kind].xp });
+      gain({ kind: 'place', id: p.id, title: p.name, text: p.note ?? (p.area || 'On the water'), xp: KINDS[p.kind].xp * (theme(now).kinds.includes(p.kind) ? 2 : 1) });
       if (p.area && areaShare(s, p.area) === 1) gain({ kind: 'area', id: p.area, title: `${p.area} complete`, text: `You found all ${AREAS.get(p.area)!.length} places here`, xp: AREA_XP });
+      break;
+    }
+    case 'aboard': {
+      const i = item.get(e.vehicle);
+      if (!i || s.vehicles[i.id] || i.mode !== 'boat') break;
+      s.vehicles = { ...s.vehicles, [i.id]: now };
+      gain({ kind: 'vehicle', id: i.id, title: i.name, text: 'Now in your garage', xp: 0 });
       break;
     }
     case 'done': {
@@ -97,10 +106,10 @@ export function apply(before: Save, e: Happened, now: number): { save: Save; gai
       if (!m) break;
       const was = s.missions[m.id], c = m.goal.type === 'route' && m.goal.timed ? course.get(m.goal.course) : undefined, won = c ? medal(c, e.secs) : 0;
       const best = was?.best === undefined || e.secs < was.best;
-      s.missions = { ...s.missions, [m.id]: { n: (was?.n ?? 0) + 1, first: was?.first ?? now, best: best ? e.secs : was!.best, medal: Math.max(won, was?.medal ?? 0) } };
+      s.missions = { ...s.missions, [m.id]: { n: (was?.n ?? 0) + 1, first: was?.first ?? now, best: best ? e.secs : was!.best, ...((best ? e.run : was!.run) && { run: best ? e.run : was!.run }), medal: Math.max(won, was?.medal ?? 0) } };
       day.missions++; if (won) day.medals++;
       // The first time pays in full, a better medal pays the difference, and playing again pays a little
-      const xp = !was ? Math.round(m.xp * (1 + won * 0.15)) : won > (was.medal ?? 0) ? Math.round(m.xp * (won - (was.medal ?? 0)) * 0.15) : Math.round(m.xp * 0.1);
+      const xp = (theme(now).cats.includes(m.cat) ? 2 : 1) * (!was ? Math.round(m.xp * (1 + won * 0.15)) : won > (was.medal ?? 0) ? Math.round(m.xp * (won - (was.medal ?? 0)) * 0.15) : Math.round(m.xp * 0.1));
       gain({ kind: 'mission', id: m.id, title: m.name, text: '', xp, best: !!was && best, medal: won });
       break;
     }
@@ -112,6 +121,7 @@ export function apply(before: Save, e: Happened, now: number): { save: Save; gai
     gain({ kind: 'task', id: t.key, title: t.name, text: t.weekly ? 'Weekly challenge done' : 'Daily challenge done', xp: t.xp });
   }
   for (const b of BADGES) if (!s.badges[b.id] && b.have(s) >= b.need) { s.badges = { ...s.badges, [b.id]: now }; gain({ kind: 'badge', id: b.id, title: b.name, text: b.text, xp: b.xp }); }
+  for (const i of earned(s)) { s.vehicles = { ...s.vehicles, [i.id]: now }; gain({ kind: 'vehicle', id: i.id, title: i.name, text: 'Now in your garage', xp: 0 }); }
   const reached = levelOf(s.xp);
   if (reached > level) gain({ kind: 'level', id: String(reached), title: `Level ${reached}`, text: titleOf(reached), xp: 0 });
   return { save: s, gains };
@@ -125,7 +135,7 @@ export function revive(raw: unknown, now: number, id: string): Save | null {
   const base = fresh(now, id), r = raw as Record<string, unknown>, out: Record<string, unknown> = { ...base };
   for (const [k, v] of Object.entries(base)) {
     const got = r[k];
-    if (k === 'active') { const a = got as Active | null; out.active = a && typeof a === 'object' && mission.has(a.id) && Array.isArray(a.got) ? { ...a, gate: +a.gate || 0, metres: +a.metres || 0, secs: +a.secs || 0, knocks: +a.knocks || 0 } : null; }
+    if (k === 'active') { const a = got as Active | null; out.active = a && typeof a === 'object' && mission.has(a.id) && Array.isArray(a.got) ? { ...a, run: Array.isArray(a.run) && a.run.every(Number.isFinite) ? a.run : undefined, gate: +a.gate || 0, metres: +a.metres || 0, secs: +a.secs || 0, knocks: +a.knocks || 0 } : null; }
     else if (Array.isArray(v)) { if (Array.isArray(got)) out[k] = got; }
     else if (v && typeof v === 'object') { if (got && typeof got === 'object' && !Array.isArray(got)) out[k] = ['found', 'missions', 'badges', 'days', 'tasks', 'metres', 'paint'].includes(k) ? got : { ...v, ...got }; }
     else if (typeof got === typeof v && !(typeof got === 'number' && !Number.isFinite(got))) out[k] = got;
