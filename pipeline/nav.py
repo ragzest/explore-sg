@@ -161,7 +161,9 @@ def below():
         return np.array([], object), np.array([], bool)
     s = unpack(f.read_bytes())[1]
     n = s["l_n"].astype(int)
-    return shapely.linestrings(s["l_xy"].reshape(-1, 2) / 10, indices=np.repeat(np.arange(len(n)), n)), s["l_cover"] > 0
+    line, roof = shapely.linestrings(s["l_xy"].reshape(-1, 2) / 10, indices=np.repeat(np.arange(len(n)), n)), s["l_cover"] > 0
+    lies = roof | (np.maximum.reduceat(s["l_down"], np.cumsum(n) - n) > 0)      # the rest is ordinary street beside them
+    return line[lies], roof[lies]
 
 
 def drawn(edges):
@@ -188,8 +190,8 @@ def settle(edges, stats, walls):
     A shift is found for every few metres of road and for every junction, so roads that meet still meet."""
     whole, inner = asphalt()
     trees, ramps = (STRtree(whole), STRtree(inner)), STRtree(below()[0])
-    pick = [i for i, e in enumerate(edges) if e[3] <= 5 and e[7] == 0 and e[6] & CAR and not e[6] & BRIDGE and not e[9]]
-    fixed = {n for i, e in enumerate(edges) if e[7] or e[9] or e[6] & BRIDGE for n in e[1:3]}
+    pick = [i for i, e in enumerate(edges) if e[3] <= 5 and e[7] == 0 and e[6] & CAR and not e[6] & BRIDGE]
+    fixed = {n for i, e in enumerate(edges) if e[7] or e[6] & BRIDGE for n in e[1:3]}
 
     def shifts(xy, left):
         """How far each point has to move. Points that are on the road stay."""
@@ -243,8 +245,15 @@ def settle(edges, stats, walls):
             soft = (near[:-2] + near[2:]) / 2
             big = np.hypot(*soft.T) > np.hypot(*m.T)
             m[1:-1] = np.where(big[1:-1, None], soft[1:-1], m[1:-1])
-        line = shapely.LineString(c + m)
-        if len(walls[0].query(line, predicate="dwithin", distance=TIGHT)):
+        # As far as the buildings beside it allow
+        d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
+        least = a * np.clip(1 - d / 15, 0, 1)[:, None] + b * np.clip(1 - (d[-1] - d) / 15, 0, 1)[:, None]
+        for part in (1, .8, .6, .4, .2):
+            line = shapely.LineString(c + least + (m - least) * part)
+            if not len(walls[0].query(line, predicate="dwithin", distance=TIGHT)):
+                break
+            stats["held_back_by_wall"] += 1
+        else:
             line = along(e, node)
         e[0] = line
         done += line.length
