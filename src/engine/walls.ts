@@ -158,6 +158,31 @@ export const WALLS = /* glsl */ `
     wall = mix(wall, vec3(.86, .85, .80), shade * ink); wall *= 1. - .3 * band(p.y, 2.65, 2.78, px); // the ledge, and its shadow
     wall *= 1. - .12 * line(min(p.x, w - p.x), 0., .14, px); // columns
   }
+  /** What stands on the balcony of a private flat, in front of its glass doors: a piece of wall, blinds, plants, a table with chairs. Made up for each flat. */
+  vec3 terraceLife(vec3 view, vec2 q, vec4 box, float k, vec3 wall, float px){
+    float wide = box.z - box.x, x = q.x - box.x, fine = 1. - smoothstep(.03, .14, px), side = step(.5, fract(k * 3.7)); if (side > .5) x = wide - x;
+    view = mix(view, mix(wall, vec3(.80, .78, .73), .5) * .72, step(x, wide * .24)); // the wall beside the doors
+    view = mix(view, vec3(.42, .43, .43), line(x, wide * .24, .045, px)); view = mix(view, vec3(.42, .43, .43), line(q.y, 2.3, .035, px) * step(wide * .24, x));
+    if (fract(k * 7.1) < .28) { // roller blinds, let down as far as each family likes
+      float low = box.w - .5 - 1.3 * fract(k * 11.3); vec3 cloth = mix(vec3(.62, .55, .43), vec3(.74, .73, .69), step(.5, fract(k * 19.)));
+      view = mix(view, cloth * (1. - .12 * step(.5, fract(q.y / .09)) * fine), step(low, q.y)); view *= 1. - .4 * line(q.y, low, .03, px);
+    }
+    if (fract(k * 13.7) < .55) { // plants in pots
+      for (int i = 0; i < 2; i++) {
+        float f = fract(k * (17.3 + 9. * float(i))), at = wide * (.14 + .62 * float(i) * f + .06 * f), tall = .7 + .9 * f; if (i == 1 && f < .45) break;
+        vec2 d = (vec2(x - at, q.y - tall)) / vec2(.36 + .16 * f, .52 + .2 * f); float leaf = vnoise(vec2(x, q.y) * 13. + k * 90.);
+        view = mix(view, mix(vec3(.05, .11, .035), vec3(.17, .29, .09), leaf), step(length(d) + .55 * (leaf - .5), .82));
+        view = mix(view, mix(vec3(.42, .21, .13), vec3(.66, .65, .62), step(.5, f)), band(abs(x - at), -1., .17, px) * step(q.y, tall - .32));
+      }
+    }
+    if (fract(k * 23.9) < .4) { // a round table between two chairs
+      float a = abs(x - wide * .6); vec3 wood = mix(vec3(.24, .15, .09), vec3(.62, .61, .58), step(.55, fract(k * 29.)));
+      float seat = max(line(q.y, .74, .025, px) * step(a, .32), line(a, 0., .025, px) * step(q.y, .74));
+      seat = max(seat, max(band(a, .46, .92, px) * band(q.y, .40, .48, px), max(band(a, .86, .92, px) * step(q.y, .92), line(a, .48, .02, px) * step(q.y, .42))));
+      view = mix(view, wood, seat);
+    }
+    return view;
+  }
   /** The wall of a landed house: frames and ledges round the windows, and stone, brick, timber or a second colour. Which one a house has is made up. */
   vec3 houseWall(vec3 wall, vec2 id, vec2 p, float w, float h, float u, float y, vec4 box, bool window_, float top, float seed, float rc, float ink, float mid, float fine, float px){
     float look = fract(seed * 7.7) * 5., tone = fract(seed * 17.3); vec3 white = vec3(.88, .87, .83), shaded = wall * .62;
