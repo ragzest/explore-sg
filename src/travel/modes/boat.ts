@@ -93,13 +93,13 @@ export class WaterCourse implements Course {
 
 function model(ctx: Context): Model {
   const root = new THREE.Group(), fleet = (['bumboat', 'launch', 'electric'] as const).map((k) => {
-    const b = buildBoat(k), wake = new Wake(HULLS[k].beam * 0.9);
+    const b = buildBoat(k), wake = new Wake(HULLS[k].beam * 0.9, b.stern + HULLS[k].length);
     root.add(b.root);
     return { ...b, wake };
   });
   // One wake at a time, laid on the water itself
   for (const b of fleet) root.add(b.wake.mesh);
-  const light = new THREE.Color(), dark = new THREE.Color('#46587c'), at = new THREE.Vector3(), face = new THREE.Vector3();
+  const light = new THREE.Color(), dark = new THREE.Color('#424a55'), at = new THREE.Vector3(), face = new THREE.Vector3();
   let aboard = '';
   return {
     root,
