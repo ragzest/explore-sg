@@ -25,4 +25,5 @@
 - `src/tests/shopfronts.test.ts` holds the limits and checks that the way in stays free.
 - After a rebuild of the tiles: `sites.py`, `hawkers.py`, `shopnames.py`, `shopfronts.py`, `names.py`.
 - **Inside a place to eat** (`tables()` in `src/engine/facades.ts`) round tables with stools stand in two rows with people at some of them, before stalls or a counter, and a menu hangs on the side wall. All of it is made up and drawn by the wall shader.
+- **Inside other shops without shelves** (`fittings()` in the same file) the side walls carry what the trade needs: chairs to wait on in clinics and tuition centres, places with mirrors at hairdressers, washing machines, glass cases at opticians and jewellers, fish tanks and sofas. All of it is made up.
 - Shops with a [real name on record](shopnames.md) sell what that record says, instead of what the wall shader picks.
