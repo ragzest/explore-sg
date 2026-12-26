@@ -44,7 +44,7 @@ export const solid = patch(new THREE.MeshLambertMaterial({ vertexColors: true, f
   // Weather: soft patches and streaks that run down
   frag: 'if (vGlow < -.5) diffuseColor.rgb = pit(vPit, normalize(vColor.xy * 2. - 1.), vColor.z * 4., -vGlow); else { if (vPit.x > 500.) diffuseColor.rgb *= tiles(vPit); diffuseColor.rgb *= 1. + ((vnoise(vec2((vAt.x + vAt.z) * 1.7, vAt.y * .16)) - .5) * .13 + (vnoise(vAt.xz * .4 + vAt.y * .3) - .5) * .09) * (1. - smoothstep(60., 300., distance(cameraPosition.xz, vAt.xz))); if (vPit.x < 500. && vGlow < .07) { vec3 face = normalize(cross(dFdx(vAt), dFdy(vAt))); float run = vnoise(vec2((vAt.x + vAt.z) * 1.6, vAt.y * .2)) * vnoise(vec2((vAt.x - vAt.z) * .21, 5.)); diffuseColor.rgb *= 1. - .42 * smoothstep(.2, .7, run) * (1. - abs(face.y)) * (1. - smoothstep(60., 320., distance(cameraPosition.xz, vAt.xz))); } }', fragEnd: 'outgoingLight += diffuseColor.rgb * (vGlow < -.5 ? .5 : vGlow) * uNight;',
 });
-export const glass = lifted(new THREE.MeshLambertMaterial({ color: '#a9c4c6', transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, flatShading: true }));
+export const glass = lifted(new THREE.MeshLambertMaterial({ color: '#a9c4c6', transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, flatShading: true }));
 /** The same shader as the shadows of flyovers: each new kind costs time to compile. Exits use all four materials of this file as well. */
 export const depth = lifted(new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }));
 export const lettering = (map: THREE.Texture) => patch(new THREE.MeshBasicMaterial({ map }), 'station-sign', {

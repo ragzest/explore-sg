@@ -2,7 +2,7 @@ import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
 import { FLOOR, GROUND, ROOM, bayWidth, bold, lobbySide, opening, room, shift } from './facades-hdb';
 import { CORAL, EDGE, FOLDED, GREENS, ash, mint, planAccent, planOf, planTone, seenBox, seenFrame, seenParts } from './seen';
 import { Buf, pointInRing, polygons, type Lay } from './geometry';
-import { boxOf, coresOf, deckAt, decksOf, footing, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
+import { boxOf, coresOf, deckAt, decksOf, footing, gardenOn, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
 
 /**
  * What hangs on HDB blocks and stands under them, for people on the street: sunshades, air conditioners, pipes, laundry poles,
@@ -32,6 +32,7 @@ const CELL = 50;
 const TALL = 42;
 
 export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: number, oy: number, lay?: Lay): Estate {
+  let homes: { flat: number[]; n: number }[] | undefined;
   const { level } = footing(s, scale, lay), cells = new Map<string, { x: number; z: number; big: number[]; small: number[] }>(), stand: number[] = [], blocks: number[] = [];
   for (const { i, flat, ends } of polygons(s, 'b', scale)) {
     const style = styleOf(s, i), top = s.b_top[i] / 10, n = ends[0];
@@ -182,7 +183,16 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     let salt = Math.floor(spotOf(flat) * 1e6);
     const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
     // The lots are painted by the shader, in LOTS of facades.ts: 2.5 m wide along all four sides, clear of the corners
-    for (let l = decks.shops ? 1 : 0; l <= decks.count; l++) for (let j = 0; j < 4; j++) {
+    if (gardenOn(s, i)) { // benches, tables and pots in the roof garden, clear of the blocks that stand through it
+      homes ??= [...polygons(s, 'b', scale)].filter((p) => isHDB(styleOf(s, p.i))).map((p) => ({ flat: [...p.flat], n: p.ends[0] }));
+      const z = land + deckAt(decks, decks.count) + 0.02, clear = (x: number, y: number) => [[2, 2], [-2, 2], [2, -2], [-2, -2]].every(([p, q]) => pointInRing(flat, n, x + p, y + q) && !homes!.some((h) => pointInRing(h.flat, h.n, x + p, y + q)));
+      for (let p = 5 - b.w; p < b.w; p += 13) for (let q = 5 - b.d; q < b.d; q += 13) {
+        const u = p + 7 * chance(), v = q + 7 * chance(), x = b.x + u * c - v * e, y = b.y + u * e + v * c, k = chance(), turn = chance() * 6.28;
+        if (k < 0.6 && !towers.some(([g, h]) => Math.hypot(g - x, h - y) < 6) && clear(x, y)) stand.push(x + ox, -(y + oy), z, turn, k < 0.15 ? FURNITURE.TABLE : k < 0.33 ? FURNITURE.BENCH : FURNITURE.PLANTS);
+      }
+    }
+    const last = gardenOn(s, i) ? decks.count - 1 : decks.count; // no cars in a roof garden
+    for (let l = decks.shops ? 1 : 0; l <= last; l++) for (let j = 0; j < 4; j++) {
       const half = j % 2 ? d : w, out = j % 2 ? w : d, [tx, ty] = [[c, e], [-e, c], [-c, -e], [e, -c]][j];
       for (let u = 6.5; u < half * 2 - 6; u += 2.5) {
         const x = b.x + tx * (u - half) + ty * (out - 2.8), y = b.y + ty * (u - half) - tx * (out - 2.8), nose = 2.4;
