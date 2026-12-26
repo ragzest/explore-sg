@@ -438,8 +438,8 @@ export class Scene {
     if (k.on === 'water') y = this.ground - u * (this.place.water ?? 3.3);
     if (k.on === 'air') {
       // The cable hangs a little under the cabin
-      y = this.horizon - u * 1.2; const show = 1 - Math.abs(off), sag = u * 0.9, up = u * 2.4;
-      c.strokeStyle = css(mix(p.near, p.deep, 0.4), Math.min(1, show * 3)); c.lineWidth = Math.max(1.4, u * 0.09); c.beginPath(); c.moveTo(-10, y - up); c.quadraticCurveTo(x * 0.55, y - sag * 0.2, x, y); c.quadraticCurveTo(x + (w - x) * 0.45, y - sag * 0.2, w + 10, y - up); c.stroke();
+      y = this.horizon - u * 1.2; if (this.ride === 'cablecar') { const show = 1 - Math.abs(off), sag = u * 0.9, up = u * 2.4;
+      c.strokeStyle = css(mix(p.near, p.deep, 0.4), Math.min(1, show * 3)); c.lineWidth = Math.max(1.4, u * 0.09); c.beginPath(); c.moveTo(-10, y - up); c.quadraticCurveTo(x * 0.55, y - sag * 0.2, x, y); c.quadraticCurveTo(x + (w - x) * 0.45, y - sag * 0.2, w + 10, y - up); c.stroke(); }
     }
     c.save(); c.translate(x, y); c.scale(u * this.facing, u); c.lineCap = c.lineJoin = 'round';
     if (k.on === 'road') { c.fillStyle = 'rgb(0 0 0 / .2)'; c.beginPath(); c.ellipse(0, 0.04, k.half, 0.2, 0, 0, TAU); c.fill(); }

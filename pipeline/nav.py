@@ -40,6 +40,8 @@ OPEN_BELOW = 35          # decimetres: a solid that starts higher than this can 
 TIGHT = .65              # metres: a path whose middle is closer to a wall than this is closed there
 CAR_FITS = 1.2           # the same for service roads open to cars
 OFF = 8                  # metres: a road line this close to the surveyed asphalt belongs on it
+FAST_OFF = 3            # metres: an expressway is mapped well. If the asphalt is further from it, the asphalt is missing, and streets.py lays it
+EASE = 6                # a road moves sideways over this many times the shift
 EDGE = 1.6               # metres from the middle of a lane to the kerb
 MIN_ISLAND = 2500        # metres of connected network worth being placed on
 
@@ -176,12 +178,25 @@ def drawn(edges):
     return out
 
 
+def ends_moved(d, a, b):
+    """How far each point of a line moves when its ends move by `a` and `b`. `d` is the distance of each point from the start.
+
+    A step to the side is spread over at least EASE times its length, so the road bends as a lane change does. A line too short for that moves as a whole."""
+    long, out = max(d[-1], 1e-6), np.zeros((len(d), 2))
+    p, q = (max(15, EASE * math.hypot(*v)) for v in (a, b))
+    if p + q <= long:
+        return a * np.clip(1 - d / p, 0, 1)[:, None] + b * np.clip(1 - (long - d) / q, 0, 1)[:, None]
+    # Both ends reach into each other, so the shift goes over from one to the other
+    if long > max(p, q) and min(np.hypot(*a), np.hypot(*b)) < .01:
+        return a * np.clip(1 - d / p, 0, 1)[:, None] + b * np.clip(1 - (long - d) / q, 0, 1)[:, None]
+    return out + a + (np.asarray(b) - a) * (d / long)[:, None]
+
+
 def along(e, node):
-    """An edge whose ends moved with their junctions, eased back to where it was within 15 m."""
+    """An edge whose ends moved with their junctions, eased back to where it was."""
     c = np.asarray(shapely.segmentize(e[0], 4).coords)[:, :2]
     d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
-    a, b = (np.asarray(node.get(n, (0., 0.))) for n in e[1:3])
-    return shapely.LineString(c + a * np.clip(1 - d / 15, 0, 1)[:, None] + b * np.clip(1 - (d[-1] - d) / 15, 0, 1)[:, None])
+    return shapely.LineString(c + ends_moved(d, *(np.asarray(node.get(n, (0., 0.))) for n in e[1:3])))
 
 
 def settle(edges, stats, walls):
@@ -213,7 +228,7 @@ def settle(edges, stats, walls):
                 move[off[q[j]]] = ends[j]
         return move, off
 
-    points, side, at = [], [], []
+    points, side, fast = [], [], []
     for i in pick:
         e = edges[i]
         c = np.asarray(shapely.segmentize(e[0], 4).coords)[:, :2]
@@ -222,32 +237,52 @@ def settle(edges, stats, walls):
         one = 0 if e[6] & FWD and e[6] & BACK else 1 if e[6] & FWD else -1
         points.append(c)
         side.append(np.column_stack([-t[:, 1], t[:, 0]]) * one)
-        at += [i] * len(c)
+        fast += [e[3] <= 1] * len(c)
     move, off = shifts(np.concatenate(points), np.concatenate(side))
+    move[np.array(fast) & (np.hypot(*move.T) > FAST_OFF)] = 0
     stats["off_asphalt_points"], stats["moved_points"] = len(off), int((np.hypot(*move.T) > 0).sum())
     cuts = np.cumsum([len(c) for c in points])[:-1]
     moves, node = np.split(move, cuts), {}
-    for i, m in zip(pick, moves):
-        for n, v in ((edges[i][1], m[0]), (edges[i][2], m[-1])):
-            if n not in fixed and np.hypot(*v) > np.hypot(*node.get(n, (0, 0))):
-                node[n] = v
+    far = [np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))] for c in points]
+
+    def eased(d, m):
+        """Each point follows the neighbour that asks for most, less what the road can move sideways on the way there."""
+        size = np.hypot(*m.T)
+        pull = size - np.abs(d[:, None] - d) / EASE
+        lead = pull.argmax(1)
+        return m[lead] / np.maximum(size[lead], 1e-6)[:, None] * np.maximum(pull.max(1), 0)[:, None]
+
+    # A shift close to a junction moves the junction too, and what lies behind it
+    for _ in range(3):
+        for i, d, m in zip(pick, far, moves):
+            a, b = (node.get(n, (0., 0.)) for n in edges[i][1:3])
+            if not m.any() and not any(a) and not any(b):
+                continue
+            w = m.copy()
+            for k, v in ((0, a), (-1, b)):
+                if np.hypot(*v) > np.hypot(*w[k]):
+                    w[k] = v
+            w = eased(d, w)
+            for n, v in ((edges[i][1], w[0]), (edges[i][2], w[-1])):
+                if n not in fixed and np.hypot(*v) > np.hypot(*node.get(n, (0, 0))) + .01:
+                    node[n] = v
     done = 0
-    for i, c, m in zip(pick, points, moves):
+    for i, c, d, m in zip(pick, points, far, moves):
         e = edges[i]
         a, b = (np.asarray(node.get(n, (0., 0.))) for n in e[1:3])
         if not m.any() and not a.any() and not b.any():
             continue
         m = m.copy()
         m[0], m[-1] = a, b
-        # Ease in and out over about 12 m instead of a step to the side
-        for _ in range(4):
-            near = np.vstack([m[:1], m, m[-1:]])
-            soft = (near[:-2] + near[2:]) / 2
-            big = np.hypot(*soft.T) > np.hypot(*m.T)
-            m[1:-1] = np.where(big[1:-1, None], soft[1:-1], m[1:-1])
+        # Ease in and out over EASE times the shift instead of a step to the side
+        m = eased(d, m)
+        for _ in range(4):              # where one shift goes over into another
+            m[1:-1] = (m[:-2] + 2 * m[1:-1] + m[2:]) / 4
+        least = ends_moved(d, a, b)
+        # No step right behind a junction that could not follow
+        near = np.minimum(d, d[-1] - d) / (EASE / 2)
+        m = least + (m - least) * np.minimum(1, near / np.maximum(np.hypot(*(m - least).T), 1e-6))[:, None]
         # As far as the buildings beside it allow
-        d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
-        least = a * np.clip(1 - d / 15, 0, 1)[:, None] + b * np.clip(1 - (d[-1] - d) / 15, 0, 1)[:, None]
         for part in (1, .8, .6, .4, .2):
             line = shapely.LineString(c + least + (m - least) * part)
             if not len(walls[0].query(line, predicate="dwithin", distance=TIGHT)):
@@ -264,6 +299,92 @@ def settle(edges, stats, walls):
             continue
         e[0] = along(e, node)
     stats["settled_km"] = round(done / 1000, 1)
+
+
+def past_tips(edges, stats, walls, fresh):
+    """Slip roads that OpenStreetMap joins to the main road before the kerbed tip between the two ends join it just past that tip instead.
+
+    The main road is split there. Nothing else moves, so whatever else meets at the old place still does."""
+    whole = shapely.make_valid(asphalt()[0])
+    tree = STRtree(whole)
+    ok = lambda e: e[3] <= 5 and e[7] == 0 and e[6] & CAR and not e[6] & BRIDGE and not e[9]
+    at = collections.defaultdict(list)
+    for i, e in enumerate(edges):
+        if ok(e):
+            at[e[1]].append(i), at[e[2]].append(i)
+
+    def off(line):
+        """The parts of a line that are off the asphalt."""
+        for k in tree.query(line, predicate="intersects"):
+            line = shapely.difference(line, whole[k])
+        return line
+
+    def outward(e, n):
+        """The line of an edge as seen from a junction, and whether traffic leaves the junction on it and arrives by it."""
+        there = e[1] == n
+        return (e[0] if there else shapely.reverse(e[0])), bool(e[6] & (FWD if there else BACK)), bool(e[6] & (BACK if there else FWD))
+
+    def way(line, a, b):
+        p, q = line.interpolate(a), line.interpolate(b)
+        return math.atan2(q.x - p.x, q.y - p.y)
+    apart = lambda a, b: abs((a - b + math.pi) % (2 * math.pi) - math.pi)
+    cars = [i for i, e in enumerate(edges) if ok(e) and e[1] != e[2]]
+    lines = np.array([edges[i][0] for i in cars], object)
+    inside = np.zeros(len(cars), bool)
+    inside[tree.query(lines, predicate="covered_by")[0]] = True
+    for i in (c for c, x in zip(cars, inside) if not x):
+        for n in (edges[i][1], edges[i][2]):
+            e = edges[i]
+            line, leaves, arrives = outward(e, n)
+            near = shapely.ops.substring(line, 0, min(45, line.length * .7))
+            gap = off(near)
+            if gap.length < .6 or leaves and arrives:
+                continue
+            first, last = (f([near.project(shapely.Point(c)) for c in shapely.get_coordinates(gap)]) for f in (min, max))
+            if first < .5:          # the junction itself is off the asphalt, which is another matter
+                continue
+            best = None
+            for j in at[n]:
+                m = edges[j]
+                if j == i or n not in m[1:3] or m[1] == m[2]:
+                    continue
+                main, go, come = outward(m, n)
+                # Straight on from the slip road, and in the same direction
+                if not (come if leaves else go) or apart(way(main, 0, min(8, main.length)), way(line, min(8, line.length), 0)) > .9:
+                    continue
+                for d in range(6, int(min(70, main.length - 4)), 4):
+                    for back in (1.5, 6, 12):
+                        c = last + back
+                        if c > line.length - 2:
+                            break
+                        p, q = main.interpolate(d), line.interpolate(c)
+                        join = shapely.LineString([(p.x, p.y), (q.x, q.y)])
+                        bend = apart(way(join, 0, join.length), way(line, c, min(line.length, c + 8))) + apart(way(join, join.length, 0), way(main, d, min(main.length, d + 6)))
+                        if bend < 1.1 and off(join).length < .2 and not len(walls[0].query(join, predicate="dwithin", distance=TIGHT)) and (best is None or d + bend * 12 < best[0]):
+                            best = d + bend * 12, j, d, c, p
+                    if best and best[0] < d:
+                        break
+            if not best:
+                stats["tips_left"] += 1
+                continue
+            _, j, d, c, p = best
+            m, x = edges[j], next(fresh)
+            main, *_ = outward(m, n)
+            near, rest = shapely.ops.substring(main, 0, d), shapely.ops.substring(main, d, main.length)
+            far = m[2] if m[1] == n else m[1]
+            if m[1] == n:
+                edges[j] = [near, n, x, *m[3:]]
+                edges.append([rest, x, far, *m[3:]])
+            else:
+                edges[j] = [shapely.reverse(near), x, n, *m[3:]]
+                edges.append([shapely.reverse(rest), far, x, *m[3:]])
+            at[far].remove(j)
+            at[far].append(len(edges) - 1)
+            at[x] = [j, len(edges) - 1, i]
+            at[n].remove(i)
+            new = shapely.LineString([(p.x, p.y), *shapely.get_coordinates(shapely.ops.substring(line, c, line.length))])
+            edges[i] = [new, x, e[2], *e[3:]] if e[1] == n else [shapely.reverse(new), e[1], x, *e[3:]]
+            stats["joined_past_tip"] += 1
 
 
 def split(e, most, fresh):
@@ -335,6 +456,7 @@ def main():
     stats["tunnel_not_drawn_km"] = sum(e[0].length for e, x in zip(edges, shown) if not x) / 1000
     edges = [e for e, x in zip(edges, shown) if x]
     settle(edges, stats, solid)
+    past_tips(edges, stats, solid, fresh)
     stats["tunnel_km"] = sum(e[0].length for e in edges if e[9]) / 1000
 
     # Width clear of walls, measured in short pieces so that one tight spot does not narrow a whole road
