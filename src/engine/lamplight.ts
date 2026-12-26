@@ -24,7 +24,9 @@ vec3 lamplight(vec3 at, vec3 n){
   float up = at.y - l.g / l.r, high = l.b / l.r;
   // Nothing under a flyover from the lamps on it, and nothing above the lamps
   rim *= smoothstep(-4., -1.5, up) * (1. - smoothstep(.4 * high, 1. * high, up));
-  return mix(vec3(1., .82, .56), vec3(1., .91, .75), l.a / l.r) * (l.r / (1. + .4 * l.r)) * rim * /* where many lamps overlap, an eye gets used to it */ uLampBox.w * (.62 + .38 * n.y);
+  // Seen from the air, whole streets shine at once, and an eye that takes them all in finds them dimmer and more golden
+  vec3 eye = uLampBox.z < .0015 ? vec3(.42, .33, .21) : vec3(1.);
+  return eye * mix(vec3(1., .82, .56), vec3(1., .91, .75), l.a / l.r) * (l.r / (1. + .4 * l.r)) * rim * /* where many lamps overlap, an eye gets used to it */ uLampBox.w * (.62 + .38 * n.y);
 }
 #endif`;
 THREE.ShaderChunk.lights_fragment_end = `
@@ -63,9 +65,11 @@ export class LampMap {
     }));
     p.frustumCulled = false; this.scene.add(p);
   }
-  draw(r: THREE.WebGLRenderer, eye: THREE.Vector3) {
+  /** `k` times as wide for somebody who looks down on the city from a helicopter. */
+  draw(r: THREE.WebGLRenderer, eye: THREE.Vector3, k = 1) {
     // Whole texels, so that the pools keep still when the picture moves along
-    const step = WIDE / SIZE, box = LAMP_U.uLampBox.value;
+    const step = (WIDE * k) / SIZE, box = LAMP_U.uLampBox.value;
+    box.z = 1 / (WIDE * k);
     box.x = Math.round(eye.x / step) * step; box.y = Math.round(eye.z / step) * step;
     const before = r.getRenderTarget(), alpha = r.getClearAlpha(); r.getClearColor(this.clear);
     r.setRenderTarget(lampMap); r.setClearColor(0, 0); r.clear(); r.render(this.scene, this.camera);
