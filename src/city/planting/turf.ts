@@ -82,8 +82,8 @@ export function turf(city: City, material: THREE.Material) {
   const load = (tx: number, ty: number) => {
     const key = `${tx}_${ty}`, i = city.index.tiles.findIndex((t) => t[0] === tx && t[1] === ty), none = () => null;
     tiles.set(key, null);
-    void Promise.all([loadContainer(city.roads.url(`streets/${key}.bin`)).catch(none), i < 0 ? null : loadContainer(city.roads.url(`tiles/${i}.bin`)).catch(none), part('pcn', key), part('play', key), part('linkways', key), part('carparks', key, `a${key}`), (wide ??= loadContainer(city.roads.url('overview.bin')).then((s) => { land = areas(s, 1, 0, 0); return s; }).catch(none))])
-      .then(([street, base, pcn, play, links, lots, far]) => {
+    void Promise.all([loadContainer(city.roads.url(`streets/${key}.bin`)).catch(none), i < 0 ? null : loadContainer(city.roads.url(`tiles/${i}.bin`)).catch(none), part('pcn', key), part('play', key), part('linkways', key), part('carparks', key, `a${key}`), part('interchanges', key), (wide ??= loadContainer(city.roads.url('overview.bin')).then((s) => { land = areas(s, 1, 0, 0); return s; }).catch(none))])
+      .then(([street, base, pcn, play, links, lots, buses, far]) => {
         const ox = (tx + 0.5) * TILE, oy = (ty + 0.5) * TILE, all = cover(street, base, far, i, ox, oy);
         const bare = (ring: number[]) => { const r = Float32Array.from(ring), xs = ring.filter((_, j) => j % 2 === 0), ys = ring.filter((_, j) => j % 2); all.push({ x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), rings: [r], grown: false, rank: TOP }); };
         // Park connectors, as pcn.py stores them: half a length each way, and the width to both sides
@@ -92,6 +92,8 @@ export function turf(city: City, material: THREE.Material) {
           bare([x - dx + sx * a, y - dy + sy * a, x + dx + sx * a, y + dy + sy * a, x + dx + sx * b, y + dy + sy * b, x - dx + sx * b, y - dy + sy * b]);
         }
         if (lots) all.push(...shapes(lots.s_xy, lots.s_n, lots.s_rings, 1 / 20, ox, oy, () => ROAD, () => false));
+        // The paving of bus interchanges is stored as triangles
+        if (buses) for (let j = 0; j < buses.p_kind.length; j++) if (buses.p_kind[j]) { const x = buses.p_xy[j * 2] / 40 + ox, y = buses.p_xy[j * 2 + 1] / 40 + oy; bare(['a', 'b', 'c'].flatMap((k) => [x + buses[`p_${k}x`][j] / 100, y + buses[`p_${k}y`][j] / 100])); }
         // Covered walkways have tiles between their posts
         if (links) for (let j = 0; j < links.p_kind.length; j++) {
           const x = links.p_xy[j * 2] / 40 + ox, y = links.p_xy[j * 2 + 1] / 40 + oy, dx = links.p_dx[j] / 40, dy = links.p_dy[j] / 40, l = Math.hypot(dx, dy) || 1, sx = (-dy / l) * 1.4, sy = (dx / l) * 1.4;
