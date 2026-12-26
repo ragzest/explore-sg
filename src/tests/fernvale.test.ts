@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Builder } from '../city/build';
 import { condo } from '../city/fernvale/condo';
-import { Deck, street } from '../city/fernvale/deck';
+import { Deck, drive, street } from '../city/fernvale/deck';
 import { tiled } from '../city/fernvale/surface';
 import { parseContainer } from '../data/container';
 
@@ -36,5 +36,15 @@ describe('Fernvale Link', () => {
     const { p } = box(b);
     expect((p.array as Float32Array).every(Number.isFinite)).toBe(true);
     expect(b.size).toBeLessThan(80_000);
+  });
+  it('keeps Buangkok Drive light, and its trees on the median', () => {
+    const b = new Builder(0, 0); drive(b, s, 0, 0, 0);
+    const { o, p } = box(b);
+    expect((p.array as Float32Array).every(Number.isFinite)).toBe(true); expect(b.size).toBeLessThan(6000); expect(o.max.y).toBeLessThan(11);
+    // Triangles of grass, in centimetres: every tree of the road stands inside one
+    const inside = (x: number, y: number) => Array.from(s.t_kind).some((k, i) => { if (k) return false; const q = Array.from(s.t_xy.subarray(i * 6, i * 6 + 6)), side = (a: number, c: number) => (q[c] - q[a]) * (y - q[a + 1]) - (q[c + 1] - q[a + 1]) * (x - q[a]), d = [side(0, 2), side(2, 4), side(4, 0)]; return d.every((v) => v >= 0) || d.every((v) => v <= 0); });
+    const trees = Array.from(s.g_kind, (k, i) => [k, i]).filter(([k]) => k === 8);
+    expect(trees.length).toBeGreaterThan(5);
+    for (const [, i] of trees) expect(inside(s.g_xyz[i * 3], s.g_xyz[i * 3 + 1])).toBe(true);
   });
 });
