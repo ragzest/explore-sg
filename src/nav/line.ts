@@ -117,7 +117,8 @@ export function lay(legs: Leg[], car: boolean): Line {
     // Look past the short pieces of a junction, as long as the way stays close to one arc
     for (let k = i + 1, over = 0; k < all.length && k < i + 6; k++) {
       const o = all[k], q = centre(o.e, o.way, o.from), t = angle(end.dx, end.dy, q.dx, q.dy), size = o.to - o.from;
-      if (k > i + 1 && over > 42) break;
+      // On a path there is no junction to swing across, only its own corners
+      if (k > i + 1 && over > (car ? 42 : p.e.cls > 6 || o.e.cls > 6 ? 3 : 20)) break;
       if (Math.abs(t) > TURN && Math.abs(t) < 2.5 && (k === i + 1 || direct(all, i, k, end, q))) { j = k; turn = t; if (size >= SHORT) break; }
       if (size >= SHORT) break;
       over += size;

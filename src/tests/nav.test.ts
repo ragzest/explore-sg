@@ -127,6 +127,16 @@ describe('driving there', () => {
 });
 
 describe('the route planner', () => {
+  it('keeps a bicycle on the path at corners', async () => {
+    const p = (await plan(JOURNEYS[4][0]))!.route.points, off: string[] = [];
+    for (let i = 0; i < p.length; i += 2) {
+      let near = Infinity;
+      for (const e of beside(p[i], p[i + 1])) if (e.flags & F.BIKE) { const q = nearest(e, p[i], p[i + 1]); near = Math.min(near, q.dist - q.half); }
+      if (near > 0.5) off.push(`${near.toFixed(1)} m at ${p[i].toFixed(0)},${p[i + 1].toFixed(0)}`);
+    }
+    expect(off.length, off.slice(0, 40).join('; ')).toBeLessThan(5);
+  });
+
   it('starts off in the direction in which a moving vehicle points', async () => {
     const j = (await plan(JOURNEYS[1][0]))!, p = j.route.points, i = 200, at = { x: p[i], y: p[i + 1], heading: Math.atan2(p[i + 2] - p[i], p[i + 3] - p[i + 1]) };
     const q = (await P.plan('car', at, { x: 2830, y: -8450, name: 'Marina Bay Sands' }))!, r = q.route.points;

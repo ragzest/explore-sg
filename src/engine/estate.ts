@@ -1,5 +1,6 @@
 import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
 import { FLOOR, GROUND, ROOM, bayWidth, bold, lobbySide, opening, room, shift } from './facades-hdb';
+import { CORAL, EDGE, FOLDED, GREENS, ash, mint, planAccent, planOf, planTone, seenBox, seenFrame, seenParts } from './seen';
 import { Buf, pointInRing, polygons, type Lay } from './geometry';
 import { boxOf, coresOf, deckAt, decksOf, footing, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
 
@@ -36,7 +37,7 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     const style = styleOf(s, i), top = s.b_top[i] / 10, n = ends[0];
     if (style === STYLE.CARPARK) { park(i, flat, n, level[i]); continue; }
     if (!isHDB(style) || s.b_base[i] || top < 9) continue;
-    const spot = spotOf(flat), seed = Math.floor(spot * 255.99), tint = streetTint(meta[s.b_id[i]], spot), type = s.b_flat?.[i] ?? 0, tone = hdbTone(s, i, style, tint);
+    const spot = spotOf(flat), seed = Math.floor(spot * 255.99), tint = streetTint(meta[s.b_id[i]], spot), type = s.b_flat?.[i] ?? 0, plan = planOf(meta[s.b_id[i]]), tone = plan ? planTone[plan - 1] : hdbTone(s, i, style, tint);
     const b = boxOf(flat, n), side = liftSide(flat, n, b.angle, seed), slab = b.w > b.d * 2.2, ax = Math.cos(b.angle), ay = Math.sin(b.angle), r = runs(flat, 0, n);
     const pale = tone.map((v) => v + (235 - v) * 0.35), land = level[i], bw = bayWidth(style);
     // Sunshades: teal on red and yellow blocks, amber on blue and green ones
@@ -50,10 +51,12 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
       if (!c) cells.set(key, (c = { x: (Math.floor(x / CELL) + 0.5) * CELL, z: (Math.floor(z / CELL) + 0.5) * CELL, big: [], small: [] }));
       (big ? c.big : c.small).push(x, y, z, land, wide, high, deep, turn, col[0], col[1], col[2], part);
     };
+    const parts = plan ? seenParts(plan, r.len, r.dir, b.angle) : null;
     for (let j = 0; j < n; j++) {
       const k = (j + 1) % n, len = r.len[j], x0 = flat[j * 2], y0 = flat[j * 2 + 1], tx = (flat[k * 2] - x0) / len, ty = (flat[k * 2 + 1] - y0) / len;
       const along = tx * ax + ty * ay, L = r.span[j], from = r.u[j], turn = Math.atan2(ty, -tx);
       if (L < 1.4) continue;
+      if (parts) { photographed(j, parts[j], x0, y0, tx, ty, len, L, from, turn); continue; }
       if (slab && Math.abs(along) < 0.35) { // rainwater pipes on the blank ends
         const high = Math.min(TALL, top - 0.8) - GROUND;
         if (L > 6 && high > 6) for (const f of [0.16, 0.84]) if (f * L > from && f * L < from + len) set(true, x0 + tx * (f * L - from), y0 + ty * (f * L - from), GROUND, 0.14, high, 0.16, turn, pale, PART.PIPE);
@@ -117,6 +120,32 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
       }
     }
     if (!s.b_ground[i] && top > 12) furnish();
+
+    /** What sticks out of a wall that is known from photos: ledges over the windows, painted frames, boxes under them, see seen.ts. */
+    function photographed(j: number, part: number, x0: number, y0: number, tx: number, ty: number, len: number, L: number, from: number, turn: number) {
+      const bays = Math.max(1, Math.floor(L / bw + 0.5)), w = L / bays, green = plan === GREENS, boxed = plan === FOLDED || plan === CORAL, accent = planAccent[plan - 1];
+      const put = (big: boolean, u: number, y: number, wide: number, high: number, deep: number, col: number[], kind: number = PART.CONCRETE, out = 0) => set(big, x0 + tx * u + ty * out, y0 + ty * u - tx * out, y, wide, high, deep, turn, col, kind);
+      for (let q = Math.ceil(from / w - 0.5); q < bays && (q + 0.5) * w < from + len; q++) {
+        const u = (q + 0.5) * w - from, box = seenBox(plan, part, q, bays, w);
+        if (!box) continue;
+        const [x1, sill, x2, head] = box, wide = x2 - x1, mid = u - w / 2 + (x1 + x2) / 2;
+        for (let f = 0, y = GROUND; y + FLOOR < top - 0.75 && y < TALL; f++, y += FLOOR) {
+          const kind = green && part === EDGE.FRAMES ? seenFrame(f, q) : 0;
+          if (kind) { // a box round the window, split like the paint behind it
+            const strong = kind > 1 ? mint : accent, e = q % 2 ? 1 : -1, side = wide / 2 + 0.24;
+            put(true, mid + e * side, y + 0.3, 0.2, 2.3, 0.42, strong); put(true, mid - e * side, y + 0.3, 0.2, 2.3, 0.42, ash);
+            put(true, mid + e * wide * 0.2, y + head + 0.2, wide * 0.6, 0.2, 0.42, strong); put(true, mid - e * wide * 0.3, y + head + 0.2, wide * 0.4, 0.2, 0.42, ash);
+            continue;
+          }
+          if (green) put(true, mid, y + head + 0.1, wide + (part === EDGE.CORNER ? 0.9 : 0.4), 0.1, 0.42, pale);
+          if (green && part === EDGE.MIDDLE) for (const e of [-1, 1]) put(true, mid + e * (wide / 2 + 0.1), y + sill - 0.15, 0.12, head - sill + 0.3, 0.26, pale); // white fins on both sides
+          if (boxed && part !== EDGE.SMALL) put(true, mid, y + 0.1, Math.min(len, 2.5), 0.78, 0.36, part === EDGE.FRAMES ? accent : pale);
+          else if (part === EDGE.SMALL && chance() < 0.6) { put(true, u, y + sill - 0.76, 1, 0.07, 0.48, pale); put(false, u, y + sill - 0.69, 0.82, 0.56, 0.36, [196, 197, 192], PART.COOLER, 0.06); }
+          if (part !== EDGE.SMALL) for (const e of [-1, 1]) if (chance() < 0.16) put(false, mid + e * (wide / 2 - 0.05), y + sill + 0.03, 0.035, head - sill - 0.44, 0.5, [186, 189, 190], PART.METAL);
+        }
+      }
+      if (boxed && part === EDGE.BLANK && len > 0.8 && j % 2) put(true, len / 2, GROUND - 0.3, 0.12, Math.min(TALL, top - 0.8) - GROUND, 0.14, pale, PART.PIPE);
+    }
 
     /** Void decks have stone tables, benches, bicycles and a notice board, kept clear of the lift cores that extrude() puts on the middle line. */
     function furnish() {
