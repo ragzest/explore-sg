@@ -26,6 +26,7 @@ MALL, SHOP = 13, 8.                     # b_style, and how wide a shop bay is in
 FRAME, STREET = .9, 45.                 # metres the frame stands out from the wall, and how far away the street may be
 APART = 55.                             # metres between two entrances of one mall
 SIGN = 6.4                              # metres under the roof that stay free for the name of the mall
+MOST = 28.                              # metres above the street that glass fronts and screens stay under, where a mall is part of a tower
 SCREEN = 9.                             # metres a screen and its rim take up along the wall
 
 
@@ -50,7 +51,8 @@ def main():
     bay = size[e] / bays[e]
     wide = np.minimum((1 + two[e]) * bay - .4, 16.)
     at = wall[e] + along[e] * ((slot + (1 + two[e]) / 2) * bay - size[e] / 2)[:, None]
-    way, along, own, top = way[e], along[e], own[e], b["top"][own[e]]
+    way, along, own = way[e], along[e], own[e]
+    top = np.minimum(b["top"][own], MOST)
 
     line, flags, _, road, half = network()
     flat = road == 0
