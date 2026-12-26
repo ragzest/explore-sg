@@ -69,7 +69,7 @@ function saloon(roof: number, axles: number[]) {
   const [FLOOR, WALL, POLE, SEAT, DIM] = ['#6d7377', '#cfd3d0', '#e3b414', '#3b7a57', '#9aa09f'].map((c): Look => [c, DO.sign]);
   const parts = [part(2.3, 0.04, 10.4, 0, 0.36, 0.4, FLOOR), part(2.3, 0.03, 10.4, 0, roof, 0.4, WALL), part(2.3, 1.8, 0.03, 0, 1.28, -4.7, DIM)];
   // The far wall is dark where it shows round the wheels
-  const cuts = [5.6, ...axles.flatMap((f) => [f + 0.68, f - 0.68]), -4.8];
+  const cuts = [5.6, ...axles.flatMap((f) => [f + 0.95, f - 0.95]), -4.8];
   for (let i = 1; i < cuts.length; i++) if (cuts[i - 1] > cuts[i]) parts.push(part(0.03, 0.75, cuts[i - 1] - cuts[i], 1.17, 0.74, (cuts[i - 1] + cuts[i]) / 2, i % 2 ? WALL : DARK));
   // The steps at the doors are edged in yellow, the driver sits behind a panel on the right
   for (const f of [4.82, 0.3]) parts.push(part(0.06, 0.02, 1.1, -1.17, 0.385, f, POLE));
