@@ -56,7 +56,7 @@ export function readPaths(s: Sections, tx: number, ty: number, size = 1500): Pat
     for (; r < (s.r_edge?.length ?? 0) && s.r_edge[r] === i; r++) roof.push((s.r_from[r] / 255) * d[n - 1], (s.r_to[r] / 255) * d[n - 1]);
     const well = up && up[0] < -1 ? a : up && up[n - 1] < -1 ? node(x, y) : undefined;
     const flight = well === undefined ? undefined : well === a ? d[1] : d[n - 1] - d[n - 2];
-    const deck = !!up && up.every((v) => v >= 0 && v < 1);
+    const deck = !!roof.length && !!up && up.every((v) => v >= 0 && v < 1);
     out.push({ up, roof, deck, well, steps: flight, stand, left: s.e_left[i] / 20, right: s.e_right[i] / 20, a, b: node(x, y), kind, p, d, long: d[n - 1], room: s.e_room[i] / 20, busy: Math.max(s.e_busy[i] / 5, deck ? DECKS : 0), group: lit ? s.e_light[l * 2] : 0, phase: lit ? s.e_light[l++ * 2 + 1] : 0 });
   }
   return out;
@@ -201,7 +201,7 @@ export function rolls(e: Path) {
 const wider = (w: Walker) => (w.wheels ? 0.1 : 0);
 
 /** Is there a roof overhead: a covered walkway, or a block of flats? */
-export const sheltered = (w: { e: Path; s: number; up: number }) => { const { roof } = w.e; if (w.up > 0 && w.up < 1) return true; if (roof) for (let i = 0; i < roof.length; i += 2) if (w.s > roof[i] && w.s < roof[i + 1]) return true; return false; };
+export const sheltered = (w: { e: Path; s: number; up: number }) => { const { roof } = w.e; if (roof) for (let i = 0; i < roof.length; i += 2) if (w.s > roof[i] && w.s < roof[i + 1]) return true; return false; };
 const spot = { x: 0, y: 0, dx: 0, dy: 1, up: 0 };
 /** People further apart than this in height are on different levels, metres. */
 const LEVEL = 1.6;
@@ -534,7 +534,7 @@ export class Crowd {
         if (node === w.e.well) { w.age = -1; return; }
         if (n && this.paths.at.get(node)?.includes(n)) { w.e = n; w.way = n.a === node ? 1 : -1; } 
         // The way ends at the lifts of a block. Whoever nobody looks at takes one
-        else if (w.up > 0 && w.up < 1 && !w.wheels && Math.hypot(w.x - this.cx, w.y - this.cy) > 35) { w.age = -1; return; }
+        else if (w.e.deck && !w.wheels && Math.hypot(w.x - this.cx, w.y - this.cy) > 35) { w.age = -1; return; }
         else w.way = w.way > 0 ? -1 : 1;
         w.s = w.way > 0 ? over : w.e.long - over;
         w.next = this.choose(w);

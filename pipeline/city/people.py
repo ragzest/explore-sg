@@ -32,7 +32,7 @@ from placement import SLACK, asphalt, buses, metres_in, metres_wet, opened_decks
 from roads import geojson, pieces, project
 from roadside import signals
 from space import polygons as shapes
-from voiddecks import passages
+from voiddecks import covers, passages
 from shelters import spans
 from walkways import ponds, roadside
 from wells import outlines, wells
@@ -733,8 +733,8 @@ def walk_files(d):
     mid = shapely.get_coordinates(shapely.line_interpolate_point(line, .5, normalized=True))
     tile = np.floor(mid / TILE_M).astype(int)
     out, (spot, radius, soft) = {}, discs()
-    # Where a roof keeps the sun and the rain off, as shares of the path. Under a block that is known from the height of its floor
-    roofs, under = STRtree(np.concatenate([*spans("linkways", lambda s: 1.5)])), collections.defaultdict(list)
+    # Where a roof keeps the sun and the rain off, as shares of the path
+    roofs, under = STRtree(np.concatenate([*spans("linkways", lambda s: 1.5), covers()])), collections.defaultdict(list)
     for a, b in zip(*roofs.query(line, predicate="intersects")):
         for p in shapely.get_parts(shapely.intersection(line[a], roofs.geometries[b])):
             if p.geom_type == "LineString" and p.length > 1:

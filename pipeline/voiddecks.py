@@ -45,6 +45,12 @@ def blocks():
     return json.loads((RAW / "people" / "decks.json").read_text())
 
 
+def covers():
+    """The blocks as roofs over their void decks."""
+    g = np.array([shapely.Polygon(b["ring"]) for b in blocks()], object)
+    return np.where(shapely.is_valid(g), g, shapely.buffer(g, 0))
+
+
 def dense(p, ring):
     """The points of a way, with more of them at the edge of the floor and under the block, and which lie on the floor."""
     g = shapely.LineString(p)
