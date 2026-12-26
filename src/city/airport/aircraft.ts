@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Solid } from '../../travel/solids';
+import { WALLS } from './terminals';
 
 /**
  * Aircraft made in code: x right, y up, nose at -z, wheels on y = 0, in metres. Sizes are those of common types. No model
@@ -113,16 +114,16 @@ export function aircraft(kind: Plane, detail: 0 | 1 | 2): THREE.BufferGeometry {
 }
 
 /** Cabin windows, cockpit, belly and the airline's colour, painted by position on the body. aDo is -1 on vehicles, and 4 and up on what stands
- * on the ground at aAt, such as jet bridges: 4 plus how much it lights up at night. Both are matt. */
+ * on the ground at aAt, such as jet bridges: 4 plus how much it lights up at night. Both are matt. From 10 on it is a look of terminals.ts. */
 const STAND = 'if (aDo.x > 3.5) transformed.y += terra(aAt + modelMatrix[3].xz).x * uLift;';
 /** The same shapes in the shadow map. */
 export const SHADE = { vertPars: 'attribute vec3 aDo; attribute vec2 aAt;', vert: STAND };
 export const PAINT = {
   vertPars: 'attribute vec3 aDo, aTint; attribute vec4 aBody; attribute vec2 aAt; varying vec3 vDo, vTint; varying vec4 vBody;',
   vert: `${STAND} vDo = aDo; vTint = aTint; vBody = aBody;`,
-  fragPars: 'varying vec3 vDo, vTint; varying vec4 vBody; uniform float uNight; float gLit;',
+  fragPars: 'varying vec3 vDo, vTint; varying vec4 vBody; uniform float uNight; float gLit, gDull;',
   frag: /* glsl */ `
-    gLit = 0.;
+    gLit = 0.; gDull = 1.;
     if (vDo.x > 1.5 && vDo.x < 2.5) diffuseColor.rgb = vTint;
     else if (vDo.x > .5 && vDo.x < 1.5) {
       float z = vDo.y, h = vDo.z / vBody.y, wz = fwidth(z) + 1e-4, wh = fwidth(vDo.z) + 1e-4, L = vBody.x, small = min(1., vBody.y / 2.);
@@ -146,10 +147,10 @@ export const PAINT = {
       float bar = step(.1, fract((z / vBody.z - .17) / .115));
       col = mix(col, vec3(.03, .04, .05), pilot * mix(bar, 1., smoothstep(.1, .3, wz)));
       diffuseColor.rgb = col;
-    }`,
+    }${WALLS}`,
   fragEnd: /* glsl */ `{
     outgoingLight += vec3(1., .86, .6) * gLit * uNight * .55;
-    if (vDo.x > 2.5) outgoingLight += diffuseColor.rgb * uNight * (vDo.x < 3.5 ? 2.5 : vDo.x - 4.);
+    if (vDo.x > 2.5 && vDo.x < 9.5) outgoingLight += diffuseColor.rgb * uNight * (vDo.x < 3.5 ? 2.5 : vDo.x - 4.);
   }`,
 };
 
