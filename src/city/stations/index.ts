@@ -223,9 +223,13 @@ function raise(t: Station, kind: number, look: Look, ground: (x: number, y: numb
     for (const [o] of sides) for (let i = a; i < b; i++) face((h) => at(i, o(i), h), (h) => at(i + 1, o(i + 1), h));
     for (const e of [a, b]) for (let k = 0; k < 2; k++) { const lo = sides[0][0](e), w = sides[1][0](e) - lo; face((h) => at(e, lo + (w * k) / 2, h), (h) => at(e, lo + (w * (k + 1)) / 2, h)); }
   }
-  if (board) for (const [o, s] of [[t.lo[m], 1], [t.hi[m], -1]]) {
-    const [x, , y] = at(m, o - s * 0.4, 0), h = rail - (t.light ? 1.4 : 1.9);
-    name(text, [x, y], [t.across[m][1] * s, -t.across[m][0] * s], t.light ? 5 : 8, h, h + (t.light ? 1.25 : 2), board);
+  const floorAt = ground(...t.axis[m]);
+  // The name on both sides, in the middle and towards both ends. Between two ribs where there are any
+  if (board) for (const j of t.light || !near ? [m] : [m - 5, m, m + 5]) for (const [o, s] of [[t.lo, 1], [t.hi, -1]] as const) {
+    const ribs = kind === ROOF.DOMES, a = at(j, o[j] - s * (ribs ? 0.75 : 0.4), 0), b = at(j + 1, o[j + 1] - s * (ribs ? 0.75 : 0.4), 0), k = ribs ? 0.5 : 0, h = rail - (t.light ? 1.4 : 1.9);
+    name(text, [a[0] + (b[0] - a[0]) * k, a[2] + (b[2] - a[2]) * k], [t.across[j][1] * s, -t.across[j][0] * s], t.light ? 5 : ribs ? 3.2 : 8, h, h + (t.light ? 1.25 : ribs ? 0.8 : 2), board);
+    // A large one below the ribs, on the wall of the hall
+    if (ribs && j === m && t.hall === 1 && under - floorAt > 7) { const q = at(m, o[m] + s * 1.35, 0); name(text, [q[0], q[2]], [t.across[m][1] * s, -t.across[m][0] * s], 8, under - 2.5, under - 0.5, board); }
   }
 
   // The rest of a larger building, under its mapped outline
