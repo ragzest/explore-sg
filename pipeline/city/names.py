@@ -77,7 +77,10 @@ def clean(name):
 def main():
     at, solids, found = ground(), [], []
     # Still being built, or drawn by a part that puts up the name itself
-    gone = STRtree(shapely.points(np.concatenate([np.reshape(json.loads((DEST / p / "manifest.json").read_text())["replaces"], (-1, 2)) for p in ("sites", "hawkers")])))
+    gone = [json.loads((DEST / p / "manifest.json").read_text())["replaces"] for p in ("sites", "hawkers")]
+    # Or a landmark model stands there, with its own lettering or none
+    gone.append(json.loads((ROOT / "src" / "engine" / "shapes.json").read_text())["gone"])
+    gone = STRtree(shapely.points(np.concatenate([np.reshape(g, (-1, 2)) for g in gone])))
     # Drawn lower than the tiles have them: a point inside, and the height
     lodges, stands = (unpack((DEST / p / f).read_bytes())[1] for p, f in (("pavilions", "lodges.bin"), ("sentosa", "shapes.bin")))
     inside = lodges["o_in"].reshape(-1, 2)
