@@ -7,7 +7,7 @@ import { buildRoadside } from './roadside';
 import { buildStreets } from './streets';
 import { readLanes } from '../city/traffic/lanes';
 import { FOLLOW, Terrain } from './terrain';
-import { chunks, ground, packedLines, ribbons, type Mesh } from './geometry';
+import { chunks, ground, packedLines, pieces, ribbons, type Mesh } from './geometry';
 import { estate } from './estate';
 import { fittings } from './fittings';
 import { blockNumbers, extrude } from './solids';
@@ -88,7 +88,7 @@ async function streets({ url, x, y }: Extract<Job, { url: string; x: number }>) 
   const [s, r, land, decks, used] = await Promise.all([loadContainer(url), loadContainer(url.replace('/streets/', '/roadside/')), terrain, flyovers, lanes]);
   const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y, used);
   // Squares of half a kilometre, so what is out of view or too fine to see from there is skipped
-  const cut = (m: Mesh) => ({ mesh: m, parts: m.index.length ? chunks(m, 500) : [] });
+  const cut = (m: Mesh) => pieces(m, 500);
   return { ground: cut(d.ground), kerbs: cut(d.kerbs), marks: cut(d.marks), detail: cut(d.detail), deckMarks: cut(d.deckMarks), roadside: { ...side, rails: cut(side.rails) } };
 }
 

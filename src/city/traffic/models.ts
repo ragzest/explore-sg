@@ -1,22 +1,24 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DARK, DO, FRONT, GLASS, PAINT, PLATE, REAR, RIM, TYRE, box, detail, limb, look, pair, pebble, rolls, solid, wheels, type Look } from './shapes';
-import { CARS, carBody, type Car } from './car';
+import { CARS, carBody, decal, type Car } from './car';
 import { cityBus } from './coach';
-import { cab, frame, heavyWheels, panelVan } from './heavy';
+import { cab, frame, heavyWheels } from './heavy';
 export { DO };
 
+/** Something on each side of a vehicle. */
+const both = (go: (side: 'left' | 'right', s: number) => THREE.BufferGeometry[]) => [...go('right', 1), ...go('left', -1)];
 const car = (name: Car) => () => [...carBody(name), ...wheels(CARS[name].W - 0.02, CARS[name].r, 0.22, CARS[name].axles, false)];
 const saloon = car('saloon');
-/** The same saloon with a lit sign on its roof. */
-const taxi = () => [...saloon(), box(0.62, 0.15, 0.2, 0, 1.56, -0.3, ['#f4f2ea', DO.sign]), box(0.5, 0.03, 0.16, 0, 1.485, -0.3, DARK)];
-const van = () => [...panelVan(), ...wheels(0.88, 0.33, 0.21, [1.42, -1.35])];
+/** A hybrid with a lit sign on its roof. */
+const taxi = () => [...car('lift')(), pebble(0.72, 0.2, 0.2, 0, 1.6, -0.42, PAINT), box(0.6, 0.15, 0.24, 0, 1.6, -0.42, DARK), ...[-0.297, -0.543].flatMap((f, i) => decal('taxi', 0.5, 0.125, 0, 1.6, f, i ? 'back' : 'front')), ...both((side, s) => decal('door', 0.6, 0.19, s * 0.905, 0.62, 0.32, side))];
+const van = car('van');
 /** Blue and red lamps across the roof. */
 const lamps = (y: number, f: number) => [box(1.1, 0.05, 0.26, 0, y - 0.05, f, DARK), box(0.5, 0.12, 0.24, -0.28, y + 0.03, f, ['#1c43d8', DO.flash]), box(0.5, 0.12, 0.24, 0.28, y + 0.03, f, ['#d3201c', DO.flash])];
 /** Broad bands along both sides, just proud of the body. */
 const band = (x: number, y: number, h: number, from: number, to: number, colour: string) => pair(0.02, h, to - from, x, y, (from + to) / 2, [colour]);
-const police = () => [...saloon(), ...lamps(1.56, -0.3), ...band(0.905, 0.7, 0.16, -1.9, 1.7, '#1d3f94'), ...band(0.905, 0.55, 0.07, -0.95, 1.0, '#c5222a')];
-const ambulance = () => [...van(), ...lamps(2.06, 1.1), box(1.3, 0.3, 2.9, 0, 2.08, -0.75, PAINT), ...band(0.905, 0.86, 0.26, -2.2, 1.0, '#c5222a'), ...band(0.905, 0.64, 0.1, -0.9, 1.0, '#e9c21f'), ...pair(0.02, 0.5, 0.16, 0.86, 1.5, -0.8, ['#c5222a']), ...pair(0.021, 0.16, 0.5, 0.86, 1.5, -0.8, ['#c5222a'])];
+const police = () => [...saloon(), ...lamps(1.58, -0.3), ...band(0.905, 0.66, 0.2, -0.9, 0.96, '#1b2f7d'), ...band(0.905, 0.52, 0.05, -0.9, 0.96, '#c5222a'), ...both((side, s) => decal('policeDark', 0.62, 0.19, s * 0.918, 0.66, 0.1, side)), ...decal('police', 0.5, 0.12, -0.42, 0.97, -2.3, 'back')];
+const ambulance = () => [...van(), ...lamps(2.08, 1.0), box(1.24, 0.1, 2.9, 0, 2.06, -0.75, PAINT), ...lamps(2.08, -2.05), ...both((side, s) => [...decal('chequers', 3.6, 0.3, s * 0.889, 0.82, -0.55, side, 6), ...decal('ambulance', 1.3, 0.2, s * 0.862, 1.44, -1.37, side, 1, 0.13)]), ...decal('ambulance', 0.9, 0.14, 0, 0.98, -2.365, 'back')];
 
 /** Cab, chassis and wheels of a working lorry, with its load bed behind. `back` is where the frame ends. */
 function truck(front: number, back: number, axles: number[], rails: [number, number][]) {
@@ -86,7 +88,7 @@ function rider() {
 }
 
 /** Front at -z, tyres on y = 0, middle of the wheels at the origin. */
-export const MODELS = { hatch: car('hatch'), saloon, suv: car('suv'), mpv: car('mpv'), taxi, van, lorry, bus, bike: () => [...bike(), ...rider()], parked: bike, courier, single, crew, tipper, mixer, trailer, police, ambulance } as const;
+export const MODELS = { hatch: car('hatch'), saloon, fast: car('fast'), suv: car('suv'), cross: car('cross'), mpv: car('mpv'), taxi, van, lorry, bus, bike: () => [...bike(), ...rider()], parked: bike, courier, single, crew, tipper, mixer, trailer, police, ambulance } as const;
 export function model(name: keyof typeof MODELS, close = false) {
   detail.fine = close;
   const g = mergeGeometries(MODELS[name]());

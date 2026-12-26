@@ -1,5 +1,7 @@
 # Data
 
+What you must do when you reuse any of this is in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+
 ## Sources
 
 | Source | Used for | Licence | Access |
@@ -20,7 +22,7 @@
 | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/), June 2023 | Heights of buildings with no record | CC BY 4.0 | Public bucket, no key |
 | LTA road surveys: kerbs, lane and arrow markings, lamp posts, traffic lights, signs, guard rails | Street surfaces and everything beside the road, listed in [STREETS.md](STREETS.md) | Singapore Open Data Licence | Public API, no key |
 | City parts (station exits and so on) | One note each in [docs/city](city), sources in `public/city/<id>/manifest.json` | See each | See each |
-| [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | Free to use with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
+| [NUS Urban Analytics Lab HDB 3D model](https://github.com/ualsg/hdb3d-data) (Biljecki, 2020) | Linking HDB street codes to street names | MIT, with credit to NUS UAL, HDB, OSM and OneMap | GitHub |
 
 Deliberately not used: Overture's Singapore **address** layer, which is marked proprietary. OneMap geocoding needs an account token and is not needed for this approach.
 
@@ -77,7 +79,7 @@ Where a road is raised comes from OpenStreetMap, and its width from LTA's kerb l
 
 `pipeline/busdecks.py` writes `public/bus/decks.json`: the services that run single deckers only. LTA publishes the kind of bus only in its live feed, which needs a key. The Ministry of Transport [counted 176 such services](https://www.mot.gov.sg/news-resources/newsroom/data-on-deployment-of-single-deck-buses-during-peak-periods-and-declined-enhancement-requests--and-assessing-loading-against-actual-bus-capacity-deployed/) in August 2026, without naming them. 27 are named by [Land Transport Guru](https://landtransportguru.net/fleet-restrictions/), a hobby site we could only read in search excerpts. **Estimate:** the other 149 are the shortest services. Short trips of a single deck service (27A) and City Direct services also get a single decker.
 
-`pipeline/shelters.py` writes `public/bus/shelters.json`: the size of the shelter at each stop and where it stands. The stop is LTA's. OpenStreetMap says that 27 stops have no shelter. **Estimates:** every other stop has one, 11.4 m long where six or more services call and 7.8 m elsewhere, shorter or narrower where the pavement is tight. It moves up to 9 m along the kerb and 6 m back, so that it stands on no road, building, fence, covered walkway or footbridge, and no path runs through its seats. It also stays off the red cycling paths, which it leaves on its road side or behind it; at 7 stops there is no room and it still stands on one. A stop without room gets a pole, and 33 get nothing, most of them inside a building or an interchange. The shelter in `src/travel/shelter.ts` keeps [the 1.8 m that LTA asks for between bollards and seats](https://corenet.gov.sg/media/2391980/revision_to_standard_details_of_road_elements.pdf). Its other sizes, its colours and the map in it are made up, and flowers fill the place of advertisements.
+`pipeline/shelters.py` writes `public/bus/shelters.json`: the size of the shelter at each stop and where it stands. The stop is LTA's. OpenStreetMap says that 27 stops have no shelter. **Estimates:** every other stop has one, 11.4 m long where six or more services call and 7.8 m elsewhere, shorter or narrower where the pavement is tight. It moves up to 9 m along the kerb and 6 m back, so that it stands on no road, building, fence, covered walkway or footbridge, and no path runs through its seats. It also stays off the red cycling paths, which it leaves on its road side or behind it; at 7 stops there is no room and it still stands on one. A stop without room gets a pole, and 33 get nothing, most of them inside a building or an interchange. The shelter in `src/travel/shelter.ts` keeps [the 1.8 m that LTA asks for between bollards and seats](https://corenet.gov.sg/media/2391980/revision_to_standard_details_of_road_elements.pdf). The stop signs (bus plate, number, name, green tiles with the services, times), the slim grey roof, the glass and the dark bollards with an orange band follow photos of real stops on Wikimedia Commons, such as [after Bukit Panjang Station](https://commons.wikimedia.org/wiki/File:After_Bukit_Panjang_Station_bus_stop_09-08-2025.jpg). The stops with six or more services have a slab sign, like the one [after Bayfront Station](https://commons.wikimedia.org/wiki/File:After_Bayfront_Station_Exit_E_bus_stop_11-08-2025.jpg). Older HDB estates often have an arched turquoise roof; which stops do is not published, so a third of the stops named after a block get one as a guess. LTA's emblem is left out. Its other sizes, the map and the times are made up, and flowers fill the place of advertisements. Where a covered walkway passes over the sign, the sign stands at the other end (31 stops) or is a low one (19).
 
 Bus speeds are typical values for the width of the road, and the app says so. Buses go down into tunnels and through indoor interchanges, see [docs/city/tunnels.md](city/tunnels.md).
 
@@ -148,6 +150,8 @@ The browser gets a grid of distances to the nearest obstacle, always rounded dow
 Downloads are WGS84 degrees. Everything is projected to SVY21 (EPSG:3414, metres) before any distance or area is measured. The scene origin is E 28000, N 38000.
 
 ## Refresh
+
+The steps read each other's results, so keep the order. Some also read the result of a later step; they then use the version that is in the repository. Redrawing the logo or the people also needs `pipeline/requirements-art.txt`.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate

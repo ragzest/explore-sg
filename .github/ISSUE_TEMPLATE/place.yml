@@ -1,0 +1,29 @@
+name: A place is wrong
+description: A building, road, name, height or object is wrong, missing or in the wrong spot
+labels: [place]
+body:
+  - type: input
+    id: address
+    attributes:
+      label: Address from the address bar
+      description: Go to the place in the app and copy the address. It holds the exact view.
+    validations: { required: true }
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong, and what is it really like?
+    validations: { required: true }
+  - type: textarea
+    id: source
+    attributes:
+      label: How do you know?
+      description: >-
+        "I live there" is fine. So is a photo you took yourself, or a link to an official page. Please no pictures from
+        Google Maps or Street View, because we may not use them.
+    validations: { required: true }
+  - type: checkboxes
+    id: photo
+    attributes:
+      label: If you add a photo
+      options:
+        - label: I took it myself, and nobody in it can be recognised
