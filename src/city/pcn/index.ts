@@ -10,6 +10,8 @@ import type { Open } from '../types';
 const PCN = 1;
 
 const SLABS = /* glsl */ `
+// h21 shows stripes on whole numbers
+float scatter(vec2 id, float k){ return fract(sin(dot(id, vec2(12.9898, 78.233)) + k) * 43758.5453); }
 float stroke(vec2 p, vec2 a, vec2 b){ vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0., 1.)); }
 // Metres to the outline of a bicycle, 1.3 m long, seen from its side
 float bicycle(vec2 p){
@@ -53,10 +55,10 @@ const material = patch(new THREE.MeshLambertMaterial({ depthWrite: false, side: 
     }
     // Fallen leaves, more of them towards the sides
     if (close > 0.) {
-      vec2 c = p * 7., id = floor(c) * .7371 + 3.1, f = fract(c) - .5 - (vec2(h21(id), h21(id + 5.)) - .5) * .5; float a = h21(id + 9.) * 6.3, h = h21(id + 2.);
+      vec2 c = p * 7., id = floor(c), f = fract(c) - .5 - (vec2(scatter(id, 0.), scatter(id, 1.)) - .5) * .5; float a = scatter(id, 2.) * 6.3, h = scatter(id, 3.);
       f = mat2(cos(a), sin(a), -sin(a), cos(a)) * f;
-      float often = .008 + .1 * (1. - smoothstep(.1, .8, rim)) * smoothstep(.35, .65, vnoise(p * .35));
-      col = mix(col, mix(vec3(.2, .12, .035), vec3(.24, .2, .05), h21(id + 4.)), step(h, often) * (1. - smoothstep(.8, 1.1, length(f / vec2(.36, .17)))) * close);
+      float often = .004 + .05 * (1. - smoothstep(.1, .8, rim)) * smoothstep(.35, .65, vnoise(p * .35));
+      col = mix(col, mix(vec3(.15, .095, .04), vec3(.2, .16, .055), scatter(id, 4.)), step(h, often) * (1. - smoothstep(.8, 1.1, length(f / vec2(.36, .17)))) * close);
     }
     // Blades of grass break up the edge
     float blade = .07 * vnoise(p * 1.7) + .05 * vnoise(p * 9.) + .12 * texture2D(uGrass, p / 1.3).r;
