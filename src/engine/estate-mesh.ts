@@ -108,6 +108,48 @@ function table() {
   const p = [drum(0.5, 0.07, 0, 0.7, 0, '#b9b2a4', 16), drum(0.09, 0.7, 0, 0, 0, '#8f897d', 8, 0.2)];
   for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.78; p.push(drum(0.17, 0.44, Math.cos(a) * 0.82, 0, Math.sin(a) * 0.82, '#a8a193', 10, 0.13)); }
   for (let i = 0; i < 16; i++) if ((i + (i >> 2)) % 2) p.push(box(0.1, 0.006, 0.1, ((i % 4) - 1.5) * 0.1, 0.77, ((i >> 2) - 1.5) * 0.1, '#4b4640')); // a chess board set into the top
+  for (const a of [0.78, 0.78 + Math.PI]) { // two of the stools have a back of bent steel tube
+    const at = (across: number, y: number, h: number, w: number) => p.push(tint(new THREE.BoxGeometry(0.03, h, w).translate(0.985, y + h / 2, across).rotateY(-a), '#8d8f8e'));
+    at(-0.19, 0.4, 0.46, 0.03); at(0.19, 0.4, 0.46, 0.03); for (const y of [0.56, 0.68, 0.83]) at(0, y, 0.03, 0.4);
+  }
+  return mergeGeometries(p);
+}
+/** Pots that somebody on the first floor waters: palms, crotons and money plants, in whatever pots there were. */
+function plants() {
+  const p: THREE.BufferGeometry[] = [], some = (i: number) => (Math.sin(i * 78.23 + 1.7) * 43758.5) % 1;
+  for (let i = 0; i < 6; i++) {
+    const x = (i - 2.5) * 0.4 + some(i) * 0.05, z = i % 2 ? 0.16 : -0.14, r = 0.13 + 0.04 * Math.abs(some(i + 9)), h = 0.24 + 0.1 * Math.abs(some(i + 4)), tall = 0.45 + 0.75 * Math.abs(some(i + 20));
+    p.push(drum(r, h, x, 0, z, ['#9a4a2c', '#3c5d78', '#a8a399', '#9a4a2c', '#5f3a26', '#c9c4b6'][i], 10, r * 0.72));
+    for (let k = 0; k < 11; k++) { // leaves arch outwards from the middle
+      const a = k * 2.4, lean = 0.25 + 0.55 * Math.abs(some(i * 13 + k)), l = tall * (0.6 + 0.4 * Math.abs(some(k + i * 7)));
+      const g = new THREE.PlaneGeometry(0.1, l, 1, 2).translate(0, l / 2, 0), q = g.getAttribute('position');
+      for (let v = 0; v < q.count; v++) { const y = q.getY(v) / l; q.setZ(v, y * y * lean * l); q.setX(v, q.getX(v) * (y > 0.9 ? 0.15 : y > 0.4 ? 1 : 0.4)); }
+      g.computeVertexNormals();
+      p.push(tint(g.rotateY(a).translate(x, h - 0.02, z), i === 3 && k % 2 ? '#8d3b2a' : i === 1 ? '#5c7f33' : ['#2f5a28', '#3f6d2c', '#28502a'][k % 3]));
+    }
+  }
+  return mergeGeometries(p);
+}
+/** Two drinks machines side by side, no real brand. */
+function machines() {
+  const p: THREE.BufferGeometry[] = [];
+  [['#b3231f', '#f1efe8'], ['#1f5b8f', '#f1efe8']].forEach(([c, light], i) => {
+    const x = (i - 0.5) * 1.02;
+    p.push(box(0.96, 1.83, 0.74, x, 0, 0, c), box(0.8, 0.98, 0.02, x, 0.72, -0.375, light), box(0.56, 0.2, 0.02, x - 0.08, 0.16, -0.375, '#17191a'), box(0.1, 0.26, 0.02, x + 0.33, 0.4, -0.375, '#2b2d2e'));
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 7; k++) p.push(drum(0.034, 0.15, x + (k - 3) * 0.105, 0.8 + r * 0.31, -0.4, ['#c0392b', '#2e7d4f', '#d9a520', '#30557f', '#7a3f7d', '#d8d6cf', '#d9692a'][(k + r * 3 + i * 2) % 7], 6));
+  });
+  return mergeGeometries(p);
+}
+/** Chairs that used to be in somebody's flat, round a low table. */
+function chairs() {
+  const p = [box(0.8, 0.04, 0.5, 0, 0.4, -0.75, '#7a5230')];
+  for (const [x, z] of [[-0.36, -0.96], [0.36, -0.96], [-0.36, -0.54], [0.36, -0.54]]) p.push(box(0.04, 0.4, 0.04, x, 0, z, '#5d3d24'));
+  [['#8f2f2b', 0.56], ['#e8e6df', 0.46], ['#2f6fa3', 0.46]].forEach(([c, w], i) => {
+    const s = w as number, colour = c as string, all = [box(s, 0.06, 0.46, 0, 0.4, 0, colour), box(s, 0.44, 0.05, 0, 0.46, 0.23, colour)];
+    for (const e of [-1, 1]) { all.push(box(0.05, 0.2, 0.42, e * s / 2, 0.44, 0, colour)); for (const z of [-0.2, 0.2]) all.push(box(0.04, 0.4, 0.04, e * (s / 2 - 0.03), 0, z, i ? colour : '#4a3020')); }
+    for (const g of all) p.push(g.rotateY([-0.55, 0.12, 0.8][i]).translate([-0.95, 0.02, 0.98][i], 0, [-0.1, 0.12, -0.25][i]));
+  });
+  p.push(box(0.3, 0.012, 0.21, 0.1, 0.44, -0.78, '#d9d6cb'), drum(0.035, 0.09, -0.22, 0.44, -0.72, '#d9692a', 8));
   return mergeGeometries(p);
 }
 function bench() {
@@ -163,7 +205,7 @@ const PAINT = ['#e4e5e5', '#e4e5e5', '#b7babd', '#84898d', '#50555a', '#1b1d20',
 
 const MOST = 30000;
 /** How many of each kind of FURNITURE at most, and how far off they are drawn. */
-const SEATS = [160, 160, 160, 160, 700], AWAY = [UNDER, UNDER, UNDER, UNDER, 130];
+const SEATS = [160, 160, 160, 160, 700, 100, 60, 100], AWAY = [UNDER, UNDER, UNDER, UNDER, 130, 60, UNDER, 60];
 /** One list of boxes and one of each kind of furniture, filled with whatever is around the camera. */
 export class Estates {
   readonly root = new THREE.Group();
@@ -180,7 +222,7 @@ export class Estates {
     this.walls = new THREE.Mesh(g, boxes(wallTextures()));
     this.walls.customDepthMaterial = patch(new THREE.MeshDepthMaterial(), 'estateDepth', { vertPars: PLACE, vert: VERT, vertEnd: HIDE });
     const mat = kit(), depth = patch(new THREE.MeshDepthMaterial(), 'estateKitDepth', { vertPars: STANDS, vert: STAND, vertEnd: HIDE });
-    this.things = [table, bench, bicycles, board, car].map((make, kind) => {
+    this.things = [table, bench, bicycles, board, car, plants, machines, chairs].map((make, kind) => {
       const shape = make(), m = new THREE.InstancedMesh(shape, mat, SEATS[kind]);
       if (kind === FURNITURE.CAR) m.setColorAt(0, PAINT[0]);
       shape.setAttribute('aFloor', new THREE.InstancedBufferAttribute(new Float32Array(SEATS[kind]), 1));

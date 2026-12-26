@@ -28,7 +28,17 @@ export const CLIPS: Record<Clip, { from: number; frames: number; seconds: number
 };
 /** Height of the seat that people sit on, metres, and how far the hip joints are above it. */
 export const SEAT = 0.45, HIPS = 0.09;
-export const ROWS = 372, WIDTH = BONES.length * 3;
+export const ROWS = 372, WIDTH = (BONES.length + 2) * 3;
+/** Two more bones for the lower half of a long robe, left and right. Whoever walks in one lifts it with both legs and hardly with the knees, otherwise it would bend like a trouser leg. */
+export const HEM = { L: BONES.length, R: BONES.length + 1 } as const;
+const KNEE_LIFTS = 0.35, BOTH_LIFT = 0.27;
+/** Where the hem of one side goes: with the shin when sitting or standing, mostly with the thighs when walking. */
+function hem(m: THREE.Matrix4[], s: 'L' | 'R', walks: boolean) {
+  if (!walks) return m[at[`lowerLeg.${s}`]];
+  const out = new THREE.Matrix4(), e = out.elements.fill(0);
+  for (const o of ['L', 'R'] as const) for (const [bone, part] of [['lowerLeg', KNEE_LIFTS], ['upperLeg', 1 - KNEE_LIFTS]] as const) m[at[`${bone}.${o}`]].elements.forEach((v, i) => { e[i] += v * part * (o === s ? 1 - BOTH_LIFT : BOTH_LIFT); });
+  return out;
+}
 
 /** A closed curve through [share of the stride, degrees]. */
 const loop = (pts: [number, number][]) => (t: number) => {
@@ -155,7 +165,7 @@ export function bake(joints: THREE.Vector3[], wide = 0.17, step = 1): Baked {
     }
     // Standing people stay over the same spot
     if (name === 'walk') heel.push(v.copy(joints[at['foot.R']]).applyMatrix4(m[at['foot.R']]).z);
-    m.forEach((k, b) => { const e = k.elements, o = ((c.from + f) * WIDTH + b * 3) * 4; data.set([e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13] - low, e[2], e[6], e[10], e[14]], o); });
+    [...m, hem(m, 'L', name.startsWith('walk')), hem(m, 'R', name.startsWith('walk'))].forEach((k, b) => { const e = k.elements, o = ((c.from + f) * WIDTH + b * 3) * 4; data.set([e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13] - low, e[2], e[6], e[10], e[14]], o); });
   }
   // The foot that carries the body moves back at walking speed. Measured while it is flat on the ground
   const n = CLIPS.walk.frames, i0 = Math.round(n * 0.12), i1 = Math.round(n * 0.42);

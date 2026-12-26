@@ -118,7 +118,7 @@ const kerbMaterial = () => batched(patch(new THREE.MeshLambertMaterial({ side: T
   fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * .6 * uNight * uStreet;',
 }));
 
-interface Tile { group: THREE.Group; held: { held: Held; at: THREE.Sphere; far: number }[]; used: number }
+interface Tile { group: THREE.Group; held: { held: Held; at: THREE.Sphere; far: number }[]; clear(): void; used: number }
 interface Source { load(url: string, x: number, y: number): Promise<StreetTile>; url(path: string): string; shape(m: Mesh): THREE.BufferGeometry; size: number; ready(o: THREE.Object3D): Promise<void> }
 
 /** Road surface, kerbs, footpaths and markings around the camera. They stream apart from the buildings, over a shorter range. */
@@ -135,7 +135,7 @@ export class StreetLayer {
   private batches: Batches;
 
   constructor(private from: Source, private most: number) {
-    this.batches = new Batches((o) => from.ready(o)); this.root.add(this.batches.root);
+    this.batches = new Batches((o) => from.ready(o)); this.root.add(this.batches.root, this.kit.root);
     for (const [u, name] of [[U.uGrain, 'asphalt'], [U.uWear, 'wear'], [U.uPaving, 'paving'], [U.uGrass, 'grass']] as const) {
       void picture(new URL(`../textures/${name}.webp`, from.url('')).href).then((t) => {
         t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = most > 4 ? 8 : 4; t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -153,6 +153,7 @@ export class StreetLayer {
     this.eye.copy(eye);
     this.batches.follow(eye.x, eye.z);
     for (const t of this.tiles.values()) this.thin(t);
+    this.kit.follow(eye, U.uNight.value > 0.02);
     const s = this.from.size, want: { key: string; tx: number; ty: number; d: number }[] = [];
     this.frame++;
     if (reach > 0) for (let tx = Math.floor((x - reach) / s); tx <= Math.floor((x + reach) / s); tx++) for (let ty = Math.floor((y - reach) / s); ty <= Math.floor((y + reach) / s); ty++) {
@@ -187,11 +188,11 @@ export class StreetLayer {
       };
       lay(d.ground, this.mat.ground, -12.5, Infinity); lay(d.detail, this.mat.paint, -12.2, 130); lay(d.marks, this.mat.paint, -12, 900);
       lay(d.kerbs, this.mat.kerb, -9.5, 300); lay(d.deckMarks, this.mat.deckPaint, -7.5, 900);
-      this.kit.build(d.roadside, group, lay, s);
       group.position.set(x, 0, -y); layers.position.copy(group.position);
+      const clear = this.kit.build(d.roadside, group, group.position, lay);
       // The simple roads stay until these can be drawn
       await this.from.ready(group);
-      const held = (await this.batches.take(layers)).map((h, i) => ({ held: h, ...spots[i] })), t: Tile = { group, held, used: this.frame };
+      const held = (await this.batches.take(layers)).map((h, i) => ({ held: h, ...spots[i] })), t: Tile = { group, held, clear, used: this.frame };
       this.root.add(group);
       this.tiles.set(key, t);
       this.mark(tx, ty, 255);
@@ -211,6 +212,7 @@ export class StreetLayer {
     const t = this.tiles.get(key)!, [tx, ty] = key.split('_').map(Number);
     this.root.remove(t.group);
     for (const { held } of t.held) held.remove();
+    t.clear();
     for (const o of t.group.children) if (o instanceof THREE.InstancedMesh) o.dispose();
     for (const o of (t.group.userData.own ?? []) as { dispose(): void }[]) o.dispose();
     this.tiles.delete(key);

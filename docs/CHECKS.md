@@ -44,7 +44,7 @@ These compare the files that the app loads with each other, for the whole island
 | Check | What counts as wrong |
 | --- | --- |
 | `roads-walls`, `paths-walls`, `people-walls` | A road, a rider's path or a footpath runs through a building |
-| `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels |
+| `roads-asphalt`, `traffic-road`, `buses-road` | A public road, a traffic lane or a bus route leaves the asphalt for over 3 m, outside tunnels. For lanes and buses, the ramps to bridges and covered streets count as road too |
 | `stops` | A bus shelter stands on a road or in a building |
 | `stops-red` | A bus shelter stands on a red cycling path |
 | `roads-blocked` | A building stands in the middle four fifths of a public road |

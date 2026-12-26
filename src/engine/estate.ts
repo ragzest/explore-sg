@@ -10,7 +10,7 @@ import { boxOf, coresOf, deckAt, decksOf, footing, hdbTone, isHDB, liftSide, rou
  */
 export const PART = { CONCRETE: 0, COOLER: 1, CLOTHES: 2, PIPE: 3, SCREEN: 4, LEAVES: 5, POT: 6, METAL: 7, LETTERS: 8 } as const;
 /** The last two are not drawn: the middle of the lift doors and of the letterboxes, for whoever stands in front of them. */
-export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3, CAR: 4, LIFT: 5, LETTERS: 6 } as const;
+export const FURNITURE = { TABLE: 0, BENCH: 1, BICYCLES: 2, BOARD: 3, CAR: 4, PLANTS: 5, MACHINES: 6, CHAIRS: 7, LIFT: 8, LETTERS: 9 } as const;
 
 export interface Estate {
   /** Middle of the back edge (scene x, height, scene z), then ground level. */
@@ -124,6 +124,11 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
       // Letterboxes hang on the side of each core that has no lifts, see FACE.CORE in facades.ts
       const back = -ay * 0.83 - ax * 0.56 > 0 ? -1 : 1, bx = -ay * back, by = ax * back;
       if (cw > 2.8) for (const [x, y] of at) set(true, x + bx * cd, y + by * cd, 0.62, 2.4, 1.28, 0.36, Math.atan2(bx, by), [168, 172, 174], PART.LETTERS);
+      // Drinks machines stand against the end of a core, beside the doorway to its stairs
+      if (cw > 2.8 && cd > 2.5) for (const [x, y] of at) if (chance() < 0.3) {
+        const e = chance() < 0.5 ? 1 : -1, p = e * (cw + 0.42), q = 1.62;
+        stand.push(x + ax * p - ay * q + ox, -(y + ay * p + ax * q + oy), land + 0.14, Math.PI / 2 - b.angle + (e > 0 ? 0 : Math.PI), FURNITURE.MACHINES);
+      }
       const room_ = (x: number, y: number, m: number) => [[m, 0], [-m, 0], [0, m], [0, -m]].every(([p, q]) => pointInRing(flat, n, x + p, y + q));
       if (cw > 2.8) for (const [x, y] of at) for (const [side, kind] of [[-1, FURNITURE.LIFT], [1, FURNITURE.LETTERS]] as const) {
         const u = x + bx * cd * side, v = y + by * cd * side;
@@ -133,8 +138,8 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
         const p = ((q + 0.5) / (cores * 2) - 0.5) * 2 * b.w, mid = ((Math.floor(q / 2) + 0.5) / cores - 0.5) * 2 * b.w;
         for (const e of [-1, 1]) {
           const c = chance(), away = (chance() - 0.5) * 2 + e * Math.max(b.d * 0.45, 1.5), x = b.x + ax * p - ay * away, y = b.y + ay * p + ax * away;
-          if (c > 0.62 || !room_(x, y, 1.5) || (Math.abs(p - mid) < cw + 1.4 && Math.abs(away) < cd + 1.4)) continue;
-          const kind = c < 0.24 ? FURNITURE.TABLE : c < 0.42 ? FURNITURE.BENCH : c < 0.55 ? FURNITURE.BICYCLES : FURNITURE.BOARD;
+          if (c > 0.84 || !room_(x, y, 1.5) || (Math.abs(p - mid) < cw + 1.4 && Math.abs(away) < cd + 1.4)) continue;
+          const kind = c < 0.24 ? FURNITURE.TABLE : c < 0.38 ? FURNITURE.BENCH : c < 0.51 ? FURNITURE.BICYCLES : c < 0.59 ? FURNITURE.BOARD : c < 0.73 ? FURNITURE.PLANTS : FURNITURE.CHAIRS;
           stand.push(x + ox, -(y + oy), land + 0.14, Math.PI / 2 - b.angle + (e > 0 ? 0 : Math.PI) + (kind === FURNITURE.TABLE ? chance() : 0), kind);
         }
       }

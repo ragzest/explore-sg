@@ -30,3 +30,9 @@ export function strip(b: Builder, s: Span, o0: number, o1: number, z: number, uv
   const n = Math.max(1, Math.ceil((s.half * 2) / long - 0.05)), r = uv[0] + (uv[2] - uv[0]) * Math.min(1, (s.half * 2) / n / long);
   for (let k = 0; k < n; k++) b.quad(on(s, k / n, o0, z), on(s, (k + 1) / n, o0, z), on(s, (k + 1) / n, o1, z), on(s, k / n, o1, z), [0, 0, up], [uv[0], uv[1], r, uv[3]], true);
 }
+
+/** An upright strip along the span at `off`, seen from the side `out` (1 for the left), `long` metres of path for the whole width of the cell. */
+export function wall(b: Builder, s: Span, off: number, z0: number, z1: number, out: 1 | -1, uv: Uv, long: number) {
+  const n = Math.max(1, Math.ceil((s.half * 2) / long - 0.05)), r = uv[0] + (uv[2] - uv[0]) * Math.min(1, (s.half * 2) / n / long), [dx, dy] = s.dir;
+  for (let k = 0; k < n; k++) b.quad(on(s, k / n, off, z0), on(s, (k + 1) / n, off, z0), on(s, (k + 1) / n, off, z1), on(s, k / n, off, z1), [-dy * out, dx * out, 0], [uv[0], uv[1], r, uv[3]], true);
+}

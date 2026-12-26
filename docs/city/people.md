@@ -49,7 +49,7 @@ Footpaths that lie in the way of a bus line are left out (6 km), and so are thos
 
 People use the drawn bridges, park connectors and boardwalks that a path leads to within 25 m, with no wall, road or water between. On a deck longer than 60 m they stroll even where no path is mapped near its end.
 
-Residents sit at the stone tables and on the benches in the void decks of HDB blocks, wait for the lift and look for post (`residents.ts`), up to 34 within 75 m. **Made up:** where the furniture and the lifts are, that 60% of the tables, half of the benches and 55% of the lifts are in use by day, and who is there. `src/engine/stands.ts` lists the furniture as it is drawn.
+Residents sit at the stone tables, on the benches and in the armchairs in the void decks of HDB blocks, wait for the lift and look for post (`residents.ts`), up to 34 within 75 m. **Made up:** where the furniture and the lifts are, that 60% of the tables, half of the benches and 55% of the lifts are in use by day, and who is there. `src/engine/stands.ts` lists the furniture as it is drawn.
 
 Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. At three in four basketball courts three people practise at one basket (`hoops.ts`): the ball bounces, flies and falls as gravity has it, and nobody misses. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
 

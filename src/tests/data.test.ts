@@ -108,6 +108,13 @@ describe('terrain', () => {
     expect(sum).toBeCloseTo(area(tri, 2), 0);
     expect(off).toBeLessThan(1e-6);
   });
+  it('does not fill a whole square where parts overlap and leave a corner free', () => {
+    // The same triangle three times covers more than the square, but only half of it. This drew blocks of sand in the sea
+    const x = land.x0 + land.step * 80, y = land.y1 - land.step * 80, tri = [x, y, x, y - land.step * 8, x + land.step * 8, y];
+    let far = -Infinity;
+    land.drape([tri, tri, tri], (p) => { for (let i = 0; i < p.length; i += 3) far = Math.max(far, p[i] - x - (p[i + 1] - y + land.step * 8)); });
+    expect(far).toBeLessThan(1e-3);
+  });
   it('hides nothing that lies on the ground', () => {
     const { position: P, index: X } = land.surface();
     let above = 0;

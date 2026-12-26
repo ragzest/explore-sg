@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Sections } from '../../data/schema';
 import { patch, U } from '../../engine/materials';
-import { bake, BONES, ROWS, WIDTH } from './gait';
+import { bake, BONES, HEM, ROWS, WIDTH } from './gait';
 import { LOOKS } from './looks';
 import { UMBRELLA, withUmbrella } from './umbrella';
 import { MODEL, wheels, type Thing } from './wheels';
@@ -255,22 +255,11 @@ function outline(g: THREE.BufferGeometry) {
   o.setIndex(g.index); o.boundingBox = g.boundingBox; o.boundingSphere = g.boundingSphere;
   return o;
 }
-const LEG = (['L', 'R'] as const).map((s) => [BONES.indexOf(`upperLeg.${s}`), BONES.indexOf(`lowerLeg.${s}`), BONES.indexOf(`foot.${s}`)]);
-/** A long robe follows the thighs, both of them a little, and hardly the knees. Otherwise it would bend like a trouser leg. */
-function hang(bones: Uint8Array, weight: Uint8Array, part: Uint8Array) {
-  const all = new Float32Array(BONES.length);
-  for (let i = 0; i < part.length; i++) {
-    if (part[i] !== 1 && part[i] !== 2) continue;
-    all.fill(0);
-    for (let k = 0; k < 3; k++) all[bones[i * 3 + k]] += weight[i * 3 + k];
-    const own = LEG.map(([a, b, c]) => { const knee = all[b] + all[c]; all[b] = knee * KNEE; all[c] = 0; return all[a] + knee * (1 - KNEE); });
-    LEG.forEach(([a], s) => { all[a] = own[s] * (1 - BOTH) + own[1 - s] * BOTH; });
-    const most = [...all.keys()].sort((a, b) => all[b] - all[a]).slice(0, 3), sum = most.reduce((v, b) => v + all[b], 0), w = most.map((b) => Math.round((all[b] / sum) * 255));
-    w[0] += 255 - w[0] - w[1] - w[2];
-    for (let k = 0; k < 3; k++) { bones[i * 3 + k] = most[k]; weight[i * 3 + k] = w[k]; }
-  }
+const LEG = (['L', 'R'] as const).map((s) => [HEM[s], BONES.indexOf(`lowerLeg.${s}`), BONES.indexOf(`foot.${s}`)]);
+/** Hangs the lower half of a long robe on its own bones, see {@link HEM}. */
+function hang(bones: Uint8Array, part: Uint8Array) {
+  for (let i = 0; i < bones.length; i++) if (part[Math.floor(i / 3)] === 1 || part[Math.floor(i / 3)] === 2) for (const [own, shin, foot] of LEG) if (bones[i] === shin || bones[i] === foot) bones[i] = own;
 }
-const KNEE = 0.35, BOTH = 0.27;
 /** One level of detail of one person. Only the first uses the picture, the others carry their colours. */
 function geometry(s: Sections, l: ReturnType<typeof slices>[number], person: number, level: number) {
   const g = new THREE.BufferGeometry(), n = l.corners, a = l.corner, p = metres(s, l), index = Uint32Array.from(corners(s, l));
@@ -280,7 +269,7 @@ function geometry(s: Sections, l: ReturnType<typeof slices>[number], person: num
     weight[i * 3] = 255 - weight[i * 3 + 1] - weight[i * 3 + 2];
     uv[i * 2] = (s.c_uv[(a + i) * 2] / 16 + (person % 4) * 512) / 2048; uv[i * 2 + 1] = (s.c_uv[(a + i) * 2 + 1] / 16 + Math.floor(person / 4) * 512) / 2048;
   }
-  if (LOOKS[person].suit) hang(bones, weight, some('c_part', 1));
+  if (LOOKS[person].suit) hang(bones, some('c_part', 1));
   g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(smooth(p, index), 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('aBone', new THREE.BufferAttribute(Float32Array.from(bones), 3)); g.setAttribute('aWeight', new THREE.BufferAttribute(weight, 3, true)); g.setAttribute('aRgb', new THREE.BufferAttribute(some('c_rgb', 3), 3, true));
   g.setAttribute('aPart', new THREE.BufferAttribute(Float32Array.from(some('c_part', 1)), 1)); g.setAttribute('aNear', new THREE.BufferAttribute(new Float32Array(n).fill(level ? 0 : 1), 1));

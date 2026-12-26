@@ -19,7 +19,7 @@ export function skyAt(hour: number): Sky {
   return {
     ...(up > 26 ? SKIES.day : dark > 0.5 ? SKIES.night : SKIES.dusk),
     sun: colour((s) => s.sun), sunPower: moon ? SKIES.night.sunPower * (1 - step(up, -10, -1)) : (SKIES.day.sunPower * day + SKIES.dusk.sunPower * (1 - day)) * step(up, -1, 5),
-    dir, top: colour((s) => s.top), horizon: colour((s) => s.horizon), ground: colour((s) => s.ground),
+    dir, top: colour((s) => s.top), horizon: colour((s) => s.horizon), ground: colour((s) => s.ground), zenith: colour((s) => s.zenith), haze: colour((s) => s.haze), glow: colour((s) => s.glow),
     ambient: mix((s) => s.ambient), night: mix((s) => s.night), exposure: mix((s) => s.exposure),
   };
 }

@@ -1,5 +1,6 @@
 import earcut from 'earcut';
 import * as THREE from 'three';
+import { batched } from '../../engine/batch';
 import type { Sections } from '../../data/schema';
 import { NEARER, SURFACE, patch } from '../../engine/materials';
 import { grounded, scatter } from '../kit';
@@ -17,7 +18,7 @@ const PAINT = ['#e9eaea', '#e9eaea', '#c4c7ca', '#c4c7ca', '#8d9296', '#5b6065',
 const PAVED = 0.45, PAVED_LOTS = 0.7;
 // aLot is metres along and into a row of lots, then 8 * number of its first lot + 2 * paving + red. Off the lots it is the heading of the pavers, -1, 2 * paving.
 // Paving is 0 for tar, 1 for pavers under the lots only, 2 for pavers everywhere
-const ground = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'carpark-ground', {
+const ground = batched(patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'carpark-ground', {
   flat: true,
   vertPars: 'attribute vec3 aLot; varying vec3 vLot;',
   vert: 'transformed.y += terra(position.xz).x * uLift; vLot = aLot;',
@@ -74,8 +75,8 @@ const ground = patch(new THREE.MeshLambertMaterial({ depthWrite: false }), 'carp
     }
     diffuseColor.rgb = col;`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
-});
-const kerbs = grounded(new THREE.MeshLambertMaterial({ color: '#b3aea4' }));
+}));
+const kerbs = batched(grounded(new THREE.MeshLambertMaterial({ color: '#b3aea4' })));
 /** Within so many metres of the viewer the traffic part draws the cars. uHand is the middle of that circle and its radius. */
 const HAND = 90, uHand = { value: new THREE.Vector3() };
 const paint = patch(new THREE.MeshLambertMaterial(), 'carpark-car', {
