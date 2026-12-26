@@ -71,7 +71,7 @@ export function skyline(land: (x: number, y: number) => number) {
   round(spring.edges, spring.top - 0.6, 0.6, '#d5d8d8', { hue: '#e8f0ff', power: 0.35 });
   const raffles = tower('raffles1');
   round(raffles.edges, raffles.top - 1.1, 1.1, '#e7e8e6', { hue: '#f6ffd8', power: 1.7 });
-  const guoco = tower('collyer20'); name(guoco.edges, 'guocoland', guoco.top - 4, 4.6, 0.3);
+  const guoco = tower('collyer20'); name(guoco.edges, 'guocoland', guoco.top - 9.5, 4.6, 0.3);
 
   // The Maybank Tower: two bright lines lean across its front, and level ones run round the rest
   const may = tower('maybank'), face = front(may.edges), white: Shine = { hue: '#e6ecff', power: 1.7 }, high = may.top - may.base;

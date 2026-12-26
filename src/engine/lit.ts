@@ -95,8 +95,8 @@ function material() {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nuniform float uPx;${SHOW}`).replace('#include <begin_vertex>', `#include <begin_vertex>
-      // Thin rods never get thinner than about half a pixel, or they would flicker
-      if (aCode.z > 0.) transformed += normal * max(0., uPx * distance((modelMatrix * vec4(position, 1.)).xyz, cameraPosition) * .3 - aCode.z);
+      // Thin rods never get thinner than about half a pixel, or they would flicker. Far away the thinnest go, or a crown of twigs would close up into one shape
+      if (aCode.z > 0.) { float least = uPx * distance((modelMatrix * vec4(position, 1.)).xyz, cameraPosition) * .3; transformed += normal * (max(least, aCode.z) * (aCode.z < .09 ? 1. - smoothstep(1.8, 3., least / aCode.z) : 1.) - aCode.z); }
       vShine = shine(aLamp, aCode, position.y);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vShine;').replace('#include <emissivemap_fragment>', `#ifdef USE_MAP
       totalEmissiveRadiance = vShine * sampledDiffuseColor.rgb;
