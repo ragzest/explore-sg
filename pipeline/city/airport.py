@@ -13,7 +13,7 @@ from shapely import Point, Polygon, STRtree
 from common import publish
 from flights import flights
 from mapped import HALF_WIDTH, OSM, TILE_M, _outlines, drawn, layer
-from terminals import PARTS, terminals
+from terminals import KERB_4, PARTS, terminals
 
 # Aircraft: length, span, sill height of the front doors, distance from the nose to the first and second door.
 # Keep the order in step with KINDS in src/city/airport/index.ts
@@ -384,6 +384,11 @@ def main():
                                if r["subtype"] == "road" and r["class"] in (*HALF_WIDTH, "service") and not any(v["value"] for v in r["level_rules"] or []) and r["shape"].intersects(area)])
     whole = {o.wkb: o for h in halls for o in drawn(h["shape"]) if o.area > 50000 and o.intersection(h["shape"]).area > .8 * o.area}
     gone += [o.representative_point().coords[0] for o in whole.values()]
+    # The base map has the roof over Terminal 4's kerb as a building of its own
+    over = KERB_4
+    whole |= {o.wkb: o for r in layer("building", ["names"]) if r["shape"].area > 2000 and r["shape"].intersection(over).area > .8 * r["shape"].area
+              for o in drawn(r["shape"]) if o.intersection(over).area > .8 * o.area}
+    gone += [o.representative_point().coords[0] for o in whole.values() if o.intersection(over).area > .8 * o.area]
     print("terminals replaced", [round(o.area) for o in whole.values()])
     built = terminals(halls, roads, shapely.union_all([shapely.make_valid(r["shape"]) for r in aprons]), jewel.buffer(4))
 
