@@ -7,10 +7,12 @@ where the ground or the deck ends, or the asphalt of a street does, stretches th
 Paths that run into the stairs, ramps, piers or lifts of a footbridge bend round them, or end there.
 Two sections are added, with a tenth of a metre for every point of e_xy: e_room, the clear width to each side, and e_up, the height.
 The number and order of the roads stay as they are, so what is made from them stays valid. Running it twice changes nothing more.
+`python pipeline/footing.py slopes` takes only the paths at the slopes that lead up to bridges, or that run into a part of a bridge, and moves no road. Use it when nothing but those changed.
 """
 import collections
 import json
 import multiprocessing
+import sys
 from functools import cache
 
 import numpy as np
@@ -28,6 +30,7 @@ EDGE = .15                     # metres of the edge of a deck or bank that are f
 REACH, SLOPE = 5, .4           # metres that a path may be moved to get off the water, and how fast it bends away
 DRAIN = 3                      # metres of a drain that a path may cross without a deck. Such drains are lines in the map, and their width is an estimate
 STAIRS = 2                     # bit of p_kind in city/walkways.py
+APPROACH = 64                  # the same: a slope laid on the path that leads to a bridge
 STEP_UP, HEAD = .5, 2.3        # metres. Whatever is between these heights above the wheels stops a rider, and stairs do from the first step. Low decks lie .4 above the water
 POSTS = {16: .5, 32: 1.4}      # half the size of a pier and a lift tower, by the bit of p_kind in city/walkways.py
 WALL_GAP = .3                  # metres that a vehicle keeps from the wall of a tunnel
@@ -63,12 +66,12 @@ def footbridges():
     for at, s in files(CITY / "walkways"):
         use = (s["p_kind"] & 50) == 0
         mid, half = s["p_xy"].reshape(-1, 2) / 40 + at, np.column_stack([s["p_dx"], s["p_dy"]]) / 40
-        got.append([v[use] for v in (mid - half, mid + half, s["p_za"] / 10, s["p_zb"] / 10, s["p_w"] / 20)])
-    a, b, za, zb, half = (np.concatenate(v) for v in zip(*got))
+        got.append([v[use] for v in (mid - half, mid + half, s["p_za"] / 10, s["p_zb"] / 10, s["p_w"] / 20, (s["p_kind"] & APPROACH) > 0)])
+    a, b, za, zb, half, slope = (np.concatenate(v) for v in zip(*got))
     # Square ends, so that two spans meet without a gap where a path bends
     shape = np.concatenate([shapely.buffer(shapely.linestrings(np.stack([a, b], 1))[half == h], h, cap_style="square") for h in np.unique(half)])
     order = np.concatenate([np.flatnonzero(half == h) for h in np.unique(half)])
-    return surfaces(shape, a[order], b[order], za[order], zb[order], np.ones(len(a), bool))
+    return surfaces(shape, a[order], b[order], za[order], zb[order], np.ones(len(a), bool)) | dict(slope=slope[order])
 
 
 @cache
@@ -196,11 +199,13 @@ def sampled(line):
 def surface(xy, way, over, path, level):
     """Metres above the ground of the bridge that a road runs on: the one that points the same way and is nearest in level, as in Decks.at."""
     up, found = np.zeros(len(xy)), np.zeros(len(xy), bool)
-    for s, use in ((footbridges(), over & path), (decks(), over)):
+    for s, use in ((footbridges(), path), (decks(), over)):
         k = np.flatnonzero(use & ~found)
         i, j, h = heights(s, xy[k])
         i = k[i]
         ok = (np.abs((s["way"][j] * way[i]).sum(1)) > .7) & (s["bridge"][j] | (h < SAME))
+        if "slope" in s:
+            ok &= over[i] | s["slope"][j]        # a path on the ground only goes up the slope that was laid on it
         i, h = i[ok], h[ok]
         order = np.lexsort((np.abs(h - 6.2 * np.maximum(level[i], 1)), i))
         first = order[np.unique(i[order], return_index=True)[1]]
@@ -520,9 +525,25 @@ def trips():
     return np.array(out, object), np.array(metres, float)
 
 
-def main():
+def by_slopes(line):
+    """The lines that come within 3 m of a slope up to a bridge."""
+    s = footbridges()
+    a = s["a"][s["slope"]]
+    return np.unique(STRtree(line).query(shapely.linestrings(np.stack([a, a + (s["way"] * s["long"][:, None])[s["slope"]]], 1)), predicate="dwithin", distance=3)[1])
+
+
+def main(slopes=False):
     where, line, ends, flags, cls, level, half = read()
+    count = shapely.get_num_coordinates(line)
+    stored = [np.split(np.concatenate([s[k] for _, s, _ in where]) / 10, np.cumsum(count)[:-1]) for k in ("e_room", "e_up")] if slopes else None
     pick = watched(line, flags)
+    if slopes:
+        # And those that run into a pier or a lift that stands elsewhere now
+        of, s, xy, way = sampled(line[pick])
+        e = pick[of]
+        hit = barred(xy, surface(xy, way, (flags[e] & BRIDGE) > 0, cls[e] > 6, level[e]))
+        near = np.union1d(by_slopes(line), e[hit])
+        pick = near[(cls[near] > 5) & ((flags[near] & RIDE) > 0)]
     of, s, xy, way = sampled(line[pick])
     e, path, old = pick[of], cls > 6, xy
     look = lambda: surface(xy, way, (flags[e] & BRIDGE) > 0, path[e], level[e])
@@ -555,9 +576,10 @@ def main():
     line[pick] = here
     # And from here on also the streets that have kerbs, and nothing else beside them
     paved = (cls < 6) & (level == 0) & ((flags & BRIDGE) == 0) & ((flags & RIDE) > 0)
-    streets = np.setdiff1d(np.flatnonzero(paved), pick)
+    streets = np.setdiff1d(np.flatnonzero(paved & (not slopes)), pick)
     count, pick, moved = len(pick), np.r_[pick, streets], np.r_[moved, np.zeros(len(streets))]
-    line[streets] = centred(line[streets], half[streets])
+    if len(streets):
+        line[streets] = centred(line[streets], half[streets])
     here = line[pick]
     of, s, xy, way = sampled(here)
     e, moved = pick[of], moved > .05
@@ -604,7 +626,7 @@ def main():
             if j < b - a:
                 ends[k, 1], spare = spare, spare + 1
         high = up[a:b] * path[k]
-        if (i, j) == (0, b - a) and not moved[of[a]] and safe[a:b].min() > half[k] - .06 and high.max() < .05:
+        if (i, j) == (0, b - a) and not moved[of[a]] and safe[a:b].min() > half[k] - .06 and high.max() < .05 and not slopes:
             continue
         # The points of the line stay, with more between them where the width or the height changes
         own = shapely.get_coordinates(line[k])
@@ -619,6 +641,8 @@ def main():
     for f, sec, at in where:
         n = len(sec["e_n"])
         got = [done.get(i) for i in range(k, k + n)]
+        if slopes:
+            got = [np.column_stack([shapely.get_coordinates(line[i]), stored[0][i], stored[1][i]]) if v is None else v for i, v in zip(range(k, k + n), got)]
         got = [np.column_stack([shapely.get_coordinates(line[i]), np.full(shapely.get_num_coordinates(line[i]), half[i]), np.zeros(shapely.get_num_coordinates(line[i]))]) if v is None else v for i, v in zip(range(k, k + n), got)]
         v = np.concatenate(got)
         new = dict(e_xy=("i2", np.rint((v[:, :2] - at) * 10).ravel()), e_n=("u2", [len(g) for g in got]), e_a=("u4", ends[k:k + n, 0]), e_b=("u4", ends[k:k + n, 1]), e_flags=("u1", flags[k:k + n]),
@@ -630,4 +654,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main("slopes" in sys.argv)

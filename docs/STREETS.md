@@ -12,6 +12,7 @@
 | Footpaths, park connectors | OpenStreetMap | Mapped, also under roofs and viaducts. Widths are estimates: 1.7 m, or 2.2 m for cycling paths |
 | Red cycling paths with a bicycle mark | LTA Cycling Path, drawn on OpenStreetMap's line where that is within 8 m, because bicycles follow it | Mapped. [LTA](https://lta.gov.sg/content/ltagov/en/newsroom/2024/8/news-releases/enhancing-pedestrian-safety-on-public-paths.html) coats new ones red and makes them 2 m wide. Which older ones are still grey is not recorded, so all are red here. Marks are 50 m apart, as in LTA's standard details; where exactly they are is not recorded |
 | Pavements and grass beside roads without a mapped path | Nothing: a usual verge and pavement for that class of road | **Estimate** (`p_kind` 1 and 2 in the files) |
+| Black and white kerbs | At closed islands, medians up to 7 m wide and bends tighter than about 30 m, as in street photos on Wikimedia Commons. Blocks of 0.6 m | **Estimate**. No open record |
 | Height of a kerbstone | 13 cm everywhere | **Estimate** |
 | Grain of asphalt and paving | Scans "Asphalt 01" and "Concrete Pavement" from [Poly Haven](https://polyhaven.com), CC0 | Real surfaces, though not from Singapore |
 | Wear, cracks and patches | Painted from noise by `pipeline/textures.py` | Decoration |
@@ -39,8 +40,9 @@ Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at
 | --- | --- | --- |
 | Lamp posts | LTA Lamp Post | Position is measured. Heights (10 m on main roads, 6.5 m elsewhere) and the arm towards the nearest road are estimates |
 | Traffic lights | LTA Traffic Signal Aspect | Position, type and direction are measured. The post that carries an overhead light, and the timing, are made up: `signals.ts`. Lights at a junction are sorted by the way they face: two phases where two roads cross, three where three do (471 of 3,144 junctions) |
+| Street name plates | LTA Traffic Sign | Position is measured, the name is the nearest street's. Short forms (Rd, Ave, Bt), size and the end that holds them follow photos |
+| Posts of zebra crossings | LTA Traffic Signal Aspect | Position is measured. Bands and globe follow photos. A blue crossing sign surveyed within 4 m hangs on the same post |
 | Road signs | LTA Traffic Sign | Position, type and direction are measured. The artwork is drawn from the sign's description in `sign-atlas.ts`. Height limits and lane signs over the road hang from the bridge they were surveyed at, or from an arm with an estimated post at the kerb |
-| Street name signs | LTA Traffic Sign | Position is measured. The name is that of the nearest mapped road |
 | Words on the road | LTA Word Marking | Position and text are measured. Letters are 2.4 m long, or shorter where the next word of a phrase follows closely |
 | Guard rails | LTA Guardrail | Line is measured, height is a usual 0.75 m. One counts as standing on a flyover only where most of it runs along that flyover |
 
