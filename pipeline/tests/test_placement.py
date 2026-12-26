@@ -20,6 +20,8 @@ MOST = {
     "traffic-stale": 0,
     "traffic-walls": 776,
     "traffic-road": 1953,      # ramps and covered streets count as road since 26 December
+    "paint-road": 16,
+    "kerbs-walls": 0,
     "buses-walls": 26,        # pieces of 4 m on the line the bus drives, not stretches of the middle of the road
     "buses-road": 1560,        # the same, and ramps count as road
     "stops": 0,
