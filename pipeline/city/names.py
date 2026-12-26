@@ -149,6 +149,8 @@ def main():
         for i, p in enumerate(s["p_xy"].reshape(-1, 2) * UNIT + mid):
             heading, wide, deep, lift, top = (s["p_dir"][i] + s["p_turn"][i] / 100) / 256 * 2 * np.pi, *(s[f"p_{k}"][i] / d for k, d in (("wide", 10), ("deep", 10), ("lift", 20), ("top", 10)))
             out = np.array([np.sin(heading), np.cos(heading)])
+            if not wide:                  # the shape of a well-known mall, not a way in
+                continue
             j = malls.query(shapely.points(p - out * 2), predicate="within")
             if not len(j):
                 continue
