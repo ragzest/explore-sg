@@ -68,10 +68,13 @@ export class Stage {
     this.idle += dt;
     if (!this.grab) { this.yaw += (this.spin + (this.idle > 2.5 && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.22 : 0)) * dt; this.spin *= Math.exp(-dt * 4); }
     this.size += (this.want - this.size) * Math.min(1, dt * 6);
-    const w = this.canvas.clientWidth, h = this.canvas.clientHeight, c = this.camera, phone = w < 860, far = this.size * this.zoom * (phone ? 3.6 * Math.max(1, (0.62 * h) / w) : 2.6), y = this.size * 0.13;
+    const w = this.canvas.clientWidth, h = this.canvas.clientHeight, c = this.camera, phone = w < 860, far = this.size * this.zoom * (phone ? 3.9 * Math.max(1, (0.62 * h) / w) : 2.6 * Math.max(1, (1.1 * h) / (w - 370))), y = this.size * 0.13;
+    // The haze begins behind the vehicle, however far back the camera has to stand for a boat
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = Math.max(16, far + this.size); fog.far = Math.max(60, far + 60);
     c.aspect = w / h; c.updateProjectionMatrix();
     c.position.set(Math.sin(this.yaw) * Math.cos(this.pitch) * far, y + Math.sin(this.pitch) * far, -Math.cos(this.yaw) * Math.cos(this.pitch) * far); c.lookAt(0, y, 0);
-    c.setViewOffset(w, h, phone ? 0 : 175, phone ? h * 0.05 : -20, w, h);
+    c.setViewOffset(w, h, phone ? 0 : 175, phone ? h * 0.02 : -20, w, h);
   }
   private clear() {
     const o = this.shown;

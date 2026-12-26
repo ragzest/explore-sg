@@ -26,7 +26,7 @@ What people hear around them while travelling. It follows the sound button and p
 - **Trains** are heard where the `rail` part draws them (`src/city/live.ts`), louder with speed. Those underground or waiting at a platform are silent.
 - **Vehicles** near by are heard one by one, at most four at a time: the same cars, lorries, buses and motorbikes that `solids.movers` moves. Each comes from its real side, gets higher as it nears and lower once it has passed, and a bus lets out air when it stops. The rest is the hum of the road.
 - **Playgrounds, basketball courts and coffee shops** sound where the parts `play` and `shopfronts` draw them, so run `sounds.py` after those.
-- **Weather** comes from `live.weather` (`src/city/live.ts`), which another part may fill. Rain is heard, tyres get louder on wet roads, birds and children go quiet, and bullfrogs call at night. Thunder follows a flash by its distance over the speed of sound.
+- **Weather** comes from `live.weather` (`src/city/live.ts`), which another part may fill. Rain is heard, tyres get louder on wet roads, birds and children go quiet, and bullfrogs call at night. None of that is heard in road tunnels and indoor bus interchanges. Thunder follows a flash by its distance over the speed of sound.
 - **Side and distance:** single places are heard from their real direction. Area sounds lean to the side where the map has more of them.
 
 ## Made up
