@@ -17,7 +17,7 @@ from config import OVERTURE_RELEASE
 
 # Decks and items. Keep in step with src/city/piers/index.ts
 FIXED, FLOATING, SOLAR, FOUNTAIN = range(4)
-PILE, RAIL, MOTOR, SAIL, GUIDE = range(1, 6)
+PILE, RAIL, MOTOR, SAIL, GUIDE, LAMP = range(1, 7)
 MARINAS = {"Republic of Singapore Yacht Club", "Pulau Keppel Marina", "Sentosa Jetty @Cove", "Raffles Marina", "SAF Yacht Club", "Marina Country Club"}
 MARINA_M = 330                # piers this close to a marina belong to it
 WIDTH = {FIXED: 4, FLOATING: 2.6}
@@ -48,6 +48,30 @@ def hull(x, y, heading, length, beam):
     f, s = np.array([np.sin(heading), np.cos(heading)]) * length / 2, np.array([np.cos(heading), -np.sin(heading)]) * beam / 2
     m = np.array([x, y])
     return shapely.Polygon([m + f + s, m + f - s, m - f - s, m - f + s])
+
+
+def floats(p):
+    """A beam that carries fountains as the string of floats it is, 5.4 m each with a gap, and which way each lies. The
+    beam is mapped; where one float ends and the next begins is made up."""
+    out, rest = [], p
+    while rest.geom_type == "Polygon" and rest.area > 8:
+        # One arm: whatever lies along the longest edge. Two arms may be mapped as a single outline
+        c = shapely.get_coordinates(shapely.geometry.polygon.orient(rest).exterior)
+        k = np.argmax(np.hypot(*(c[1:] - c[:-1]).T))
+        a, u = c[k], c[k + 1] - c[k]
+        u /= np.hypot(*u)
+        inward, face = np.array([-u[1], u[0]]), np.arctan2(u[0], u[1]) % (2 * np.pi)
+        across = (c - a) @ inward
+        deep = across.max() if across.max() < 9 else 5
+        arm = max(shapely.get_parts(rest.intersection(hull(*(a + inward * deep / 2), face, 400, deep + .1))), key=lambda q: q.area)
+        along = (shapely.get_coordinates(arm) - a) @ u
+        size, n = np.ptp(along), max(1, round(np.ptp(along) / 6))
+        for m in range(n):
+            q = arm if n == 1 else arm.intersection(hull(*(a + u * (along.min() + (m + .5) / n * size) + inward * deep / 2), face, size / n - .6, 40))
+            if q.geom_type == "Polygon" and q.area > 4:
+                out.append((q, face))
+        rest = max(shapely.get_parts(rest.difference(arm.buffer(.3))), key=lambda q: q.area, default=shapely.Point())
+    return out
 
 
 def yachts(docks, wall):
@@ -126,6 +150,13 @@ def main():
     solar = [p for k, p in decks if k == SOLAR]
     decks = [(k, p) for k, p in decks if k != SOLAR] + [(SOLAR, p) for p in shapely.get_parts(shapely.union_all(solar)) if p.area > 60]
 
+    beams = [p for k, p in decks if k == FOUNTAIN]
+    decks = [(k, p) for k, p in decks if k != FOUNTAIN]
+    for p in beams:
+        for q, face in floats(p):
+            decks.append((FOUNTAIN, q))
+            items.append((q.centroid.x, q.centroid.y, face, LAMP, 1))
+
     everything = shapely.union_all([p for _, p in decks])
     around = shapely.union_all([shapely.clip_by_rect(land, *p.buffer(60).bounds) for p in docks])
     boats, taken = yachts(docks, shapely.union_all([everything, shapely.make_valid(around)]))
@@ -149,7 +180,7 @@ def main():
     space, boat, at = Space(), np.isin(a[:, 3], (MOTOR, SAIL)), shapely.points(a[:, :2])
     edge = np.isin(a[:, 3], (PILE, RAIL)) & (shapely.distance(shapely.boundary(shapely.union_all([p for q, p in decks if q != SOLAR], grid_size=.1)), at) < .7)
     a = a[~(space.built(a[:, :2]) | space.road(a[:, :2]) & ~edge | boat & space.built(a[:, :2], 2))]
-    print({n: int((a[:, 3] == k).sum()) for n, k in dict(piles=PILE, rails=RAIL, motor=MOTOR, sail=SAIL, guides=GUIDE).items()}, "decks", np.bincount([k for k, _ in decks]))
+    print({n: int((a[:, 3] == k).sum()) for n, k in dict(piles=PILE, rails=RAIL, motor=MOTOR, sail=SAIL, guides=GUIDE, lamps=LAMP).items()}, "decks", np.bincount([k for k, _ in decks]))
 
     xy, n, rings, kinds, turn = [], [], [], [], []
     for k, p in decks:
@@ -171,7 +202,7 @@ def main():
         sources=[dict(name="Piers, pontoons, marinas and floating solar", publisher="OpenStreetMap contributors, through Overture Maps", url="https://overturemaps.org",
                       licence="ODbL 1.0", date=OVERTURE_RELEASE[:10])],
         measured="where every jetty, pontoon and floating solar array is, and its outline",
-        estimated="deck heights, piles and railings, the solar panel pattern, and which boats are moored",
+        estimated="deck heights, piles and railings, the solar panel pattern, which boats are moored, and how the floats of the light show are divided and fitted out",
         stands="any",
         checks=[dict(name=n, lat=a, lon=o, within=150, url=u) for n, a, o, u in CHECKS])
 
