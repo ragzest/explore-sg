@@ -17,11 +17,13 @@ from shapely.geometry import shape
 
 import recordings
 import voices
-from common import DEST, ROOT, data_gov, open_data, publish, scene
+from common import DEST, ROOT, UNIT, data_gov, open_data, publish, scene
 from config import OVERTURE_RELEASE, RAW, TERRAIN_BOX, TILE_M
 from container import unpack
+from play import BASKET, DRAGON, HALF, SEESAW, SMALL
+from shopfronts import BLADE, TABLES
 
-HAWKER, CROSSING, SITE, FOUNTAIN, ROOST = range(5)
+HAWKER, CROSSING, SITE, FOUNTAIN, ROOST, PLAY, BALL, COFFEE = range(8)
 SETS = {"hawker": "d_4a086da0a5553be1d89383cd90d07ecd", "signals": "d_44cc2bba6131f9057fb92f367eba69ed", "sites": "d_e4aaf26891bfe398666f7a96fe81a972"}
 CELL = 50
 X0, Y0, X1, Y1 = TERRAIN_BOX
@@ -138,6 +140,16 @@ def clusters(xy, metres):
     return np.array([xy[k == i].mean(0) for i in range(k.max() + 1)])
 
 
+def drawn(part, which):
+    """Where another part puts certain things, so that what is heard is also seen. `which` picks them by kind."""
+    out = []
+    for f in sorted((DEST / part).glob("*_*.bin")):
+        s = unpack(f.read_bytes())[1]
+        if "p_xy" in s:
+            out.append((s["p_xy"].reshape(-1, 2) * UNIT + (np.array([int(v) for v in f.stem.split("_")]) + .5) * TILE_M)[which(s["p_kind"])])
+    return np.concatenate(out)
+
+
 def places():
     out, dates = {}, {}
 
@@ -156,6 +168,12 @@ def places():
     points = np.array([shapely.from_wkb(r["geometry"]).representative_point().coords[0][:2] for r in infra if r["class"] == "fountain"])
     out[FOUNTAIN] = scene(*points.T)
     out[ROOST] = scene([p[2] for p in ROOSTS], [p[1] for p in ROOSTS])
+    out[PLAY] = clusters(drawn("play", lambda k: (k >= SMALL) & (k <= SEESAW) | (k == DRAGON)), 30)
+    out[BALL] = clusters(drawn("play", lambda k: (k == BASKET) | (k == HALF)), 30)
+    # Coffee shops and the like: rows of tables, one place for every 60 m
+    tables = drawn("shopfronts", lambda k: (k < BLADE) & (k & TABLES > 0))
+    _, cell, n = np.unique(tables // 60, axis=0, return_inverse=True, return_counts=True)
+    out[COFFEE] = np.column_stack([np.bincount(cell.ravel(), axis) / n for axis in tables.T])
     # The two ends of every runway long enough for airliners or jets, east and north
     runways = []
     for r in infra:
@@ -212,7 +230,7 @@ def main():
                  gov("HDB Under Construction Buildings", "Housing & Development Board", "sites"),
                  dict(name="OpenStreetMap", publisher="OpenStreetMap contributors, through Overture Maps", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10]),
                  *recordings.SOURCES],
-        measured="where hawker centres, signalled crossings, HDB building sites, fountains, runways, roads, coast, forest and water are",
+        measured="where hawker centres, signalled crossings, HDB building sites, fountains, playgrounds, basketball courts, HDB blocks with shops, runways, roads, coast, forest and water are",
         estimated=voices.ESTIMATED,
         checks=[dict(name=n, lat=a, lon=b, within=w, url=OSM % (a, b)) for n, a, b, w in CHECKS])
     (DEST / "sounds" / "LICENCE.txt").write_text(recordings.notice())

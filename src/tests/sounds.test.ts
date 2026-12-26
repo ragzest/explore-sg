@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { approach, calls, fade, field, hornbill, hours, loudest, mix, side } from '../city/sounds/mix';
+import { approach, calls, fade, field, hornbill, hours, loudest, mix, passing, side } from '../city/sounds/mix';
 import { parseContainer } from '../data/container';
 
 const map = parseContainer(new Uint8Array(gunzipSync(readFileSync(new URL('../../public/city/sounds/map.bin', import.meta.url)))).buffer as ArrayBuffer), at = field(map);
@@ -45,6 +45,25 @@ describe('sounds of the surroundings', () => {
     const t = { x: 30, y: 0, up: 9, speed: 18, underground: false };
     expect(loudest([{ ...t, x: 200 }, t], 0, 0)!.level).toBeGreaterThan(0.5);
     expect(loudest([{ ...t, underground: true }, { ...t, speed: 0 }, { ...t, x: 900 }], 0, 0)).toBeNull();
+  });
+  it('hear each vehicle by what it is', () => {
+    const car = { x: 5, y: 0, heading: 0, w: 1.9, l: 4.6, z0: 0, z1: 1.4, id: 1, kind: 'car' as const, speed: 14 };
+    expect(passing(car, 0, 0)!.sound).toBe('tyres');
+    expect(passing({ ...car, l: 8 }, 0, 0)!.sound).toBe('diesel');
+    expect(passing({ ...car, kind: 'cycle' }, 0, 0)!.sound).toBe('motorbike');
+    expect(passing({ ...car, kind: 'cycle', speed: 5 }, 0, 0)).toBeNull();
+    expect(passing({ ...car, parked: true }, 0, 0)).toBeNull();
+    expect(passing({ ...car, id: 'me' }, 0, 0)).toBeNull();
+    expect(passing({ ...car, x: 60 }, 0, 0)!.level).toBeLessThan(passing(car, 0, 0)!.level / 5);
+    // It sounds higher as it comes and lower once it has gone by
+    expect(passing({ ...car, y: -30 }, 0, 0)!.rate).toBeGreaterThan(passing({ ...car, y: 30 }, 0, 0)!.rate * 1.05);
+  });
+  it('change when it rains', () => {
+    expect(mix(HEARTLAND, DAY).rain).toBe(0);
+    expect(mix(HEARTLAND, DAY, 1).rain).toBeGreaterThan(0.4);
+    expect(mix(HEARTLAND, DAY, 1).road).toBeGreaterThan(mix(HEARTLAND, DAY).road);
+    expect(calls(HEARTLAND, DAY, 0, 1).myna).toBe(0);
+    expect(calls(HEARTLAND, NIGHT, 0, 1).bullfrog).toBeGreaterThan(calls(HEARTLAND, NIGHT).bullfrog);
   });
   it('let planes pass only near a runway and its approach', () => {
     const r = map.runways as Int32Array, all = Array.from({ length: r.length / 4 }, (_, i) => r.subarray(i * 4, i * 4 + 4));
