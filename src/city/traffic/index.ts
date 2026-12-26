@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadContainer } from '../../data/container';
-import { patch, U } from '../../engine/materials';
+import { own, patch, U } from '../../engine/materials';
 import { network } from '../../travel/network';
 import type { Open } from '../types';
 import { Traffic, type Kind, type Land, type Thing } from './drive';
@@ -35,12 +35,11 @@ export const PAINTS: Record<Name, string[]> = {
 /** A soft patch of shade under each vehicle, or of light ahead of it. Drawn a little nearer than the road. */
 const under = (light: boolean) => {
   const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, ...(light ? { blending: THREE.AdditiveBlending } : { color: '#05070a' }) });
-  return patch(m, `traffic-under-${light}`, {
-    vertPars: 'varying vec2 vP;', vert: 'vP = uv * 2. - 1.;', fragPars: 'varying vec2 vP; uniform float uNight;',
-    frag: light
-      ? `float t = vP.y * .5 + .5, w = .3 + .7 * t; diffuseColor = vec4(vec3(1., .88, .66) * .34 * uNight, smoothstep(0., .1, t) * pow(1. - t, 1.4) * pow(max(0., 1. - vP.x * vP.x / (w * w)), 1.5));`
-      : `vec2 q = max(abs(vP) - vec2(.55, .78), 0.) / vec2(.45, .22); diffuseColor.a = pow(max(0., 1. - dot(q, q)), 1.3) * .62;`,
-  });
+  return own(patch(m, 'traffic-under', {
+    vertPars: 'varying vec2 vP;', vert: 'vP = uv * 2. - 1.;', fragPars: 'varying vec2 vP; uniform float uNight; uniform bool uBeam;',
+    frag: `if (uBeam) { float t = vP.y * .5 + .5, w = .3 + .7 * t; diffuseColor = vec4(vec3(1., .88, .66) * .34 * uNight, smoothstep(0., .1, t) * pow(1. - t, 1.4) * pow(max(0., 1. - vP.x * vP.x / (w * w)), 1.5)); }
+      else { vec2 q = max(abs(vP) - vec2(.55, .78), 0.) / vec2(.45, .22); diffuseColor.a = pow(max(0., 1. - dot(q, q)), 1.3) * .62; }`,
+  }), { uBeam: light });
 };
 /** Number plates, white on black. The last letter is a checksum in real numbers, and here it is always the wrong one. */
 const PLATES = 128;

@@ -33,11 +33,12 @@ describe('shopfronts', () => {
   });
   it('puts nothing where the floor is out of reach', () => {
     expect(standing(bay({ floor: LOW }))).toBe(0);
-    expect(standing(bay({ floor: 0.6 }))).toBeNull();
-    expect(standing(bay({ floor: 0.6, kind: STEP }))).toBe(0.6);
-    expect(standing(bay({ floor: HIGH + 0.1, kind: STEP }))).toBeNull();
+    expect(standing(bay({ floor: 0.4 }))).toBeNull();
+    expect(standing(bay({ floor: 0.4, kind: STEP }))).toBe(0.4);
+    expect(standing(bay({ floor: HIGH + 0.1, kind: STEP }))).toBe(0);      // the wall shader opens the shop down to the pavement
+    expect(standing(bay({ floor: 3.5, kind: STEP }))).toBeNull();
     expect(standing(bay({ floor: -0.5, kind: STEP }))).toBeNull();
-    expect(drawn(bay({ floor: 2, kind: GOODS | TABLES | STEP })).size).toBe(0);
+    expect(drawn(bay({ floor: 4, kind: GOODS | TABLES | STEP })).size).toBe(0);
   });
   it('hangs awnings above head height and makes tables solid', () => {
     expect(drawn(bay({ kind: AWNING })).box.min.y).toBeGreaterThan(1.75);

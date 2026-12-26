@@ -284,7 +284,8 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
     const domed = (styleOf(s, i) === STYLE.CANOPY || tent(s, i)) && (s.b_roof?.[i] ?? 0) >= DOME && !b_base[i], tiled = !domed && pavilion(s, i), land = level[i], height = tiled || domed ? Math.min(EAVES, b_top[i] / 10) : b_top[i] / 10, top = land + height, cat = b_cat[i], style = styleOf(s, i), n = ends[0];
     const foot = lay && !b_base[i] ? Math.min(low[i], land) - 1 : land + b_base[i] / 10;
     const m = b_id ? meta[b_id[i]] : undefined, spot = spotOf(flat);
-    const tint = streetTint(m, spot), plan = isHDB(style) ? planOf(m) : 0, seed = Math.floor(spot * 255.99);
+    // The blocks of one school share its colour, so it goes by a square of 350 m rather than by the street
+    const tint = style === STYLE.SCHOOL ? spotOf([Math.round((flat[0] + dx) / 350) + 0.5, Math.round((flat[1] + dy) / 350) + 0.25]) : streetTint(m, spot), plan = isHDB(style) ? planOf(m) : 0, seed = Math.floor(spot * 255.99);
     const pickTone = (l: number[][], r: number) => l[Math.floor(r * l.length * 0.9999)];
     const tone = plan ? planTone[plan - 1] : isHDB(style) ? hdbTone(s, i, style, tint) : wallTone(s, i, like[i]);
     const tiles = b_roofc?.[i] ? weathered(b_roofc[i], pickTone(TILE_RGB, spot)) : pickTone(TILE_RGB, spot);

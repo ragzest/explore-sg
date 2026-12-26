@@ -208,6 +208,13 @@ export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T 
   return m;
 }
 
+/** Gives a material numbers of its own. Two that differ only by a number then share one shader, so give both the same key. */
+export function own<T extends THREE.Material>(m: T, values: Record<string, unknown>): T {
+  const before = m.onBeforeCompile, uniforms = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { value }]));
+  m.onBeforeCompile = (s, r) => { before.call(m, s, r); Object.assign(s.uniforms, uniforms); };
+  return m;
+}
+
 export function groundMaterial() {
   const m = new THREE.MeshLambertMaterial({ depthWrite: false });
   return patch(m, 'ground', {

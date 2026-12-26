@@ -1,12 +1,13 @@
 import { Builder, type Uv } from '../build';
 import { litterBin } from '../furniture/bins';
 import { hydrant } from '../furniture/hydrant';
+import { rack } from '../furniture/rack';
 import { at, round } from '../furniture/round';
 import { BOARD_BLUE, CELL, LETTERS, PLAIN, sheet } from '../sheet';
 import type { Open, Spot } from '../types';
 
 /** Everyday things between HDB blocks. The kinds are listed in pipeline/city/everyday.py, in this order. */
-const [BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET, SLAB, SORTED, FINGER, WHEELIE, SUMP] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+const [BENCH, SEAT, TABLE, BIN, BOARD, HOOP, BOLLARD, HYDRANT, COVER, DRAIN, PLANTER, CABINET, SLAB, SORTED, FINGER, WHEELIE, SUMP, RACK] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 const UNIT = 1 / 40;
 const hash = (x: number, y: number, k = 0) => { const s = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return s - Math.floor(s); };
 /** The same for a whole precinct, because each was fitted out at one time. */
@@ -195,6 +196,7 @@ DRAW[FINGER] = (b, s, near, arms) => {
   });
 };
 DRAW[WHEELIE] = (b, s, near) => { wheelie(b, s, 0.36, '#2f86c9', '#3a94d6', near, CELL.recycle); wheelie(b, s, -0.36, '#1f5134', '#285f3e', near); };
+DRAW[RACK] = (b, s, near) => rack(b, s, near, 5 + Math.floor(hash(s.x, s.y) * 3) * 2, false);
 
 const open: Open = async (city) => {
   const [material, texts] = await Promise.all([sheet(), city.load('boards.bin')]);
