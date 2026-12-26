@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CYCLES } from '../travel/cycles';
+import { CHOPPERS } from '../travel/flight/helicopter';
 import { GARAGE, shapes, type CarId, type VehicleId } from '../travel/garage';
 
 describe('cars to choose from', () => {
-  for (const id of (Object.keys(GARAGE) as VehicleId[]).filter((id): id is CarId => !(id in CYCLES))) it(`${id} has the size it claims, stands on the road and stays within the budget`, () => {
+  for (const id of (Object.keys(GARAGE) as VehicleId[]).filter((id): id is CarId => !(id in CYCLES) && !(id in CHOPPERS))) it(`${id} has the size it claims, stands on the road and stays within the budget`, () => {
     const size = GARAGE[id], { body, wheels } = shapes(id);
     body.computeBoundingBox(); wheels.computeBoundingBox();
     const b = body.boundingBox!, w = wheels.boundingBox!;

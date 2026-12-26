@@ -16,9 +16,11 @@ export class Where {
   private cx = Infinity; private cy = Infinity; private count = 0;
   /** Points of the guided route, drawn on the map. */
   line: ArrayLike<number> | null = null;
+  /** From the air the map shows more: only the larger roads, and coarser water. */
+  private far = false; get wide() { return this.far; } set wide(on) { if (on !== this.far) { this.far = on; this.cx = Infinity; } } private get cell() { return this.wide ? CELL * 3 : CELL; } private got = CELL;
   private water?: HTMLCanvasElement; private wx = Infinity; private wy = Infinity; private from = 0;
   /** The next picture of the water, made a few rows at a time so that no frame has to wait for it. */
-  private next: { x: number; y: number; row: number; img: ImageData; areas: number[] } | null = null;
+  private next: { cell: number; x: number; y: number; row: number; img: ImageData; areas: number[] } | null = null;
   constructor(private net: Network, private ctx: Pick<Context, 'index' | 'url'>) {}
   private get index(): Index { return this.ctx.index; }
 
@@ -29,17 +31,18 @@ export class Where {
       if (performance.now() - this.from > 5000 && !matchMedia('(pointer: coarse)').matches) void Waters.load(this.ctx.url('')).catch(() => {});
       return;
     }
-    if (this.next || Math.hypot(at.x - this.wx, at.y - this.wy) < 40) return;
+    const CELL = this.cell;
+    if (this.next || (this.got === CELL && Math.hypot(at.x - this.wx, at.y - this.wy) < CELL * 7)) return;
     const w = Waters.ready, x = Math.round(at.x / CELL) * CELL, y = Math.round(at.y / CELL) * CELL, x0 = x - (SIDE / 2) * CELL, y1 = y + (SIDE / 2) * CELL;
     const areas = w.meta.areas.map((_, i) => i).filter((i) => { const a = w.meta.areas[i]; return x0 < a.x0 + a.w * a.cell && x0 + SIDE * CELL > a.x0 && y1 > a.y1 - a.h * a.cell && y1 - SIDE * CELL < a.y1; });
     if (!this.water) { this.water = document.createElement('canvas'); this.water.width = this.water.height = SIDE; }
-    this.next = { x, y, row: 0, areas, img: this.water.getContext('2d')!.createImageData(SIDE, SIDE) };
+    this.next = { cell: CELL, x, y, row: 0, areas, img: this.water.getContext('2d')!.createImageData(SIDE, SIDE) };
   }
   /** Call once a frame. */
   tend() {
     const n = this.next, w = Waters.ready;
     if (!n || !w) return;
-    const x0 = n.x - (SIDE / 2) * CELL, y1 = n.y + (SIDE / 2) * CELL, { data } = n.img, end = Math.min(SIDE, n.row + ROWS);
+    const CELL = n.cell, x0 = n.x - (SIDE / 2) * CELL, y1 = n.y + (SIDE / 2) * CELL, { data } = n.img, end = Math.min(SIDE, n.row + ROWS);
     for (let j = n.row, k = n.row * SIDE * 4; j < end; j++) for (let i = 0; i < SIDE; i++, k += 4) {
       const x = x0 + (i + 0.5) * CELL, y = y1 - (j + 0.5) * CELL;
       if (n.areas.some((a) => w.clear(a, x, y) > 0)) { data[k] = 143; data[k + 1] = 193; data[k + 2] = 209; data[k + 3] = 255; }
@@ -47,23 +50,24 @@ export class Where {
     n.row = end;
     if (end < SIDE) return;
     this.water!.getContext('2d')!.putImageData(n.img, 0, 0);
-    this.wx = n.x; this.wy = n.y; this.next = null;
+    this.wx = n.x; this.wy = n.y; this.got = CELL; this.next = null;
   }
 
   update(at: Pose, name?: string) {
     this.paint(at);
     void this.net.load(at.x, at.y).catch(() => {});
-    if (Math.hypot(at.x - this.cx, at.y - this.cy) > 60 || this.count !== this.net.edges.size) {
+    if (Math.hypot(at.x - this.cx, at.y - this.cy) > (this.wide ? 150 : 60) || this.count !== this.net.edges.size) {
       this.cx = at.x; this.cy = at.y; this.count = this.net.edges.size;
-      this.near = [];
-      for (const e of this.net.edges.values()) if (Math.abs(e.p[0] - at.x) < 900 && Math.abs(e.p[1] - at.y) < 900 && nearest(e, at.x, at.y).dist < 420) this.near.push(e);
+      this.near = []; const far = this.wide ? 1300 : 420;
+      for (const e of this.net.edges.values()) if ((!this.wide || e.cls < 5) && Math.abs(e.p[0] - at.x) < far + 480 && Math.abs(e.p[1] - at.y) < far + 480 && nearest(e, at.x, at.y).dist < far) this.near.push(e);
       this.near.sort((a, b) => b.cls - a.cls);
-      this.land = this.index.areas.filter((a) => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (let i = 0; i < a.outline.length; i += 2) { x0 = Math.min(x0, a.outline[i]); x1 = Math.max(x1, a.outline[i]); y0 = Math.min(y0, a.outline[i + 1]); y1 = Math.max(y1, a.outline[i + 1]); } return at.x > x0 - 600 && at.x < x1 + 600 && at.y > y0 - 600 && at.y < y1 + 600; });
+      this.land = this.index.areas.filter((a) => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (let i = 0; i < a.outline.length; i += 2) { x0 = Math.min(x0, a.outline[i]); x1 = Math.max(x1, a.outline[i]); y0 = Math.min(y0, a.outline[i + 1]); y1 = Math.max(y1, a.outline[i + 1]); } const q = this.wide ? 1600 : 600; return at.x > x0 - q && at.x < x1 + q && at.y > y0 - q && at.y < y1 + q; });
       this.area = this.index.areas.find((a) => pointInRing(a.outline, a.outline.length / 2, at.x, at.y))?.name;
     }
     // The next named street ahead counts for more than one just passed
     let best = 170;
     this.cross = undefined;
+    if (this.wide) return;
     const hx = Math.sin(at.heading), hy = Math.cos(at.heading);
     for (const e of this.near) {
       if (e.cls > 5 || !e.name || e.name === name || e.flags & F.LINK) continue;
@@ -88,7 +92,7 @@ export class Where {
     for (const a of this.land) { trace(a.outline); c.closePath(); }
     c.fillStyle = c.strokeStyle = night ? '#1b2740' : '#e9e4d8'; c.lineWidth = 6; c.fill(); c.stroke();
     if (this.water && Number.isFinite(this.wx)) {
-      const half = (SIDE / 2) * CELL;
+      const half = (SIDE / 2) * this.got;
       c.save(); c.translate(this.wx - half, this.wy + half); c.scale(1, -1); if (night) c.globalAlpha = 0.45;
       c.drawImage(this.water, 0, 0, half * 2, half * 2); c.restore();
     }
@@ -98,7 +102,7 @@ export class Where {
     ] as const) {
       c.beginPath();
       for (const e of this.near) if (test(e)) trace(e.p);
-      c.lineWidth = width; c.strokeStyle = colour; c.stroke();
+      c.lineWidth = this.wide ? width * 2.2 : width; c.strokeStyle = colour; c.stroke();
     }
     if (this.line) { c.beginPath(); within(c, this.line, at, reach * 1.1); c.lineWidth = 3 / s; c.strokeStyle = '#d8432f'; c.stroke(); }
     for (const q of this.index.stations) if (q.open && Math.hypot(q.x - at.x, q.y - at.y) < reach * 1.1) { c.beginPath(); c.arc(q.x, q.y, 4 / s, 0, 7); c.fillStyle = '#2f7f55'; c.fill(); c.lineWidth = 1.5 / s; c.strokeStyle = '#fff'; c.stroke(); }

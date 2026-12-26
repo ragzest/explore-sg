@@ -4,10 +4,11 @@ import { step, type Craft } from './drive';
 import { Input, type Action } from './input';
 import { network } from './network';
 import { Path, wrap } from './path';
+import { Pilot } from './flight/pilot';
 import { HIGH, RAMP } from './tunnels';
 import { thud } from './sounds';
 import { HEAD, solids, type Mover } from './solids';
-import { VIEWS, type Context, type Course, type Model, type Motion, type Move, type Pose, type Route, type Sound, type Speaker, type TravelMode, type TravelState, type Trip, type View } from './types';
+import { VIEWS, type Context, type Course, type Flight, type Model, type Motion, type Move, type Pose, type Route, type Sound, type Speaker, type TravelMode, type TravelState, type Trip, type View } from './types';
 import { fitted, usual, vehicle, type Vehicle } from './vehicles';
 import { Where } from './where';
 
@@ -67,6 +68,11 @@ export class Travel {
   private shake = 0; private nextKnock = 0; private stuck = 0; private lift = 0; private pinned = 0; private asked = 0; private held = { x: 0, y: 0 }; private aside: Pose | null = null;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
   private guided: Guided | null = null;
+  private flights = new Map<string, Flight>();
+  /** Set while the craft is one that flies. */
+  flight: Flight | null = null;
+  /** Up in the air, where the city is seen from above. With some room between the two heights, so that it does not flicker. */
+  aloft = false;
   /** The trip while the craft keeps to its line by itself. */
   private get rails() { return this.guided?.manual ? null : this.guided; }
   /** Set to false for trips that only show the way, with the user driving all of it. */
@@ -92,8 +98,8 @@ export class Travel {
     solids.moving.add((_x, _y, _reach, see) => {
       const m = this.mode, c = this.craft;
       // In a tunnel nobody on the street above meets us
-      if (!m || m.fixed || this.height < host.ground(c.x, c.y) - 3) return;
-      me.kind = m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
+      if (!m || m.fixed || this.aloft || this.height < host.ground(c.x, c.y) - 3) return;
+      me.kind = this.flight ? 'plane' : m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
       me.x = c.x; me.y = c.y; me.heading = c.heading; me.speed = c.speed; me.w = m.body.width; me.l = m.body.length;
       me.z0 = Math.max(0, this.height - host.ground(c.x, c.y)); me.z1 = me.z0 + (m.body.tall ?? HEAD);
       me.plan = this.rails && m.id !== 'boat' ? this.rails.ahead.plan : undefined;
@@ -166,20 +172,24 @@ export class Travel {
     this.loading = false;
     if (!at) { this.say(lost ? 'The map for this did not load. Check your connection and try again' : mode.nowhere); this.push(true); return false; }
     const { camera } = h, high = Math.hypot(camera.position.x - at.x, camera.position.z + at.y, camera.position.y);
-    if (this.mode || high < 150) this.blendFrom(this.mode && Math.hypot(at.x - this.craft.x, at.y - this.craft.y) < 60 ? 0.9 : 2.4);
+    const near2 = !!this.mode && Math.hypot(at.x - this.craft.x, at.y - this.craft.y) < 60, up = this.flight ? this.flight.air.above : 0;
+    if (this.mode || high < 150) this.blendFrom(near2 ? (mode.flight ? 2.2 : up > 30 ? Math.min(3.4, 1.8 + up / 300) : 0.9) : 2.4);
     else {
       // From the map: fly down over the roofs and level out along the street
       this.blendFrom(Math.min(6, 2.6 + high / 900));
-      if (this.blend) { const back = Math.min(260, high * 0.5); this.blend.via = new THREE.Vector3(at.x - Math.sin(at.heading) * back, h.ground(at.x, at.y) + back * 0.42, -at.y + Math.cos(at.heading) * back); }
+      if (this.blend) { const back = Math.min(260, high * 0.5); this.blend.via = new THREE.Vector3(at.x - Math.sin(at.heading) * back, h.ground(at.x, at.y) + back * 0.42 + (mode.flight ? 90 : 0), -at.y + Math.cos(at.heading) * back); }
     }
     this.silence();
+    const from = !!this.mode && !this.flight && near2;
     this.wear(mode);
+    this.flight = mode.flight ? this.flights.get(mode.id) ?? mode.flight(h, () => this.chosen(mode.id)?.vehicle.id) : null;
+    if (this.flight) { this.flights.set(mode.id, this.flight); this.flight.say = (text) => this.say(text); this.aloft = true; } else this.aloft = false;
     this.shade.scale.set(mode.body.width * 1.7, 1, mode.body.length * 1.25);
     this.mode = mode; this.course = course; this.guided = null;
-    this.jump(at);
+    this.jump(at, from ? 14 : undefined);
     if (away) this.say(mode.nowhere);
     this.input ??= new Input(h.canvas, (a) => this.action(a));
-    this.input.still = this.view === 'free';
+    this.settle();
     if (this.menu) this.setMenu(false);
     this.rig.visible = true;
     if (join) this.follow(join.route, 0, join.stop);
@@ -191,10 +201,11 @@ export class Travel {
   /** Moves to another part of the city in the same craft. */
   jumpTo(mode: TravelMode, near: Pose) { return this.enter(mode, near, true); }
 
-  private jump(at: Pose) {
+  private jump(at: Pose, above?: number) {
     Object.assign(this.craft, at, { speed: 0, steer: 0, side: 0 });
     this.last = { x: at.x, y: at.y, hit: 0 };
     this.camYaw = at.heading; this.pitch = this.roll = 0; this.height = this.surface(at.x, at.y);
+    if (this.flight) { this.flight.begin(at, above); this.height = this.flight.air.altitude; }
     if (this.input) { this.input.yaw = this.input.pitch = 0; }
     this.course?.prepare(at.x, at.y);
   }
@@ -204,7 +215,7 @@ export class Travel {
     this.token++;
     this.silence();
     this.input?.dispose(); this.input = undefined;
-    this.mode = null; this.guided = null; this.menu = false; this.where.line = null; this.rig.visible = false; this.blend = null; this.loading = false;
+    this.mode = null; this.guided = null; this.flight = null; this.aloft = false; this.menu = false; this.where.line = null; this.rig.visible = false; this.blend = null; this.loading = false;
     this.emit(null);
   }
   dispose() { this.exit(); void this.audio?.close(); }
@@ -228,17 +239,28 @@ export class Travel {
     if (this.audio && this.out) this.out.gain.setTargetAtTime(on ? 0 : 0.5, this.audio.currentTime, 0.15);
     this.push();
   }
-  /** Back to the middle of the nearest road or path. */
+  /** Back to the middle of the nearest road or path, or to a good height for looking around. */
   reset() {
+    if (this.flight) { this.flight.level(200); return; }
     if (this.rails || !this.mode) return;
     void this.course?.place(this.craft.x, this.craft.y, this.craft.heading).then((p) => { if (p && !this.rails) { this.blendFrom(0.8); this.jump(p); } });
   }
   setView(v: View) { if (v === this.view) return; this.blendFrom(v === 'high' || this.view === 'high' ? 1.2 : 0.7); this.view = v; this.aim(); this.push(); }
   /** Looks straight ahead again. The free camera then stays wherever the user turns it. */
-  private aim() { const i = this.input; if (i) { i.yaw = i.pitch = 0; i.zoom = 1; i.still = this.view === 'free'; } this.camYaw = this.craft.heading; this.over = this.steep = 0; this.nextRoom = 0; }
+  private aim() { const i = this.input; if (i) { i.yaw = i.pitch = 0; i.zoom = 1; this.settle(); } this.camYaw = this.craft.heading; this.over = this.steep = 0; this.nextRoom = 0; }
+  /** What the keys and the wheel do in this craft and view. */
+  private settle() {
+    const i = this.input;
+    if (!i) return;
+    i.still = this.view === 'free'; i.flying = !!this.flight;
+    // Up there people look around for longer, and from further away
+    i.patience = this.flight ? 6 : 1.6; i.far = this.flight ? 12 : 5;
+  }
   pad(k: string, on: boolean) { this.input?.pad(k, on); }
+  stick(which: 'left' | 'right', x: number, y: number) { this.input?.stick(which, x, y); }
   horn() { this.sound?.horn?.(); }
   turn() {
+    if (this.flight) { this.flight.turn(); return; }
     if (this.rails || !this.course) return;
     const at = this.course.turn?.(this.craft) ?? { ...this.craft, heading: wrap(this.craft.heading + Math.PI) };
     this.blendFrom(1.1); this.jump(at);
@@ -254,6 +276,11 @@ export class Travel {
   /** Follows a route from one of its stops, from its start, or from the nearest point when the craft is already on it. */
   follow(route: Route | null, from = 0, board = -1) {
     if (!this.mode) return;
+    if (this.flight) {
+      const at = route && !route.trip ? Pilot.start(route, this.craft.x, this.craft.y) : null;
+      if (at) { this.blendFrom(2.4); this.jump(at, 150); }
+      this.flight.follow(route); this.push(); return;
+    }
     if (!route) {
       this.guided = null;
       // Hand over with the same position and speed, on the course the craft is allowed on
@@ -314,7 +341,9 @@ export class Travel {
     const p = g.path.at(g.s), s = g.path.raw(g.s), length = g.path.total;
     return { route: g.path.route, s, left: g.arrived ? 0 : length - s, length, speed: Math.abs(this.craft.speed), x: p.x, y: p.y, manual: !!g.manual, off: g.off, arrived: !!g.arrived };
   }
-  pause(on = !this.guided?.paused) { if (this.guided) { this.guided.paused = on; this.push(); } }
+  /** Flies to a place, if the craft can. */
+  flyTo(x: number, y: number, name: string) { if (this.flight) { this.flight.follow(this.flight.to(x, y, name)); this.push(); } }
+  pause(on = !(this.guided ?? this.flight?.guided)?.paused) { this.flight?.pause(on); if (this.guided) { this.guided.paused = on; this.push(); } }
   /** Jumps to a stop or a share of the route. */
   seek(s: number) {
     const g = this.guided;
@@ -414,7 +443,13 @@ export class Travel {
     this.time += dt;
     input.update(dt, Math.abs(c.speed));
     if (this.menu) { input.throttle = input.steer = 0; input.brake = c.speed > 0.25 ? 1 : 0; }
-    if (this.rails) this.drive(dt);
+    const x0 = c.x, y0 = c.y, z0 = this.height;
+    if (this.flight) {
+      this.last = this.flight.step(c, input, this.menu, dt); this.height = this.flight.air.altitude; c.steer = c.side = 0;
+      this.aloft = this.flight.air.above > (this.aloft ? 45 : 75);
+      // On its way from another view, the camera travels along
+      if (this.blend) { const d = new THREE.Vector3(c.x - x0, this.height - z0, y0 - c.y); this.blend.pos.add(d); this.blend.via?.add(d); }
+    } else if (this.rails) this.drive(dt);
     else this.free(dt);
     this.distance += Math.abs(c.speed) * dt;
     this.where.tend();
@@ -422,8 +457,30 @@ export class Travel {
     if (!this.loading && this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
     if (!this.loading && this.time > this.nextWhere) { this.nextWhere = this.time + 0.6; this.where.update(c, this.last.name); }
 
-    // Sit on the surface: height, slope and lean
-    const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
+    if (this.flight) { this.pitch = this.flight.pitch; this.roll = this.flight.roll; } else this.sit(dt);
+    this.rig.position.set(c.x, this.height + 0.03, -c.y);
+    this.rig.rotation.set(this.pitch, -c.heading, 0, 'YXZ');
+    const first = this.view === 'first' && (!this.blend || this.blend.t > (this.flight ? 0.9 : 0.55)), night = this.host.night();
+    for (const part of [this.model.root, this.model.cockpit]) if (part) part.rotation.z = -this.roll;
+    this.model.root.visible = !first || !this.model.cockpit;
+    if (this.model.cockpit) {
+      const cabin = this.model.cockpit, k = this.flight?.near ?? 1;
+      cabin.visible = first;
+      // Larger and further off looks the same from the seat
+      if (this.flight) { cabin.scale.setScalar(k); cabin.position.set(...mode.eyes.eye).multiplyScalar(1 - k).applyEuler(cabin.rotation); }
+    }
+    this.shade.visible = !this.flight || this.flight.air.landed;
+    (this.shade.material as THREE.MeshBasicMaterial).opacity = 0.5 - 0.25 * night;
+    const m: Motion = { speed: c.speed, steer: c.steer, throttle: this.rails ? (c.speed < 0.3 ? 0 : 0.5) : input.throttle, braking: !!input.brake || (!!this.guided && this.guided.wait > 0), distance: this.distance, night, time: this.time, view: this.view, waiting: !!this.guided && this.guided.wait > 0, air: this.flight?.air };
+    this.model.update(m, dt);
+    this.sound?.update(m);
+    this.look(dt, m);
+    if (this.noteFor > 0 && (this.noteFor -= dt) <= 0) this.note = '';
+    if (this.time > this.nextState) { this.nextState = this.time + 0.15; this.push(); }
+  }
+  /** Sits the craft on the surface: height, slope and lean. */
+  private sit(dt: number) {
+    const c = this.craft, b = this.mode!.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
     const g = this.rails?.path.route.levels ? this.rails : null;
     const front = g ? g.path.surface(g.s + half, this.host) : this.surface(c.x + s * half, c.y + o * half), back = g ? g.path.surface(g.s - half, this.host) : this.surface(c.x - s * half, c.y - o * half);
     const right = g ? 0 : this.surface(c.x + o * b.width, c.y - s * b.width), left = g ? 0 : this.surface(c.x - o * b.width, c.y + s * b.width);
@@ -434,27 +491,16 @@ export class Travel {
     this.height = Math.abs(y - this.height) > 6 ? y : this.height + (y - this.height) * (Math.abs(c.speed) < 0.2 ? 1 : 1 - Math.exp(-dt * 16));
     this.pitch += (Math.atan2(front - back, b.wheelbase) - this.pitch) * k;
     this.roll += (Math.atan2(left - right, b.width * 2) * (b.lean > 0 ? 0 : 1) + THREE.MathUtils.clamp(c.side * b.lean, -0.5, 0.5) - this.roll) * k;
-    this.rig.position.set(c.x, this.height + 0.03, -c.y);
-    this.rig.rotation.set(this.pitch, -c.heading, 0, 'YXZ');
-    const first = this.view === 'first' && (!this.blend || this.blend.t > 0.55), night = this.host.night();
-    for (const part of [this.model.root, this.model.cockpit]) if (part) part.rotation.z = -this.roll;
-    this.model.root.visible = !first || !this.model.cockpit;
-    if (this.model.cockpit) this.model.cockpit.visible = first;
-    (this.shade.material as THREE.MeshBasicMaterial).opacity = 0.5 - 0.25 * night;
-    const m: Motion = { speed: c.speed, steer: c.steer, throttle: this.rails ? (c.speed < 0.3 ? 0 : 0.5) : input.throttle, braking: !!input.brake || (!!this.guided && this.guided.wait > 0), distance: this.distance, night, time: this.time, view: this.view, waiting: !!this.guided && this.guided.wait > 0 };
-    this.model.update(m, dt);
-    this.sound?.update(m);
-    this.look(dt, m);
-    if (this.noteFor > 0 && (this.noteFor -= dt) <= 0) this.note = '';
-    if (this.time > this.nextState) { this.nextState = this.time + 0.15; this.push(); }
   }
 
   private look(dt: number, m: Motion) {
     const { camera, target } = this.host, mode = this.mode!, free = this.view === 'free', high = this.view === 'high' && !this.covered, c = this.craft, i = this.input!, pos = new THREE.Vector3();
     // From above it looks further ahead, over the roofs. Under a roof it comes down behind the craft
     const near = mode.eyes, e = high ? { ...near, back: Math.max(24, near.back * 1.7), up: Math.max(30, near.up * 2.4), ahead: 11 } : near;
-    if (!free) this.camYaw += wrap(c.heading - this.camYaw) * (1 - Math.exp(-dt * (high ? 1.3 : 2.2 + Math.abs(c.speed) * 0.09)));
-    if (this.view === 'first') {
+    if (!free && !this.flight) this.camYaw += wrap(c.heading - this.camYaw) * (1 - Math.exp(-dt * (high ? 1.3 : 2.2 + Math.abs(c.speed) * 0.09)));
+    let fov = 0;
+    if (this.flight) fov = this.flight.look(camera, target, this.view, i, dt);
+    else if (this.view === 'first') {
       this.rig.updateMatrixWorld();
       pos.set(...e.eye).applyMatrix4(this.model!.root.matrixWorld);
       // A little of the road comes through the frame, and the head turns into bends
@@ -478,14 +524,13 @@ export class Travel {
       if (high || !this.tuck(pos, Math.min(dist, this.room))) pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
       if (this.blend) camera.position.copy(pos); else { const k = 1 - Math.exp(-dt * 14); camera.position.lerp(pos, camera.position.distanceTo(pos) > Math.max(60, dist) ? 1 : k); }
     }
-    camera.lookAt(target);
-    if (this.view === 'first') camera.rotateZ(-this.roll * 0.6);
+    if (!this.flight) { camera.lookAt(target); if (this.view === 'first') camera.rotateZ(-this.roll * 0.6); }
     if (this.shake > 0.01) {
       this.shake *= Math.exp(-dt * 6);
       const a = this.shake * (this.view === 'first' ? 0.02 : 0.012);
       camera.rotateX(Math.sin(this.time * 47) * a); camera.rotateZ(Math.sin(this.time * 39 + 1) * a);
     }
-    let fov = FOV[this.view] + Math.min(7, Math.abs(m.speed) * 0.28);
+    fov ||= FOV[this.view] + Math.min(7, Math.abs(m.speed) * 0.28);
     if (camera.aspect < 1) fov = Math.min(82, fov * 1.22);
     if (this.blend) {
       const f = this.blend;
@@ -573,13 +618,16 @@ export class Travel {
     setTimeout(() => { s.stop(); o.disconnect(); }, 400);
   }
 
-  private push(always = false) {
+  push(always = false) {
     if (!this.mode && !this.loading && !always) return;
     const g = this.guided, stop = g?.path.stops[g.stop], l = this.last;
-    this.where.line = g?.path.route.points ?? null;
+    const f = this.flight?.guided;
+    this.where.line = (g?.path.route ?? f?.route)?.points ?? null; this.where.wide = !!this.flight;
     this.emit({
       mode: this.mode?.id ?? '', vehicle: this.mode ? this.chosen(this.mode.id)?.vehicle.id : undefined, view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note, distance: this.distance,
-      route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0, stop: g.stop } : undefined,
+      route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0, stop: g.stop }
+        : f ? { id: f.route.id, name: f.route.trip ? `To ${f.route.name}` : f.route.name, progress: f.s / f.length, paused: f.paused, next: f.next?.name, nextIn: f.next ? Math.max(0, f.next.at - f.s) : undefined, waiting: false, stop: f.stop } : undefined,
+      air: this.flight ? { ...this.flight.air } : undefined, sight: this.flight?.sight ?? undefined, sights: this.flight?.sights,
       loading: this.loading, sound: !this.muted, paused: this.menu, cross: this.where.cross, area: this.where.area,
     });
   }
