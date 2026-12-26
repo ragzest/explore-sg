@@ -15,8 +15,9 @@ from scipy import ndimage, signal
 from scipy.spatial import cKDTree
 from shapely.geometry import shape
 
+import recordings
 import voices
-from common import ROOT, data_gov, open_data, publish, scene
+from common import DEST, ROOT, data_gov, open_data, publish, scene
 from config import OVERTURE_RELEASE, RAW, TERRAIN_BOX, TILE_M
 from container import unpack
 
@@ -28,6 +29,9 @@ W, H = (X1 - X0) // CELL, (Y1 - Y0) // CELL
 TO = from_origin(X0, Y1, CELL, CELL)
 # LTA fits sound to about 1,300 crossings (Ministry of Transport, 2022) but does not publish which
 AUDIBLE = 1300
+# Where NParks says oriental pied hornbills live, https://www.nparks.gov.sg/florafaunaweb/fauna/1/7/174: longitude, latitude, reach in metres, how common (of 10).
+# Most are on Pulau Ubin and around Changi Village. The numbers are estimates
+HORNBILLS = [(103.960, 1.412, 4000, 10), (103.987, 1.389, 1200, 8), (103.727, 1.446, 1200, 3), (103.812, 1.358, 3500, 2)]
 # Vehicles per hour and speed in km/h for one mapped line, by class: expressway, trunk, primary, secondary, tertiary, small,
 # service. A divided road is two lines. Rounded guesses, because LTA does not publish counts for each road
 FLOW = {0: (5000, 85), 1: (2500, 65), 2: (1500, 50), 3: (1000, 45), 4: (500, 40), 5: (100, 30), 6: (15, 20)}
@@ -195,6 +199,7 @@ def main():
     }
     grid = {k: ("u1", np.rint(v * 31).astype("u1").ravel() * 8) for k, v in maps.items()}
     grid["box"] = ("i4", np.array([X0, Y1, W, H, CELL]))
+    grid["hornbills"] = ("i4", np.column_stack([np.rint(scene(*np.array(HORNBILLS)[:, :2].T)), np.array(HORNBILLS)[:, 2:]]).astype(int).ravel())
     grid["runways"] = ("i4", np.rint(runways).astype(int).ravel())
     xy = np.concatenate([found[k] for k in sorted(found)])
     kind = np.concatenate([np.full(len(found[k]), k) for k in sorted(found)])
@@ -202,14 +207,15 @@ def main():
     def gov(name, who, key):
         return open_data(name, who, SETS[key], dates[key])
     publish(
-        "sounds", "Sounds of the city", xy, kind=kind, extra={"map.bin": grid, **voices.files()}, stands="any",
+        "sounds", "Sounds of the city", xy, kind=kind, extra={"map.bin": grid, **voices.files(), **recordings.files()}, stands="any",
         sources=[gov("Hawker Centres", "National Environment Agency", "hawker"), gov("LTA Traffic Signal Aspect", "Land Transport Authority", "signals"),
                  gov("HDB Under Construction Buildings", "Housing & Development Board", "sites"),
                  dict(name="OpenStreetMap", publisher="OpenStreetMap contributors, through Overture Maps", url="https://www.openstreetmap.org/copyright", licence="ODbL 1.0", date=OVERTURE_RELEASE[:10]),
-                 *voices.SOURCES],
+                 *recordings.SOURCES],
         measured="where hawker centres, signalled crossings, HDB building sites, fountains, runways, roads, coast, forest and water are",
         estimated=voices.ESTIMATED,
         checks=[dict(name=n, lat=a, lon=b, within=w, url=OSM % (a, b)) for n, a, b, w in CHECKS])
+    (DEST / "sounds" / "LICENCE.txt").write_text(recordings.notice())
     return maps, noise
 
 
