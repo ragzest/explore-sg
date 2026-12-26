@@ -20,7 +20,7 @@ export interface Vehicle extends Thing {
   path: number[]; s: number; at: number;
   stops: { at: number; group: number; phase: number }[];
   /** Junctions ahead, from and to on the path. Nobody drives into one without room to leave it. */
-  boxes: { from: number; to: number }[];
+  boxes: { from: number; to: number }[]; /** How far along its path the junction goes that it is in. */ in: number;
   next: Leg | null; rx: number; ry: number; still: number; gap: number; lead: number; /** Metres to something that stands in the way, not counting whom it lets go first. */ full: number; /** Metres to where it waits for somebody to cross. */ give: number; pace: number;
   /** Metres to the red light or the full junction it stops at. */
   held: number; /** It is a red light. */ red: boolean;
@@ -119,7 +119,7 @@ export class Traffic {
       const dx = px - v.x, dy = py - v.y, sx = Math.sin(v.heading), sy = Math.cos(v.heading), beside = Math.abs(dx * sy - dy * sx) > 2.7 && Math.abs(sx * at.dx + sy * at.dy) > 0.9, room = (v.length + this.kinds[kind].length) / 2;
       return Math.hypot(dx, dy) < (beside ? 1 : 9 + (dx * sx + dy * sy > 0 ? v.speed * 1.6 : 6)) + room;
     }) || this.others.some((o) => Math.hypot(o.x - px, o.y - py) < 10 + o.speed * 1.6 + (o.length + this.kinds[kind].length) / 2)) return;
-    const v: Vehicle = { after: null, polite: false, bold: -1, kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, give: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, red: false, halt: Infinity, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false, cap: Infinity };
+    const v: Vehicle = { after: null, in: -1, polite: false, bold: -1, kind, tone: this.random(), pitch: 0, z: 0, x: px, y: py, heading: Math.atan2(at.dx, at.dy), speed: (e.limit / 3.6) * 0.6, length: this.kinds[kind].length, braking: false, age: 0, run: 0, path: [], s: 0, at: 0, stops: [], boxes: [], next: { e, way, lane, from }, rx: 0, ry: 0, still: 0, gap: Infinity, lead: 0, full: Infinity, give: Infinity, pace: 0.82 + this.random() * 0.24, held: Infinity, red: false, halt: Infinity, width: this.kinds[kind].width, way: new Float32Array(AHEAD * Q), step: 2, aside: 0, want: 0, by: null, below: false, cap: Infinity };
     this.extend(v);
     if (v.path.length < W * 2) return;
     if (v.stops.length && v.stops[0].at - v.s < 32) return; // too late to brake for a red light
@@ -182,8 +182,19 @@ export class Traffic {
     if (next.over?.length || (this.net.at.get(now.way > 0 ? now.e.b : now.e.a) ?? []).filter((o) => o.flags & F.CAR && o.cls < 6).length > 2) {
       // Too little room between two of them to wait there: the same junction
       const last = v.boxes[v.boxes.length - 1], to = entry + far + this.across(now, next);
-      if (last && entry - last.to < v.length + 3) last.to = to; else v.boxes.push({ from: entry, to });
+      if (last && entry - last.to < v.length + 3) last.to = to; else v.boxes.push({ from: entry - this.mouth(now, long - stop), to });
     }
+  }
+  /** Metres to wait before a turn begins, `left` metres before the roads meet, so that the nose is not in a road that crosses. */
+  private mouth(now: Leg, left: number) {
+    const id = now.way > 0 ? now.e.b : now.e.a, long = now.e.d[now.e.d.length - 1], way = point(now.e, now.way, Math.max(0, long - 0.1));
+    let m = 0;
+    for (const o of this.net.at.get(id) ?? []) {
+      if (o === now.e || !(o.flags & F.CAR) || o.cls > 5) continue;
+      const p = point(o, o.a === id ? 1 : -1, 0), sin = Math.abs(p.dx * way.dy - p.dy * way.dx), cos = Math.abs(p.dx * way.dx + p.dy * way.dy);
+      if (sin > 0.5) m = Math.max(m, (o.half + cos * 1.5) / sin - left);
+    }
+    return Math.min(m, 6, long * 0.3);
   }
   /** Metres from where a bend ends until the lanes of the roads that cross there are passed. */
   private across(now: Leg, next: Leg) {
@@ -297,6 +308,12 @@ export class Traffic {
       // Nor does anybody wait there for others to cross: three who do that round one spot never get away
       if (gap > d && (v.full < box.to - box.from + d + v.length + 1 || v.give < box.to - v.s) && d > (v.speed * v.speed) / 9 - 1) { gap = Math.max(0.1, d); lead = 0; v.held = Math.min(v.held, d); }
     }
+    if (box) {
+      // Who is in the junction has its way free until it is out, and nobody goes in where the way out is full
+      const d = box.from - v.s - v.length * 0.2, late = d < (v.speed * v.speed) / 9 - 1;
+      if (!late && d < 14 + v.speed * 2 && v.bold < this.clock && (this.crossed(v, box) || this.jammed(v, box))) { if (d < gap) { gap = Math.max(0.1, d); lead = 0; v.held = Math.min(v.held, d); } }
+      else if ((late || d < 2.5) && gap > d + 2) v.in = Math.max(v.in, box.to);
+    }
     if (!v.next && P[P.length - 1] > 9) gap = Math.min(gap, Math.max(0.1, this.tail(v) - v.s + 3));
     // Intelligent driver model
     const close = v.speed - lead, hope = 2 + Math.max(0, v.speed * 1.25 + (v.speed * close) / 4.2);
@@ -323,6 +340,51 @@ export class Traffic {
     const e = r * W, bz = P[e + 2] + (P[e + W + 2] - P[e + 2]) * Math.max(0, Math.min(1, (v.s - base - P[e + 3]) / (P[e + W + 3] - P[e + 3] || 1)));
     v.pitch = Math.atan((fz - bz) / base); v.z = (fz + bz) / 2;
     return true;
+  }
+
+  /** Whether there will be no room for `v` where it leaves the junction. The usual look ahead is shorter than a wide junction. */
+  private jammed(v: Vehicle, box: { from: number; to: number }) {
+    const P = v.path, end = box.to + v.length + 1, red = v.s + v.halt;
+    let queue = 0;
+    for (const o of this.all) {
+      if (o === v || Math.abs(o.x - v.x) + Math.abs(o.y - v.y) > 110 || Math.abs(o.z - v.z) > 6) continue;
+      const hx = Math.sin(o.heading), hy = Math.cos(o.heading), x = o.x - (hx * o.length) / 2, y = o.y - (hy * o.length) / 2;
+      for (let i = v.at * W; i + W < P.length; i += W) {
+        const l = P[i + W + 3] - P[i + 3];
+        if (P[i + W + 3] < box.from || l < 0.01) continue;
+        const ux = (P[i + W] - P[i]) / l, uy = (P[i + W + 1] - P[i + 1]) / l, t = (x - P[i]) * ux + (y - P[i + 1]) * uy, at = P[i + 3] + t;
+        if (t < 0 || t > l || ux * hx + uy * hy < 0.7 || Math.abs((x - P[i]) * uy - (y - P[i + 1]) * ux) > 1.5) continue;
+        if (at < end && o.still > 1.5) return true;
+        // Everybody up to the next red light will stand there, one behind the other
+        if (at < red) queue += o.length + 2;
+        break;
+      }
+    }
+    return queue > 0 && end + queue > red;
+  }
+  /** Whether somebody who is in a junction still has to cross the way that `v` takes through it. */
+  private crossed(v: Vehicle, box: { from: number; to: number }) {
+    for (const o of this.all) {
+      if (o === v || o.in < o.s || Math.abs(o.x - v.x) + Math.abs(o.y - v.y) > 70 || Math.abs(o.z - v.z) > 4) continue;
+      const A = v.path, B = o.path, near = ((v.width! + o.width!) / 2 + 0.3) ** 2;
+      for (let i = v.at * W; i + W < A.length && A[i + 3] < box.to; i += W) {
+        const la = A[i + W + 3] - A[i + 3];
+        if (A[i + W + 3] < box.from || la < 0.01) continue;
+        const ax = (A[i + W] - A[i]) / la, ay = (A[i + W + 1] - A[i + 1]) / la;
+        for (let k = Math.max(0, (box.from - A[i + 3])); k < la; k += 1.5) {
+          const x = A[i] + ax * k, y = A[i + 1] + ay * k;
+          for (let j = o.at * W; j + W < B.length && B[j + 3] < o.in; j += W) {
+            const lb = B[j + W + 3] - B[j + 3];
+            if (lb < 0.01) continue;
+            const bx = (B[j + W] - B[j]) / lb, by = (B[j + W + 1] - B[j + 1]) / lb;
+            if (ax * bx + ay * by > 0.7) continue;
+            const t = Math.max(Math.max(0, o.s - o.length - B[j + 3]), Math.min(lb, (x - B[j]) * bx + (y - B[j + 1]) * by));
+            if (t <= lb && (B[j] + bx * t - x) ** 2 + (B[j + 1] + by * t - y) ** 2 < near) return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   /** Works out for every vehicle how far it is to whatever it has to stop for or follow. */
