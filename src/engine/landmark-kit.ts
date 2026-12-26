@@ -18,19 +18,19 @@ function slanted(m: THREE.MeshPhongMaterial) {
 export const M = {
   white: mat('#f7f4ec'), stone: mat('#e2dbcd'), glass: mat('#a9d3dc', { emissive: '#ffcf87', emissiveIntensity: 0 }),
   dark: mat('#5b6670'), green: mat('#8fc276'), wood: mat('#c99f6b'), pool: mat('#56cfe0', { emissive: '#3fb8d0', emissiveIntensity: 0.25 }),
-  steel: mat('#cfd6da'), trunk: mat('#8c5a86', { emissive: '#c04fd8', emissiveIntensity: 0 }), canopy: mat('#94587f', { emissive: '#e070ff', emissiveIntensity: 0 }),
+  steel: mat('#cfd6da'),
   paint: new THREE.MeshLambertMaterial({ vertexColors: true }),
   rooms: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc983', emissiveIntensity: 0 }), palm: mat('#5f8f45', { side: THREE.DoubleSide }), spray: mat('#f4fafc', { transparent: true, opacity: 0.66, emissive: '#dcebf0', emissiveIntensity: 0.42 }),
   fall: mat('#ffffff', { side: THREE.DoubleSide, emissive: '#cfe6f0', emissiveIntensity: 0.55 }),
   flood: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#fff0d2', emissiveIntensity: 0 }),
-  path: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffd070', emissiveIntensity: 0 }), veil: mat('#a9d3dc', { transparent: true, opacity: 0.42, depthWrite: false, emissive: '#ffcf87', emissiveIntensity: 0 }),
+  veil: mat('#a9d3dc', { transparent: true, opacity: 0.42, depthWrite: false, emissive: '#ffcf87', emissiveIntensity: 0 }),
   vault: mat('#9cc6d1', { transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, emissive: '#ffcf87', emissiveIntensity: 0 }),
   /** Coated glass: clear when you look straight through it, a mirror of the sky at a slant. */
   silver: slanted(new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.34, shininess: 60, specular: '#b9c8d0', emissive: '#ffcf87', emissiveIntensity: 0 })),
   shade: mat('#b3aa98', { side: THREE.DoubleSide }), dusk: mat('#6f8e97', { emissive: '#ffc06a', emissiveIntensity: 0 }), pillow: mat('#cfe3ea', { side: THREE.DoubleSide, emissive: '#e8f2ff', emissiveIntensity: 0 }),
   petal: mat('#ffffff', { vertexColors: true, side: THREE.DoubleSide, emissive: '#fff0d2', emissiveIntensity: 0 }), skylight: mat('#7fa6b4', { side: THREE.DoubleSide, emissive: '#ffd9a0', emissiveIntensity: 0 }),
   seam: new THREE.LineBasicMaterial({ color: '#8f9294', transparent: true, opacity: 0.45 }),
-  twig: new THREE.LineBasicMaterial({ color: '#8d5a80' }), cable: new THREE.LineBasicMaterial({ color: '#eef3f4', transparent: true, opacity: 0.6 }),
+  cable: new THREE.LineBasicMaterial({ color: '#eef3f4', transparent: true, opacity: 0.6 }),
   gold: mat('#d8b365', { emissive: '#ffb84a', emissiveIntensity: 0 }), rib: new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.8 }),
 };
 
@@ -93,6 +93,20 @@ export function strut(a: THREE.Vector3, b: THREE.Vector3, r: number, sides = 6) 
 }
 export const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
+/** A thin three-sided rod through some points. */
+export function rod(p: THREE.Vector3[], r: number, closed = false, sides = 3) {
+  const pos: number[] = [], ix: number[] = [], n = p.length, t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  p.forEach((q, i) => {
+    t.subVectors(p[closed ? (i + 1) % n : Math.min(n - 1, i + 1)], p[closed ? (i + n - 1) % n : Math.max(0, i - 1)]).normalize();
+    a.set(0, 1, 0); if (Math.abs(t.y) > 0.9) a.set(1, 0, 0);
+    a.cross(t).normalize(); b.crossVectors(t, a);
+    for (let k = 0; k < sides; k++) { const w = (k / sides) * Math.PI * 2, c = Math.cos(w) * r, s = Math.sin(w) * r; pos.push(q.x + a.x * c + b.x * s, q.y + a.y * c + b.y * s, q.z + a.z * c + b.z * s); }
+    if (closed || i + 1 < n) for (let k = 0; k < sides; k++) { const o = i * sides, m = ((i + 1) % n) * sides, l = (k + 1) % sides; ix.push(o + k, o + l, m + l, o + k, m + l, m + k); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals();
+  return g;
+}
 
 /** Triangles of coated glass, each a slightly different silver-blue. `facets` holds nine numbers a triangle. */
 export function panes(facets: number[]) {

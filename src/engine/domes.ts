@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import type { Landmark } from '../data/schema';
 import { Foliage, GREENS } from './foliage';
-import { rod } from './gardens';
-import { dome, loft, localRing, M, mesh, middle, oriented, Pile, resample, v, type Ring } from './landmark-kit';
+import { dome, loft, localRing, M, mesh, middle, oriented, Pile, resample, v, type Ring, rod } from './landmark-kit';
 import { Faces, hash, type P } from './sands';
 
 /**

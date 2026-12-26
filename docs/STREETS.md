@@ -41,6 +41,8 @@ Where the two maps disagree, `settle()` in `nav.py` moves a road line sideways o
 
 Near the camera only: the map loads street tiles below 1.4 km, and kerbs stop at 300 m, signs at 450 m, markings at 900 m and posts at 1 km. Surfaces are cut into 500 m squares so that what is out of view is skipped.
 
+Widths, bus bays and yellow boxes seen on photographs of roads without a survey are tables in `pipeline/roads.py` (`SEEN`, `BAYS`, `BOXES`). After adding a row, change `e_half` and `e_room` of those edges in `public/data/nav` in place instead of running `nav.py`, which numbers all edges afresh. Then run `streets.py x,y` for the tiles, `city/traffic.py`, `streets.py paint x,y`, `crossings.py`, `buslanes.py` and `shelters.py`.
+
 ## Beside the road
 
 `pipeline/roadside.py` writes `public/data/roadside`, `src/engine/roadside.ts` stands everything on the ground or on its flyover in the worker, and `roadside-layer.ts` draws it as instances.

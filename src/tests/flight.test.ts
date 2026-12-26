@@ -22,6 +22,11 @@ describe('flight of a helicopter', () => {
     const c = run(parked(0, 0, 150, 0.7), {}, 30);
     expect(Math.hypot(c.x, c.y)).toBeLessThan(4); expect(Math.abs(c.z - 150)).toBeLessThan(0.5); expect(Math.abs(c.pitch)).toBeLessThan(0.03);
   });
+  it('climbs to a far height without a long wait, and stops there', () => {
+    const c = parked(0, 0, 185, 0); c.hold = 1205;
+    let t = 0; for (; c.z < 1195 && t < 200; t += 0.02) fly(c, still, f, flat, 0.02);
+    expect(t).toBeLessThan(80); run(c, {}, 20); expect(Math.abs(c.z - 1205)).toBeLessThan(3);
+  });
   it('tilts to set off, reaches its speed smoothly, and tilts back to stop', () => {
     const c = parked(0, 0, 200, 0);
     let low = 0, most = 0, was = 0; run(c, { ahead: 1 }, 40, flat, (q) => { low = Math.min(low, q.pitch); most = Math.max(most, Math.abs(speed(q) - was) / 0.02); was = speed(q); });

@@ -109,7 +109,7 @@ Estimated on every HDB block, because nobody publishes it: the order of rooms al
 
 Multi-storey car parks have an open deck for each storey on record. Columns, stair towers, ramps, the cars on the decks, and whether a parapet has a painted stripe, a steel rail or plants are estimates. A ramp runs straight up the middle where cars can turn at both ends: 970 of 1,352 car parks have the room, and the others show none.
 
-The lift and stair cores of void decks are estimates too: where they stand, two lifts on one side, letterboxes, a riser and a hose reel on the other, stairs at the ends.
+The lift and stair cores of void decks are estimates too: where they stand, two lifts on one side, letterboxes, a riser and a hose reel on the other, stairs at the ends. Where people walk into a void deck, with its steps, ramp and path, is also an estimate: see [doorsteps](city/doorsteps.md).
 
 Rain streaks, stains and faded paint on HDB walls are made up. How dirty a block is does not follow its age, because blocks are repainted every few years.
 
