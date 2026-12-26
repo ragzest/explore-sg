@@ -49,6 +49,7 @@ These compare the files that the app loads with each other, for the whole island
 | `kerbs-walls` | A kerb runs through a building. After `streets.py` and `kerbs.py`, run `streets.py paint` |
 | `stops` | A bus shelter stands on a road or in a building |
 | `stops-red` | A bus shelter stands on a red cycling path |
+| `red-water` | A red cycling path lies on open water |
 | `roads-blocked` | A building stands in the middle four fifths of a public road |
 | `traffic-walls`, `buses-walls` | A car or a bus would scrape a building. Bus routes are counted in pieces of 4 m along the line that the bus drives |
 | `traffic-stale` | `traffic.py` has not run since `nav.py`, so lanes belong to the wrong roads |
