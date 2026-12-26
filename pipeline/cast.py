@@ -545,13 +545,13 @@ def dress(p):
                 mid = np.array([[0, 0, q.v[:, 2].mean()]]) * [1, 0, 1] + q.v * [0, 1, 0]
                 q.v = q.v + (mid - q.v) * .2 * share
     # Skin, with eyebrows painted on
-    _, _, ea = wear(f"eyebrows_{p.get('brows', 'eyebrow001')}", v, scale)
-    bp, _, _ = wear(f"eyebrows_{p.get('brows', 'eyebrow001')}", v, scale)
+    _, _, ea = wear(f"eyebrows_{p.get('brows', 'eyebrow009')}", v, scale)
+    bp, _, _ = wear(f"eyebrows_{p.get('brows', 'eyebrow009')}", v, scale)
     bt, bu = triangles(ea["faceVerts"], ea["faceUVs"])
     rng = np.random.default_rng(1)
-    ti, bc = rng.integers(0, len(bt), 60000), rng.dirichlet((1, 1, 1), 60000)
+    ti, bc = rng.integers(0, len(bt), 20000), rng.dirichlet((1, 1, 1), 20000)
     brow_at = (bp[bt[ti]] * bc[..., None]).sum(1)
-    brow = lookup(picture(f"eyebrows_{p.get('brows', 'eyebrow001')}"), (ea["uvs"].reshape(-1, 2)[bu[ti]] * bc[..., None]).sum(1))
+    brow = lookup(picture(f"eyebrows_{p.get('brows', 'eyebrow009')}"), (ea["uvs"].reshape(-1, 2)[bu[ti]] * bc[..., None]).sum(1))
     brow_tree = cKDTree(brow_at)
     hairy = hexa(p.get("brow", p["hair"][1]))
     base = painted(skin, uvs, tex, lambda c: c[:, :3] * tone)
@@ -559,7 +559,7 @@ def dress(p):
     def skin_colour(t_, b):
         c = base(t_, b)
         at = (v[tri[t_]] * b[..., None]).sum(1)
-        d, i = brow_tree.query(at, 6, distance_upper_bound=.12)
+        d, i = brow_tree.query(at, 40, distance_upper_bound=.2)  # so many that it is one soft brow, not single hairs
         i = np.minimum(i, len(brow) - 1)
         k = np.clip(np.where(np.isfinite(d), brow[i, 3], 0).mean(1)[:, None] * 1.5, 0, .92)
         return c * (1 - k) + hairy * .8 * k
@@ -744,8 +744,8 @@ _BLACK, _DARK, _GREY = "#1b1614", "#2a201b", "#a8a49e"
 _LEG = ("leg", .92)
 PEOPLE = [
     dict(id="student", sex="male", ages={"young": 1}, race=_CHINESE, height=1.73, skin={"young_asian_male": 1}, hair=("short02", _BLACK), outfit=_TEE(cuts=[_LEG]), shoes=("shoes05", "white"), socks=True, extras=["phone", "backpack"]),
-    dict(id="office", sex="male", ages={"young": .75, "old": .25}, race=_CHINESE, height=1.71, skin={"middleage_asian_male": 1}, hair=("short04", _BLACK), outfit=_SHIRT(), shoes=("shoes03", None), brows="eyebrow001", extras=["phone"]),
-    dict(id="engineer", sex="male", ages={"young": .85, "old": .15}, race=_INDIAN, height=1.72, skin={"young_african_male": .45, "young_caucasian_male": .55}, tone=(.92, .86, .8), hair=("short01", _BLACK), brows="eyebrow001", outfit=_SHIRT(cuts=[("arm", .72)]), shoes=("shoes01", .5), extras=["phone"]),
+    dict(id="office", sex="male", ages={"young": .75, "old": .25}, race=_CHINESE, height=1.71, skin={"middleage_asian_male": 1}, hair=("short04", _BLACK), outfit=_SHIRT(), shoes=("shoes03", None), brows="eyebrow009", extras=["phone"]),
+    dict(id="engineer", sex="male", ages={"young": .85, "old": .15}, race=_INDIAN, height=1.72, skin={"young_african_male": .45, "young_caucasian_male": .55}, tone=(.92, .86, .8), hair=("short01", _BLACK), brows="eyebrow009", outfit=_SHIRT(cuts=[("arm", .72)]), shoes=("shoes01", .5), extras=["phone"]),
     dict(id="abang", sex="male", ages={"young": 1}, race=_MALAY, height=1.69, muscle={"averagemuscle": .6, "maxmuscle": .4}, skin={"young_asian_male": .7, "young_african_male": .3}, hair=("short02", _BLACK), outfit=_TEE(), shoes=("shoes05", "#4a4d52"), extras=["phone"]),
     dict(id="uncle", sex="male", ages={"old": .8, "young": .2}, race=_CHINESE, height=1.65, weight={"averageweight": .55, "maxweight": .45}, muscle={"averagemuscle": .6, "minmuscle": .4}, skin={"old_asian_male": 1}, tone=(.93, .98, 1.03), hair=("short04", _GREY), brow="#7d7973", outfit=_TEE(cuts=[_LEG]), sole="#23313d"),
     dict(id="visitor", sex="male", ages={"young": .8, "old": .2}, race=_EURO, height=1.81, skin={"middleage_caucasian_male": 1}, tone=(1.02, .97, .94), hair=("short02", "#6e4e33"), eyes="blue", outfit=_TEE(cuts=[_LEG]), shoes=("shoes06", None), socks=True, extras=["phone", "backpack"]),
