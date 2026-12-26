@@ -1,7 +1,7 @@
 """Names on the walls of malls, hotels, offices, factories, schools and condominiums. Usage: python pipeline/city/names.py
 
 Follows the buildings in public/data/tiles and the entrances of mallfronts.py and schools.py, so run it again whenever
-build.py, terrain.py or one of those two has run.
+build.py, terrain.py, pavilions.py or one of those two has run.
 """
 import collections
 import json
@@ -18,6 +18,7 @@ from common import DEST, publish, scene
 from config import ROOT, TILE_M
 from container import unpack
 from obstacles import UNIT, tiles
+from pavilions import LOW
 
 DATA = ROOT / "public" / "data"
 CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL = 4, 6, 7, 8, 9, 10, 13
@@ -77,6 +78,8 @@ def main():
     at, solids, found = ground(), [], []
     # Still being built, or drawn by a part that puts up the name itself
     gone = STRtree(shapely.points(np.concatenate([np.reshape(json.loads((DEST / p / "manifest.json").read_text())["replaces"], (-1, 2)) for p in ("sites", "hawkers")])))
+    _, low = unpack((DEST / "pavilions" / "lodges.bin").read_bytes())        # drawn lower than the tiles have them
+    low = STRtree(shapely.points(low["o_in"].reshape(-1, 2).astype(float)))
     for i, (tx, ty, *_) in enumerate(json.loads((DATA / "index.json").read_text())["tiles"]):
         _, s = unpack((DATA / "tiles" / f"{i}.bin").read_bytes())
         meta = json.loads((DATA / "tiles" / f"{i}.json").read_text())
@@ -92,6 +95,8 @@ def main():
             name = clean(meta[b].get("n"))
             if any(len(gone.query(Polygon(r), predicate="intersects")) for r, *_ in parts):
                 continue
+            if any(len(low.query(Polygon(r), predicate="intersects")) for r, *_ in parts):
+                parts = [(r, base, min(top, LOW), *rest) for r, base, top, *rest in parts]
             if name and parts[0][3] in (CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL):
                 found.append((name, parts, land))
     tree = STRtree([s[0] for s in solids])
