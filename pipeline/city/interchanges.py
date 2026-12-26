@@ -1,4 +1,4 @@
-"""Bays where buses wait between trips, in the yards of bus interchanges and terminals. Usage: python pipeline/city/interchanges.py
+"""Bays where buses wait between trips, and the paving around them, in the yards of bus interchanges and terminals. Usage: python pipeline/city/interchanges.py
 
 Run it after buslanes.py, shelters.py, city/people.py, city/parked.py and city/fences.py.
 """
@@ -23,8 +23,12 @@ ROUND = 25                          # the outline is often only the building, an
 OVER = .5                           # a bay starts this far onto the road, so that no kerb runs across its front
 APART = WIDE + .1
 BACK = (0, .6, 1.2, 2)              # metres that a row may stand back, clear of passing buses
-MOST = 24                           # bays at one interchange
+MOST = 40                           # bays at one interchange
 WAYS = np.radians([90, 60, 120])    # to the road
+GAP = 28                            # islands and corners narrower than this between roads and bays belong to the yard
+RIM = .3                            # the kerb of an island stays bare
+ISLAND = 6000                       # square metres of the largest island that is paved as a whole
+CELL = 15                           # metres: the paving is cut into pieces, so that it follows the ground
 STOPS = ["43009", "44009", "55509", "82009", "58009"]      # LTA's own points, which do not come from OpenStreetMap
 
 
@@ -100,26 +104,56 @@ def bays(yard, trees):
     return got
 
 
+def paving(yard, row, trees):
+    """Triangles [(middle, corners)] of paving on the islands and corners of a yard that has bays."""
+    boxes = shapely.polygons([[(x + a * np.sin(w) + b * np.cos(w), y + a * np.cos(w) - b * np.sin(w)) for a, b in ((1, 1), (1, -1), (-1, -1), (-1, 1)) for a, b in [(a * LONG / 2, b * WIDE / 2)]] for x, y, w in row])
+    drive = near(trees["bus"], shapely.buffer(yard, ROUND))
+    drive = drive[~shapely.dwithin(drive, shapely.union_all(near(trees["street"], shapely.buffer(yard, ROUND + 9))), 5)]
+    ground = shapely.buffer(shapely.union_all([*boxes, *shapely.buffer(drive, BUS_HALF)]), GAP / 2, join_style="mitre").buffer(-GAP / 2, join_style="mitre")
+    ground = shapely.intersection(ground, shapely.buffer(yard, ROUND))
+    # An island with bays is paved as a whole, unless it is a garden
+    area = shapely.buffer(yard, 45)
+    islands = shapely.get_parts(shapely.difference(area, shapely.union_all([*near(trees["road"], area), *near(trees["built"], area)])))
+    whole = [i for i in islands if i.area < ISLAND and i.within(area.buffer(-1)) and shapely.intersects(i, shapely.centroid(boxes)).any() and len(near(trees["trunk"], i)) < 4]
+    ground = shapely.union_all([ground, *whole])
+    ground = shapely.difference(ground, shapely.union_all([*shapely.buffer(near(trees["road"], ground), RIM), *near(trees["built"], ground), *shapely.buffer(near(trees["path"], ground), .9)]))
+    ground = shapely.buffer(ground, -.4).buffer(.4).simplify(.1)
+    x0, y0, x1, y1 = np.floor(np.array(ground.bounds) / CELL).astype(int)
+    pieces = shapely.get_parts(shapely.intersection(ground, [shapely.box(x * CELL, y * CELL, (x + 1) * CELL, (y + 1) * CELL) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)]))
+    pieces = pieces[shapely.area(pieces) > .3]
+    if not len(pieces):
+        return np.zeros((0, 3, 2)), 0.
+    tri = shapely.get_parts(shapely.constrained_delaunay_triangles(pieces))
+    tri = shapely.orient_polygons(tri[shapely.area(tri) > .02])
+    return shapely.get_coordinates(tri).reshape(-1, 4, 2)[:, :3], float(shapely.area(tri).sum())
+
+
 def main():
     b, _ = base()
     trees = [s["p_xy"].reshape(-1, 2) / 40 + at for at, s in files(CITY / "trees")]
     spans = [shapely.buffer(shapely.linestrings(np.stack([m - h, m + h], 1)), wide, cap_style="flat") for part, wide in (("linkways", 1.5), ("walkways", 1.8), ("fences", .3))
              for at, s in files(CITY / part) for m, h in [(s["p_xy"].reshape(-1, 2) / 40 + at, np.column_stack([s["p_dx"], s["p_dy"]]) / 40)]]
     find = dict(road=STRtree(asphalt()), street=STRtree(streets()), bus=STRtree(buses()), path=STRtree(footpaths()[0]), solid=STRtree(np.concatenate([b["geom"][b["base"] < 5], *spans, stops(), lots(), shapely.buffer(shapely.points(items("rail")[0]), 1.3)])),
-                post=STRtree(shapely.points(np.concatenate([*trees, *(items(p)[0] for p in ("roadside", "furniture", "utilities", "planting", "taxistands", "exits"))]))))
-    got = []
+                built=STRtree(b["geom"][b["base"] < 5]), trunk=STRtree(shapely.points(np.concatenate(trees))), post=STRtree(shapely.points(np.concatenate([*trees, *(items(p)[0] for p in ("roadside", "furniture", "utilities", "planting", "taxistands", "exits", "everyday"))]))))
+    got, ground = [], []
     for name, yard in yards():
         new = bays(yard, find)
-        print(f"{len(new):3} bays  {name}")
+        tri, area = paving(yard, new, find) if new else ([], 0.)
+        print(f"{len(new):3} bays  {area:6.0f} m2 of paving in {len(tri):4} triangles  {name}")
         got += new
+        ground += list(tri)
     got = np.array(got)
-    angle = got[:, 2]
+    ground = np.array(ground)
+    middle = ground.mean(1)
+    angle = np.concatenate([got[:, 2], np.zeros(len(ground))])
+    corner = np.zeros((len(angle), 6), int)
+    corner[len(got):] = np.rint((ground - middle[:, None]) * 100).reshape(-1, 6)
     known = {s["BusStopCode"]: s for s in json.loads((RAW / "sgbusdata/data/v1/raw/bus-stops.datamall.json").read_text())}
     publish(
-        "interchanges", "Bus interchanges", got[:, :2], heading=angle,
-        items=dict(p_way=("u2", np.rint(angle / (2 * np.pi) * 65536).astype(int) % 65536), p_wide=("u1", np.full(len(got), round(WIDE * 20))), p_long=("u1", np.full(len(got), round(LONG * 10)))),
+        "interchanges", "Bus interchanges", np.concatenate([got[:, :2], middle]), heading=angle, kind=np.repeat([0, 1], [len(got), len(ground)]),
+        items=dict(p_way=("u2", np.rint(angle / (2 * np.pi) * 65536).astype(int) % 65536), p_wide=("u1", np.full(len(angle), round(WIDE * 20))), p_long=("u1", np.full(len(angle), round(LONG * 10))), p_tri=("i2", corner)),
         sources=[OSM], measured="the outline of each interchange, and the road that buses drive in it",
-        estimated="where the bays are, how many there are, and which buses wait in them",
+        estimated="where the bays are, how many there are, and which buses wait in them, and the paving of the islands",
         checks=[dict(name=known[c]["Description"], lat=known[c]["Latitude"], lon=known[c]["Longitude"], within=150, url=f"https://busrouter.sg/#/stops/{c}") for c in STOPS])
 
 
