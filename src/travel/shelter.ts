@@ -154,6 +154,46 @@ export function shelter(size: number, old = false) {
   return k.done();
 }
 
+/** Metres from the ground to the middle of the name board of an interchange. */
+const FASCIA = 3.36;
+/** Where buses start at an open interchange: a high flat roof on posts with a name board, and steel rails with a gap at each door in place of bollards. */
+export function platform(size: number) {
+  const k = new Kit(), L = LONG[size], end = L / 2, h = DEEP / 2, NAVY = '#15303c', RAIL = '#aab1b2';
+  k.box(DEEP + APRON, FLOOR, L + 1.4, -APRON / 2, FLOOR / 2, 0, '#aaa79f', { glow: 0.3 });
+  for (let z = -end - 0.7 + 0.6; z < end + 0.6; z += 0.6) k.box(DEEP + APRON - 0.5, 0.004, 0.012, 0.1, FLOOR + 0.002, z, '#85827a');
+  // A yellow edge, and studs for the blind along it
+  k.box(0.12, 0.012, L + 1.4, -h - APRON + 0.06, FLOOR + 0.006, 0, '#d9ab2c').box(0.28, 0.012, L + 1.4, -h - 0.06, FLOOR + 0.006, 0, '#c79a35');
+  k.box(DEEP, 0.05, L, 0, FASCIA - 0.17, 0, '#eceeea', { glow: 0.42 }).box(DEEP - 0.1, 0.12, L - 0.1, 0, FASCIA + 0.2, 0, '#9aa0a1');
+  for (const s of [-1, 1]) k.box(0.08, 0.46, L + 0.08, s * h, FASCIA, 0, NAVY).box(DEEP, 0.46, 0.08, 0, FASCIA, s * end, NAVY);
+  for (let z = -end + 1.2; z < end - 0.6; z += 1.2) k.box(DEEP - 0.2, 0.012, 0.03, 0, FASCIA - 0.2, z, '#b9bfbc', { glow: 0.2 });
+  for (let i = 0; i < size; i++) k.box(0.16, 0.05, 1.5, -0.3, FASCIA - 0.22, -end + (L / size) * (i + 0.5), '#ffffff', { glow: 1.1 });
+  const span = (L - 0.7) / size, tall = FASCIA - 0.2 - FLOOR;
+  for (let i = 0; i <= size; i++) k.tube(0.09, tall, 1.2, FLOOR + tall / 2, -end + 0.35 + i * span, '#d6d8d3', {}, 12);
+  for (let i = 0; i < size; i++) {
+    const z = -end + 0.35 + (i + 0.5) * span, w = span - 0.22;
+    k.box(0.02, 1.7, w, 1.24, FLOOR + 1.1, z, '#93a7a8', { solid: 0.38 });
+    for (const y of [0.24, 1.96]) k.box(0.06, 0.06, w, 1.24, FLOOR + y, z, STEEL);
+  }
+  for (const z of seats(size)) {
+    k.box(0.38, 0.05, 1.86, SEAT, FLOOR + 0.43, z, '#3b7f86', { glow: 0.12 });
+    for (const d of [-0.62, 0.62]) k.box(0.1, 0.42, 0.06, SEAT, FLOOR + 0.21, z + d, DARK);
+  }
+  const board = (z: number, uv: Uv) => k.box(0.05, 1.12, 1.3, 1.17, FLOOR + 1.42, z, DARK).picture(1.2, 1.02, 1.14, FLOOR + 1.42, z, -Math.PI / 2, uv, 0.5);
+  board(size === 2 ? 2.55 : 3.4, CELL.map); board(seats(size)[0], CELL.notices);
+  k.tube(0.21, 0.82, 0.9, FLOOR + 0.41, -end - 0.35, '#3e6b4b').tube(0.225, 0.06, 0.9, FLOOR + 0.85, -end - 0.35, '#22282a');
+  // Hoops of steel tube. People walk between them, see gap()
+  let nth = 0;
+  for (let z = -Math.floor(end / APART) * APART - APART / 2; z < end + 0.6; z += APART, nth++) if (Math.abs(z) < end + 0.1) {
+    for (const s of [-1, 1]) k.tube(0.025, 0.98, BOLLARDS, FLOOR + 0.49, z + s * 0.36, RAIL, { glow: 0.1 }, 8);
+    for (const y of [0.35, 0.66, 0.98]) k.add(new THREE.CylinderGeometry(0.025, 0.025, 0.74, 8).rotateX(Math.PI / 2).translate(BOLLARDS, FLOOR + y, z), RAIL, { glow: 0.1 });
+    if (nth % 3 === 1) k.tube(0.09, tall, BOLLARDS, FLOOR + tall / 2, z, '#d6d8d3', {}, 12).tube(0.094, 0.3, BOLLARDS, FLOOR + 1.4, z, '#d9ab2c', {}, 12);
+  }
+  return k.done();
+}
+/** The full name on the board of an interchange or a bus terminal, or nothing for any other stop. LTA shortens the names. */
+const WORDS: Record<string, string> = { Bt: 'Bukit', Int: 'Bus Interchange', Ter: 'Bus Terminal', Nth: 'North', Sth: 'South', Ctrl: 'Central', Pk: 'Park', Pl: 'Place', Temp: 'Temporary', Upp: 'Upper', Lor: 'Lorong', Stn: 'Station', Jln: 'Jalan' };
+export const fullName = (name: string) => (/ (Int|Ter)$/.test(name) && !/^(Opp|Bef|Aft) | (Ferry|Cargo|Marine) /.test(name) ? name.replace(' Bus Ter', ' Ter').split(' ').map((w) => WORDS[w] ?? w).join(' ') : '');
+
 /** Far away: the slab, the roof and what is behind it, one metre long, stretched to size. */
 export function distant() {
   const k = new Kit(), h = DEEP / 2;
@@ -201,7 +241,7 @@ export class Boards {
   private p = new THREE.BufferAttribute(new Float32Array(0), 3); private uv = new THREE.BufferAttribute(new Float32Array(0), 2);
 
   constructor(readonly most: number) {
-    const c = document.createElement('canvas'), n = most * 8 * 6;
+    const c = document.createElement('canvas'), n = most * 11 * 6;
     c.width = W * COLS; c.height = W * Math.ceil(most / COLS);
     this.x = c.getContext('2d')!;
     this.map = new THREE.CanvasTexture(c); this.map.colorSpace = THREE.SRGBColorSpace; this.map.anisotropy = 4;
@@ -235,6 +275,8 @@ export class Boards {
     // Times of the services, too small to read from where one stands
     x.fillStyle = '#f3f4ec'; x.fillRect(304, 144, 128, 296); x.fillStyle = BLUE; x.fillRect(304, 144, 128, 24);
     services.slice(0, 14).forEach((s, i) => { x.fillStyle = '#23383c'; x.textAlign = 'left'; font(700, 15); x.fillText(s, 310, 182 + i * 18, 36); x.fillStyle = '#87949a'; for (let k = 0; k < 4; k++) x.fillRect(350 + k * 20, 178 + i * 18, 15, 7); });
+    const full = fullName(stop.name);
+    if (full) { x.fillStyle = '#15303c'; x.fillRect(0, 440, W, 72); x.fillStyle = '#f4f6f2'; x.textAlign = 'center'; font(600, 40); x.fillText(full, W / 2, 478, W - 24); }
     x.restore();
     this.map.needsUpdate = true;
   }
@@ -254,6 +296,12 @@ export class Boards {
           this.p.setXYZ(n, v.x, v.y, v.z); this.uv.setXY(n++, (l + px + pw * a) / (W * COLS), 1 - (t + py + ph * (1 - b)) / H);
         }
       };
+      if (size > 1 && fullName(stop.name)) {
+        // The name along the front and at both ends of the roof
+        const e = LONG[size] / 2 + 0.045, f = DEEP / 2 + 0.045;
+        face(-f, FASCIA - 0.215, -1.53, 0, 1, 3.06, 0.43, 0, 441, W, 70);
+        for (const s of [-1, 1]) face(-s * 1.3, FASCIA - 0.183, s * e, s, 0, 2.6, 0.366, 0, 441, W, 70);
+      }
       const { x, z, tall } = at;
       const { rows } = grid(serve(stop.id).length), plate = size === 3 ? SLAB : PLATE, [fx, fy, fw, fh] = plate.flag, row = size === 3 ? Math.min(0.1, 0.58 / rows) : ROW, tiles = [fx, fy - fh / 2 - (row * rows) / 2, fw, row * rows] as const, out = size === 3 ? 0.052 : 0.018;
       for (const [[a, b, w, h], o, px, py, pw, ph] of [[plate.icon, out, 304, 0, 136, 136], [plate.flag, out, 0, 0, 296, 132], [tiles, out, 0, 132, 296, 308], [plate.times, 0.056, 304, 144, 128, 296]] as const) {

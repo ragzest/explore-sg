@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { built, type Uv } from './build';
 
 /**
- * One picture sheet and one material for petrol stations, chargers, walkways and street furniture. All of it is drawn here:
+ * One picture sheet and one material for petrol stations, chargers, walkways, street furniture and mall entrances. All of it is drawn here:
  * no logos, no real advertisements, and made-up goods and notices.
  */
-const S = 1024, WIDE = 2048;
+const S = 1024, WIDE = 2048, HIGH = 1280;
 /** Left, top, right, bottom in pixels. The bottom left corner of the sheet stays white, for plain colours. */
-const cell = (l: number, t: number, r: number, b: number): Uv => [(l + 1.5) / WIDE, 1 - (b - 1.5) / S, (r - 1.5) / WIDE, 1 - (t + 1.5) / S];
+const cell = (l: number, t: number, r: number, b: number): Uv => [(l + 1.5) / WIDE, 1 - (b - 1.5) / HIGH, (r - 1.5) / WIDE, 1 - (t + 1.5) / HIGH];
 export const PLAIN: Uv = [0.001, 0.001, 0.001, 0.001];
 export const CELL = {
   brand: (i: number) => cell(0, i * 64, 256, i * 64 + 64),
@@ -20,7 +20,15 @@ export const CELL = {
   totem: (i: number) => cell(1024 + i * 128, 384, 1152 + i * 128, 768), banner: (i: number) => cell(1536 + i * 64, 128, 1600 + i * 64, 384),
   danger: cell(1792, 0, 1920, 128), plate: cell(1920, 0, 2048, 64), vent: cell(1920, 64, 2048, 128), door: cell(1792, 384, 2048, 768), tiles: cell(1024, 768, 1536, 1024),
   floor: cell(0, 832, 512, 960), timber: cell(512, 896, 1024, 960),
+  // Under them: the inside of a mall and made-up advertisements
+  hall: cell(1024, 1024, 1536, 1280), gallery: cell(1536, 1024, 2048, 1152), advert: (i: number) => cell(1536 + i * 128, 1152, 1664 + i * 128, 1280),
+  grating: cell(736, 960, 800, 1024), cover: cell(800, 960, 864, 1024), glazed: cell(864, 960, 928, 1024), pebbles: cell(928, 960, 1024, 1024),
+  /** White letters and figures on the dark blue of HDB's block boards. Figures are twice as large. */
+  letter: (i: number) => cell(16 + (i % 14) * 24, 960 + Math.floor(i / 14) * 32, 40 + (i % 14) * 24, 992 + Math.floor(i / 14) * 32),
+  figure: (i: number) => cell(352 + i * 36, 960, 388 + i * 36, 1024),
 };
+/** What CELL.letter() knows, in order. */
+export const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ&-', BOARD_BLUE = '#1d2c5e';
 /** Name, fascia, stripe, lettering, pump. In the order of BRANDS in pipeline/city/petrol.py. Plain names, no logos. */
 export const BRANDS = [
   ['Shell', '#f6c800', '#d8201c', '#d8201c', '#f6c800'],
@@ -34,7 +42,7 @@ const GOODS = ['#d8402f', '#e9b430', '#3c8a4e', '#2f6fb0', '#e7e3d6', '#8d3f7c',
 
 function draw() {
   const c = document.createElement('canvas');
-  c.width = WIDE; c.height = S;
+  c.width = WIDE; c.height = HIGH;
   const x = c.getContext('2d')!, font = '"Bricolage Grotesque Variable", Arial, sans-serif';
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
@@ -50,7 +58,7 @@ function draw() {
     }
     for (let i = l; i < l + w; i += 64) box('#6d685d', i, t, 2, h);
   };
-  box('#fff', 0, 0, WIDE, S);
+  box('#fff', 0, 0, WIDE, HIGH);
   x.textAlign = 'center'; x.textBaseline = 'middle';
   BRANDS.forEach(([name, back, , ink], i) => { box(back, 0, i * 64, 256, 64); say(name, ink, 50, 128, i * 64 + 35, 240); });
   // Fuels on the price sign. No prices, because none are recorded
@@ -114,6 +122,15 @@ function draw() {
     for (let k = 0; k < 5; k++) { x.fillStyle = 'rgba(62,48,34,.2)'; x.fillRect(l + 2 + rnd() * 5, 896 + rnd() * 44, 1, 8 + rnd() * 26); }
     for (const t of [900, 954]) box('#6d675d', l + 4, t, 1, 2);
   }
+  // Letters of block boards. Each fills its cell, so that a row of cells reads as a word
+  box(BOARD_BLUE, 16, 960, 720, 64);
+  [...LETTERS].forEach((t, i) => say(t, '#fff', 25, 28 + (i % 14) * 24, 978 + Math.floor(i / 14) * 32, 20));
+  for (let i = 0; i < 10; i++) say(String(i), '#fff', 58, 370 + i * 36, 996, 32);
+  // Steel grating in a concrete frame, chequered plate, glazed tiles, washed pebbles
+  box('#b9b5ab', 736, 960, 64, 64); box('#1b1d1d', 746, 960, 44, 64); for (let i = 0; i < 8; i++) box('#8c9294', 746, 961 + i * 8, 44, 4); box('#767d80', 766, 960, 4, 64);
+  box('#8e938f', 800, 960, 64, 64); for (let i = 0; i < 64; i++) { const l = 803 + (i % 8) * 8, t = 964 + Math.floor(i / 8) * 8; box('#a9aea9', l, t, (i + Math.floor(i / 8)) % 2 ? 5 : 2, (i + Math.floor(i / 8)) % 2 ? 2 : 5); } x.strokeStyle = '#5d625f'; x.lineWidth = 3; x.strokeRect(801.5, 961.5, 61, 61); box('#4b504d', 829, 960, 3, 64); for (const l of [812, 848]) box('#3c403e', l, 989, 7, 5);
+  box('#d8d4cc', 864, 960, 64, 64); for (let i = 0; i < 16; i++) { const v = 232 + Math.floor(rnd() * 22); box(`rgb(${v},${v},${v})`, 865 + (i % 4) * 16, 961 + Math.floor(i / 4) * 16, 14, 14); }
+  box('#a79c8a', 928, 960, 96, 64); for (let i = 0; i < 1500; i++) { x.fillStyle = pick(['#bdb5a6', '#a1968a', '#b5aa98', '#cbc5b8', '#978c7d', '#aea89f']); x.beginPath(); x.arc(928 + rnd() * 96, 960 + rnd() * 64, 0.8 + rnd() * 0.9, 0, 7); x.fill(); }
   // ---- right half. Concrete girder, 64 pixels a metre: rain draws dark streaks down from the top edge
   box('#cdcac1', 1024, 0, 512, 128);
   for (let i = 0; i < 260; i++) { const g = 150 + Math.floor(rnd() * 60); x.fillStyle = `rgba(${g},${g - 3},${g - 12},.16)`; x.beginPath(); x.ellipse(1034 + rnd() * 490, rnd() * 128, 8 + rnd() * 30, 4 + rnd() * 14, 0, 0, 7); x.fill(); }
@@ -148,6 +165,41 @@ function draw() {
   box('#5d7468', 1792, 384, 256, 384); for (const l of [1798, 1922]) { box('#4c6156', l, 390, 120, 378); box('#66806f', l + 4, 394, 112, 370); for (const [t, h] of [[404, 92], [664, 88]] as const) { box('#2f3f37', l + 14, t, 92, h); for (let k = 0; k < h / 8 - 1; k++) box('#7f978a', l + 16, t + 3 + k * 8, 88, 4); } box('#54695e', l + 14, 512, 92, 136); } box('#22292a', 1918, 384, 4, 384); box('#c7cbc6', 1902, 556, 8, 40); box('#c7cbc6', 1930, 556, 8, 40); box('#e0a92e', 1908, 572, 24, 10);
   // Wall tiles, 5 by 23 cm
   box('#b8a898', 1024, 768, 512, 256); for (let r = 0; r < 32; r++) for (let k = -1; k < 16; k++) { const v = 196 + rnd() * 34, l = Math.max(1024, 1024 + k * 32 + (r % 2) * 16), w = Math.min(30, 1536 - l, 1024 + k * 32 + (r % 2) * 16 + 30 - l); if (w > 0) box(`rgb(${v},${v - 10},${v - 22})`, l, 768 + r * 8, w, 7); }
+  // ---- under the right half: malls
+  x.save(); x.translate(S, 64);
+  // Inside a mall, seen through the doors: 512 pixels for 15 m. A pale floor, shops on both sides, escalators in the middle
+  /** A row of lit shops behind glass, each with a blank coloured sign over it. */
+  const units = (l: number, t: number, w: number, h: number, wide: number) => {
+    for (let i = 0; i < w; i += wide) {
+      const n = Math.min(wide, w - i);
+      box(pick(['#fff3d6', '#f6efe2', '#ffe9c4', '#eef2f2']), l + i, t, n, h); box(pick(['#f4f1e8', '#2b2f33', '#8a6a44', '#a33a32', '#27506e', '#e6dfd0']), l + i + 2, t, n - 4, h * 0.2);
+      for (let k = 0; k < n / 7; k++) box(pick(['#8d7f6c', '#c9bda8', '#5f6a70', '#a77b5a', '#d8d2c4', '#6f4f4a', '#8fa0a0']), l + i + 5 + rnd() * (n - 14), t + h * (0.42 + rnd() * 0.25), 3 + rnd() * 6, h * 0.26);
+      box('#6b5f50', l + i, t, 2, h);
+    }
+  };
+  box('#e9dfcc', 0, 960, 512, 256);
+  units(0, 966, 512, 62, 64); box('#cfd8d8', 0, 1028, 512, 16); box('#f7f3ea', 0, 1044, 512, 16);
+  for (let i = 0; i < 16; i++) box('#ffffff', 10 + i * 32, 1049, 14, 5);
+  units(0, 1060, 176, 104, 58); units(336, 1060, 176, 104, 58); units(176, 1066, 160, 86, 54);
+  x.fillStyle = '#d9cfbc'; x.beginPath(); x.moveTo(0, 1216); x.lineTo(0, 1172); x.lineTo(176, 1152); x.lineTo(336, 1152); x.lineTo(512, 1172); x.lineTo(512, 1216); x.fill();
+  x.fillStyle = 'rgba(255,255,255,.35)'; for (let i = 0; i < 7; i++) { x.beginPath(); x.ellipse(40 + i * 72, 1188 + (i % 2) * 12, 24, 4, 0, 0, 7); x.fill(); }
+  for (const s of [-1, 1]) { x.strokeStyle = '#8b979b'; x.lineWidth = 15; x.beginPath(); x.moveTo(256 + s * 20, 1178); x.lineTo(256 + s * 74, 1040); x.stroke(); x.strokeStyle = '#3a4246'; x.lineWidth = 5; x.stroke(); }
+  for (let i = 0; i < 26; i++) { const l = rnd() * 500, foot = 1168 + rnd() * 40, up = 34 + (foot - 1168) * 0.3; box(pick(['#2d3a4a', '#6d7378', '#40382f', '#28323a']), l, foot - up * 0.5, up * 0.2, up * 0.5); box(pick(GOODS), l - 1, foot - up * 0.86, up * 0.26, up * 0.4); box('#a87b5c', l + up * 0.04, foot - up, up * 0.13, up * 0.14); }
+  // One upper floor of a mall behind its glass front: shops, the rail of the gallery and the edge of the floor
+  box('#e4dccb', 512, 960, 512, 128); box('#fffaf0', 512, 960, 512, 12); units(512, 976, 512, 74, 73); box('#b9cacc', 512, 1046, 512, 24); box('#7d8b8f', 512, 1044, 512, 3); box('#8d8a83', 512, 1070, 512, 18);
+  for (let i = 0; i < 14; i++) { const l = 520 + rnd() * 490; box(pick(['#2d3a4a', '#6d7378', '#a33a32', '#d8d2c4', '#40382f']), l, 1020, 7, 26); box('#a87b5c', l + 1, 1012, 5, 7); }
+  // Made-up advertisements, without names
+  ([['#d9355b', '#ffd9a8', 'SALE'], ['#0f6f7d', '#f3e7c9', 'NEW'], ['#f0a51f', '#7a2234', 'EAT'], ['#2c2f6b', '#e79ac0', 'STYLE']] as const).forEach(([back, front, word], i) => {
+    const l = 512 + i * 128, g = x.createLinearGradient(l, 1088, l + 128, 1216);
+    g.addColorStop(0, back); g.addColorStop(1, front); x.fillStyle = g; x.fillRect(l, 1088, 128, 128);
+    x.save(); x.beginPath(); x.rect(l, 1088, 128, 128); x.clip();
+    x.fillStyle = front; x.beginPath(); x.arc(l + 78, 1146, 44, 0, 7); x.fill();
+    if (i % 2) { x.fillStyle = '#8a5a41'; x.beginPath(); x.ellipse(l + 80, 1138, 13, 18, 0, 0, 7); x.fill(); x.fillStyle = '#221b1a'; x.beginPath(); x.ellipse(l + 80, 1126, 17, 13, 0, 0, 7); x.fill(); x.fillStyle = back; x.beginPath(); x.ellipse(l + 80, 1212, 38, 52, 0, 0, 7); x.fill(); }
+    else { x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(l + 78, 1160, 34, 15, 0, 0, 7); x.fill(); for (let k = 0; k < 9; k++) { x.fillStyle = pick(GOODS); x.beginPath(); x.arc(l + 58 + rnd() * 40, 1142 + rnd() * 14, 8, 0, 7); x.fill(); } }
+    say(word, '#ffffff', 34, l + 46, 1112, 84); box('#ffffff', l + 10, 1202, 44, 4);
+    x.restore();
+  });
+  x.restore();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;

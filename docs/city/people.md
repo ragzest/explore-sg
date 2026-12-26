@@ -12,7 +12,7 @@ Sixteen different people walk on Singapore's mapped footpaths, wait for the gree
 | Who sits on a bench | The benches of the furniture part. Four in ten places are taken by day | Where a bench stands is mapped, who sits there is invented |
 | Runners | About one in five of those who wear shorts and are on a quiet path, at about 2.6 m a second | Invented |
 | Which crossings have lights | LTA Traffic Signal Aspect: a pedestrian light within 7 m that faces along the crossing | Measured. The timing is the made-up one of `signals.ts` |
-| How busy a street is | Shops, food places and sights in Overture, MRT exits, bus stops and hawker centres, blurred over 45 m and 130 m | **Estimate.** From 1 person per 100 m on an ordinary path up to 50. Checked by eye only: there is no open count of people on foot |
+| How busy a street is | Shops, food places and sights in Overture, MRT exits, bus stops and hawker centres, blurred over 45 m and 130 m | **Estimate.** From 2.5 people per 100 m on a quiet path up to 50. Checked by eye only: there is no open count of people on foot |
 | Bodies, faces, hair, clothes | MakeHuman's base assets, CC0 | A mix of ages, builds and of Chinese, Malay, Indian and other looks, dressed for the heat. The shares and colours in `looks.ts` are a guess and not census figures |
 | How they walk | Typical hip, knee and ankle angles of adults over a stride, as gait textbooks show them | Approximate: a few points on each curve, set by hand. No motion capture |
 
@@ -49,15 +49,17 @@ Footpaths that lie in the way of a bus line are left out (6 km), and so are thos
 
 People use the drawn bridges, park connectors and boardwalks that a path leads to within 25 m, with no wall, road or water between. On a deck longer than 60 m they stroll even where no path is mapped near its end.
 
-Residents sit at the stone tables and on the benches in the void decks of HDB blocks (`residents.ts`), up to 28 within 75 m. **Made up:** where that furniture stands, that 60% of the tables and half of the benches are taken by day, and who sits there, mostly older people. `src/engine/stands.ts` lists the furniture as it is drawn.
+Residents sit at the stone tables, on the benches and in the armchairs in the void decks of HDB blocks, wait for the lift and look for post (`residents.ts`), up to 34 within 75 m. **Made up:** where the furniture and the lifts are, that 60% of the tables, half of the benches and 55% of the lifts are in use by day, and who is there. `src/engine/stands.ts` lists the furniture as it is drawn.
 
-Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
+Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. At three in four basketball courts three people practise at one basket (`hoops.ts`): the ball bounces, flies and falls as gravity has it, and nobody misses. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
+
+About one in eight on a busy path stands still: two who talk face to face, one speaking while the other nods, or somebody with a phone. Shirts have made-up prints (`PRINTS` in `looks.ts`): stripes, checks, flowers, dots, a picture on the chest, or batik on a long dress. The shader in `draw.ts` draws them, and folds and strands of hair close up, so they cost no draw call. A long robe follows both thighs and hardly the knees, and its wearer takes shorter steps.
 
 About one in 45 who set out pushes a pram, and one in 100 is in a powered wheelchair. **Both shares are made up.** A pram finds its way like a person, with somebody fixed behind it. Neither uses stairs, escalators or anything steeper than one in ten, others keep 10 cm further away from them, and they turn slowly. `wheels.ts` builds both, and they are drawn in the same call as the bodies.
 
 ## Gaps
 
-- Swings, seesaws, spring animals and the pedals at fitness corners do not move under those who sit on them. Nobody uses pull-up bars, air walkers, rope domes or roundabouts, and nobody plays on the ball courts.
+- Swings, seesaws, spring animals and the pedals at fitness corners do not move under those who sit on them. Nobody uses pull-up bars, air walkers, rope domes or roundabouts, and nobody plays on courts other than those for basketball.
 - Nobody walks on the pavements of road bridges, uses underpasses, crosses a void deck, or goes in or out of a shop. 117 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
 - Umbrellas are only against the sun. They stay open under covered walkways, and two adults side by side have none. The wheels of prams and wheelchairs do not turn, and no child can be seen in a pram.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

@@ -3,6 +3,7 @@ import { CITY } from './facades-city';
 import { TERRA, patch } from './materials';
 import { HDB } from './facades-hdb';
 import { TERRACE } from './facades-terrace';
+import { TRADES } from './trades';
 import { WALLS, wallTextures } from './walls';
 
 /**
@@ -35,7 +36,7 @@ const VERT = /* glsl */ `
   vWorldN = normal; vWp = (modelMatrix * vec4(transformed, 1.)).xyz;`;
 
 const FRAG_PARS = /* glsl */ `${TERRA}
-  uniform float uNight, uData, uGlass; uniform vec3 uSky, uAccent[8], uSunDir; uniform sampler2D uSigns;
+  uniform float uNight, uData, uGlass; uniform vec3 uSky, uAccent[8], uSunDir; uniform sampler2D uSigns, uTrades;
   varying vec3 vBase, vWorldN, vWp; varying vec4 vW; flat varying vec4 vStyle; flat varying vec4 vMeta; varying float vSpan; flat varying float vFloor;
   // Results: emitted light, surface normal, direct sun, ambient light
   vec3 gGlow, gN; float gSun, gAo;
@@ -125,6 +126,20 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     own = (float((s * 37 + b * 11 + int(x) * 61 + 6464) % 101) + .5) / 101.;
     return float(slot + (st == 13 ? 32 : 0));
   }
+  /** The same, unless it is on record what the shop there sells: see trades.ts. w is the width of a bay, and u where this pixel is along the wall. */
+  float tradeAt(int st, float x, float w, float u, float seed, float bays, out float own){
+    float made = tradeOf(st, x, seed, bays, own);
+    vec2 middle = vWp.xz + vec2(vWorldN.z, -vWorldN.x) * ((x + .5) * w - u);
+    float real = floor(textureLod(uTrades, middle / 1024., 0.).r * 255. + .5);
+    return real > .5 ? real - 1. : made;
+  }
+  /** The sign of a shop without a name on record: the plain word for its trade, in colours of its own. ink is how much of this pixel is letters, up runs from 0 to 1. */
+  vec3 signPaint(float ink, float own, float slot, float up){
+    const vec3 board_[16] = vec3[16](vec3(.462, .015, .012), vec3(.462, .015, .012), vec3(.012, .068, .305), vec3(.009, .138, .045), vec3(.896, .863, .768), vec3(.871, .533, .025), vec3(.694, .141, .012), vec3(.896, .863, .768), vec3(.159, .012, .016), vec3(.006, .168, .188), vec3(.896, .863, .768), vec3(.012, .012, .010), vec3(.019, .032, .025), vec3(.147, .068, .030), vec3(.815, .761, .644), vec3(.018, .030, .047));
+    const vec3 letters_[16] = vec3[16](vec3(1.000, 1.000, 1.000), vec3(.922, .638, .042), vec3(1.000, 1.000, 1.000), vec3(1.000, 1.000, 1.000), vec3(.462, .015, .012), vec3(.366, .012, .009), vec3(1.000, 1.000, 1.000), vec3(.012, .068, .305), vec3(.896, .694, .254), vec3(1.000, 1.000, 1.000), vec3(.009, .138, .045), vec3(.871, .533, .025), vec3(.863, .791, .631), vec3(.922, .839, .672), vec3(.025, .019, .014), vec3(.896, .863, .768));
+    int i = int(mod(floor(own * 101.) * 7. + slot * 5., 16.));
+    return mix(board_[i] * (.93 + .12 * up), letters_[i], pow(ink, .4545));
+  }
   /** Trades that go by their number in shopart.py: open to the street without glass, and with goods along the side walls. */
   bool openShop(float slot){ return slot < 32. && (2179343265u >> uint(slot) & 1u) == 1u; }
   bool stocked(float slot){ return ((slot < 32. ? 3063513766u : 21551u) >> uint(mod(slot, 32.)) & 1u) == 1u; }
@@ -140,7 +155,15 @@ const FRAG_PARS = /* glsl */ `${TERRA}
     vec3 q; int face = enter(p, vec4(0., 0., w, high), deep, q);
     float foot = px * (1. + length(q - vec3(p, 0.)) / far);
     vec3 col;
-    if (face < 3) col = q.y > 3.2 ? vec3(.46, .44, .41) : shopArt(slot, 1, vec2(fract(face == 0 ? q.x / run : q.z / 5.), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
+    if (face > 0 && face < 3 && !stock) { // side walls without goods: tiles to shoulder height, plain paint with a few framed notices above
+      vec2 t = abs(fract(vec2(q.z, q.y) / .2) - .5); float near_ = 1. - smoothstep(.02, .08, foot), k = floor(q.z / 1.1), n_ = fract(h * 31. + k * .37);
+      vec2 g = vec2(fract(q.z / 1.1) - .5, q.y - 1.95) / vec2(.27 + .1 * n_, .34);
+      vec3 low_ = fract(h * 7.3) < .5 ? vec3(.62, .66, .62) : mix(vec3(.62, .58, .48), uAccent[int(h * 7.99)], .35);
+      col = q.y < 1.4 ? low_ * (1. - .28 * near_ * step(.46, max(t.x, t.y))) : vec3(.60, .57, .50) * (.96 + .08 * vnoise(q.zy * 3.));
+      float e_ = max(abs(g.x), abs(g.y));
+      if (n_ > .55 && e_ < 1.) col = e_ > .9 ? vec3(.10, .07, .05) : e_ > .66 ? vec3(.66, .63, .56) : mix(vec3(.42, .36, .28), uAccent[int(n_ * 53.) % 8] * .6, .4) * (.7 + .6 * vnoise(g * 3. + n_ * 40.));
+    }
+    else if (face < 3) col = q.y > 3.2 ? vec3(.46, .44, .41) : shopArt(slot, 1, vec2(fract(face == 0 ? q.x / run : q.z / 5.), q.y / 3.2), foot / vec2(face == 0 ? run : 5., 3.2)).rgb * (face == 0 ? 1. : .8);
     else if (face == 3) { vec2 t = step(.03, fract(q.xz / .6)); col = vec3(.46, .43, .39) * (.85 + .15 * t.x * t.y); }
     else { vec2 t = fract(q.xz / vec2(1.8, 1.5)); col = mix(mix(vec3(.55), vec3(2.2, 2.1, 1.9), step(.35, t.y) * step(t.y, .5) * step(.2, t.x)), vec3(.75), smoothstep(.08, .45, foot / max(abs(rD.y), .05))); }
     col *= mix(1., .4, smoothstep(0., 5.5, q.z));
@@ -388,7 +411,7 @@ const FRAG = /* glsl */ `
             view = mix(view, skyIn(reflect(V, vWorldN)), f); gGlow *= 1. - f; view = mix(view, vec3(.16), bars); gGlow *= 1. - bars;
           } else if (kind == SHOP) {
             vec2 g = q.xy - vec2(next * w, 0.); vec4 in_ = vec4(.0, .0, w, box.w); ao = 1.; sun *= .25;
-            float hs, slot = tradeOf(st, id.x + next, seed, bays, hs), door = box.x + (box.z - box.x) * (.2 + .6 * fract(hs * 7.));
+            float hs, slot = tradeAt(st, id.x + next, w, u, seed, bays, hs), door = box.x + (box.z - box.x) * (.2 + .6 * fract(hs * 7.));
             bool open_ = openShop(slot);
             view = shop(g, w, max(3.1, box.w + .05), slot, hs, door, px);
             vec3 lampShop = view * mix(open_ ? .5 : .38, 1.05, uNight); gGlow += lampShop; view *= .25;
@@ -434,7 +457,7 @@ const FRAG = /* glsl */ `
       float lo = st == 10 ? gh - .72 : gh - 1.05, hi = gh - .12;
       float board = band(p.x, .2, w - .2, px) * band(p.y, lo, hi, px), wide = min(w - .4, (hi - lo) * 5.2);
       vec2 t = vec2(clamp((p.x - w * .5) / wide + .5, .012, .988), (p.y - lo) / (hi - lo));
-      float own; vec3 face_ = shopArt(tradeOf(st, id.x, seed, bays, own), 0, t, px / vec2(wide, hi - lo)).rgb;
+      float own, trade_ = tradeAt(st, id.x, w, u, seed, bays, own); vec3 face_ = signPaint(shopArt(trade_, 0, t, px / vec2(wide, hi - lo)).r, own, trade_, t.y);
       col = mix(col, face_, board * near); gGlow = mix(gGlow, face_ * (.10 + .75 * uNight), board * near);
       if (board > .5) { gN = vWorldN; gSun = 1.; gAo = 1.; }
       col *= 1. - .45 * near * band(p.y, lo - .18, lo, .02) * (1. - board);
@@ -467,10 +490,23 @@ const FRAG = /* glsl */ `
       float pond = vnoise(xz * .13 + seed * 40.) * .7 + vnoise(xz * .55) * .3, some = ink * (1. - smoothstep(1.5, 5., w2));
       col *= 1. - some * (.20 * smoothstep(.52, .72, pond) + .12 * smoothstep(.03, .0, abs(pond - .53)) + .10 * (h21(sheet + floor(seed * 91.)) - .5));
       col = mix(col, vec3(.30, .31, .30), some * .5 * step(.955, h21(sheet * 1.7 + floor(seed * 37.))));
+      if (hdb && placed) { // thin concrete slabs on stubs keep the sun off the roof below. Some were changed, some are dark with moss
+        vec2 cell = in_ / vec2(1.2, .6), id = floor(cell), at = abs(fract(cell) - .5) * vec2(1.2, .6), size = vec2(.6, .3) - at;
+        float seen = 1. - smoothstep(.15, .7, w2), shade = h21(id + floor(seed * 71.)), fine_ = 1. - smoothstep(.02, .10, w2);
+        col *= 1. + seen * (.24 * shade - .12 + (shade > .97 ? .18 : 0.)); col *= 1. - .55 * fine_ * (1. - smoothstep(.012, .012 + w2, min(size.x, size.y)));
+      }
     }
     else if (role == 10) {
       float s = fract(u / .28); gN = normalize(vWorldN + T * (s - .5) * .9 * close); float row = fract(vWp.y / .16);
       col *= (.88 + .24 * vnoise(vec2(u * 1.7, vWp.y * 3.))) * (1. - .28 * close * step(.82, row));
+    } else if (role == 11 && placed) { // rows of panels, two deep, in pale frames, see SOLAR_ROW in solids.ts
+      float q = (fract(in_.y / 2.6 + .5) - .5) * 2.6; vec2 at = vec2(abs(fract(in_.x / 1.7) - .5) * 1.7, abs(abs(q) - .475));
+      float frame_ = 1. - smoothstep(.0, .03 + w2, min(.85 - at.x, .475 - at.y)), fine_ = 1. - smoothstep(.01, .05, w2);
+      vec2 cells = abs(fract(vec2(in_.x, q) / .158) - .5);
+      col = vec3(.018, .032, .07) * (.8 + .4 * h21(floor(vec2(in_.x / 1.7, q / .95 + 7.)))); col += .035 * fine_ * step(.47, max(cells.x, cells.y));
+      col = mix(col, vec3(.42, .45, .48), frame_ * mix(.35, .9, close)); col = mix(col, skyIn(reflect(V, vWorldN)), .16);
+    } else if (role == 11 && hdb && abs(vWorldN.y) < .5) { // under the panels: legs in front of deep shade
+      col = mix(vec3(.05, .05, .048), vec3(.42, .43, .43), step(abs(fract(u / 1.7) - .5), .03) * close); gAo *= .6;
     } else if (role == 11) { vec2 g = abs(fract(vec2(dot(xz, vec2(.8, .6)), dot(xz, vec2(-.6, .8)))) - .5); col = mix(vec3(.030, .055, .11), vec3(.35, .40, .46), close * step(.47, max(g.x, g.y))); col = mix(col, skyIn(reflect(V, vWorldN)), .22); }
     else if (role == 12) { col = vec3(.62, .64, .63) * (.9 + .2 * grain); if (abs(vWorldN.y) < .1) col *= 1. - .35 * close * step(.5, fract(vWp.y * 7.)); }
     else if (role == 13) {
@@ -596,7 +632,7 @@ export function buildingMaterial() {
   const inner = m.onBeforeCompile, skins = wallTextures();
   m.onBeforeCompile = (s, r) => {
     inner.call(m, s, r);
-    Object.assign(s.uniforms, skins);
+    Object.assign(s.uniforms, skins, TRADES);
     s.fragmentShader = s.fragmentShader
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(gN, 0.)).xyz);')
       .replace('#include <aomap_fragment>', 'reflectedLight.directDiffuse *= gSun; reflectedLight.indirectDiffuse *= gAo;');

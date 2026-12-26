@@ -7,13 +7,37 @@ import pyarrow.compute as pc
 import shapely
 from shapely.geometry import Point
 
-from common import ORIGIN_E, ORIGIN_N, _project, data_gov, open_data, publish, scene
+from carparks import LOT_L, LOT_W
+from common import DEST, ORIGIN_E, ORIGIN_N, TILE_M, _project, data_gov, open_data, publish, scene
 from mapped import HALF_WIDTH, OPEN, OSM, PLACES, drawn, layer, roads, settle
-from space import Space
+from container import unpack
+from space import Space, items as stand
 
 LOTS = "d_7e8ecc485c30c0f22eb323f02b9075f1"
 SNAP = 30.0     # metres a places point may lie from the car park line it is moved to
+BEHIND = .5     # metres from the head of a lot back to the middle of a charger
 SAME = 25.0     # two records closer than this are one site
+
+
+
+def rows():
+    """The painted lots of the car parks as polygons, and the places behind the line between two neighbours, with the heading into the lots."""
+    lots, spots = [], []
+    for f in sorted((DEST / "carparks").glob("a*.bin")):
+        t = np.array([int(v) for v in f.stem[1:].split("_")])
+        _, s = unpack(f.read_bytes())
+        at = s["w_xy"].reshape(-1, 2) * .05 + (t + .5) * TILE_M
+        for p, h, n in zip(at, s["w_dir"] / 65536 * 2 * np.pi, s["w_n"]):
+            into, along = np.array([np.sin(h), np.cos(h)]), np.array([np.cos(h), -np.sin(h)])
+            lots.append(shapely.Polygon([p, p + along * LOT_W * n, p + along * LOT_W * n + into * LOT_L, p + into * LOT_L]))
+            spots += [(*(p + along * LOT_W * k - into * BEHIND), h) for k in range(1, int(n))]
+    return np.array(lots), np.array(spots)
+
+
+def foot(p, h):
+    """The plinth of a charger."""
+    into, along = np.array([np.sin(h), np.cos(h)]), np.array([np.cos(h), -np.sin(h)])
+    return shapely.Polygon([p + along * a * 1.35 + into * b * .4 for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
 
 def main():
@@ -74,7 +98,23 @@ def main():
     for some, reach in ((guess, 15), (~guess, 5)):
         xy[some], good[some] = settle(was[some], space, reach, road=1.2, wall=.6)
     print("moved off a road", int((good & (np.hypot(*(xy - was).T) > 0)).sum()), "dropped", int((~good).sum()))
-    found = [(Point(at), h, s) for at, ok, (_, h, s) in zip(xy, good, found) if ok]
+    # At the head of two painted lots, facing them. A charger must not stand where a car is parked
+    lots, spots = rows()
+    lots_tree, spot_tree, tree_tree = shapely.STRtree(lots), shapely.STRtree(shapely.points(spots[:, :2])), shapely.STRtree(shapely.points(np.concatenate([stand(k)[0] for k in ("trees", "roadside", "furniture")])))
+    turn = np.array([h for _, h, _ in found])
+    for i in np.flatnonzero(good):
+        for j in sorted(spot_tree.query(Point(xy[i]), predicate="dwithin", distance=40 if guess[i] else 8), key=lambda j: np.hypot(*(spots[j, :2] - xy[i]))):
+            f = foot(spots[j, :2], spots[j, 2])
+            c = shapely.get_coordinates(f)
+            if not len(lots_tree.query(f, predicate="intersects")) and not space.road(c, .1).any() and not space.built(c, .1).any() and not len(tree_tree.query(f, predicate="dwithin", distance=.5)):
+                xy[i], turn[i] = spots[j, :2], spots[j, 2]
+                said["at the head of a lot"] += 1
+                break
+        else:
+            if len(lots_tree.query(foot(xy[i], turn[i]), predicate="intersects")):
+                good[i] = False
+                said["only on a painted lot"] += 1
+    found = [(Point(at), h, s) for at, ok, h, (*_, s) in zip(xy, good, turn, found) if ok]
     mapped = sum(s == 0 for *_, s in found)
     # Checked against the other source, or the recorded point itself would prove nothing
     checks = []
@@ -90,7 +130,7 @@ def main():
     publish("chargers", "EV charging points", [p.coords[0] for p, *_ in found], heading=[h for _, h, _ in found], kind=[s for *_, s in found],
             sources=[OSM, PLACES, open_data("HDB Car Parks Outlines", "Housing & Development Board", LOTS, date)],
             measured="which open-air car parks and sites have charging points",
-            estimated="the look and number of chargers. Those known only from a business listing are moved to the nearest surveyed car park line, up to 30 m. Chargers inside buildings are not shown",
+            estimated="the look and number of chargers. Those known only from a business listing are moved to the nearest surveyed car park line, up to 30 m. In a car park they stand at the head of the nearest painted lots that have room. Chargers inside buildings are not shown",
             checks=out)
     print(mapped, "mapped,", len(found) - mapped, "listed; left out:", dict(said), "checks", len(out))
 

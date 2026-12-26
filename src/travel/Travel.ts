@@ -7,7 +7,8 @@ import { Path, wrap } from './path';
 import { HIGH, RAMP } from './tunnels';
 import { thud } from './sounds';
 import { HEAD, solids, type Mover } from './solids';
-import type { Context, Course, Model, Motion, Move, Pose, Route, Sound, Speaker, TravelMode, TravelState, View } from './types';
+import { VIEWS, type Context, type Course, type Model, type Motion, type Move, type Pose, type Route, type Sound, type Speaker, type TravelMode, type TravelState, type Trip, type View } from './types';
+import { fitted, usual, vehicle, type Vehicle } from './vehicles';
 import { Where } from './where';
 
 /** What travel needs from the engine. */
@@ -18,8 +19,29 @@ export interface Host extends Context {
   blocked(ray: THREE.Ray, far: number): number;
 }
 
+/** Direction from the craft to a camera behind it, at an angle above the ground. */
+const slope = (yaw: number, el: number) => new THREE.Vector3(-Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
 const ease = (t: number) => t * t * (3 - 2 * t);
-const FOV: Record<View, number> = { third: 55, first: 66 };
+const FOV: Record<View, number> = { third: 55, first: 66, high: 50, free: 55 };
+
+/** On a calculated trip: metres beside the line, and radians off its direction, from which the craft still drives back onto it. */
+const JOIN = 8, FACING = 1;
+/** Metres from the line, and seconds without a way back, after which a new route is needed. */
+const LOST = 30, WAIT = 3;
+/** Seconds without a key until the craft follows its trip again. */
+const HANDS = 2.5;
+
+interface Guided {
+  path: Path; s: number; paused: boolean; stop: number; wait: number; ahead: Ahead;
+  /** The stop whose place lies on a stop line, and where to halt for it instead. */
+  early?: { stop: number; s: number };
+  /** Only on calculated trips: the user drives, seconds without a key, seconds without a way back, and when it arrived. */
+  manual?: boolean; idle: number; lost: number; off: boolean; arrived: number;
+  /** Radians that the craft points away from the line. */
+  yaw: number; was: number;
+  /** Metres from the place that the line gives it, right after it took up the trip. */
+  gap: { x: number; y: number };
+}
 
 /** Runs one travel mode at a time: movement, camera, sound and guided routes. */
 export class Travel {
@@ -37,12 +59,19 @@ export class Travel {
   private last: Move = { x: 0, y: 0, hit: 0 };
   private distance = 0; private time = 0;
   private camYaw = 0; private pitch = 0; private roll = 0; private height = 0; private room = Infinity; private nextRoom = 0;
+  /** Radians the view from above is steeper, to look over the roofs. */
+  private over = 0; private steep = 0;
   /** Height that the camera stays under while the craft is below a low roof. */
   private roof = Infinity;
   /** How hard the last bump still shakes the camera, 0 to 1. */
   private shake = 0; private nextKnock = 0; private stuck = 0;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
-  private guided: { path: Path; s: number; paused: boolean; stop: number; wait: number; ahead: Ahead; /** The stop whose place lies on a stop line, and where to halt for it instead. */ early?: { stop: number; s: number } } | null = null;
+  private guided: Guided | null = null;
+  /** The trip while the craft keeps to its line by itself. */
+  private get rails() { return this.guided?.manual ? null : this.guided; }
+  /** Set to false for trips that only show the way, with the user driving all of it. */
+  auto = true;
+  private picked = new Map<string, { vehicle: Vehicle; colour: string }>();
   /** The course knows which road the guided trip is on. */
   private tracked = false;
   private note = ''; private noteFor = 0;
@@ -67,19 +96,33 @@ export class Travel {
       me.kind = m.id === 'bus' || m.id === 'boat' || m.id === 'car' ? m.id : 'cycle';
       me.x = c.x; me.y = c.y; me.heading = c.heading; me.speed = c.speed; me.w = m.body.width; me.l = m.body.length;
       me.z0 = Math.max(0, this.height - host.ground(c.x, c.y)); me.z1 = me.z0 + (m.body.tall ?? HEAD);
-      me.plan = this.guided && m.id !== 'boat' ? this.guided.ahead.plan : undefined;
+      me.plan = this.rails && m.id !== 'boat' ? this.rails.ahead.plan : undefined;
       see(me);
     });
   }
   get active() { return !!this.mode; }
   /** Where the craft is now. */
   get pose(): Pose & { speed: number } { return this.craft; }
+  /** The car or bicycle of a mode, and its paint. */
+  chosen(mode: string) { const v = usual(mode); return this.picked.get(mode) ?? (v && { vehicle: v, colour: v.colours[0] }); }
+  /** Chooses the car or bicycle to go by, standing or on the way. Start its mode as usual if that is not running yet. */
+  choose(id: string, colour?: string) {
+    const v = vehicle(id);
+    if (!v) return;
+    this.picked.set(v.mode, { vehicle: v, colour: colour ?? v.colours[0] });
+    if (this.mode?.id !== v.mode) return;
+    this.mode = fitted(this.mode, v);
+    this.shade.scale.set(v.body.width * 1.7, 1, v.body.length * 1.25);
+    this.craft.speed = Math.min(this.craft.speed, v.body.maxSpeed);
+    this.push();
+  }
   /** Code of the stop where the craft is waiting. */
   get calling() { const g = this.guided; return g && g.wait > 0 ? g.path.stops[g.stop]?.code : undefined; }
 
   /** Starts a mode near a point, or swaps the craft when already travelling. */
   async enter(mode: TravelMode, near: Pose | null, far = false): Promise<boolean> {
-    const token = ++this.token, h = this.host;
+    const token = ++this.token, h = this.host, ride = this.chosen(mode.id);
+    if (ride) mode = fitted(mode, ride.vehicle);
     let course = this.courses.get(mode.id);
     if (!course) this.courses.set(mode.id, (course = mode.course(h)));
     this.loading = true; this.push();
@@ -116,6 +159,7 @@ export class Travel {
     this.jump(at);
     if (away) this.say(mode.nowhere);
     this.input ??= new Input(h.canvas, (a) => this.action(a));
+    this.input.still = this.view === 'free';
     if (this.menu) this.setMenu(false);
     this.rig.visible = true;
     if (join) this.follow(join.route, 0, join.stop);
@@ -146,7 +190,7 @@ export class Travel {
   dispose() { this.exit(); void this.audio?.close(); }
 
   private action(a: Action) {
-    if (a === 'view') this.setView(this.view === 'third' ? 'first' : 'third');
+    if (a === 'view') this.setView(VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]);
     else if (a === 'horn') this.horn();
     else if (a === 'hold') this.pause();
     else if (a === 'turn') this.turn();
@@ -166,14 +210,16 @@ export class Travel {
   }
   /** Back to the middle of the nearest road or path. */
   reset() {
-    if (this.guided || !this.mode) return;
-    void this.course?.place(this.craft.x, this.craft.y, this.craft.heading).then((p) => { if (p && !this.guided) { this.blendFrom(0.8); this.jump(p); } });
+    if (this.rails || !this.mode) return;
+    void this.course?.place(this.craft.x, this.craft.y, this.craft.heading).then((p) => { if (p && !this.rails) { this.blendFrom(0.8); this.jump(p); } });
   }
-  setView(v: View) { if (v === this.view) return; this.blendFrom(0.7); this.view = v; if (this.input) this.input.yaw = this.input.pitch = 0; this.push(); }
+  setView(v: View) { if (v === this.view) return; this.blendFrom(v === 'high' || this.view === 'high' ? 1.2 : 0.7); this.view = v; this.aim(); this.push(); }
+  /** Looks straight ahead again. The free camera then stays wherever the user turns it. */
+  private aim() { const i = this.input; if (i) { i.yaw = i.pitch = 0; i.zoom = 1; i.still = this.view === 'free'; } this.camYaw = this.craft.heading; this.over = this.steep = 0; this.nextRoom = 0; }
   pad(k: string, on: boolean) { this.input?.pad(k, on); }
   horn() { this.sound?.horn?.(); }
   turn() {
-    if (this.guided || !this.course) return;
+    if (this.rails || !this.course) return;
     const at = this.course.turn?.(this.craft) ?? { ...this.craft, heading: wrap(this.craft.heading + Math.PI) };
     this.blendFrom(1.1); this.jump(at);
   }
@@ -197,13 +243,56 @@ export class Travel {
       this.push();
       return;
     }
+    if (route.trip) { this.set(new Path(route, this.mode.body)); return; }
     const path = new Path(route, this.mode.body), near = path.nearest(this.craft.x, this.craft.y), here = near.distance < 25;
     const s = board >= 0 ? path.stops[board].s : from || (here ? near.s : 0), p = path.pose(s, this.mode.body.wheelbase);
     if (!here || from || board >= 0) { this.blendFrom(2.4); this.jump(p); }
-    this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0, ahead: new Ahead() };
+    this.guided = { path, s, paused: false, stop: path.stops.findIndex((q) => q.s > s - 1), wait: 0, ahead: new Ahead(), idle: 0, lost: 0, off: false, arrived: 0, yaw: 0, was: 0, gap: { x: 0, y: 0 } };
     if (this.guided.stop < 0) this.guided.stop = path.stops.length;
     this.tracked = false;
     this.push();
+  }
+  /** Sets off on a calculated trip from where the craft stands, or lets the user drive to it. */
+  private set(path: Path) {
+    const was = this.guided, manual = !this.auto || !!was?.manual;
+    // Without a course that knows the road, the user could not take over
+    this.guided = { path, s: path.nearest(this.craft.x, this.craft.y).s, paused: false, stop: 0, wait: 0, ahead: new Ahead(), idle: 0, lost: 0, off: false, arrived: 0, yaw: 0, was: 0, gap: { x: 0, y: 0 }, manual: true };
+    if (!manual) this.board();
+    this.push();
+  }
+  /** Back onto the line of the trip, if that is near and goes the same way. The craft keeps its place and direction, and drives the rest. */
+  private board() {
+    const g = this.guided!, c = this.craft, p = g.path.pose(g.s, 2), dx = c.x - p.x, dy = c.y - p.y, sin = Math.sin(p.heading), cos = Math.cos(p.heading);
+    const s = Math.max(0, Math.min(g.path.length, g.s + dx * sin + dy * cos)), aside = dx * cos - dy * sin, yaw = wrap(c.heading - p.heading);
+    if (Math.abs(aside) > JOIN || Math.abs(yaw) > FACING || Math.abs(dx * sin + dy * cos) > 4 || c.speed < -0.1) return false;
+    Object.assign(g, { s, yaw, manual: false, idle: 0, lost: 0, off: false });
+    g.ahead = new Ahead(); g.ahead.aside = g.was = aside;
+    const q = g.ahead.pose(g.path, s, aside, this.mode!.body);
+    g.gap = { x: c.x - q.x, y: c.y - q.y };
+    this.tracked = false;
+    return true;
+  }
+  /** The user drives. Keeps an eye on how far the trip is, and hands back when nobody has touched a key for a while. */
+  private along(dt: number) {
+    const g = this.guided!, c = this.craft, i = this.input!;
+    let near = g.path.nearest(c.x, c.y, g.s - 60, g.s + 250);
+    if (near.distance > LOST) near = g.path.nearest(c.x, c.y);
+    g.s = near.s;
+    if (!g.arrived && g.path.length - g.s < 15 && near.distance < 15 && Math.abs(c.speed) < 1) { g.arrived = this.time; this.say('You have arrived'); this.push(); }
+    if (g.arrived) return;
+    g.idle = i.steer || i.throttle || i.brake || i.looking || this.menu ? 0 : g.idle + dt;
+    const back = this.auto && g.idle > HANDS && this.board();
+    if (back) { this.say('Following your route again'); this.push(); return; }
+    // Nobody steers and the line is out of reach
+    g.lost = near.distance > JOIN || (this.auto && g.idle > HANDS) ? g.lost + dt : 0;
+    g.off = near.distance > LOST || g.lost > WAIT;
+  }
+  /** How far the calculated trip is. Cheap enough to ask for each frame. */
+  trip(): Trip | null {
+    const g = this.guided;
+    if (!g?.path.route.trip) return null;
+    const p = g.path.at(g.s), s = g.path.raw(g.s), length = g.path.total;
+    return { route: g.path.route, s, left: g.arrived ? 0 : length - s, length, speed: Math.abs(this.craft.speed), x: p.x, y: p.y, manual: !!g.manual, off: g.off, arrived: !!g.arrived };
   }
   pause(on = !this.guided?.paused) { if (this.guided) { this.guided.paused = on; this.push(); } }
   /** Jumps to a stop or a share of the route. */
@@ -221,7 +310,12 @@ export class Travel {
 
   private ride(dt: number) {
     const g = this.guided!, c = this.craft, body = this.mode!.body, i = this.input!;
-    if (i.steer && this.course && !g.path.stops.length) { this.follow(null); this.say('You have the wheel'); return; }
+    const trip = g.path.route.trip;
+    if (g.arrived) { c.speed = 0; if (this.time - g.arrived > 1.5 && (i.steer || i.throttle || i.brake)) this.follow(null); return; }
+    if (trip && i.steer && this.course) {
+      // Same place, same speed. The course has to know the road first
+      if (this.tracked || this.course.track?.(c)) { g.manual = true; g.idle = g.lost = 0; this.say('You have the wheel'); this.push(); this.free(dt); return; }
+    } else if (i.steer && this.course && !g.path.stops.length) { this.follow(null); this.say('You have the wheel'); return; }
     const p = g.path.pose(g.s, body.wheelbase), next = g.path.stops[g.stop], points = (d: number) => g.path.middle(Math.min(g.path.length, g.s + d));
     // A stop on the line of a traffic light: halt before the line, where the light holds the bus afterwards
     if (next && this.tracked && next.s - g.s < 40 && g.wait <= 0) { const d = this.course?.light?.(c, c.speed, body, true, points); if (typeof d === 'number' && d > 0 && g.s + d < next.s + 0.4 && g.s + d > next.s - 9) g.early = { stop: g.stop, s: g.s + d - 0.2 }; }
@@ -238,10 +332,19 @@ export class Travel {
     else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }
     c.speed += Math.max(-body.brake * dt, Math.min(body.accel * 0.7 * dt, want - c.speed));
     if (c.speed < 0.02 && want === 0) c.speed = 0;
-    g.s += c.speed * dt;
+    const from = g.s, side = g.ahead.aside; g.s += c.speed * dt;
     if (g.s >= g.path.length && g.path.route.loop) { g.s -= g.path.length; g.stop = 0; }
     g.s = Math.min(g.s, g.path.length);
-    const q = g.ahead.pose(g.path, g.s, g.ahead.aside, body), turn = dt ? wrap(q.heading - c.heading) / dt : 0;
+    const q = g.ahead.pose(g.path, g.s, g.ahead.aside, body);
+    // Points where it goes when it moves over, and swings from its own direction into that of the line
+    if (trip) {
+      const on = g.s - from, far = Math.hypot(g.gap.x, g.gap.y), left = far ? Math.max(0, 1 - (on * 0.3) / far) : 0;
+      g.yaw += ((on > 0.005 ? Math.atan2(side - g.was, on) : 0) - g.yaw) * (1 - Math.exp(-on / 3));
+      q.heading = wrap(q.heading + g.yaw);
+      g.was = side; g.gap.x *= left; g.gap.y *= left;
+      q.x += g.gap.x; q.y += g.gap.y;
+    }
+    const turn = dt ? wrap(q.heading - c.heading) / dt : 0;
     const k = 1 - Math.exp(-dt * 8);
     c.side += (c.speed * turn - c.side) * k;
     c.steer += ((c.speed > 0.5 ? Math.atan((turn * body.wheelbase) / c.speed) : 0) - c.steer) * k;
@@ -249,10 +352,25 @@ export class Travel {
     // The course knows roads by their middle line, and an outer lane can be far from it
     this.tracked = this.course?.track?.(g.path.middle(g.s), q.level) ?? false;
     this.last = { x: q.x, y: q.y, hit: 0, name: q.name, limit: q.limit || undefined, limitGuess: g.path.route.limitGuess };
+    if (trip && g.path.length - g.s < 0.4 && c.speed < 0.6) { g.arrived = this.time; c.speed = 0; this.say('You have arrived'); this.push(); }
   }
 
   // ------------------------------------------------------------ each frame
-  private surface(x: number, y: number) { return this.guided?.path.route.levels ? this.host.ground(x, y) : this.course?.height?.(x, y) ?? this.host.ground(x, y); }
+  private surface(x: number, y: number) { return this.rails?.path.route.levels ? this.host.ground(x, y) : this.course?.height?.(x, y) ?? this.host.ground(x, y); }
+
+  /** The user drives, wherever the course allows. */
+  private free(dt: number) {
+    const c = this.craft, input = this.input!, mode = this.mode!, course = this.course!;
+    // Short steps, so a slow frame can never carry the craft through a wall
+    const n = Math.max(1, Math.ceil(dt / 0.02));
+    let knock = 0;
+    for (let k = 0; k < n; k++) { const v = Math.abs(c.speed); this.last = step(c, input, mode.body, course, dt / n); if (this.last.struck) knock = Math.max(knock, v - Math.abs(c.speed)); }
+    if (knock > 0.35 && this.time > this.nextKnock) { this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
+    // Held at the end of a road: turn round there
+    this.stuck = this.last.end && input.throttle && !input.steer && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
+    if (this.stuck > 0.9) { this.stuck = 0; this.turn(); }
+    if (this.guided) this.along(dt);
+  }
 
   update(dt: number) {
     const mode = this.mode, input = this.input, c = this.craft;
@@ -260,17 +378,8 @@ export class Travel {
     this.time += dt;
     input.update(dt, Math.abs(c.speed));
     if (this.menu) { input.throttle = input.steer = 0; input.brake = c.speed > 0.25 ? 1 : 0; }
-    if (this.guided) this.ride(dt);
-    else {
-      // Short steps, so a slow frame can never carry the craft through a wall
-      const n = Math.max(1, Math.ceil(dt / 0.02));
-      let knock = 0;
-      for (let k = 0; k < n; k++) { const v = Math.abs(c.speed); this.last = step(c, input, mode.body, this.course, dt / n); if (this.last.struck) knock = Math.max(knock, v - Math.abs(c.speed)); }
-      if (knock > 0.35 && this.time > this.nextKnock) { this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
-      // Held at the end of a road: turn round there
-      this.stuck = this.last.end && input.throttle && !input.steer && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
-      if (this.stuck > 0.9) { this.stuck = 0; this.turn(); }
-    }
+    if (this.rails) this.ride(dt);
+    else this.free(dt);
     this.distance += Math.abs(c.speed) * dt;
     // Both fetch the roads around the craft and forget those far off, which on a jump are the ones being waited for
     if (!this.loading && this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
@@ -278,7 +387,7 @@ export class Travel {
 
     // Sit on the surface: height, slope and lean
     const b = mode.body, s = Math.sin(c.heading), o = Math.cos(c.heading), half = b.wheelbase / 2;
-    const g = this.guided?.path.route.levels ? this.guided : null;
+    const g = this.rails?.path.route.levels ? this.rails : null;
     const front = g ? g.path.surface(g.s + half, this.host) : this.surface(c.x + s * half, c.y + o * half), back = g ? g.path.surface(g.s - half, this.host) : this.surface(c.x - s * half, c.y - o * half);
     const right = g ? 0 : this.surface(c.x + o * b.width, c.y - s * b.width), left = g ? 0 : this.surface(c.x - o * b.width, c.y + s * b.width);
     const k = 1 - Math.exp(-dt * 9), y = (front + back) / 2;
@@ -294,7 +403,7 @@ export class Travel {
     this.model.root.visible = !first || !this.model.cockpit;
     if (this.model.cockpit) this.model.cockpit.visible = first;
     (this.shade.material as THREE.MeshBasicMaterial).opacity = 0.5 - 0.25 * night;
-    const m: Motion = { speed: c.speed, steer: c.steer, throttle: this.guided ? (c.speed < 0.3 ? 0 : 0.5) : input.throttle, braking: !!input.brake || (!!this.guided && this.guided.wait > 0), distance: this.distance, night, time: this.time, view: this.view, waiting: !!this.guided && this.guided.wait > 0 };
+    const m: Motion = { speed: c.speed, steer: c.steer, throttle: this.rails ? (c.speed < 0.3 ? 0 : 0.5) : input.throttle, braking: !!input.brake || (!!this.guided && this.guided.wait > 0), distance: this.distance, night, time: this.time, view: this.view, waiting: !!this.guided && this.guided.wait > 0 };
     this.model.update(m, dt);
     this.sound?.update(m);
     this.look(dt, m);
@@ -303,8 +412,10 @@ export class Travel {
   }
 
   private look(dt: number, m: Motion) {
-    const { camera, target } = this.host, mode = this.mode!, e = mode.eyes, c = this.craft, i = this.input!, pos = new THREE.Vector3();
-    this.camYaw += wrap(c.heading - this.camYaw) * (1 - Math.exp(-dt * (2.2 + Math.abs(c.speed) * 0.09)));
+    const { camera, target } = this.host, mode = this.mode!, free = this.view === 'free', high = this.view === 'high' && !this.covered, c = this.craft, i = this.input!, pos = new THREE.Vector3();
+    // From above it looks further ahead, over the roofs. Under a roof it comes down behind the craft
+    const near = mode.eyes, e = high ? { ...near, back: Math.max(24, near.back * 1.7), up: Math.max(30, near.up * 2.4), ahead: 11 } : near;
+    if (!free) this.camYaw += wrap(c.heading - this.camYaw) * (1 - Math.exp(-dt * (high ? 1.3 : 2.2 + Math.abs(c.speed) * 0.09)));
     if (this.view === 'first') {
       this.rig.updateMatrixWorld();
       pos.set(...e.eye).applyMatrix4(this.model!.root.matrixWorld);
@@ -315,15 +426,19 @@ export class Travel {
       camera.position.copy(pos);
     } else {
       const yaw = this.camYaw + i.yaw, zoom = i.zoom, dist = Math.hypot(e.back, e.up) * zoom * (1 + Math.min(0.25, Math.abs(m.speed) * 0.007));
-      const el = THREE.MathUtils.clamp(Math.atan2(e.up, e.back) + i.pitch + Math.max(0, zoom - 1.4) * 0.12, 0.03, 1.35);
-      const ahead = e.ahead * Math.max(0, Math.cos(i.yaw)) / Math.max(1, zoom * 0.7);
-      target.set(c.x + Math.sin(this.camYaw) * ahead, this.height + e.up * 0.42, -c.y - Math.cos(this.camYaw) * ahead);
-      const from = new THREE.Vector3(c.x, this.height + e.up * 0.55, -c.y), dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
-      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; const hit = this.covered ? Infinity : this.host.blocked(new THREE.Ray(from, dir), dist + 1); this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; this.roof = this.ceiling(from, dir, Math.min(dist, this.room)); }
+      const el = THREE.MathUtils.clamp(Math.atan2(e.up, e.back) + i.pitch + Math.max(0, zoom - 1.4) * 0.12 + this.over, 0.03, 1.45);
+      const ahead = free ? 0 : e.ahead * Math.max(0, Math.cos(i.yaw)) / Math.max(1, zoom * 0.7);
+      target.set(c.x + Math.sin(this.camYaw) * ahead, this.height + near.up * 0.42, -c.y - Math.cos(this.camYaw) * ahead);
+      const from = new THREE.Vector3(c.x, this.height + near.up * 0.55, -c.y), dir = slope(yaw, el);
+      this.over += ((high ? this.steep : 0) - this.over) * (1 - Math.exp(-dt * 2.5));
+      if (this.time > this.nextRoom) { this.nextRoom = this.time + 0.2; let hit = this.covered ? Infinity : this.host.blocked(new THREE.Ray(from, dir), dist + 1);
+        // Rather steeper than closer
+        if (high) { this.steep = hit < dist ? Math.min(0.5, this.steep + 0.25) : this.steep && this.host.blocked(new THREE.Ray(from, slope(yaw, el - this.over + this.steep - 0.25)), dist + 1) >= dist ? this.steep - 0.25 : this.steep; if (this.steep < 0.5) hit = Infinity; }
+         this.room = hit < dist + 1 ? Math.max(1.5, hit - 0.8) : Infinity; this.roof = this.ceiling(from, dir, Math.min(dist, this.room)); }
       pos.copy(from).addScaledVector(dir, Math.min(dist, this.room));
       pos.y = Math.min(pos.y, this.roof);
-      if (!this.tuck(pos, Math.min(dist, this.room))) pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
-      if (this.blend) camera.position.copy(pos); else { const k = 1 - Math.exp(-dt * 14); camera.position.lerp(pos, camera.position.distanceTo(pos) > 60 ? 1 : k); }
+      if (high || !this.tuck(pos, Math.min(dist, this.room))) pos.y = Math.max(pos.y, this.surface(pos.x, -pos.z) + 0.7);
+      if (this.blend) camera.position.copy(pos); else { const k = 1 - Math.exp(-dt * 14); camera.position.lerp(pos, camera.position.distanceTo(pos) > Math.max(60, dist) ? 1 : k); }
     }
     camera.lookAt(target);
     if (this.view === 'first') camera.rotateZ(-this.roll * 0.6);
@@ -357,10 +472,10 @@ export class Travel {
     return low < from.y + 0.6 ? Infinity : low - 0.3;
   }
   /** Something is overhead on the guided route. */
-  private get covered() { const g = this.guided; if (!g) return this.course?.covered?.(this.craft.x, this.craft.y) ?? false; const c = g.path.below(g.s).cover; return c !== 255 && c !== RAMP; }
+  private get covered() { const g = this.rails; if (!g) return this.course?.covered?.(this.craft.x, this.craft.y) ?? false; const c = g.path.below(g.s).cover; return c !== 255 && c !== RAMP; }
   /** Brings the camera along behind the craft, between the walls and under the roof of a tunnel. False out on the street. */
   private tuck(pos: THREE.Vector3, back: number) {
-    const g = this.guided;
+    const g = this.rails;
     if (!g?.path.route.down) return false;
     let most = Infinity, near = false;
     // Closer in bends, or a corner of the wall hides the craft
@@ -424,7 +539,7 @@ export class Travel {
     const g = this.guided, stop = g?.path.stops[g.stop], l = this.last;
     this.where.line = g?.path.route.points ?? null;
     this.emit({
-      mode: this.mode?.id ?? '', view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note, distance: this.distance,
+      mode: this.mode?.id ?? '', vehicle: this.mode ? this.chosen(this.mode.id)?.vehicle.id : undefined, view: this.view, speed: Math.abs(this.craft.speed), name: l.name, limit: l.limit, limitGuess: l.limitGuess, warning: l.warning, note: this.note, distance: this.distance,
       route: g ? { id: g.path.route.id, name: g.path.route.name, progress: g.s / g.path.length, paused: g.paused, next: stop?.name, nextIn: stop ? stop.s - g.s : undefined, waiting: g.wait > 0, stop: g.stop } : undefined,
       loading: this.loading, sound: !this.muted, paused: this.menu, cross: this.where.cross, area: this.where.area,
     });

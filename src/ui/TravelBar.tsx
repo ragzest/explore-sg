@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Engine } from '../engine/Engine';
 import { clock } from '../engine/hours';
 import { MODES } from '../travel/modes';
-import type { Route, TravelMode, TravelState } from '../travel/types';
+import { VIEWS, type Route, type TravelMode, type TravelState, type View } from '../travel/types';
 import { Icon } from './icons';
 
 /** Ways to travel. On the map they start a trip; during one they change craft on the spot. */
@@ -44,7 +44,7 @@ export interface HudProps {
 }
 
 export function TravelHud({ state, engine, hour, setHour, start, leave, children }: HudProps) {
-  const t = engine.travel, mode = MODES.find((m) => m.id === state.mode), [open, setOpen] = useState(false), [routes, setRoutes] = useState<Route[] | null>(null), [help, setHelp] = useState(0);
+  const t = engine.travel, mode = MODES.find((m) => m.id === state.mode), [open, setOpen] = useState(false), [views, setViews] = useState(false), [routes, setRoutes] = useState<Route[] | null>(null), [help, setHelp] = useState(0);
   const coarse = matchMedia('(pointer: coarse)').matches, night = hour < 6 || hour > 19.6;
   useEffect(() => { setOpen(false); setRoutes(null); }, [state.mode]);
   useEffect(() => { if (open && !routes && mode) t.routes(mode).then(setRoutes).catch(() => setRoutes([])); }, [open, routes, mode, t]);
@@ -106,21 +106,27 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
           </div>
         </section>
       )}
+      {views && (
+        <section className="panel pop trips" aria-label="Camera">
+          <h3>Camera</h3>
+          <div className="scroll">{VIEWS.map((v) => <button key={v} aria-current={state.view === v} onClick={() => { t.setView(v); setViews(false); }}><span>{LOOK[v][0]}<small>{LOOK[v][1]}</small></span></button>)}</div>
+        </section>
+      )}
       {message && <p className={`panel say ${state.warning ? 'warn' : ''}`} role="status">{message}</p>}
       <div className="panel tools" role="group" aria-label={`${mode.name} controls`}>
-        {mode.routes && (r && !mode.fixed ? <button className="text" title="Leave the route" aria-label="Explore freely" onClick={() => t.follow(null)}><Icon name="close" />Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => setOpen(!open)}><Icon name="route" />Routes</button>)}
+        {mode.routes && (r && !mode.fixed ? <button className="text" title="Leave the route" aria-label="Explore freely" onClick={() => t.follow(null)}><Icon name="close" />Explore freely</button> : <button className="text" aria-expanded={open} title="Guided routes (G)" onClick={() => { setOpen(!open); setViews(false); }}><Icon name="route" />Routes</button>)}
         {r && tool(r.paused ? 'play' : 'pause', r.paused ? 'Continue the route' : 'Wait here', 'P', () => t.pause())}
-        {tool('eye', state.view === 'first' ? 'View from behind' : 'View from the seat', 'C', () => t.setView(state.view === 'first' ? 'third' : 'first'), state.view === 'first')}
+        <button className="tool" aria-label="Camera" title="Camera (C)" aria-expanded={views} onClick={() => { setViews(!views); setOpen(false); }}><Icon name="eye" /></button>
         {tool(state.sound ? 'sound' : 'mute', state.sound ? 'Turn sound off' : 'Turn sound on', 'N', () => t.setSound(!state.sound))}
         {tool('menu', 'Menu', 'Esc', () => t.setMenu(true))}
       </div>
       <div className={`speed ${over ? 'over' : ''}`}><b>{kmh}</b> km/h{state.limit ? <small>{state.limitGuess ? 'typical limit' : 'limit'} {Math.round(state.limit * 3.6)}</small> : null}{state.distance ? <small className="far">{(state.distance / 1000).toFixed(1)} km so far</small> : null}</div>
       {!coarse && help < 2 && (
         <p className="keys-hint">{help === 0 && mode.fixed
-          ? <><Key k="drag" /> look around <Key k="C" /> your own eyes <Key k="P" /> wait here <Key k="G" /> other lines</>
+          ? <><Key k="drag" /> look around <Key k="C" /> camera <Key k="P" /> wait here <Key k="G" /> other lines</>
           : help === 0
           ? <><Key k="W" /> go <Key k="A" /><Key k="D" /> steer <Key k="S" /> brake <Key k="drag" /> look around</>
-          : <><Key k="C" /> your own eyes {mode.sound && <><Key k="B" /> {mode.horn ?? 'horn'} </>}{!mode.fixed && <><Key k="T" /> turn round </>}<Key k="Esc" /> menu</>}</p>
+          : <><Key k="C" /> camera {mode.sound && <><Key k="B" /> {mode.horn ?? 'horn'} </>}{!mode.fixed && <><Key k="T" /> turn round </>}<Key k="Esc" /> menu</>}</p>
       )}
       {coarse && !mode.fixed && (
         <div className="pads">
@@ -134,6 +140,10 @@ export function TravelHud({ state, engine, hour, setHour, start, leave, children
 
 /** What the weather can be, and how hard it rains. */
 const RAIN: [string, number][] = [['Dry', 0], ['Rain', 0.45], ['Thunderstorm', 1]];
+const LOOK: Record<View, [string, string]> = {
+  third: ['From behind', 'Follows close behind you'], first: ['From the seat', 'Through your own eyes'],
+  high: ['From above', 'High up, to see the way ahead'], free: ['Free', 'Drag to turn it, scroll for distance. It stays there'],
+};
 
 function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, children }: Pick<HudProps, 'state' | 'engine' | 'hour' | 'setHour' | 'leave' | 'children'> & { mode: TravelMode; photo(): void; routes?: () => void }) {
   const [rain, setRain] = useState(engine.rain);
@@ -143,7 +153,7 @@ function PauseMenu({ state, engine, mode, hour, setHour, leave, photo, routes, c
   const items: [string, string, () => void][] = [
     ['Back to the map', 'M', leave],
     ...(routes ? [['Guided routes', 'G', routes] as [string, string, () => void]] : []),
-    [state.view === 'first' ? 'View from behind' : 'Look through your own eyes', 'C', back(() => t.setView(state.view === 'first' ? 'third' : 'first'))],
+    [`Camera: ${LOOK[state.view][0].toLowerCase()}`, 'C', () => t.setView(VIEWS[(VIEWS.indexOf(state.view) + 1) % VIEWS.length])],
     ['Take a photo', 'F', back(photo)],
     ...(state.route ? [] : [[mode.id === 'boat' ? 'Back to open water' : 'Back on the road', 'R', back(() => t.reset())] as [string, string, () => void]]),
     [state.sound ? 'Sound off' : 'Sound on', 'N', () => t.setSound(!state.sound)],

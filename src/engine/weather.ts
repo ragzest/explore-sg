@@ -45,7 +45,7 @@ export class Weather {
     g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4)); g.instanceCount = 0;
     this.none.compareFunction = THREE.LessEqualCompare;
     const m = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, // or three.js draws each side by itself, with a shader for each
       uniforms: { uTime: U.uTime, uPx: U.uPx, uRain: U.uRain, uNight: U.uNight, uSky: U.uSky, uFlash: U.uFlash, uRoof: { value: this.none as THREE.Texture }, uRoofAt: { value: new THREE.Matrix4() }, uOwn: { value: new THREE.Vector4() } },
       vertexShader: /* glsl */ `
         precision highp sampler2DShadow;

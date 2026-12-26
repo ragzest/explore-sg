@@ -57,7 +57,7 @@ function raise({ ring, doors }: Entrance, ground: (x: number, y: number) => numb
     const x = (p[1] - a[1]) / u + (b[1] - p[1]) / v, y = -(p[0] - a[0]) / u - (b[0] - p[0]) / v, s = (EAVES * 2) / Math.max(x * x + y * y, 1);
     return [p[0] + x * s, p[1] + y * s];
   });
-  f.paint('#f3eedd', 0.95).lid(wide, top);
+  f.paint('#d6d3c8', 0.7).lid(wide, top);
   f.paint(PALE, 0.08).lid(wide, top + FASCIA);
   wide.forEach((a, i) => { const b = wide[(i + 1) % n]; f.quad([a[0], top, a[1]], [b[0], top, b[1]], [b[0], top + FASCIA, b[1]], [a[0], top + FASCIA, a[1]]); });
   // Steps up to a door where the land falls away
@@ -80,10 +80,45 @@ function raise({ ring, doors }: Entrance, ground: (x: number, y: number) => numb
     }
     // Where the handrails of the escalators begin
     if (w > 1.2) for (const r of [-0.36, 0.36]) { const q = c(1.6, w * r); f.paint('#9aa3a5', 0.15).box(q[0], q[1], o[0], o[1], 0.5, 0.025, floor, floor + 0.88, false); f.paint('#1d2123').box(q[0], q[1], o[0], o[1], 0.55, 0.05, floor + 0.88, floor + 0.95); }
-    // Lamps under the roof, along the way down
-    f.paint('#fffaf0', 1.3); for (const r of [-w * 0.6, w * 0.6]) f.quad(h(c(0.8, r - 0.07), HIGH - 0.03), h(c(0.8, r + 0.07), HIGH - 0.03), h(c(1.6 + l, r + 0.07), HIGH - 0.03), h(c(1.6 + l, r - 0.07), HIGH - 0.03));
   }
+  if (near && doors.length) furnish(ring, doors[0], floor, top, f);
   return { floor, top };
+}
+/** What stands inside: a clad wall at the far end with lit maps and posters, a lift where there is room behind the stairs, and rows of lamps. Layouts are estimates. */
+function furnish(ring: P[], { at: [x, y], out: o, half }: Door, floor: number, top: number, f: Faces) {
+  const c = (a: number, r: number): P => [x - o[0] * a + o[1] * r, y - o[1] * a - o[0] * r], q = (a: number, r: number, h: number): Q => { const p = c(a, r); return [p[0], floor + h, p[1]]; };
+  let deep = 0; while (deep < 40 && inside(c(deep + 0.25, 0), ring)) deep += 0.25;
+  if (deep < 2.5) return;
+  const reach = (a: number, side: number) => { let r = 0; while (r < 12 && inside(c(a, (r + 0.2) * side), ring)) r += 0.2; return r; };
+  const back = deep - 0.35, l = reach(back, -1) - 0.15, r = reach(back, 1) - 0.15, tall = top - floor;
+  if (l + r > 1.2) {
+    f.paint('#a9b0b0', 0.4).quad(q(back, -l, 0), q(back, r, 0), q(back, r, tall), q(back, -l, tall));
+    f.paint('#5f7478', 0.4).quad(q(back - 0.02, -l, tall - 0.75), q(back - 0.02, r, tall - 0.75), q(back - 0.02, r, tall - 0.55), q(back - 0.02, -l, tall - 0.55));
+    // Panels: a map on pale paper with a few coloured lines, then posters
+    const n = Math.min(4, Math.floor((l + r) / 1.5));
+    for (let i = 0; i < n; i++) {
+      const m = -l + ((l + r) * (i + 0.5)) / n, pane = (a: number, b: number, h0: number, h1: number, off: number) => f.quad(q(back - off, m + a, h0), q(back - off, m + b, h0), q(back - off, m + b, h1), q(back - off, m + a, h1));
+      f.paint('#2b3235', 0.2); pane(-0.55, 0.55, 0.85, 2.35, 0.04); f.paint(['#efece0', '#c98a5b', '#7fa7a0', '#d8c27a'][i], 0.9); pane(-0.49, 0.49, 0.91, 2.29, 0.05);
+      if (i) { f.paint(['', '#f0e4d2', '#e9efe8', '#a9583f'][i], 0.9); pane(-0.4, 0.4, 1.05, 1.4, 0.06); pane(-0.2, 0.2, 1.6, 2.1, 0.06); }
+      else for (const [t, h] of [['#d42e12', 1.2], ['#009645', 1.5], ['#fa9e0d', 1.85], ['#005ec4', 2.05]] as const) { f.paint(t, 0.7); pane(-0.42 + h * 0.06, 0.42, h, h + 0.035, 0.06); }
+    }
+  }
+  const lift = back - 1.4;
+  if (lift > 9.8 && Math.min(reach(lift, 1), reach(lift, -1)) > 1.3) {
+    const m = c(lift, 0);
+    f.paint('#c4cac9', 0.35).box(m[0], m[1], o[0], o[1], 0.95, 0.95, floor, floor + 2.75);
+    f.paint('#7f898b', 0.4).quad(q(lift - 0.97, -0.5, 0.02), q(lift - 0.97, 0.5, 0.02), q(lift - 0.97, 0.5, 2.1), q(lift - 0.97, -0.5, 2.1));
+    f.paint('#3a4245', 0.2).quad(q(lift - 0.98, -0.012, 0.02), q(lift - 0.98, 0.012, 0.02), q(lift - 0.98, 0.012, 2.1), q(lift - 0.98, -0.012, 2.1));
+  }
+  // Lamps across the ceiling, and a dark beam between them
+  for (let a = 1.2; a < deep - 0.8; a += 1.8) {
+    const u = -reach(a, -1) + 0.3, v = reach(a, 1) - 0.3;
+    if (v - u < 1) continue;
+    f.paint('#fffaf0', 1.3).quad(q(a - 0.06, u, tall - 0.04), q(a + 0.06, u, tall - 0.04), q(a + 0.06, v, tall - 0.04), q(a - 0.06, v, tall - 0.04));
+    f.paint('#6d777a', 0.1).quad(q(a + 0.9, u, tall - 0.22), q(a + 0.9, v, tall - 0.22), q(a + 0.9, v, tall), q(a + 0.9, u, tall));
+  }
+  // A post with directions beside the door
+  if (half < reach(1, 1) - 0.6) { const p = c(1, half + 0.35); f.paint('#17383f', 0.3).box(p[0], p[1], -o[1], o[0], 0.3, 0.06, floor, floor + 1.9); f.paint('#dfe8e6', 0.8).quad(q(0.93, half + 0.12, 1.1), q(0.93, half + 0.58, 1.1), q(0.93, half + 0.58, 1.75), q(0.93, half + 0.12, 1.75)); }
 }
 const mid = (a: readonly number[], b: readonly number[]): P => [(a[0] + b[0]) / 2, (a[2] + b[2]) / 2];
 function inside([x, y]: P, ring: P[]) {
