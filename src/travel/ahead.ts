@@ -94,7 +94,7 @@ export class Ahead {
       return ok;
     };
     // Things that stay: the smallest step aside that gets past them, first towards the middle of the road
-    const most = this.held < SQUEEZE ? (body.width < 1 ? 1.2 : 2.2) + 0.1 : MOST, fixed = (o: Solid) => !waits(o);
+    const usual = (body.width < 1 ? 1.2 : 2.2) + 0.1, most = this.held < SQUEEZE && Math.abs(before) < usual ? usual : MOST, fixed = (o: Solid) => !waits(o);
     let best = 0, room = free(poses(0), fixed)?.room ?? Infinity;
     for (let k = 0.4; k <= most && room < Infinity; k += 0.4) for (const o of [k, -k]) { if (!road(o)) continue; const r = free(poses(o), fixed)?.room ?? Infinity; if (r > room + 1.4) { room = r; best = o; } }
     // One that waits in the next lane and sticks out a little: a small step aside, rather than waiting for each other
