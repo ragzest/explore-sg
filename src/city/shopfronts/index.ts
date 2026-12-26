@@ -60,7 +60,8 @@ const open: Open = async (city) => {
       for (const p of spots) {
         const i = p.i, ref = tile.p_ref[i], top = s.top[ref] / 10;
         const f: Front = { x: p.x, y: p.y, heading: p.heading, kind: p.kind, slot: tile.p_slot[i], own: (tile.p_own[i] + 0.5) / 101, wide: tile.p_wide[i] / 20, wall: tile.p_wall[i],
-          floor: floorOf(ref) - city.ground(p.x, p.y) / (U.uLift.value || 1), opening: Math.min(CEILING[s.deck[ref]], Math.max(top - 1, 2.6)) - ABOVE[s.deck[ref]] };
+          // measured where the wall shader does it, so that both agree on whether the shop gets steps or begins at the pavement
+          floor: floorOf(ref) - city.ground(p.x + Math.sin(p.heading) * 0.6, p.y + Math.cos(p.heading) * 0.6) / (U.uLift.value || 1), opening: Math.min(CEILING[s.deck[ref]], Math.max(top - 1, 2.6)) - ABOVE[s.deck[ref]] };
         solids.push(...front(b, f, !lod));
         if (!lod) for (const t of tablesOf(f)) tables.push({ x: t.x, y: t.y, sit: diners(t, 0, 'chairs') });
         await breathe();

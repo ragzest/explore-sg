@@ -19,7 +19,9 @@ const PAINT: Record<number, Paint> = {
   12: { wide: 0.1, dash: [1, 2], twin: true }, 13: { wide: 0.1, twin: true }, 14: { wide: 0.1, zig: true },
   15: { wide: 0.1, tint: YELLOW, twin: true }, 16: { wide: 0.15, tint: YELLOW }, 17: { wide: 0.15, tint: YELLOW }, 18: { wide: 0.3, tint: YELLOW },
   19: { wide: 0.1, tint: YELLOW, dash: [1, 2] }, 20: { wide: 0.3, tint: YELLOW, dash: [1, 2] }, 21: { wide: 0.15, tint: YELLOW }, 22: { wide: 0.1, tint: YELLOW, zig: true },
-  23: { wide: 0.1, tint: YELLOW, zig: true }, 24: { wide: 0.25, dash: [2, 6] }, 25: { wide: 0.2, dash: [4, 6] }, 26: { wide: 0.15, tint: RED }, 27: { wide: 0.4, dash: [0.4, 0.8] }, 28: { wide: 0.6, tint: YELLOW, dash: [0.4, 0.8] },
+  23: { wide: 0.1, tint: YELLOW, zig: true, twin: true }, 24: { wide: 0.25, dash: [2, 6] }, 25: { wide: 0.2, dash: [4, 6] }, 26: { wide: 0.15, tint: RED }, 27: { wide: 0.4, dash: [0.4, 0.8] }, 28: { wide: 0.6, tint: YELLOW, dash: [0.4, 0.8] },
+  /** Tactile tiles at a crossing, 30 cm each, from pipeline/crossings.py. */
+  29: { wide: 0.6, tint: YELLOW, dash: [0.285, 0.3] },
 };
 
 const flip = (shape: number[][]) => shape.map((t) => t.map((v, i) => (i % 2 ? v : -v)));
@@ -316,6 +318,28 @@ class Marks {
   done(): Mesh { return { position: this.P.done(), aOff: this.O.done(), aRoad: this.M.done(), index: this.X.done() }; }
 }
 
+/** A line that swings from side to side in even steps of about 90 cm, whatever points the surveyed line has. */
+export function zigzag(raw: number[]) {
+  const d = [0], n = raw.length / 2;
+  for (let k = 1; k < n; k++) d.push(d[k - 1] + Math.hypot(raw[k * 2] - raw[k * 2 - 2], raw[k * 2 + 1] - raw[k * 2 - 1]));
+  const long = d[n - 1], many = Math.max(2, Math.round(long / 0.9)), at = (s: number) => {
+    let j = 1;
+    while (j < n - 1 && d[j] < s) j++;
+    const t = Math.max(0, Math.min(1, (s - d[j - 1]) / (d[j] - d[j - 1] || 1)));
+    return [raw[j * 2 - 2] + (raw[j * 2] - raw[j * 2 - 2]) * t, raw[j * 2 - 1] + (raw[j * 2 + 1] - raw[j * 2 - 1]) * t];
+  };
+  // The mean over 3 m to both sides takes out any swing that is in the survey itself
+  const even: number[] = [];
+  for (let k = 0; k <= many; k++) {
+    const s = (long * k) / many, r = Math.min(3, s, long - s);
+    let x = 0, y = 0;
+    for (let q = -6; q <= 6; q++) { const p = at(s + (r * q) / 6); x += p[0] / 13; y += p[1] / 13; }
+    even.push(x, y);
+  }
+  const side = sides(even);
+  return Float32Array.from(even, (q, k) => q + side[k] * ((k >> 1) % 2 ? 0.17 : -0.17));
+}
+
 function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number, oy: number, high: Marks) {
   const low = new Marks(), at: Lay = (x, y) => land.at(x, y);
   const top = (x: number, y: number, dx: number, dy: number) => {
@@ -329,10 +353,7 @@ function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number
     for (let k = s.m_n[i] * 2; k > 0; k--) raw.push(s.m_xy[c++] * SCALE);
     if (!p) continue;
     let xy = dense(raw, up ? 10 : 30);
-    if (p.zig) {
-      const fine = dense(raw, 1), n = sides(fine);
-      xy = Float32Array.from(fine, (q, k) => q + n[k] * ((k >> 1) % 2 ? 0.16 : -0.16));
-    }
+    if (p.zig) xy = zigzag(raw);
     const z: number[] = [], m = xy.length / 2;
     let lost = false;
     for (let k = 0; k < m; k++) {
@@ -345,7 +366,7 @@ function markings(s: Sections, lay: Lay, land: Terrain, decks: Decks, ox: number
     const out = up ? high : low;
     if (!p.twin) { out.line(xy, z, p.wide / 2, p.dash, p.tint ?? WHITE); continue; }
     const n = sides(xy);
-    for (const side of [0.1, -0.1]) out.line(Float32Array.from(xy, (q, k) => q + n[k] * side), z, p.wide / 2, p.dash, p.tint ?? WHITE);
+    for (const side of p.zig ? [0.15, -0.15] : [0.1, -0.1]) out.line(Float32Array.from(xy, (q, k) => q + n[k] * side), z, p.wide / 2, p.dash, p.tint ?? WHITE);
   }
   for (let i = 0; i < s.g_turn.length; i++) {
     const x = s.g_xy[i * 2] * SCALE, y = s.g_xy[i * 2 + 1] * SCALE, a = s.g_turn[i] / 1000, sin = Math.sin(a), cos = Math.cos(a), up = s.g_up[i] === 1;
