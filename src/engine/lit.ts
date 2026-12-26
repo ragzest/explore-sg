@@ -12,8 +12,14 @@ import { U } from './materials';
 export const LIT = { night: { value: 0 }, show: { value: 0 } };
 const S = 1024, N = 4, C = S / N;
 /** Pictures on the sheet, by column and row from the top left. */
-export const CELL = { spiky: [0, 0], red: [1, 0], fern: [2, 0], vine: [3, 0], wall: [0, 1], skin: [1, 1], room1: [2, 1], room2: [3, 1], room3: [0, 2], room4: [1, 2], plain: [2, 2], glass: [3, 2], floor1: [0, 3], floor2: [1, 3] } as const;
+export const CELL = { spiky: [0, 0], red: [1, 0], fern: [2, 0], vine: [3, 0], wall: [0, 1], skin: [1, 1], room1: [2, 1], room2: [3, 1], room3: [0, 2], room4: [1, 2], plain: [2, 2], glass: [3, 2], floor1: [0, 3], floor2: [1, 3], names: [2, 3] } as const;
 export type Cell = keyof typeof CELL;
+/** Names on the towers across the bay, in plain lettering: [text, letters, board]. Two columns of eight on the sheet. */
+const SIGNS = { maybank: ['MAYBANK', '#2a2208', '#ffd21a'], jpmorgan: ['J.P. MORGAN', '#fff', '#111'], guocoland: ['GUOCOLAND', '#f4e8ff', '#1c1030'], capitaland: ['CAPITALAND', '#fff6c8', '#111'], hsbc: ['HSBC', '#fff', '#c4121c'], dbs: ['DBS', '#fff', '#c4121c'], chartered: ['STANDARD CHARTERED', '#fff', '#0c5fae'], boc: ['BOC', '#fff', '#2a0c10'], uob: ['UOB', '#fff', '#c4121c'], fullerton: ['THE FULLERTON HOTEL', '#ffe14a', '#1a160c'] } as const;
+export type Sign = keyof typeof SIGNS;
+const LINE = C / 8;
+/** How many times as wide as high the board with a name is. */
+export const boardOf = (name: Sign) => Math.min(8, (SIGNS[name][0].length + 1.2) * 0.62);
 
 function paint(c: HTMLCanvasElement) {
   c.width = c.height = S;
@@ -25,7 +31,7 @@ function paint(c: HTMLCanvasElement) {
     x.fillStyle = fill; x.beginPath(); x.moveTo(px - nx * 0.6, py - ny * 0.6); x.quadraticCurveTo(mx - nx, my - ny, ex, ey); x.quadraticCurveTo(mx + nx, my + ny, px + nx * 0.6, py + ny * 0.6); x.fill();
   };
   // Air plants and bromeliads: blades that spring from one point, the lighter ones in front
-  const rosette = (count: number, wide: number, hue: (k: number) => string) => () => { for (let i = 0; i < count; i++) { const k = i / count, a = -Math.PI / 2 + (rnd() - 0.5) * 5.4; blade(C / 2, C * 0.56, a, C * (0.46 - 0.14 * k) * (0.8 + rnd() * 0.2), wide, C * 0.05 * rnd(), hue(k)); } };
+  const rosette = (count: number, wide: number, hue: (k: number) => string) => () => { for (let i = 0; i < count; i++) { const k = i / count, a = -Math.PI / 2 + ((i * 0.618) % 1 - 0.5) * 5.4; blade(C / 2, C * 0.56, a, C * (0.46 - 0.14 * k) * (0.8 + rnd() * 0.2), wide, C * 0.05 * rnd(), hue(k)); } };
   cell('spiky', rosette(74, 3.4, (k) => `hsl(${72 + rnd() * 30}, ${16 + rnd() * 18}%, ${34 + k * 38 + rnd() * 8}%)`));
   cell('red', rosette(40, 6, (k) => `hsl(${k > 0.45 ? 348 + rnd() * 18 : 80 + rnd() * 20}, ${42 + rnd() * 26}%, ${32 + k * 34 + rnd() * 8}%)`));
   cell('fern', () => { for (let i = 0; i < 300; i++) { const a = rnd() * 6.283, r = Math.sqrt(rnd()) * C * 0.36, k = i / 300; blade(C / 2 + Math.cos(a) * r, C / 2 + Math.sin(a) * r, a + (rnd() - 0.5), 20 + rnd() * 18, 7, 6, `hsl(${84 + rnd() * 30}, ${28 + rnd() * 20}%, ${18 + k * 30 + rnd() * 10}%)`); } });
@@ -51,6 +57,10 @@ function paint(c: HTMLCanvasElement) {
   cell('glass', () => { const g = x.createLinearGradient(0, 0, 0, C); g.addColorStop(0, '#fff'); g.addColorStop(1, '#a9b4b8'); x.fillStyle = g; x.fillRect(0, 0, C, C); x.fillStyle = '#4a4f52'; for (let i = 0; i < 4; i++) x.fillRect((i * C) / 4, 0, 5, C); x.fillRect(0, 0, C, 9); x.fillRect(0, C * 0.6, C, 5); });
   // A stretch of an office floor: ceiling lights in rows, a few people's desks, some blinds
   const office = (blinds: number) => () => { x.fillStyle = '#cfc8b6'; x.fillRect(0, 0, C, C); x.fillStyle = '#fff'; for (let j = 0; j < 3; j++) for (let i = 0; i < 8; i++) x.fillRect(i * 32 + 6, 22 + j * 20, 20, 7); x.fillStyle = '#7d7466'; x.fillRect(0, C * 0.72, C, C * 0.28); for (let i = 0; i < 8; i++) { if (rnd() < blinds) { x.fillStyle = 'rgba(190,180,160,.9)'; x.fillRect(i * 32, 12, 32, C * (0.3 + rnd() * 0.5)); } x.fillStyle = '#33383b'; x.fillRect(i * 32, 0, 3, C); } x.fillStyle = '#33383b'; x.fillRect(0, 0, C, 12); x.fillRect(0, C - 20, C, 20); };
+  (Object.keys(SIGNS) as Sign[]).forEach((name, i) => {
+    const [text, ink, board] = SIGNS[name], w = boardOf(name) * LINE, px = (2 + (i >> 3)) * C, py = 3 * C + (i % 8) * LINE;
+    x.fillStyle = board; x.fillRect(px, py, C, LINE); x.fillStyle = ink; x.font = `700 ${LINE * 0.72}px "Helvetica Neue", Arial, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, px + w / 2, py + LINE * 0.54, w * 0.92);
+  });
   cell('floor1', office(0.2)); cell('floor2', office(0.6));
 }
 
@@ -103,8 +113,8 @@ function sparkMaterial() {
     vertexShader: /* glsl */ `uniform float uPx, uRatio; varying vec3 vHue; ${SHOW}
       void main(){
         vec4 p = viewMatrix * modelMatrix * vec4(position, 1.); float d = max(length(p.xyz), .1); p.xyz *= 1. - min(.3, .6 / d); gl_Position = projectionMatrix * p;
-        float wide = aCode.z / (uPx * d); gl_PointSize = clamp(wide, 3.5, 90.) * uRatio;
-        vHue = shine(aLamp, aCode, position.y) * min(1., .3 + wide / 9.) * exp(-d / 2600.); if (uNight_ < .02) gl_Position = vec4(2., 2., 2., 1.);
+        float wide = aCode.z / (uPx * d); gl_PointSize = clamp(wide, 4.5, 90.) * uRatio;
+        vHue = shine(aLamp, aCode, position.y) * min(1., .45 + wide / 9.) * exp(-d / 2600.); if (uNight_ < .02) gl_Position = vec4(2., 2., 2., 1.);
       }`,
     fragmentShader: /* glsl */ `varying vec3 vHue;
       void main(){ float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard; float core = exp(-r * r * 26.); gl_FragColor = vec4(mix(vHue, vec3(max(vHue.r, max(vHue.g, vHue.b))), core * .55) * (core * 1.5 + exp(-r * 5.) * .55 * (1. - r)), 1.); }`,
@@ -140,6 +150,21 @@ export class Lit {
     const f = [q[1][0] - q[0][0], q[1][1] - q[0][1], q[1][2] - q[0][2]], g = [q[2][0] - q[0][0], q[2][1] - q[0][1], q[2][2] - q[0][2]];
     const same = (f[1] * g[2] - f[2] * g[1]) * out[0] + (f[2] * g[0] - f[0] * g[2]) * out[1] + (f[0] * g[1] - f[1] * g[0]) * out[2] > 0;
     if (same) this.ix.push(x, y, z, x, z, w); else this.ix.push(x, z, y, x, w, z);
+    return this;
+  }
+  /** A ready shape in one colour. `shine` gives the light at a height. */
+  add(g: THREE.BufferGeometry, color: string, shine: (y: number) => Shine) {
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const p = g.attributes.position, n = g.attributes.normal, from = this.p.length / 3;
+    for (let i = 0; i < p.count; i++) this.corner([p.getX(i), p.getY(i), p.getZ(i)], [n.getX(i), n.getY(i), n.getZ(i)], color, shine(p.getY(i)));
+    if (g.index) for (let i = 0; i < g.index.count; i++) this.ix.push(from + g.index.getX(i)); else for (let i = 0; i < p.count; i++) this.ix.push(from + i);
+    return this;
+  }
+  /** A lit board with a name, `high` metres tall, its middle at `at`. */
+  sign(name: Sign, at: P3, out: readonly [number, number], high: number, power = 1.1) {
+    const i = Object.keys(SIGNS).indexOf(name), d = Math.hypot(...out), rx = out[1] / d, rz = -out[0] / d, w = (boardOf(name) * high) / 2, l = (2 + (i >> 3)) / N + 0.001, r = l + (boardOf(name) * LINE) / S - 0.002, t = 1 - (3 * C + (i % 8) * LINE + 1) / S, b = t - (LINE - 2) / S;
+    const k = ([[-1, -1, l, b], [1, -1, r, b], [1, 1, r, t], [-1, 1, l, t]] as const).map(([p, q, u, v]) => this.corner([at[0] + rx * w * p, at[1] + (q * high) / 2, at[2] + rz * w * p], [out[0] / d, 0, out[1] / d], '#ffffff', { hue: '#ffffff', power }, u, v));
+    this.ix.push(k[0], k[1], k[2], k[0], k[2], k[3]);
     return this;
   }
   /** A thin rod through some points, `r` its radius at each end. `shine` gives the light at each point. */
