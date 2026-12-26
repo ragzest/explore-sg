@@ -4,7 +4,7 @@ import { EDGE, FINS, GREENS, SEEN, planOf, planTone, planTrim, seenParts } from 
 import { Buf, hash, longestEdge, pointInRing, polygons, type Lay, type Mesh } from './geometry';
 
 /** What a face is, so the shader knows how to paint it. Keep in step with facades.ts. */
-export const FACE = { SIDE: 0, FRONT: 1, END: 2, PARTY: 3, ROOF: 9, TILES: 10, SOLAR: 11, PLANT: 12, CONCRETE: 13, SOFFIT: 14, FLOOR: 15, CORE: 16, METAL: 17, PARKING: 18 } as const;
+export const FACE = { SIDE: 0, FRONT: 1, END: 2, PARTY: 3, ROOF: 9, TILES: 10, SOLAR: 11, PLANT: 12, CONCRETE: 13, SOFFIT: 14, FLOOR: 15, CORE: 16, METAL: 17, PARKING: 18, GARDEN: 19 } as const;
 
 export interface Solids extends Mesh {
   normal: Int8Array; aInfo: Uint8Array; aWall: Float32Array; aSpan: Float32Array; aStyle: Uint8Array; aTone: Uint8Array;
@@ -203,6 +203,8 @@ export const decksOf = (s: Sections, i: number, area: number): Decks | null => {
   const height = s.b_top[i] / 10, shops = s.b_ground?.[i] && height > 6.4 ? 3.6 : 0, count = Math.max(1, Math.round((height - 1.2 - shops) / 2.9));
   return styleOf(s, i) === H.CARPARK && !s.b_base[i] && height > 3.6 && area > 250 ? { count: count + (shops ? 1 : 0), pitch: (height - 1.1 - shops) / count, shops } : null;
 };
+/** A car park under a whole precinct, with a garden on its roof. pipeline/precinct.py marks it in the field that holds the flat type of a block. */
+export const gardenOn = (s: Sections, i: number) => styleOf(s, i) === H.CARPARK && s.b_flat?.[i] === 7;
 /** Height of a deck above the ground floor. */
 export const deckAt = (d: Decks, l: number) => (l ? (d.shops || d.pitch) + (l - 1) * d.pitch : 0);
 /** Stair and lift towers of a car park, along its middle line. */
@@ -284,7 +286,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       return r;
     };
     const cap3 = (pts: number[], hole: number[], y: number, up = true) => {
-      const k = v, tri = earcut(pts, hole), was = span, inside = face === FACE.SOFFIT || face === FACE.FLOOR || face === FACE.PARKING || (isHDB(style) && (face === FACE.ROOF || face === FACE.SOLAR));
+      const k = v, tri = earcut(pts, hole), was = span, inside = face === FACE.SOFFIT || face === FACE.FLOOR || face === FACE.PARKING || face === FACE.GARDEN || (isHDB(style) && (face === FACE.ROOF || face === FACE.SOLAR));
       // Beams, tiles and painted lots line up with the building, so floors and ceilings carry their place in it: metres from the middle, along and across
       const o = inside ? boxOf(flat, n) : null, c = o ? Math.cos(o.angle) : 0, e = o ? Math.sin(o.angle) : 0, size = o ? roundBox(o) : [0, 0];
       for (let j = 0; j < pts.length / 2; j++) {
@@ -368,6 +370,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
 
     /** Open decks on columns, with a parapet round each. */
     function parking(decks: Decks) {
+      const garden = gardenOn(s, i);
       const { count, pitch, shops } = decks, LIP = 1.1, BEAM = 0.45, bottom = land + (shops && deckAt(decks, 1)), ring = (z: number, start: number, end: number, k: number, lower: number, back: boolean) => {
         const j = k + 1 === end ? start : k + 1, a = [flat[k * 2], flat[k * 2 + 1]], c = [flat[j * 2], flat[j * 2 + 1]], len = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1;
         const ix = (-(c[1] - a[1]) / len) * 0.18, iy = ((c[0] - a[0]) / len) * 0.18, d = [c[0] + ix, c[1] + iy], e = [a[0] + ix, a[1] + iy], u = [0, len, len, 0];
@@ -378,11 +381,11 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
         quad([[...d, z], [...e, z], [...e, z + LIP], [...d, z + LIP]], u);
       };
       // Every deck above the ground is open over the ramps, which lie one above the other
-      const ramp = holes.length ? null : rampOf(b, flat, n, pitch), at = (p: number, q: number, z: number) => [b.x + p * ax - q * ay, b.y + p * ay + q * ax, z];
+      const ramp = holes.length || garden ? null : rampOf(b, flat, n, pitch), at = (p: number, q: number, z: number) => [b.x + p * ax - q * ay, b.y + p * ay + q * ax, z];
       const { long, wide } = ramp ?? { long: 0, wide: 0 }, well = ramp ? [...flat, ...[[-long, -wide], [-long, wide], [long, wide], [long, -wide]].flatMap(([p, q]) => at(p, q, 0).slice(0, 2))] : flat, gaps = ramp ? [n] : holes;
       for (let l = shops ? 1 : 0; l <= count; l++) {
         const z = land + deckAt(decks, l) + (l ? 0 : 0.08);
-        ink = tone; face = l === count ? FACE.PARKING : FACE.FLOOR;
+        ink = tone; face = l < count ? FACE.FLOOR : garden ? FACE.GARDEN : FACE.PARKING;
         const open = l > (shops ? 1 : 0); // the lowest deck is whole, for the ramp starts on it
         cap3(open ? well : flat, open ? gaps : holes, z);
         if (ramp && l < count) {
@@ -474,7 +477,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
       continue;
     }
     ink = tone; span = 1;
-    face = style === H.CARPARK ? FACE.PARKING : style === H.SHED || style === H.CANOPY || style === H.TANK ? FACE.METAL : FACE.ROOF;
+    face = style === H.CARPARK ? (gardenOn(s, i) ? FACE.GARDEN : FACE.PARKING) : style === H.SHED || style === H.CANOPY || style === H.TANK ? FACE.METAL : FACE.ROOF;
     if (b_roofc?.[i]) ink = tiles;
     const edge = detail && ends.length === 1 && face !== FACE.METAL && height > 6 && b.d > 3 ? (style === H.CARPARK ? 1.1 : 0.9) : 0;
     if (!edge) { cap3(flat, holes, top); }
@@ -504,7 +507,7 @@ export function extrude(s: Sections, scale: number, detail: boolean, meta: Build
 
     /** Things that stand on flat roofs: lift rooms, tanks, solar panels, cooling plant. */
     function furnish(roof: number, lid: number) {
-      if (lid === FACE.PARKING || tall < 9) return;
+      if (lid === FACE.PARKING || lid === FACE.GARDEN || tall < 9) return;
       const put = (p: number, q: number, w: number, d: number, h: number, side: number, top_ = side, lift = 0) => {
         const x = b.x + p * ax - q * ay, y = b.y + p * ay + q * ax;
         if (![[w, d], [-w, d], [w, -d], [-w, -d]].every(([g, h_]) => pointInRing(flat, n, x + g * ax - h_ * ay, y + g * ay + h_ * ax))) return false;
