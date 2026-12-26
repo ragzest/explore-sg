@@ -145,7 +145,7 @@ export class Planner {
     const time = new Float32Array(n);
     let k = 0, clock = 12;
     for (let i = 1; i < n; i++) {
-      clock += (along[i] - along[i - 1]) / (craft === 'bicycle' ? 4.9 : Math.max(3, line.limits[i] * (line.limits[i] > 19 ? 0.86 : 0.56)));
+      clock += (along[i] - along[i - 1]) / (craft === 'bicycle' ? 4.4 : Math.max(3, line.limits[i] * (line.limits[i] > 19 ? 0.86 : 0.56)));
       for (; k < list.length && list[k].at <= along[i]; k++) { const t = list[k].kind; clock += t === 'on' || t === 'arrive' || t === 'start' ? 0 : t.startsWith('keep') || t === 'exit' || t === 'merge' ? 2 : craft === 'car' ? 14 : 5; }
       time[i] = clock;
     }
