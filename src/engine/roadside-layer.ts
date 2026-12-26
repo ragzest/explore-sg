@@ -41,7 +41,7 @@ function headModel(kind: number) {
     add(part(box(0.32, kind === 1 ? 0.62 : 0.34, 0.2, 0, kind === 1 ? 0.31 : 0.17, 0.02), '#17191c'), 0);
     if (kind === 1) { disc(0.46, 0.11, 1); disc(0.16, 0.11, 3); } else disc(0.17, 0.12, 3);
   } else {
-    add(part(box(0.62, 1.16, 0.03, 0, 0.5, -0.03), '#e9e9e4'), 0); add(part(box(0.56, 1.1, 0.04, 0, 0.5, -0.02), '#15171a'), 0); add(part(box(0.34, 0.98, 0.2, 0, 0.5, 0.02), '#17191c'), 0);
+    add(part(box(0.62, 1.16, 0.03, 0, 0.5, -0.03), '#e9e9e4'), 0); add(part(box(0.62, 1.16, 0.01, 0, 0.5, -0.055), '#2b2e31'), 0); add(part(box(0.56, 1.1, 0.04, 0, 0.5, -0.02), '#15171a'), 0); add(part(box(0.34, 0.98, 0.2, 0, 0.5, 0.02), '#17191c'), 0);
     [0.82, 0.5, 0.18].forEach((y, i) => { disc(y, 0.125, i + 1); hood(y, 0.125); });
   }
   const g = mergeGeometries(parts);
@@ -78,7 +78,7 @@ const signs = (map: THREE.Texture | null, key: string, green: boolean) => patch(
     float edge = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .11, px = fwidth(vPlate.y);
     if (edge > 0.) discard;
     float white = max(texture2D(map, vMapUv).a, (1. - smoothstep(.006, .006 + px, abs(edge + .02))) * (1. - smoothstep(.008, .03, px)));
-    diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.42);`,
+    diffuseColor = vec4(mix(vec3(.008, .17, .085), vec3(.85), white), 1.);` : `if (!gl_FrontFacing) diffuseColor.rgb = vec3(.33, .345, .36);`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * uNight * .35;', // reflective film in the light of lamps
 });
 /** Flat things on the road, painted straight after its markings. */
@@ -101,7 +101,7 @@ const mats = () => ({ steel: steel(), lights: lights(), icons: signs(iconAtlas()
 const shapes = () => ({
   lamps: [lampModel(6.5, 1, false), lampModel(10, 2, false), lampModel(10, 2, true)],
   heads: [0, 1, 2, 3, 4].map(headModel),
-  post: part(new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), '#a7abac'),
+  post: part(new THREE.CylinderGeometry(1, 1, 1, 6, 1).translate(0, 0.5, 0), '#a7abac'),
   arm: part(new THREE.CylinderGeometry(0.06, 0.06, 1, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5), '#8d9396'),
   sheet: new THREE.PlaneGeometry(1, 1), lie: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(Math.PI),
 });

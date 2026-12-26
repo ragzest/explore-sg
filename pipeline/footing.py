@@ -21,7 +21,7 @@ from shapely.strtree import STRtree
 
 from config import OUT, TILE_M
 from container import pack, unpack
-from placement import BRIDGE, CITY, base, files, firm, lines, polygons, walls
+from placement import BRIDGE, CITY, SLACK, base, files, firm, lines, metres_in, polygons, walls
 
 RIDE = 3                       # e_flags of roads that anyone may use
 STEP = .25                     # metres between two points that are looked at, across the road
@@ -532,17 +532,22 @@ def by_slopes(line):
     return np.unique(STRtree(line).query(shapely.linestrings(np.stack([a, a + (s["way"] * s["long"][:, None])[s["slope"]]], 1)), predicate="dwithin", distance=3)[1])
 
 
+def through(line):
+    """True for lines that run through a building for over half a metre."""
+    return metres_in(line, walls(), -SLACK) > .5
+
+
 def main(slopes=False):
     where, line, ends, flags, cls, level, half = read()
     count = shapely.get_num_coordinates(line)
     stored = [np.split(np.concatenate([s[k] for _, s, _ in where]) / 10, np.cumsum(count)[:-1]) for k in ("e_room", "e_up")] if slopes else None
-    pick = watched(line, flags)
+    mapped, pick = line.copy(), watched(line, flags)
     if slopes:
         # And those that run into a pier or a lift that stands elsewhere now
         of, s, xy, way = sampled(line[pick])
         e = pick[of]
         hit = barred(xy, surface(xy, way, (flags[e] & BRIDGE) > 0, cls[e] > 6, level[e]))
-        near = np.union1d(by_slopes(line), e[hit])
+        near = np.union1d(np.union1d(by_slopes(line), e[hit]), np.flatnonzero((cls > 5) & through(line)))
         pick = near[(cls[near] > 5) & ((flags[near] & RIDE) > 0)]
     of, s, xy, way = sampled(line[pick])
     e, path, old = pick[of], cls > 6, xy
@@ -574,6 +579,13 @@ def main(slopes=False):
     np.maximum.at(moved, of, far)
     here = np.where(moved > .05, shapely.linestrings(xy, indices=of), line[pick])
     line[pick] = here
+    # One that was pushed into the corner of a building goes back to where it was mapped, or closes when that is no better
+    bad = pick[(cls[pick] > 5) & through(here)]
+    if len(bad):
+        line[bad] = mapped[bad]
+        shut = bad[through(line[bad])]
+        flags[shut] &= ~RIDE
+        stats["put_back"], stats["shut_at_wall"] = len(bad) - len(shut), len(shut)
     # And from here on also the streets that have kerbs, and nothing else beside them
     paved = (cls < 6) & (level == 0) & ((flags & BRIDGE) == 0) & ((flags & RIDE) > 0)
     streets = np.setdiff1d(np.flatnonzero(paved & (not slopes)), pick)

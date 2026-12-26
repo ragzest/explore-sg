@@ -23,6 +23,7 @@ from roads import geojson, pieces
 
 sys.path.append(str(Path(__file__).resolve().parent / "city"))
 from space import Space  # noqa: E402
+from streets import heading  # noqa: E402
 
 SCALE = 40
 SIGNALS = {"Ground Signal": 0, "Ground Signal (with Green Man +)": 0, "Miniature Ground Signal": 0, "Pedestrian Signal": 1,
@@ -209,6 +210,9 @@ def main():
         name[i] = named.rows[r]["name"] if r >= 0 else None
     # A name plate runs along the street it names
     face[street] = np.where((row >= 0)[:, None], np.column_stack([-way[:, 1], way[:, 0]]), face[street])
+    # It is held at one end, so it reaches to the side where the nearest road is farther off
+    tip = lambda way: any_road(xy[street] + np.column_stack([face[street][:, 1], -face[street][:, 0]]) * way * 1.6, 60)[1]
+    face[street] = np.where((tip(1) < tip(-1))[:, None], -face[street], face[street])
     keep = slot < 4
     out["i"] = dict(xy=xy[keep], base=shared[keep], turn=turn(face[keep]), code=code[keep], slot=slot[keep], name=name[keep], up=up(xy[keep]))
     # Signs over the road hang from the flyover, footbridge or gantry they were surveyed at, or from an arm with a post at the kerb
@@ -261,7 +265,23 @@ def main():
     np.add.at(axis, of[1:], size * np.exp(2j * np.arctan2(leg[:, 1], leg[:, 0])))
     along = np.column_stack([np.cos(np.angle(axis) / 2), np.sin(np.angle(axis) / 2)])
     on = [up(shapely.get_coordinates(shapely.line_interpolate_point(rails, f, normalized=True)), along) for f in (.1, .3, .5, .7, .9)]
-    out["r"] = dict(xy=middle, up=np.sum(on, 0) > 2)
+    high = np.sum(on, 0) > 2
+    # A rail that was surveyed before the road went there ends at both sides of it
+    i, j = flat.tree.query(rails, predicate="crosses")
+    gate = {}
+    for a, b in zip(i, j):
+        road, half_ = flat.rows[b]["geom"], flat.rows[b]["width"] / 2 + .5
+        for p in shapely.get_parts(shapely.intersection(rails[a], road)):
+            # One that runs along the road and only touches the line drawn for it stays
+            u, v = (heading(g, p.coords[0]) for g in (rails[a], road))
+            if not high[a] and p.geom_type == "Point" and abs(u @ v) < .8:
+                gate.setdefault(a, []).append(shapely.intersection(shapely.buffer(road, half_, cap_style="flat"), p.buffer(half_ * 1.8)))
+    left = [shapely.get_parts(shapely.difference(g, shapely.union_all(gate[a]))) if a in gate else [g] for a, g in enumerate(rails)]
+    left = [[q for q in part if q.length > 2] for part in left]
+    print(f"{len(gate)} guard rails opened where a road runs through, {sum(g.length for g in rails) - sum(q.length for part in left for q in part):.0f} m")
+    high, rails = np.repeat(high, [len(part) for part in left]), np.array([q for part in left for q in part], object)
+    middle = shapely.get_coordinates(shapely.line_interpolate_point(rails, 0.5, normalized=True))
+    out["r"] = dict(xy=middle, up=high)
 
     folder = OUT / "roadside"
     folder.mkdir(exist_ok=True)

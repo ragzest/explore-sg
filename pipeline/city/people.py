@@ -835,8 +835,8 @@ def main(only):
     # Singapore only: the map runs on into Johor and Batam
     zone = shapely.union_all([shapely.Polygon(np.reshape(a["outline"], (-1, 2))).buffer(60) for a in json.loads((OUT / "index.json").read_text())["areas"]])
     shapely.prepare(zone)
-    # Nor over the odd corner of a canal, or along the odd stretch of road, that is left after paths were moved
-    astray = (metres_wet(d["line"]) > 3) | (d["kind"] == PATH) & (metres_in(d["line"], asphalt(), -SLACK) > 3)
+    # Nor over the odd corner of a canal, or along the odd stretch of road, that is left after paths were moved. The files hold them a little simplified, which can add a metre
+    astray = (metres_wet(d["line"]) > 1.9) | (d["kind"] == PATH) & (metres_in(d["line"], asphalt(), -SLACK) > 2.7)
     home = shapely.intersects(zone, d["line"]) & ~astray
     d = {k: d[k][home] if k in ("line", "kind", "group", "phase", "room", "left", "right", "busy") else d[k] for k in d}
     c = (kept("cast") if only and "cast" not in only else None) or cast_files()

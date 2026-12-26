@@ -342,6 +342,12 @@ def roads(car):
     return line[(((flags & CAR) > 0) == car) & ~buried()]
 
 
+def ridden():
+    """Paths without cars that are open to riders. footing.py closes those that nobody can get through."""
+    line, flags, *_ = network()
+    return line[((flags & 3) == 2) & ~buried()]
+
+
 def streets():
     """Public roads at street level."""
     line, flags, cls, level, _ = network()
@@ -399,7 +405,7 @@ CHECKS = {
     "roads-walls": ("roads for cars that run through a building, over .5 m", .5, lambda: (roads(True), metres_in(roads(True), walls(), -SLACK))),
     "roads-asphalt": ("public roads that leave the asphalt, over 3 m", 3, lambda: (streets(), metres_off(streets(), asphalt()))),
     "roads-blocked": ("buildings that stand in a public road, over 3 m²", 3, blocking),
-    "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (roads(False), metres_in(roads(False), walls(), -SLACK))),
+    "paths-walls": ("paths for riders that run through a building, over .5 m", .5, lambda: (ridden(), metres_in(ridden(), walls(), -SLACK))),
     "paths-water": ("roads and paths over open water without a bridge or deck, over 10 m", 10, lambda: (ground_paths(), metres_wet(ground_paths()))),
     "riders-water": ("roads and paths where a rider or driver could get over water, off a deck, or into the stairs or piers of a footbridge, over 3 m", 3, adrift),
     "trips-deck": ("stretches of the preset trips over water or beside the deck of a bridge, over 3 m", 3, trips),

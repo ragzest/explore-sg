@@ -129,7 +129,7 @@ class Layers:
         rows, g = geojson("lta_signal")
         self.signal = STRtree(g)
         rows, g = geojson("lta_cycling")
-        self.red, self.logo, self.logo_turn = self.coated(shapely.get_parts(g))
+        self.red, self.logo, self.logo_turn = self.coated(shapely.get_parts(g), [p["geom"] for p in ps if p["bridge"] and p["kind"] == "cycleway"])
         # Station entrances as the exits part draws them. No road runs through one, except where a mapped line does
         halls = OUT.parent / "city" / "exits" / "entrances.bin"
         halls = unpack(halls.read_bytes())[1] if halls.exists() else dict(e_n=[], e_xy=np.zeros(0))
@@ -149,12 +149,12 @@ class Layers:
         self.park = STRtree(area[shapely.area(area) > 60])
 
 
-    def coated(self, planned):
+    def coated(self, planned, above):
         """LTA's cycling paths as red strips of 2 m, and where a bicycle is painted on them. They lie on OpenStreetMap's line
-        where that has the same path, because bicycles in the app follow that one."""
+        where that has the same path, because bicycles in the app follow that one. Nothing is painted below a path that is `above`, on a bridge."""
         mapped = shapely.union_all(np.array([p["geom"] for p in self.paths if p["kind"] == "cycleway"], object))
         planned = shapely.union_all(planned)
-        line = np.concatenate([lines(shapely.intersection(mapped, shapely.buffer(planned, 8, quad_segs=2))), lines(shapely.difference(planned, shapely.buffer(mapped, 8, quad_segs=2)))])
+        line = np.concatenate([lines(shapely.intersection(mapped, shapely.buffer(planned, 8, quad_segs=2))), lines(shapely.difference(planned, shapely.buffer(shapely.union_all([mapped, *above]), 8, quad_segs=2)))])
         line = line[shapely.length(line) > 4]
         at, turn = [], []
         for g in line[shapely.length(line) > 12]:
@@ -314,7 +314,9 @@ def asphalt(L, box):
     for k in np.flatnonzero(core & (held * 120 > shapely.length(cut))):
         if not painted(cut[k:k + 1])[0] and not yards.intersects(cut[k]):
             rest = shapely.union_all(near(STRtree(cut[core & (np.arange(len(cut)) != k)]), cut[k].envelope.buffer(1)))
-            core[k] = shapely.length(shapely.intersection(shapely.boundary(cut[k]), shapely.buffer(rest, 0.12, quad_segs=1))) < 0.3 * shapely.length(cut[k])
+            # A verge is narrow and touches the road all along. A road that is newer than the survey is wide and touches it at both ends
+            long = shapely.length(cut[k])
+            core[k] = shapely.length(shapely.intersection(shapely.boundary(cut[k]), shapely.buffer(rest, 0.12, quad_segs=1))) < (0.4 if 2 * shapely.area(cut[k]) > 7 * long else 0.3) * long
     core = cut[core]
     whole = shapely.union_all(core)
     # What lies between that and the kerbs: rounded corners, bays, wide mouths
