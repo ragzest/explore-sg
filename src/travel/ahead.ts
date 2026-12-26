@@ -14,6 +14,8 @@ export class Ahead {
   aside = 0;
   /** What the traffic is told about this trip. */
   readonly plan: Way = { way: new Float32Array(AHEAD * Q), step: 2, held: Infinity, gap: Infinity, lead: 0 };
+  /** Set when it is time to ring. Whoever rings clears it. */
+  bell = false; private ring = 0;
   private jam = false; private want = 0; private speed = Infinity; private next = 0; private held = 0; private back = 0; private pass = 0;
   /** The most that the craft may do now, in metres a second. `up` is how high its road lies above the ground, there and further on. */
   look(path: Path, s: number, v: number, body: Body, up: number | ((s: number) => number), dt: number, held = Infinity, rank = 6) {
@@ -70,6 +72,19 @@ export class Ahead {
     // One that waits in the next lane and sticks out a little: a small step aside, rather than waiting for each other
     const waiting = (o: Solid) => waits(o) && (o as Mover).speed < 0.3;
     if (!best && room === Infinity && free(poses(0), waiting)) for (const o of [0.4, -0.4, 0.8, -0.8]) if (!free(poses(o), (x) => fixed(x) || waiting(x))) { best = o; break; }
+    // A bicycle passes people who walk ahead as soon as there is room beside them, with a ring of the bell
+    const walker = (o: Solid) => (o as Partial<Mover>).kind === 'person' && body.width < 1;
+    if (!best && room === Infinity) {
+      if (free(poses(this.want), walker)) for (const o of [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6]) {
+        if (free(poses(o), (x) => fixed(x) || waiting(x) || walker(x))) continue;
+        best = o;
+        if (this.ring <= 0) { this.bell = true; this.ring = 8; }
+        break;
+      }
+      // Still beside them
+      else if (this.want && free(poses(0), walker)) best = this.want;
+    }
+    this.ring -= 0.12;
     if (best) { this.want = best; this.back = 0.6; } else if ((this.back -= 0.12) <= 0) this.want = 0;
     // Never sideways into something that stands or drives right there, such as the car it has just gone round
     if (Math.abs(this.want - this.aside) > 0.1) {

@@ -140,6 +140,18 @@ describe('solid things on a guided trip', () => {
     const r = trip(car, [], queue, 30, (t) => { if (t > 11) queue.speed = 8; else held = t; });
     expect(held).toBeGreaterThan(10); expect(r.deep).toBe(0); expect(r.s).toBeGreaterThan(150);
   });
+  it('passes people who walk ahead by bicycle, and a car waits for them', () => {
+    const walk = (): Mover => ({ ...box(0.1, 40), w: 0.5, l: 0.4, z1: 1.8, id: 1, kind: 'person', speed: 1.2 });
+    const r = trip(bike, [], walk(), 40);
+    expect(r.deep).toBe(0); expect(r.s).toBeGreaterThan(160); expect(Math.abs(r.aside)).toBeLessThan(0.1);
+    undo.pop()!();
+    const c = trip(car, [], walk(), 40);
+    expect(c.deep).toBe(0); expect(c.s).toBeLessThan(100);
+  });
+  it('stays behind people on a bicycle where there is no room beside them', () => {
+    const r = trip(bike, [{ ...box(-1.4, 150), l: 300, w: 1 }, { ...box(1.4, 150), l: 300, w: 1 }], { ...box(0, 40), w: 0.5, l: 0.4, z1: 1.8, id: 1, kind: 'person', speed: 1.2 }, 40);
+    expect(r.deep).toBeLessThan(0.05); expect(r.s).toBeLessThan(100);
+  });
   it('edges past a car in the next lane that sticks out a little', () => {
     expect(trip(car, [], { ...box(1.7, 80), id: 1, kind: 'car', speed: 0 }, 20)).toMatchObject({ deep: 0 });
     undo.pop()!();

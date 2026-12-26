@@ -342,6 +342,7 @@ export class Travel {
     const line = this.tracked ? this.course?.light?.(c, c.speed, body, false, points) : null;
     if (typeof line === 'number') want = Math.min(want, Math.sqrt(2 * body.brake * 0.3 * line));
     if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, g.path.route.levels ? (s) => { const p = g.path.at(s); return g.path.surface(s, this.host) - this.host.ground(p.x, p.y); } : this.height - this.host.ground(c.x, c.y), dt, Math.min(typeof line === 'number' ? line : Infinity, g.wait > 0 || g.paused || this.menu ? 0 : stop ? Math.max(0, stop.s - g.s) : Infinity), this.course?.rank?.()));
+    if (g.ahead.bell) { g.ahead.bell = false; this.horn(); }
     if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
     else if (stop && stop.s - g.s < 1.2 && c.speed < 0.6) { g.wait = stop.wait; c.speed = 0; want = 0; }
     c.speed += Math.max(-body.brake * dt, Math.min(body.accel * 0.7 * dt, want - c.speed));
