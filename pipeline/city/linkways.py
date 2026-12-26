@@ -8,7 +8,9 @@ from shapely.ops import substring
 from common import publish
 from mapped import HALF_WIDTH, OSM, drawn, layer, roads
 from space import Space
+from obstacles import CITY, tiles
 from spans import UNIT, items, spans
+from walkways import APPROACH
 
 # MRT stations with covered walks to the blocks around them. Positions from Wikipedia, not from the map data
 STATIONS = [("Tampines", 1.35253, 103.94530), ("Woodlands", 1.43701, 103.78648), ("Clementi", 1.31516, 103.76524), ("Punggol", 1.40531, 103.90238), ("Bishan", 1.35083, 103.84813)]
@@ -21,6 +23,16 @@ SHORTEST = 2.0      # metres left after cutting away buildings and roads
 
 def flags(r, name):
     return [tuple(f["between"] or (0, 1)) for f in r["road_flags"] or [] if name in f["values"]]
+
+
+def ramps():
+    """Slopes up to bridges, as walkways.py laid them. They bring their own roof, which rises with them. So run this again after walkways.py."""
+    out = []
+    for mid, s in tiles(CITY / "walkways"):
+        on = s["p_kind"] & APPROACH > 0
+        at, v = s["p_xy"].reshape(-1, 2)[on] * UNIT + mid, np.column_stack([s["p_dx"], s["p_dy"]])[on] * UNIT
+        out.append(np.stack([at - v, at + v], 1))
+    return shapely.buffer(shapely.linestrings(np.concatenate(out)), 1.2)
 
 
 def held(lines, space, lane_tree):
@@ -115,6 +127,8 @@ def main():
     rows = layer("segment", ["class", "road_flags", "level_rules"], lambda t: pc.is_in(t["class"], pa.array(["footway", "cycleway", "path", "pedestrian"])))
     lines, tree = roads()
     rows_out, seen, total = [], [], 0
+    slopes = ramps()
+    slope_tree = shapely.STRtree(slopes)
     hidden = [k for k in ("is_bridge", "is_tunnel", "is_indoor", "is_under_construction", "is_abandoned")]
     for r in rows:
         off = [ab for k in hidden for ab in flags(r, k)] + [tuple(v["between"] or (0, 1)) for v in r["level_rules"] or [] if v["value"]]
@@ -127,6 +141,7 @@ def main():
             total += g.length
             # A walk under a building is a void deck or an arcade. A roof does not cross a public road at this height
             cut = [o.buffer(.2) for o in drawn(g)] + [lines[i]["shape"].buffer(HALF_WIDTH[lines[i]["class"]]) for i in tree.query(g.buffer(14)) if not flags(lines[i], "is_tunnel")]
+            cut += list(slopes[slope_tree.query(g, predicate="intersects")])
             rest = g.difference(shapely.union_all(cut)) if cut else g
             seen += [p for p in shapely.get_parts(rest) if p.geom_type == "LineString" and p.length >= SHORTEST]
     # Mapped twice, side by side: keep the longer one
