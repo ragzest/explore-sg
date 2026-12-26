@@ -9,16 +9,18 @@ import re
 import unicodedata
 
 import numpy as np
+import pyarrow.parquet as pq
 import shapely
 import shapely.ops
 from shapely import STRtree
 from shapely.geometry import Polygon
 
 from common import DEST, publish, scene
-from config import ROOT, TILE_M
+from config import OVERTURE_RELEASE, RAW, ROOT, TILE_M
 from container import unpack
 from obstacles import UNIT, tiles
 from pavilions import LOW
+from shopnames import FRESH, OPEN, OWNERS, SURE
 
 DATA = ROOT / "public" / "data"
 CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL = 4, 6, 7, 8, 9, 10, 13
@@ -35,6 +37,10 @@ SKIP = re.compile(r"^(blk|block|tower|wing|lot|unit|level|carpark|car park)\b.{0
                   r"|substation|guard ?house|toilet|bin cent|canopy|shelter|\bmscp\b|\bcamp\b|command|air base|military|prison|^former\b|\bmrt exit\b", re.I)
 # What the signs say where the map has a longer name
 SHORT = {"PAYA LEBAR QUARTER RETAIL MALL": "PLQ MALL", "PLQ 1 OFFICE TOWER": "PLQ 1", "PLQ 2 OFFICE TOWER": "PLQ 2", "PLQ 3 OFFICE TOWER": "PLQ 3"}
+# Firms that have works or a warehouse, by a word in their name, and words that say it is something else
+FIRM = re.compile(r"\b(engineering|industr\w+|logistics?|manufactur\w+|marine|machiner\w+|precision|technolog\w+|steel|metals?|plastics?|chemicals?|electric\w*|warehous\w+|packaging|offshore|foods|printing|"
+                  r"transport\w*|construction|contractors?|equipment|hardware|furniture|shipping|freight|automation|aerospace|semiconductor\w*|petroleum|scaffold\w*|crane\w*|recycling|cold ?storage|distribution)\b", re.I)
+NO_FIRM = re.compile(r"\b(shop|store|cafe|restaurant|canteen|clinic|dormitor\w+|estate|park|centre|center|bus|mrt|atm|school|academy|club|union|bhd|halal|hut|kopitiam|property|properties|realty|for (sale|rent)|jobs?)\b|food court|[^\x00-\x7f]", re.I)
 # Malls without a name in OpenStreetMap, by its number of the outline. The places layer of Overture Maps has the mall inside that outline
 MALLS = {"w46671408": "VIVOCITY", "w119908505": "KAP MALL", "w451902959": "HOUGANG GREEN", "w802087493": "EAST VILLAGE"}
 # Malls whose name must come out beside this station. LTA surveyed the exits, OpenStreetMap named the malls
@@ -80,8 +86,30 @@ def clean(name):
     return t if 3 <= len(t) <= LETTERS and letters >= 3 and letters > .6 * len(name.replace(" ", "")) - 3 else None
 
 
+def companies():
+    """Firms in the places layer that make, store, build or repair things: name and position, the best known last. Shops and private pages are left out."""
+    out, xy = [], []
+    for r in pq.read_table(RAW / "place.parquet", columns=["confidence", "names", "operating_status", "bbox", "sources"]).to_pylist():
+        source = next((s for s in r["sources"] or () if not s["property"]), None)
+        name = r["names"]["primary"] or ""
+        if not source or source["dataset"] not in OWNERS or source["license"] not in OPEN or r["operating_status"] not in (None, "open") or not FIRM.search(name) or NO_FIRM.search(name):
+            continue
+        if r["confidence"] < SURE or (r["confidence"] < .95 and (source["update_time"] or "") < FRESH):
+            continue
+        # The part before a dash or bracket, without the legal form
+        name = clean(re.sub(r"[\s,.(]*\b(pte|private|ltd|limited|llp|co)\b[\s.,)]*(?=$|\b(pte|ltd|limited|private)\b)", " ", re.split(r" [-|@] |\(", name)[0], flags=re.I).strip(" .,&"))
+        if name and len(name) <= 28:
+            out.append((r["confidence"], name))
+            xy.append((r["bbox"]["xmin"], r["bbox"]["ymin"]))
+    order = sorted(range(len(out)), key=lambda i: out[i])
+    return [out[i][1] for i in order], scene(*np.array(xy)[order].T)
+
+
 def main():
     at, solids, found = ground(), [], []
+    firms, spots = companies()
+    spots, used = STRtree(shapely.points(spots)), set()
+    print(len(firms), "firms")
     # Still being built, or drawn by a part that puts up the name itself
     gone = STRtree(shapely.points(np.concatenate([np.reshape(json.loads((DEST / p / "manifest.json").read_text())["replaces"], (-1, 2)) for p in ("sites", "hawkers")])))
     # Drawn lower than the tiles have them: a point inside, and the height
@@ -107,6 +135,12 @@ def main():
             hit = np.concatenate([low.query(Polygon(r), predicate="intersects") for r, *_ in parts])
             if len(hit):
                 parts = [(r, base, min(top, lower[hit, 2].min()), *rest) for r, base, top, *rest in parts]
+            if not name and parts[0][3] == INDUSTRIAL and not meta[b].get("n") and sum(Polygon(r).area for r, *_ in parts) > 600:
+                # The firm inside the outline that is best on record. A building full of firms is let floor by floor, and carries no name
+                inside_ = {int(j) for r, *_ in parts for j in spots.query(Polygon(r), predicate="contains")}
+                if 0 < len(inside_) < 6 and firms[max(inside_)] not in used:
+                    name = firms[max(inside_)]
+                    used.add(name)
             if name and parts[0][3] in (CONDO, OFFICE, RETAIL, INDUSTRIAL, EDUCATION, CIVIC, HOTEL):
                 found.append((name, parts, land))
     tree = STRtree([s[0] for s in solids])
@@ -214,12 +248,13 @@ def main():
         items={"heading": ("u2", np.rint([s[2] / (2 * np.pi) * 65536 for s in signs]).astype(int) % 65536),
                "size": ("u1", np.rint([s[3] * 20 for s in signs])), "up": ("u2", np.rint([s[4] * 10 for s in signs])),
                "land": ("i2", np.rint([s[5] * 10 for s in signs])), "text": ("u1", text)},
-        sources=[dict(name="Overture Maps places: the names of four malls", publisher="Overture Maps Foundation", url="https://docs.overturemaps.org/attribution/",
-                      licence="CDLA-Permissive-2.0", credit="/licences/CDLA-Permissive-2.0.txt", date="2026-12-16"),
+        sources=[dict(name="Places: names of four malls and of firms in factories", publisher="Overture Maps Foundation, from Meta, Microsoft and AllThePlaces (CC0 1.0)", licence="CDLA-Permissive-2.0",
+                      credit="/licences/CDLA-Permissive-2.0.txt", url="https://docs.overturemaps.org/guides/places/", date=OVERTURE_RELEASE[:10]),
+                 dict(name="Some of those places", publisher="Foursquare, through Overture Maps Foundation", licence="Apache-2.0", credit="/licences/Apache-2.0.txt", url="https://docs.overturemaps.org/guides/places/", date=OVERTURE_RELEASE[:10]),
                  dict(name="OpenStreetMap building names, through Overture Maps", publisher="OpenStreetMap contributors", url="https://www.openstreetmap.org/copyright",
                       licence="ODbL 1.0", date=re.search(r"\d{4}-\d\d-\d\d", (ROOT / "pipeline" / "config.py").read_text().split("OVERTURE_RELEASE")[1])[0])],
         measured="the name of each building and where it stands",
-        estimated="the wall the name is on, and the size, colour and style of the letters",
+        estimated="which firm a factory without a name on the map belongs to, where several are recorded in it, the wall the name is on, and the size, colour and style of the letters",
         checks=[dict(name=f"{n.title()}, by {s} station", lat=lat, lon=lon, within=300, url="https://data.gov.sg/datasets/d_b39d3a0871985372d7e1637193335da5/view") for n, lat, lon, s in BESIDE])
     print(collections.Counter(s[7] for s in signs), max(len(s[0]) for s in signs))
 
