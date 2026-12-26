@@ -109,12 +109,15 @@ function run(points: [number, number][], width: number, bevel: number, x: number
 /** The dashboard, console and door panels, seen from the driver's seat. */
 function dashboard({ spec: s, dash: colour, strip, meter, tablet }: Design) {
   const { belt: y, dash: f } = driver(s), w = s.foot.w * 2 - 0.16, soft: Look = [colour], dark: Look = ['#0c0d0f'], bright: Look = [strip], seat: Look = [s.cloth ?? '#33363a'], out: THREE.BufferGeometry[] = [];
-  out.push(run([[f + 0.36, y - 0.05], [f + 0.06, y + 0.005], [f - 0.13, y - 0.035], [f - 0.15, y - 0.1], [f - 0.09, y - 0.16], [f - 0.1, y - 0.3], [f + 0.1, y - 0.46], [f + 0.36, y - 0.46]], w, 0.02, 0, soft));
+  // Under the windscreen the top narrows with the round corners of the cabin, and stays behind the slanted glass
+  const { f: foot, cf } = s.foot, reach = (at: number) => { const c = Math.max(0, 1 - Math.max(0, foot - 0.13 - at) / cf); return w * Math.sqrt(Math.max(0.05, 1 - c ** 2.6)); }, edge = foot - 0.13 - cf;
+  out.push(run([[edge, y + 0.04], [f - 0.13, y - 0.02], [f - 0.15, y - 0.09], [f - 0.09, y - 0.16], [f - 0.1, y - 0.3], [f + 0.02, y - 0.46], [edge, y - 0.46]], w, 0.02, 0, soft));
+  for (let k = 0; k < 6; k++) { const a = edge + (cf * k) / 6, b = edge + (cf * (k + 1)) / 6; out.push(block(reach(b - 0.012), 0.1, b - a + 0.002, 0, y + 0.01, (a + b) / 2, soft)); }
   out.push(block(w * 0.98, 0.028, 0.012, 0, y - 0.128, f - 0.158, bright));
   // The hood over the instruments, or none where one large screen does it all
-  if (!tablet) out.push(run([[f - 0.02, y - 0.02], [f - 0.02, y + 0.055], [f - 0.15, y + 0.07], [f - 0.155, y + 0.055], [f - 0.05, y + 0.02], [f - 0.05, y - 0.02]], 0.38, 0.008, 0.38, dark), block(0.35, 0.13, 0.03, 0.38, y - 0.005, f - 0.13, dark));
-  else out.push(block(0.36, 0.21, 0.02, 0, y + 0.03, f - 0.215, dark), block(0.05, 0.12, 0.05, 0, y - 0.06, f - 0.18, dark));
-  if (!tablet) out.push(block(0.28, 0.16, 0.022, 0, y + 0.03, f - 0.168, dark));
+  if (!tablet) out.push(run([[f - 0.02, y + 0.01], [f - 0.02, y + 0.085], [f - 0.18, y + 0.105], [f - 0.185, y + 0.09], [f - 0.05, y + 0.05], [f - 0.05, y + 0.01]], 0.38, 0.008, 0.38, dark), block(0.35, 0.13, 0.03, 0.38, y + 0.025, f - 0.13, dark));
+  else out.push(block(0.36, 0.21, 0.02, 0, y + 0.06, f - 0.215, dark), block(0.05, 0.12, 0.05, 0, y - 0.03, f - 0.18, dark));
+  if (!tablet) out.push(block(0.28, 0.16, 0.022, 0, y + 0.06, f - 0.168, dark));
   for (const x of tablet ? [] : [-w / 2 + 0.12, -0.2, 0.17, w / 2 - 0.1]) { out.push(block(0.15, 0.06, 0.01, x, y - 0.085, f - 0.17, dark)); for (const d of [-0.014, 0, 0.014]) out.push(block(0.14, 0.004, 0.014, x, y - 0.085 + d, f - 0.173, ['#3c4145'])); }
   // Knobs for the air conditioning, console, gear lever, armrest
   if (!tablet) for (const x of [-0.08, 0, 0.08]) out.push(look(new THREE.CylinderGeometry(0.021, 0.023, 0.02, 14).rotateX(Math.PI / 2).translate(x, y - 0.2, -(f - 0.12)), bright));
@@ -123,7 +126,7 @@ function dashboard({ spec: s, dash: colour, strip, meter, tablet }: Design) {
     const x = d * (s.foot.w - 0.045), p = s.panes[0];
     out.push(block(0.05, 0.42, p[0] - p[1], x, y - 0.29, (p[0] + p[1]) / 2, soft), pebble(0.09, 0.07, 0.5, d * (s.foot.w - 0.08), y - 0.2, (p[0] + p[1]) / 2 - 0.1, seat), block(0.012, 0.03, 0.14, d * (s.foot.w - 0.075), y - 0.1, p[0] - 0.42, bright));
   }
-  if (meter) out.push(block(0.17, 0.055, 0.06, -0.24, y + 0.035, f - 0.05, dark));
+  if (meter) out.push(block(0.17, 0.055, 0.06, -0.24, y + 0.07, f - 0.05, dark));
   return out;
 }
 const helms = ({ spec: s, tablet, strip }: Design) => {
@@ -131,7 +134,7 @@ const helms = ({ spec: s, tablet, strip }: Design) => {
   turn.add(mesh(new THREE.TorusGeometry(0.182, 0.0165, 12, 44), trim), mesh(new THREE.CylinderGeometry(0.062, 0.066, 0.045, 24).rotateX(Math.PI / 2), trim, 0, 0, 0.004), bar({ x: -0.17, y: 0.004, z: 0 }, { x: 0.17, y: 0.004, z: 0 }, 0.016, trim), ...(tablet ? [] : [bar({ x: -0.02, y: -0.05, z: 0 }, { x: -0.035, y: -0.17, z: 0 }, 0.011, metal), bar({ x: 0.02, y: -0.05, z: 0 }, { x: 0.035, y: -0.17, z: 0 }, 0.011, metal)]));
   for (const d of [1, -1]) turn.add(box(0.045, 0.026, 0.014, metal, d * 0.1, 0.004, 0.018));
   g.add(fuse(turn), bar({ x: 0, y: 0, z: -0.01 }, { x: 0, y: -0.03, z: -0.28 }, 0.03, trim), bar({ x: 0, y: 0, z: -0.05 }, { x: 0.17, y: 0.02, z: -0.05 }, 0.007, trim), bar({ x: 0, y: 0, z: -0.05 }, { x: -0.17, y: 0.02, z: -0.05 }, 0.007, trim));
-  g.position.set(x, y - 0.055, -f); g.rotation.x = -0.4;
+  g.position.set(x, y - 0.045, -f); g.rotation.x = -0.4;
   return { g, turn };
 };
 
@@ -153,8 +156,8 @@ function displays({ spec: s, meter, tablet }: Design) {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (px[0] + px[2] * uv.getX(i)) / W, 1 - (px[1] + px[3] * (1 - uv.getY(i))) / H);
     return g.rotateX(lean).translate(at[0], at[1], -at[2]);
   };
-  const faces = tablet ? [face(0.34, 0.19, [0, 176, W, 272], [0, y + 0.03, f - 0.2265], 0), face(0.13, 0.045, [0, 0, W, 176], [0.1, y + 0.105, f - 0.227], 0)] : [face(0.32, 0.105, [0, 0, W, 176], [0.38, y + 0.02, f - 0.158], -0.12), face(0.264, 0.143, [0, 176, W, 272], [0, y + 0.03, f - 0.1805], 0)];
-  if (meter) faces.push(face(0.16, 0.045, [140, 450, 330, 62], [-0.24, y + 0.035, f - 0.0815], 0));
+  const faces = tablet ? [face(0.34, 0.19, [0, 176, W, 272], [0, y + 0.06, f - 0.2265], 0), face(0.13, 0.045, [0, 0, W, 176], [0.1, y + 0.135, f - 0.227], 0)] : [face(0.32, 0.105, [0, 0, W, 176], [0.38, y + 0.05, f - 0.176], -0.12), face(0.264, 0.143, [0, 176, W, 272], [0, y + 0.06, f - 0.1805], 0)];
+  if (meter) faces.push(face(0.16, 0.045, [140, 450, 330, 62], [-0.24, y + 0.07, f - 0.0815], 0));
   let shown = -1;
   const show = (speed: number) => {
     const v = Math.round(Math.abs(speed) * 3.6);

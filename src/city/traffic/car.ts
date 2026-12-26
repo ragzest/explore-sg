@@ -246,7 +246,7 @@ export function carBody(what: Car | Spec, own?: Strip) {
   // Bonnet and boot, with the gap round their lids. Along the cabin only a narrow shelf is left
   const deep = [s.foot.f - s.foot.cf + 0.02, s.foot.b + s.foot.cb - 0.02], across = fine ? [1, 0.975, 0.93, 0.917, 0.78, 0.55, 0.28, 0] : [1, 0.8, 0.4, 0];
   const lid = (i: number, j: number) => (fine && j === 3 && wall[i].f < s.F - 0.12 && wall[i].f > -s.B + 0.1 ? SHUT : PAINT);
-  for (const part of [wall.filter((p) => p.f >= deep[0] - 0.3), wall.filter((p) => p.f <= deep[1] + 0.3)]) {
+  for (const part of [wall.filter((p) => p.f >= deep[0] - (own ? 0.1 : 0.3)), wall.filter((p) => p.f <= deep[1] + 0.3)]) {
     const from = wall.indexOf(part[0]);
     out.net(part.map((p) => { const w = edge(s, p), end = side[wall.indexOf(p)][levels.length - 1].p; return across.map((k) => ({ p: [w * k, k === 1 ? end[1] : deck(s, p.f, w * k), end[2]] })); }), (i, j) => lid(from + i, j));
   }
