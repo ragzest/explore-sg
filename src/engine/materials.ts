@@ -45,6 +45,10 @@ export const U = {
   /** Where the camera is, also in shadow passes. Base trees nearer to it than uBare are left to a city part. */
   uEye: { value: new THREE.Vector3() },
   uBare: { value: 0 },
+  /** The sky straight above. uSky is the horizon. Both follow the hour and the weather. */
+  uZenith: { value: new THREE.Color('#a9d3e6') },
+  /** 0 clear to 1 overcast, 0 dry to 1 downpour, 0 dry to 1 soaked ground, and the light of a lightning flash. */
+  uCloud: { value: 0 }, uRain: { value: 0 }, uWet: { value: 0 }, uFlash: { value: 0 },
   /** Share of grass, trees and bare soil, on plain land and lawns. Set by the city part `cover`; all built up until then. */
   uCover: { value: blank as THREE.Texture },
   /** Fallen leaves, in colour. Also set by `cover`. */

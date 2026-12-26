@@ -164,8 +164,9 @@ Then look at it. Compare five places with a map or photo, and say in the pull re
 
 | Files | Owner |
 | --- | --- |
-| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `src/engine/reflect.ts`, `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
-| `materials.ts` road and ground, `decks`, `palette.ts`, `hours.ts` | Streets |
+| `src/city/*.ts`, `pipeline/city/space.py`, `pipeline/tests/test_space.py` (except your own limit), `pipeline/city/common.py`, `Engine.ts`, `worker.ts`, this document | Integration |
+| `materials.ts` road and ground, `decks` | Streets |
+| `air.ts`, `sky.ts`, `hours.ts`, `palette.ts` (lights), the light and shadows in `Engine.ts`, weather | Light and weather |
 | `src/travel/` | Bicycle and car |
 | `landmarks.ts`, `landmarks.json` | Landmarks |
 | `facades.ts`, `solids.ts`, `styles.py`: HDB styles (1 to 5, 18), from the void deck up | HDB |
