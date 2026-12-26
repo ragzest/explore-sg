@@ -14,4 +14,9 @@ describe('boats', () => {
     expect(box.min.y).toBeLessThan(-0.2); // reaches into the water
     expect(triangles, 'triangles').toBeLessThan(16000); expect(calls, 'calls').toBeLessThan(36);
   });
+  it('carries passengers on the other bumboats within what a boat may draw', () => {
+    const count = (crew: boolean) => { let n = 0; buildBoat('bumboat', crew).root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) n += m.geometry.getAttribute('position').count / 3; }); return n; };
+    const triangles = count(true), plain = count(false);
+    expect(triangles).toBeGreaterThan(plain); expect(triangles).toBeLessThan(18000);
+  });
 });

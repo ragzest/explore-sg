@@ -33,7 +33,8 @@ interface Channel { src: AudioBufferSourceNode; tone: BiquadFilterNode; gain: Ga
 /** Everything that plays between switching the sound on and switching it off. */
 class Stage {
   private channels = new Map<unknown, Channel>();
-  private speeds = new Map<unknown, number>(); private bolt = -1; private nextThunder = 0;
+  private speeds = new Map<unknown, number>(); private bolt = live.weather?.().bolt?.id ?? -1; // a flash from before the sound was on stays silent
+  private nextThunder = 0;
   private master: GainNode; private limit: DynamicsCompressorNode;
   private buffers = new Map<string, AudioBuffer>();
   private playing = new Set<AudioScheduledSourceNode>();
@@ -165,16 +166,17 @@ const open: Open = (city) => {
   };
 
   const update = (s: Stage, at: ReturnType<typeof field>, dt: number) => {
-    const x = city.eye.x, y = -city.eye.z, face = city.facing, here = at(x, y), night = city.night, weather = live.weather?.() ?? DRY, rain = weather.rain, level = mix(here, night, rain), e = Math.sin(face), n = Math.cos(face);
+    const x = city.eye.x, y = -city.eye.z, face = city.facing, here = at(x, y), night = city.night, weather = live.weather?.() ?? DRY, deep = city.covered, rain = deep ? 0 : weather.rain, level = mix(here, night, rain), e = Math.sin(face), n = Math.cos(face);
     // What lies 60 m to the right and to the left decides which ear hears more of it
     const right = at(x + n * 60, y - e * 60), left = at(x - n * 60, y + e * 60);
     const pan = (k: keyof Around) => (0.7 * (right[k] - left[k])) / (right[k] + left[k] + 0.05);
     const from: Record<Loop, keyof Around> = { road: 'traffic', waves: 'sea', lapping: 'water', cicadas: 'forest', crickets: 'garden', vents: 'shops', crowd: 'shops', rain: 'garden' };
-    for (const k of AREAS) s.loop(k, level[k], pan(from[k]) * (k === 'road' ? 2 : 1), k === 'road' ? 500 + 9000 * here.traffic ** 3 : k === 'waves' ? 900 + 9000 * here.sea : undefined);
+    // In a tunnel or an indoor interchange only the traffic is left
+    for (const k of AREAS) s.loop(k, deep && k !== 'road' ? 0 : level[k], pan(from[k]) * (k === 'road' ? 2 : 1), k === 'road' ? 500 + 9000 * here.traffic ** 3 : k === 'waves' ? 900 + 9000 * here.sea : undefined);
 
     if ((rain > 0 || weather.bolt) && !s.wet) { s.wet = true; file('weather.bin').then((b) => { if (!s.dead) s.add(b); }, () => { s.wet = false; }); }
     s.loop('rain', level.rain, 0, 2500 + 11000 * rain);
-    s.thunder(weather);
+    if (!deep) s.thunder(weather);
     s.traffic(x, y, face, rain);
 
     const closest = new Map<number, { s: Spot; d: number }>();
@@ -193,6 +195,7 @@ const open: Open = (city) => {
     s.crossing(c?.s, c && night < 0.9 ? 0.09 * fade(c.d, 12, 90) : 0, c ? side(Math.atan2(c.s.x - x, c.s.y - y), face) : 0, time);
 
     for (const [name, perMinute] of Object.entries(calls(here, night, hornbill(hornbills, x, y), rain))) {
+      if (deep) break;
       if (Math.random() > (perMinute / 60) * dt) continue;
       const d = 12 + 70 * Math.random() ** 1.4, k = TWICE[name] ?? [name];
       s.once(k[Math.floor(Math.random() * k.length)], Math.min(0.42, 6.5 / d) * (name === 'koel' ? 1.3 : 1), side(Math.random() * Math.PI * 2, face), { cut: 14000 - 130 * d, rate: 0.95 + Math.random() * 0.1 });

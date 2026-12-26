@@ -287,7 +287,7 @@ export const PLACES: Place[] = [
     },
   },
   {
-    id: 'macritchie', name: 'MacRitchie', tall: 18.5, start: { x: -26, y: -2092, heading: 0 },
+    id: 'macritchie', name: 'MacRitchie', tall: 20.5, start: { x: -26, y: -2092, heading: 0 },
     far(s) {
       const { c, u, p, horizon: y } = s; lawn(s, y); for (const [h, col, haze, d, o] of [[11.5, [70, 140, 112], 0.62, 0.12, 5.4], [11, [52, 130, 88], 0.4, 0.25, 7.2], [9.6, [42, 116, 68], 0.17, 0.5, 8.7]] as [number, RGB, number, number, number][]) {
         s.each(60, 62, d, (x) => s.put(`wood${h}`, 60, h + 3, x, y + o * u, (q, r) => forest(q, r, h, col, haze, h * 7)));
