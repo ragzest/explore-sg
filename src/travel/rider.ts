@@ -19,12 +19,14 @@ export class Rider {
   private whole: THREE.BufferGeometry;
   private load = new THREE.Group();
   private look = 0; private roll = 0; private breath = 0;
-  constructor(private body: Body) {
+  /** `gear` is the helmet and backpack of someone on two wheels. */
+  constructor(private body: Body, gear = true) {
     const p = (this.pose = new Pose(body.rest));
     this.root.add(p.hips);
     this.parts = body.mesh(p.bones);
     this.root.add(this.parts.skin, this.parts.straps);
     this.whole = this.parts.skin.geometry;
+    if (!gear) { this.parts.straps.removeFromParent(); return; }
     const cap = helmet(); cap.position.set(0, 0.1, -0.012); cap.rotation.x = 0.1; fuse(cap); p.bones.head.add(cap);
     const load = this.load, bag = backpack(); bag.position.set(0, 0.09, 0.125); bag.rotation.x = -0.06; load.add(bag); p.bones.chest.add(load);
     fuse(load);
@@ -67,9 +69,9 @@ export class Rider {
 
 let body: Promise<Body> | undefined;
 /** Puts a rider on a vehicle as soon as the body has loaded. */
-export function ride(root: THREE.Object3D) {
+export function ride(root: THREE.Object3D, gear = true) {
   const seat: { now?: Rider } = {};
-  (body ??= loadBody()).then((b) => { seat.now = new Rider(b); root.add(seat.now.root); }).catch(() => (body = undefined));
+  (body ??= loadBody()).then((b) => { seat.now = new Rider(b, gear); root.add(seat.now.root); }).catch(() => (body = undefined));
   return seat;
 }
 async function loadBody(): Promise<Body> {
