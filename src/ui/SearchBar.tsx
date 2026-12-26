@@ -14,7 +14,7 @@ export interface SearchProps {
 
 export function SearchBar({ find, onOpen, onPick, label = 'Search Singapore', hint = 'Where to? Address, postal code, block or place', icon = 'search', value = '', ideas, main, focus }: SearchProps) {
   const [q, setQ] = useState(value), [typed, setTyped] = useState(false), [open, setOpen] = useState(false), [at, setAt] = useState(0), [found, setFound] = useState<{ q: string; hits: Hit[] | null } | null>(null);
-  const input = useRef<HTMLInputElement>(null), hurry = useRef(false), id = useId(), ask = useRef(find);
+  const input = useRef<HTMLInputElement>(null), hurry = useRef(false), last = useRef<Hit | null>(null), id = useId(), ask = useRef(find);
   ask.current = find;
   useEffect(() => { setQ(value); setTyped(false); }, [value]);
   useEffect(() => { if (focus) input.current?.focus(); }, [focus]);
@@ -25,7 +25,7 @@ export function SearchBar({ find, onOpen, onPick, label = 'Search Singapore', hi
     return () => { old = true; };
   }, [q, typed]);
   const searching = typed && !!q.trim(), hits = searching ? found?.hits ?? [] : ideas ?? [];
-  const pick = (h?: Hit) => { if (!h) return; hurry.current = false; onPick(h); setQ(h.label); setTyped(false); setOpen(false); input.current?.blur(); };
+  const pick = (h?: Hit) => { if (!h) return; hurry.current = false; last.current = h; onPick(h); setQ(h.label); setTyped(false); setOpen(false); input.current?.blur(); };
   // Somebody pressed Enter before the answer was there
   useEffect(() => { if (hurry.current && found?.q === q && found.hits?.length) pick(found.hits[0]); });
   useEffect(() => {
@@ -48,7 +48,7 @@ export function SearchBar({ find, onOpen, onPick, label = 'Search Singapore', hi
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => Math.min(a + 1, hits.length - 1)); }
             if (e.key === 'ArrowUp') { e.preventDefault(); setAt((a) => Math.max(a - 1, 0)); }
-            if (e.key === 'Enter') { if (searching && found?.q !== q) hurry.current = true; else if (searching || at > 0) pick(hits[at]); }
+            if (e.key === 'Enter') { if (searching && found?.q !== q) hurry.current = true; else if (searching || at > 0) pick(hits[at]); else if (last.current?.label === q) pick(last.current); }
             if (e.key === 'Escape') { e.stopPropagation(); input.current?.blur(); }
           }}
         />
