@@ -346,7 +346,7 @@ export class NetworkCourse implements Course {
     const all = solids.near(x, y, reach);
     if (!all.size) return [];
     const up = this.net.surface ? this.height(x, y) - this.net.surface.ground(x, y) : 0;
-    return [...all].filter((s) => s.z0 < up + (body.tall ?? HEAD) && s.z1 > up + STEP);
+    return [...all].filter((s) => !(s as Solid).roof && s.z0 < up + (body.tall ?? HEAD) && s.z1 > up + STEP);
   }
   /** Along the road, but not through anything that stands on it. */
   move(from: Pose, to: Pose, body: Body): Move {

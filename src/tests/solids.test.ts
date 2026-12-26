@@ -5,7 +5,7 @@ import { step, type Craft } from '../travel/drive';
 import { MODES } from '../travel/modes';
 import { F, Network, NetworkCourse, type Edge } from '../travel/network';
 import { Path } from '../travel/path';
-import { depth, solids, type Mover, type Solid } from '../travel/solids';
+import { depth, Solids, solids, type Mover, type Solid } from '../travel/solids';
 
 const car = MODES.find((m) => m.id === 'car')!.body, bike = MODES.find((m) => m.id === 'bicycle')!.body;
 /** One straight road to the north, 600 m long. */
@@ -29,6 +29,12 @@ const undo: (() => void)[] = [];
 afterEach(() => { for (const f of undo.splice(0)) f(); });
 
 describe('solid things on the road', () => {
+  it('knows a roof high over a bridge, and forgets other things up there', () => {
+    const s = new Solids(), roof = { x: 0, y: 0, heading: 0, w: 3, l: 2.5, z0: 8.5, z1: 8.8 }, off = s.add([{ ...roof, roof: true }, roof]);
+    expect([...s.near(0, 0, 2)].map((o) => (o as Solid).roof)).toEqual([true]);
+    off(); expect(s.near(0, 0, 2).size).toBe(0);
+  });
+
   it('lets a car steer round a parked one by itself', async () => {
     const { c, deep } = await drive(5, [box(-2.6, 150), box(-2.6, 156)]);
     expect(deep).toBeLessThan(0.15);
