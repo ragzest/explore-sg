@@ -140,9 +140,10 @@ def halls():
                     used[i] = c
                     c["parts"].append(i)
     for c in centres:
-        area = sum(G[i].area for i in c.get("parts", []))
+        cooks = lambda i, c=c: "inside" not in c or G[i].area > 400      # the small roofs of such a centre are for the tables
+        area = sum(G[i].area for i in c.get("parts", []) if cooks(i))
         for i in c.get("parts", []):
-            g, share = G[i], G[i].area / area
+            g, share = G[i], G[i].area / area * cooks(i)
             top = LOW.get(c["name"], TALL.get(c["key"], next((v[1] for k, v in HUTS.items() if k in c["name"]), A[i, 2] / 10)))
             h = dict(name=c["name"], sign=c["sign"], shape=g, top=top, inside=[G[k] for k, by in c.get("inside", []) if by == i], storeys=2 if top > 7.6 else 1, open=0, dine=0, cooked=round(c["cooked"] * share), fresh=round(c["fresh"] * share))
             if c["floors"]:                               # only the stalls of the ground floor are laid out one by one
@@ -263,6 +264,13 @@ def lay(h, road):
         laid, stalls = [i for i in items if i[0] == TABLE], shapely.MultiPoint([i[1:3] for i in mine])
         items = [i for i in items if i[0] != TABLE] + sorted(laid, key=lambda i: stalls.distance(Point(i[1:3])))[:MOST * len(mine)]
 
+    if not h["cooked"] and not h["fresh"]:                 # a roof with nothing but tables
+        n, m = (max(1, int((b - a - 2.4) // SEAT) + 1) for a, b in ((u0, u1), (v0, v1)))
+        for u, v in ((SEAT * (i - (n - 1) / 2) + (u0 + u1) / 2, SEAT * (j - (m - 1) / 2) + (v0 + v1) / 2) for i in range(n) for j in range(m)):
+            t = Point(u, v)
+            if local.contains(t.buffer(1.05)) and all(np.hypot(u - p[0], v - p[1]) > 1.25 for p in posts):
+                items.append((TABLE, u, v, 0))
+
     # ---- market: double rows of tiled slabs
     if h["fresh"] and not wet.is_empty and wet.area > 60:
         found = []
@@ -360,7 +368,7 @@ def uppers():
     from shopfronts import play
     height, taken = ground(), shapely.STRtree(np.concatenate([lots(), play()]))
     way_by, posts = shapely.STRtree(footpaths()[0]), shapely.STRtree(shapely.buffer(shapely.points(discs()[0]), discs()[1], quad_segs=2))
-    for key, (below, first, rest) in {**UPPER, **{k: (0, 0, CLEAR) for k in GROUND}}.items():
+    for key, (below, first, rest) in {**UPPER, **{k: (0, 0, 4.95 if v == 13 else CLEAR) for k, v in GROUND.items()}}.items():
         c = next(c for c in centres if key in c["name"])
         near = tree.query(Point(c["at"]).buffer(12 if below else 20), predicate="intersects")
         near = near[(A[near, 3] == 0) & (A[near, 4] == GROUND.get(key, A[near, 4]))]
