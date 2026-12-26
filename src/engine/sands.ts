@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Landmark } from '../data/schema';
-import { localRing, M, mesh, oriented, type Ring } from './landmark-kit';
+import { Foliage, GREENS } from './foliage';
+import { localRing, M, mesh, oriented, Pile, type Ring } from './landmark-kit';
 
 /**
  * Marina Bay Sands. Outlines of the three towers and the deck are mapped (OpenStreetMap); 55 hotel floors, 193 m to the
@@ -70,10 +70,10 @@ function tower(ring: Ring, n: number, west: [number, number], body: Faces, rooms
       const o = w1 + side * reach, low = y1 - 0.4, high = side > 0 ? y1 : y1 + 0.75;
       body.quad(at(a0, o, low), at(a1, o, low), at(a1, o, high), at(a0, o, high), '#eeece4', out(side));
       body.quad(at(a0, w1, low), at(a1, w1, low), at(a1, o, low), at(a0, o, low), '#c9c8c1', down);
-      if (side < 0 && f < FLOORS - 1) for (let k = 0; k < 4; k++) if (hash(k, f, n + 9) < 0.72) { const s0 = a0 + ((a1 - a0) * (k + 0.06)) / 4, s1 = a0 + ((a1 - a0) * (k + 0.94)) / 4; body.quad(at(s0, o - 0.03, high - 0.3), at(s1, o - 0.03, high - 0.3), at(s1, o + 0.5, high + 0.35), at(s0, o + 0.5, high + 0.35), '#6f9f52', up); }
+      if (side < 0 && f < FLOORS - 1) for (let k = 0; k < 3; k++) if (hash(k, f, n + 9) < 0.72) { const s0 = a0 + ((a1 - a0) * (k + 0.06)) / 3, s1 = a0 + ((a1 - a0) * (k + 0.94)) / 3; body.quad(at(s0, o - 0.03, high - 0.3), at(s1, o - 0.03, high - 0.3), at(s1, o + 0.5, high + 0.35), at(s0, o + 0.5, high + 0.35), '#6f9f52', up); }
       else body.quad(at(a0, w1, high), at(a1, w1, high), at(a1, o, high), at(a0, o, high), '#eeece4', up);
     }
-    const P = 9;
+    const P = 8;
     for (let i = 0; i < P; i++) {
       const y0 = (i * TOP) / P, y1 = ((i + 1) * TOP) / P, w0 = face(y0), w1 = face(y1), i0 = w0 - side * SLAB, i1 = w1 - side * SLAB;
       for (let k = 0; k <= BAYS; k++) {
@@ -105,28 +105,52 @@ export function sands(l: Landmark, g: THREE.Group) {
       const out: P = [(s > 0 ? w : e)[0] * (5 - k), -k * 1.4, (s > 0 ? w : e)[2] * (5 - k)];
       (k ? body : lit).quad(deck.at(t[i], s * a[k][0], a[k][1]), deck.at(t[i + 1], s * b[k][0], b[k][1]), deck.at(t[i + 1], s * b[k + 1][0], b[k + 1][1]), deck.at(t[i], s * a[k + 1][0], a[k + 1][1]), color[k], out);
     }
-    body.quad(deck.at(t[i], half[i], DECK), deck.at(t[i + 1], half[i + 1], DECK), deck.at(t[i + 1], -half[i + 1], DECK), deck.at(t[i], -half[i], DECK), '#c7a57c', up);
+    body.quad(deck.at(t[i], half[i], DECK), deck.at(t[i + 1], half[i + 1], DECK), deck.at(t[i + 1], -half[i + 1], DECK), deck.at(t[i], -half[i], DECK), i % 2 ? '#a5a29a' : '#9b988f', up);
   }
   const patch = (to: Faces, t0: number, t1: number, s: (half: number) => [number, number], y: number, color: string) => {
     const n = Math.ceil((t1 - t0) / 8);
     for (let i = 0; i < n; i++) { const p = t0 + ((t1 - t0) * i) / n, q = t0 + ((t1 - t0) * (i + 1)) / n, a = s(deck.half(p)), b = s(deck.half(q)); to.quad(deck.at(p, a[0], y), deck.at(q, b[0], y), deck.at(q, b[1], y), deck.at(p, a[1], y), color, up); }
   };
-  // The 150 m pool runs along the edge that faces the city
-  patch(pool, feet[1] - 75, feet[1] + 75, (h) => [h - 0.6, h - 8.5], DECK + 0.75, '#ffffff');
+  // The 150 m pool, in three lengths, runs along the edge that faces the city. Beside it a timber deck
+  patch(body, feet[0] - 14, feet[2] - 12, (h) => [h - 9, h - 19], DECK + 0.06, '#8d8171');
+  patch(body, feet[2] + 27, deck.to - 6, (h) => [h - 1.2, 1.2 - h], DECK + 0.06, '#877b6b');
+  for (const k of [-1, 0, 1]) patch(pool, feet[1] + k * 50 - 24.6, feet[1] + k * 50 + 24.6, (h) => [h - 0.6, h - 8.5], DECK + 0.75, '#ffffff');
+  patch(body, feet[1] - 77, feet[1] + 77, (h) => [h - 0.6, h - 8.5], DECK + 0.7, '#e4e6e2');
   patch(body, feet[1] - 77, feet[1] + 77, (h) => [h - 8.4, h - 9.2], DECK + 0.85, '#efece2');
-  patch(body, deck.from + 22, feet[2] + 24, (h) => [2 - h, 9 - h], DECK + 0.25, '#7fb05f');
-  const box = (p: number, s: number, long: number, wide: number, tall: number, color: string) => {
-    const c = (i: number, j: number, y: number) => deck.at(p + (i * long) / 2, s + (j * wide) / 2, DECK + y), n: P = [-w[2], 0, w[0]];
-    for (const j of [1, -1]) body.quad(c(-1, j, 0), c(1, j, 0), c(1, j, tall), c(-1, j, tall), color, j > 0 ? w : e);
-    for (const i of [1, -1]) body.quad(c(i, -1, 0), c(i, 1, 0), c(i, 1, tall), c(i, -1, tall), color, n[2] * (deck.at(p + 1, 0, 0)[2] - deck.at(p, 0, 0)[2]) * i > 0 ? n : [-n[0], 0, -n[2]]);
-    body.quad(c(-1, -1, tall), c(1, -1, tall), c(1, 1, tall), c(-1, 1, tall), '#f4f2eb', up);
+  const box = (p: number, s: number, long: number, wide: number, tall: number, color: string, base = 0, to = body, top = '#f4f2eb') => {
+    const c = (i: number, j: number, y: number) => deck.at(p + (i * long) / 2, s + (j * wide) / 2, DECK + base + y), n: P = [-w[2], 0, w[0]];
+    for (const j of [1, -1]) to.quad(c(-1, j, 0), c(1, j, 0), c(1, j, tall), c(-1, j, tall), color, j > 0 ? w : e);
+    for (const i of [1, -1]) to.quad(c(i, -1, 0), c(i, 1, 0), c(i, 1, tall), c(i, -1, tall), color, n[2] * (deck.at(p + 1, 0, 0)[2] - deck.at(p, 0, 0)[2]) * i > 0 ? n : [-n[0], 0, -n[2]]);
+    body.quad(c(-1, -1, tall), c(1, -1, tall), c(1, 1, tall), c(-1, 1, tall), top, up);
   };
-  for (const f of feet) { box(f, -3, 26, 9, 3, '#8fa9b1'); box(f - 4, -3, 11, 7, 5.4, '#e4e1d8'); }
-  for (let i = 0; i < 26; i++) box(feet[1] - 72 + i * 5.7, deck.half(feet[1]) - 11.5, 2, 1.6, 0.45, '#ffffff');
-  const palms: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 44; i++) {
-    const p = deck.from + 26 + ((feet[2] - deck.from) * i) / 44, [x, , z] = deck.at(p, (i % 2 ? 3.6 : 7.2) - deck.half(p), 0), h = 3.4 + hash(i, 1, 1) * 1.8;
-    palms.push(new THREE.CylinderGeometry(0.12, 0.18, h, 4, 1, true).translate(x, DECK + h / 2, z), new THREE.ConeGeometry(1.9, 1.5, 6, 1, true).translate(x, DECK + h, z));
+  // Lift lobbies and restaurants over each tower: glass under a thin roof
+  for (const f of feet) { box(f, -4, 27, 9, 3.3, '#7f9aa3', 0, lit); box(f, -4, 30, 12, 0.35, '#c9cbc7', 3.3, body, '#c2c5c2'); box(f - 4, -4, 12, 6, 1.7, '#cfccc3', 3.65, body, '#b9b6ae'); }
+  // Garden: raised beds with bushes along the east side and down the middle, palms among them and along the pool
+  const plants = new Foliage(), stems = new Pile();
+  const green = (p: number, s: number, r: number, i: number) => { const [x, y, z] = deck.at(p, s, DECK + 0.75 + r * 0.5); plants.clump(x, y, z, r, i * 1.7, GREENS[i % GREENS.length], 2); };
+  const palm = (p: number, s: number, i: number) => {
+    const [x, , z] = deck.at(p, s, 0), h = 4.2 + hash(i, 1, 1) * 2.4;
+    stems.add(new THREE.CylinderGeometry(0.11, 0.17, h, 4, 1, true).translate(x, DECK + h / 2, z), '#8a7a64'); plants.palm(x, DECK + h, z, 2.5, i, GREENS[i % GREENS.length], 7);
+  };
+  const near = (p: number, r: number) => feet.some((f) => Math.abs(p - f) < r);
+  for (let p = deck.from + 18, i = 0; p < feet[2] + 26; p += 11, i++) {
+    const h = deck.half(p); box(p, 3.4 - h, 9.4, 3.6, 0.7, '#dcd8cd', 0, body, '#5d6b41');
+    for (let k = 0; k < 4; k++) green(p - 3.4 + k * 2.3, 3.4 - h + (hash(i, k, 4) - 0.5) * 1.6, 1.1 + hash(i, k, 5) * 0.6, i * 4 + k);
+    palm(p + 1, 3.4 - h, i);
+    if (near(p, 15)) { box(p, h - 2.2, 8, 2, 0.6, '#dcd8cd', 0, body, '#5d6b41'); for (let k = 0; k < 3; k++) green(p - 2.4 + k * 2.4, h - 2.2, 0.9, i + k); }
+    if (near(p, 21)) continue;
+    box(p, -3.6, 7, 4, 0.7, '#dcd8cd', 0, body, '#5d6b41');
+    for (let k = 0; k < 3; k++) green(p - 2.2 + k * 2.2, -3.6 + (hash(i, k, 6) - 0.5) * 2, 1 + hash(i, k, 7) * 0.7, i * 3 + k);
+    palm(p, -3.6, i + 40);
   }
-  g.add(body.mesh(M.paint), rooms.mesh(M.paint), lit.mesh(M.rooms), pool.mesh(M.pool), mesh(mergeGeometries(palms), M.palm));
+  for (let i = 0; i < 19; i++) palm(feet[1] - 72 + i * 8, deck.half(feet[1] - 72 + i * 8) - 13.6, i + 90);
+  // Sunbeds in pairs, every other pair under a parasol
+  for (let i = 0; i < 25; i++) {
+    const p = feet[1] - 71 + i * 5.9, s = deck.half(p) - 11.2;
+    box(p, s, 2.2, 2, 0.4, '#f6f4ee');
+    if (i % 2) { const [x, , z] = deck.at(p, s - 0.4, 0); stems.add(new THREE.ConeGeometry(1.7, 0.6, 6, 1, true).translate(x, DECK + 2.7, z), '#f1ede2').add(new THREE.CylinderGeometry(0.04, 0.04, 2.6, 4, 1, true).translate(x, DECK + 1.3, z), '#d8d4c8'); }
+  }
+  // The viewing platform on the overhang: planted rings to sit on, and a kiosk
+  for (let i = 0; i < 3; i++) { const p = feet[2] + 40 + i * 13, [x, , z] = deck.at(p, 0, 0); stems.add(new THREE.CylinderGeometry(2.1, 2.1, 0.6, 14).translate(x, DECK + 0.3, z), '#d2cec4'); for (let k = 0; k < 3; k++) green(p + Math.cos(k * 2.1) * 0.8, Math.sin(k * 2.1) * 0.8, 1, i + k); palm(p, 0, i + 130); }
+  g.add(body.mesh(M.paint), rooms.mesh(M.paint), lit.mesh(M.rooms), pool.mesh(M.pool), plants.mesh(), stems.mesh());
 }
