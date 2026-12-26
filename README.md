@@ -21,6 +21,7 @@ Explore Singapore in 3D: fly over the whole island, or travel through it by bicy
 ## Features
 
 - **Fly over the island.** 245,000 buildings stand on their real footprints, with hills, reservoirs, parks, the MRT and LRT lines and more than thirty hand-made landmarks. HDB blocks carry their real numbers.
+- **Go anywhere.** Type an address, postal code, block or landmark, choose one of seven cars or four bicycles, and it drives there on real roads, with directions. Or take the wheel yourself.
 - **Look things up.** Search for a block, street or MRT station, or click a building to see what is on record, including whether its height is recorded or estimated.
 - **Travel through it.** Six ways to get around on real roads, paths, bus routes and waters, freely or on a guided route.
 - **Play, if you like.** Game Mode is a third way to use the city, beside the map and free exploring, which carry nothing of it. It has missions on real routes, more than 300 places to find, daily and weekly challenges, and a passport that fills up. Progress stays in your browser, without an account.
@@ -127,6 +128,7 @@ There is no server and no database. Python scripts turn open datasets into small
 | --- | --- |
 | `src/engine` | The 3D map |
 | `src/travel` | Ways to travel |
+| `src/search`, `src/nav` | Finding places, and planning journeys to them |
 | `src/city`, `pipeline/city` | City parts, such as petrol stations, building names and traffic |
 | `src/ui`, `src/landing` | Panels and the title screen |
 | `pipeline` | Scripts that make the map data, and their tests |

@@ -99,7 +99,7 @@ export function laneLine({ xy, width, at, lane }: BusPath, step = 4) {
 export const tripRouteId = (t: BusTrip) => `bus-${t.id}`;
 
 /** Ramps, tunnels and halls along a line that runs down the middle of the road. */
-function below(map: Tunnels, { x, y }: { x: Float64Array; y: Float64Array }) {
+export function below(map: Tunnels, { x, y }: { x: Float64Array; y: Float64Array }) {
   const down = new Float32Array(x.length), cover = new Uint8Array(x.length).fill(255);
   for (let i = 0; i < x.length; i++) {
     const a = Math.max(0, i - 1), b = Math.min(x.length - 1, i + 1), t = map.find(x[i], y[i], x[b] - x[a], y[b] - y[a], 1.2);

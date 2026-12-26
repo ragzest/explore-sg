@@ -385,6 +385,7 @@ export class Travel {
     if (this.rails) this.ride(dt);
     else this.free(dt);
     this.distance += Math.abs(c.speed) * dt;
+    this.where.tend();
     // Both fetch the roads around the craft and forget those far off, which on a jump are the ones being waited for
     if (!this.loading && this.time > this.nextPrepare) { this.nextPrepare = this.time + 0.25; this.course.prepare(c.x, c.y); }
     if (!this.loading && this.time > this.nextWhere) { this.nextWhere = this.time + 0.6; this.where.update(c, this.last.name); }

@@ -29,6 +29,7 @@ import { Waters } from '../data/waters';
 import { Fleet } from '../travel/fleet';
 import { aboard, afloat } from '../travel/modes/boat';
 import { BusStops } from '../travel/stops';
+import { RouteLine } from '../nav/ribbon';
 import { Travel, type Host } from '../travel/Travel';
 import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, JobOf, OverviewData, StreetTile, TileData } from './worker';
@@ -159,6 +160,8 @@ export class Engine {
   city?: Parts;
   /** Riding, driving and sailing. It owns the camera while a mode is active. */
   readonly travel: Travel;
+  /** The line of a planned journey. */
+  readonly way: RouteLine;
   private busStops?: BusStops; private host: Host;
   private guest: Guest | null = null;
 
@@ -196,6 +199,7 @@ export class Engine {
       blocked: (ray, far) => { let d = Infinity; if (U.uShow.value.some((v) => v > 0.5)) for (const t of this.tiles.values()) d = Math.min(d, hitWall(ray, far, t.solids, t.data.solids, t.data.bounds, U.uShow.value)); return d; },
     };
     this.travel = new Travel(host, (s) => this.on.travel?.(s));
+    this.way = new RouteLine(this.scene, host);
 
     this.worker.onmessage = (e) => {
       this.answered = true;
@@ -942,6 +946,7 @@ export class Engine {
       for (const o of this.viaducts) o.visible = !own;
       if (this.trains) this.trains.mesh.visible = !this.city.takes('trains');
     }
+    this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
     this.draw(now, fixed !== undefined);
     this.guest?.drawn?.();
     this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);

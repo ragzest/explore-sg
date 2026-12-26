@@ -30,7 +30,7 @@ def load():
         for n, a, b, cls, half, limit, flags, name, level in zip(*cols):
             p, room, up = xy[c:c + n], s["e_room"][c:c + n] / 10, s["e_up"][c:c + n] / 10
             c += n
-            out.append(dict(a=a, b=b, p=p, room=room, up=up, cls=cls, half=half / 10, limit=limit, flags=flags, level=level - 5, name=ix["names"][name],
+            out.append(dict(tile=t, a=a, b=b, p=p, room=room, up=up, cls=cls, half=half / 10, limit=limit, flags=flags, level=level - 5, name=ix["names"][name],
                             len=float(np.hypot(*np.diff(p, axis=0).T).sum())))
     deep = below(shapely.linestrings(np.concatenate([e["p"] for e in out]), indices=np.repeat(np.arange(len(out)), [len(e["p"]) for e in out])), np.array([e["flags"] for e in out]))
     for e, d in zip(out, deep):
