@@ -6,6 +6,7 @@ import { Crowd, K, mayCross, Paths, readPaths, rolls, type Path } from '../city/
 import { bake, BONES, CLIPS, SEAT, WIDTH } from '../city/people/gait';
 import { guests } from '../city/people/guests';
 import { LAP, PLAY, players, round } from '../city/people/playing';
+import { ball, BALL, play, RIM, SPOTS, TURN } from '../city/people/hoops';
 import { party } from '../city/people/residents';
 import { FURNITURE } from '../engine/estate';
 import { Shoppers } from '../city/people/shoppers';
@@ -173,6 +174,28 @@ describe('people', () => {
       }
     }
     expect(waits).toBeGreaterThan(150); expect(letters).toBeGreaterThan(40);
+  });
+  it('throw a ball through the hoop and catch it again', () => {
+    let was = ball(0), through = 0;
+    const joints = jointsOf(casts[0], 0), { data } = bake(joints);
+    for (let t = 0; t < TURN * 3; t += 0.01) {
+      const b = ball(t);
+      expect(b[2]).toBeGreaterThan(BALL - 0.005);
+      // Nothing jumps, and nothing flies faster than anybody throws
+      expect(Math.hypot(b[0] - was[0], b[1] - was[1], b[2] - was[2]) / 0.01).toBeLessThan(11);
+      if (was[2] >= RIM && b[2] < RIM) { through++; expect(Math.hypot(b[0], b[1])).toBeLessThan(0.23 - BALL + 0.02); }
+      was = b;
+      const busy = SPOTS.map((_, k) => play(t, k)).filter((p) => p.pose);
+      expect(busy.length).toBeLessThan(2);
+      SPOTS.forEach(([u, v], k) => {
+        const p = play(t, k); if (p.pose !== 'throw' || p.at > 0.6 || p.at < 0.3) return;
+        // The ball is at the fingers: the wrist is 0.1 to 0.2 m from its skin
+        const c = CLIPS.throw, row = c.from + Math.min(c.frames - 1, Math.round(p.at * c.frames)), n = BONES.indexOf('hand.R'), o = (row * WIDTH + n * 3) * 4, h = joints[n], w = [0, 1, 2].map((i) => data[o + i * 4] * h.x + data[o + i * 4 + 1] * h.y + data[o + i * 4 + 2] * h.z + data[o + i * 4 + 3]);
+        const l = Math.hypot(u, v), ahead = ((b[0] - u) * -u + (b[1] - v) * -v) / l;
+        expect(Math.hypot(ahead + w[2], b[2] - w[1] - p.hop), `at ${p.at.toFixed(2)}`).toBeLessThan(0.42);
+      });
+    }
+    expect(through).toBe(3);
   });
   it('push prams with their hands on the handle', () => {
     for (let n = 0; n < LOOKS.length; n++) {

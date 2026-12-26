@@ -51,7 +51,7 @@ People use the drawn bridges, park connectors and boardwalks that a path leads t
 
 Residents sit at the stone tables and on the benches in the void decks of HDB blocks, wait for the lift and look for post (`residents.ts`), up to 34 within 75 m. **Made up:** where the furniture and the lifts are, that 60% of the tables, half of the benches and 55% of the lifts are in use by day, and who is there. `src/engine/stands.ts` lists the furniture as it is drawn.
 
-Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
+Children play on the climbing sets, swings, spring animals and seesaws of the [playgrounds](play.md), and residents use the fitness corners (`playing.ts`), up to 26 within 90 m. On a climbing set they go up the steps, slide down and run round to the steps again, within the room that `play.py` keeps free around it. At three in four basketball courts three people practise at one basket (`hoops.ts`): the ball bounces, flies and falls as gravity has it, and nobody misses. **Made up:** who is there, how many, and that a grown-up often watches. Fewer come at night.
 
 About one in eight on a busy path stands still: two who talk face to face, one speaking while the other nods, or somebody with a phone. Shirts have made-up prints (`PRINTS` in `looks.ts`): stripes, checks, flowers, dots, a picture on the chest, or batik on a long dress. The shader in `draw.ts` draws them, and folds and strands of hair close up, so they cost no draw call. A long robe follows both thighs and hardly the knees, and its wearer takes shorter steps.
 
@@ -59,7 +59,7 @@ About one in 45 who set out pushes a pram, and one in 100 is in a powered wheelc
 
 ## Gaps
 
-- Swings, seesaws, spring animals and the pedals at fitness corners do not move under those who sit on them. Nobody uses pull-up bars, air walkers, rope domes or roundabouts, and nobody plays on the ball courts.
+- Swings, seesaws, spring animals and the pedals at fitness corners do not move under those who sit on them. Nobody uses pull-up bars, air walkers, rope domes or roundabouts, and nobody plays on courts other than those for basketball.
 - Nobody walks on the pavements of road bridges, uses underpasses, crosses a void deck, or goes in or out of a shop. 117 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
 - Umbrellas are only against the sun. They stay open under covered walkways, and two adults side by side have none. The wheels of prams and wheelchairs do not turn, and no child can be seen in a pram.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

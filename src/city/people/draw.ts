@@ -4,17 +4,19 @@ import { patch, U } from '../../engine/materials';
 import { bake, BONES, ROWS, WIDTH } from './gait';
 import { LOOKS } from './looks';
 import { UMBRELLA, withUmbrella } from './umbrella';
-import { MODEL, wheels, type Wheels } from './wheels';
+import { MODEL, wheels, type Thing } from './wheels';
 import { corners, jointsOf, metres, picture, slices, smooth } from './rider';
 
 const LEVELS = 4, TEXELS = 4;
+/** Rows of the pose texture, which goes on in a second column. Some phones take no picture higher than 4096. */
+const TALL = 4096;
 
 /** Reads the pose of a person out of the baked texture. The four texels per person are written by Bodies.set(). */
 const POSE = /* glsl */ `
 attribute vec3 aBone, aWeight, aRgb; attribute float aPart, aNear;
 uniform highp sampler2D uPose, uWho;
 mat4 bone(float row, float b){
-  ivec2 at = ivec2(int(b + .5) * 3, int(row + .5));
+  int r = int(row + .5); ivec2 at = ivec2(int(b + .5) * 3 + r / ${TALL} * ${WIDTH}, r % ${TALL});
   vec4 x = texelFetch(uPose, at, 0), y = texelFetch(uPose, at + ivec2(1, 0), 0), z = texelFetch(uPose, at + ivec2(2, 0), 0);
   return mat4(x.x, y.x, z.x, 0., x.y, y.y, z.y, 0., x.z, y.z, z.z, 0., x.w, y.w, z.w, 1.);
 }
@@ -194,18 +196,20 @@ export class Bodies {
     // Prams and wheelchairs are drawn like bodies that never move a limb
     const still = new Float32Array(ROWS * WIDTH * 4);
     for (let o = 0; o < still.length; o += 12) still[o] = still[o + 5] = still[o + 10] = 1;
-    for (const kind of Object.keys(MODEL) as Wheels[]) { const g = wheels(kind); all.push({ made: [g], low: outline(g), data: still, stride: 1, running: 1, chest: 0 }); }
+    for (const kind of Object.keys(MODEL) as Thing[]) { const g = wheels(kind); all.push({ made: [g], low: outline(g), data: still, stride: 1, running: 1, chest: 0 }); }
     await rest();
     return new Bodies(all, map, most);
   }
   constructor(all: Made[], map: THREE.Texture, most: number) {
     let v = 0, t = 0, v3 = 0, t3 = 0;
     for (const { made, low } of all) { for (const g of made) { v += g.getAttribute('position').count; t += g.index!.count; } v3 += low.index!.count; t3 += low.index!.count; }
-    const pose = new Float32Array(all.length * ROWS * WIDTH * 4);
-    all.forEach((b, n) => { pose.set(b.data, n * ROWS * WIDTH * 4); this.stride.push(b.stride); this.running.push(b.running); this.chest.push(b.chest); });
+    const rows = all.length * ROWS, columns = Math.ceil(rows / TALL), high = Math.min(rows, TALL), pose = new Float32Array(high * columns * WIDTH * 4);
+    all.forEach((b, n) => {
+      for (let i = 0; i < ROWS; i++) { const r = n * ROWS + i; pose.set(b.data.subarray(i * WIDTH * 4, (i + 1) * WIDTH * 4), ((r % TALL) * columns + Math.floor(r / TALL)) * WIDTH * 4); }
+      this.stride.push(b.stride); this.running.push(b.running); this.chest.push(b.chest); });
     const data = (a: Float32Array, w: number, h: number) => { const x = new THREE.DataTexture(a, w, h, THREE.RGBAFormat, THREE.FloatType); x.needsUpdate = true; return x; };
     this.who = new Float32Array(most * TEXELS * 4); this.table = data(this.who, TEXELS, most);
-    const uniforms = { uPose: { value: data(pose, WIDTH, all.length * ROWS) }, uWho: { value: this.table }, uPicture: { value: map }, ...this.opening };
+    const uniforms = { uPose: { value: data(pose, WIDTH * columns, high) }, uWho: { value: this.table }, uPicture: { value: map }, ...this.opening };
     this.main = new THREE.BatchedMesh(most, v, t, body(uniforms)); this.flat = new THREE.BatchedMesh(most, v3, t3, shade(uniforms));
     for (const { made, low } of all) { this.ids.push(made.map((g) => this.main.addGeometry(g))); this.low.push(this.flat.addGeometry(low)); }
     this.spots = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), spot(), most);
@@ -221,7 +225,7 @@ export class Bodies {
   }
 
   /** Puts person `n` somewhere. `mix` goes from pose `one` (0) to `two` (1). */
-  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, bag: boolean, well: boolean, umbrella: boolean, print: number, top: THREE.Color, bottom: THREE.Color, skin: number) {
+  set(n: number, model: number, level: number, x: number, up: number, y: number, heading: number, tall: number, one: Pose, two: Pose, mix: number, phone: boolean, bag: boolean, well: boolean, umbrella: boolean, print: number, top: THREE.Color, bottom: THREE.Color, skin: number, air?: number) {
     const o = n * TEXELS * 4, r = model * ROWS;
     this.who.set([r + one.a, r + one.b, one.f, mix, r + two.a, r + two.b, two.f, phone ? 1 : 0, top.r, top.g, top.b, skin, bottom.r, bottom.g, bottom.b, (bag ? 1 : 0) + (well ? 2 : 0) + (umbrella ? 4 : 0) + print * 8 + this.chest[model] / 4], o);
     this.m4.compose(this.p.set(x, up, -y), this.q.setFromAxisAngle(this.up, -heading), this.k.setScalar(tall));
@@ -229,9 +233,9 @@ export class Bodies {
     if (this.flat.getGeometryIdAt(n) !== this.low[model]) this.flat.setGeometryIdAt(n, this.low[model]);
     this.main.setMatrixAt(n, this.m4);
     // No shadow under the ground
-    if (well) this.m4.setPosition(x, up - 500, -y);
+    if (well || air !== undefined) this.m4.setPosition(x, up - 500, -y);
     this.flat.setMatrixAt(n, this.m4);
-    this.spots.setMatrixAt(n, this.m4.compose(this.p.setY(up + 0.03), this.q, this.k.set(well ? 0 : 0.85, 1, well ? 0 : 0.85)));
+    this.spots.setMatrixAt(n, this.m4.compose(this.p.setY(up - (air ?? 0) + 0.03), this.q, this.k.set(well ? 0 : air === undefined ? 0.85 : 0.3, 1, well ? 0 : air === undefined ? 0.85 : 0.3)));
   }
   /** The opening in the floor of a station where people go down: the middle of its upper edge, the way down, its length and half its width. */
   pit(x: number, y: number, floor: number, dx: number, dy: number, l: number, w: number) { this.opening.uPit.value.set(x, floor, -y, 0); this.opening.uPitSize.value.set(dx, -dy, l, w); }
