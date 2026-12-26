@@ -345,6 +345,10 @@ const FRAG = /* glsl */ `
     vec3 paneFar = kind == CURTAIN ? mix(vBase * 1.25, uSky * .85, .42) : mix(vec3(.10, .12, .13), uSky * .62, glassy + .22);
     if (kind == CORRIDOR || kind == BALCONY || kind == DECK) paneFar = wall * (kind == DECK ? .16 : .42);
     rooms(st, id, r, seed);
+    if (hdb && kind == WINDOW) { // no two flats look the same from far away either: curtains, blinds, a dark room
+      float cloth = step(.45, r) * (.30 + .55 * fract(r * 5.3));
+      paneFar = mix(paneFar * (.65 + .8 * fract(r * 11.7)), mix(vec3(.40, .36, .28), vec3(.24, .30, .33), fract(r * 29.)), cloth);
+    }
     float litFar = kind == 0 ? 0. : kind == CORRIDOR ? .5 : kind == DECK ? .3 : .38;
     if (mask > 0. && near > 0.) {
       vec3 n = vWorldN, keepGlow = gGlow; float sun = 1., ao = 1.;
@@ -516,9 +520,27 @@ const FRAG = /* glsl */ `
         vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y);
         if (abs(vWorldN.y) < .5) { col *= skin(uPlaster, at, 1.8, .9, T, close); col *= 1. - .15 * close * smoothstep(.4, .95, vnoise(vec2(at.x * 3., y * .5))); }
         else col *= .7;
+        if (vSpan < -.5 && ink > 0.) { // the outside of a parapet: a painted stripe, a steel rail, or plants that hang over it. Which one is made up
+          float v = y + vSpan, way = fract(seed * 5.3), leaf = vnoise(vec2(u * 1.1, seed * 30.)) * .6 + vnoise(vec2(u * 6., v * 5.)) * .4;
+          vec3 strong = mix(accent, accent * accent, .5);
+          if (way < .4) col = mix(col, strong, .9 * band(v, way < .2 ? -.46 : .55, way < .2 ? .0 : .95, px));
+          else if (way < .65) {
+            float open_ = band(v, .28, .98, px), bar = mix(.28, step(.72, fract(u / .13)), 1. - smoothstep(.02, .06, px)), post = step(abs(fract(u / 1.9) - .5), .018);
+            col = mix(col, mix(vec3(.035, .036, .036), mix(vec3(.55), strong, .6), max(max(bar, post), line(v, .98, .05, px))), open_);
+          } else if (way < .85) {
+            float bush = smoothstep(-.06, .06, v - 1.02 + 1.1 * leaf * step(.35, fract(floor(u / 7.6) * .37 + seed * 7.)));
+            col = mix(col, mix(vec3(.035, .085, .02), vec3(.12, .20, .045), vnoise(vec2(u, v) * 13.)), bush * .95);
+          }
+          col *= 1. - .3 * mid * line(v, -.42, .04, px);
+        }
         gGlow += col * uNight * .04;
       }
-      if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
+      if (hdb && y < .139 && abs(vWorldN.y) < .5) { // the plinth on a slope: small tiles under a pale edge, wet and dark at the foot
+        vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float edge = step(-.02, y);
+        vec3 tile = fract(seed * 7.1) < .5 ? vec3(.34, .19, .12) : vec3(.36, .34, .30);
+        col = mix(tile * (.85 + .3 * h21(floor(at / vec2(.2, .1)))) * (1. - .35 * close * step(.45, max(t.x, t.y))), vec3(.55, .54, .50), edge);
+        col *= .92 + .12 * grain;
+      } else if (hdb && y < 3.4) { // void deck columns: tiled or painted to shoulder height, scuffed at the foot
         vec2 at = vec2(dot(xz, vec2(-vWorldN.z, vWorldN.x)), y), t = abs(fract(at / vec2(.2, .1)) - .5); float way = fract(seed * 3.1), tiled = step(.62, way);
         if (way < .45) { // one colour from floor to ceiling, over a dark skirting
           float k = fract(seed * 5.7); vec3 warm = k < .4 ? vec3(.74, .66, .47) : k < .6 ? vec3(.72, .44, .22) : k < .75 ? vec3(.62, .68, .62) : k < .88 ? vec3(.50, .60, .68) : vec3(.74, .73, .69);
