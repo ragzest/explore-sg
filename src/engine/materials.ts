@@ -145,15 +145,19 @@ vec3 lawn(vec2 p, float away){
 export const PAVED = /* glsl */ `uniform sampler2D uPaved; bool paved(vec2 xz){ return texture2D(uPaved, (floor(vec2(xz.x, -xz.y) / 1500.) + 32.5) / 64.).r > .5; }`;
 
 export type Patch = { flat?: boolean; vertPars?: string; vert?: string; /** changes `slope`, the tilt of a flat layer, before it is lit */ normal?: string; vertEnd?: string; fragPars?: string; frag?: string; fragEnd?: string };
+/** In a batch (src/engine/batch.ts) each piece has a matrix of its own as well. */
+const placed = (glsl = '') => (glsl.includes('batchingMatrix') ? glsl : glsl.replace(/\bmodelMatrix\b/g, 'PLACED'));
+const PLACED = '#ifdef USE_BATCHING\n#define PLACED (modelMatrix * batchingMatrix)\n#else\n#define PLACED modelMatrix\n#endif\n';
+
 export function patch<T extends THREE.Material>(m: T, key: string, p: Patch): T {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${TERRA}${p.flat ? 'varying vec2 vGround;' : ''}\n${p.vertPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\n${PLACED}${TERRA}${p.flat ? 'varying vec2 vGround;' : ''}\n${p.vertPars ?? ''}`)
       // Ground layers carry no normals: the fragment shader reads the slope instead
       .replace('#include <beginnormal_vertex>', p.flat ? 'vec3 objectNormal = vec3(0., 1., 0.);' : '#include <beginnormal_vertex>')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${p.vert ?? ''}`)
-      .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (modelMatrix * vec4(transformed, 1.)).xz;' : ''}\n${p.vertEnd ?? ''}`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${placed(p.vert)}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${p.flat ? 'vGround = (PLACED * vec4(transformed, 1.)).xz;' : ''}\n${placed(p.vertEnd)}`);
     if (p.flat) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', `vec2 slope = terra(vGround).yz * uLift * RELIEF; ${p.normal ?? ''}\n#ifdef GRAINED\nslope += gGrain;\n#endif\nvec3 normal = normalize((viewMatrix * vec4(-slope.x, 1., -slope.y, 0.)).xyz); vec3 nonPerturbedNormal = normal;`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${HASH}\n${p.flat ? `${TERRA}varying vec2 vGround;` : ''}\n${p.fragPars ?? ''}`)

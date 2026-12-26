@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batched } from '../engine/batch';
 import { patch } from '../engine/materials';
 import { matters, type Solid } from '../travel/solids';
 
@@ -103,11 +104,11 @@ const depth = patch(new THREE.MeshDepthMaterial(), 'built-depth', { vertPars: 'a
  * patches, and streaks down walls. Undersides get the light that a bright ground throws back up at them by day.
  * A shine below 0 is lit by day too, such as lamps under a canopy.
  */
-export const built = (map?: THREE.Texture) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: map ?? null }), map ? 'built-map' : 'built', {
+export const built = (map?: THREE.Texture) => batched(patch(new THREE.MeshLambertMaterial({ vertexColors: true, map: map ?? null }), map ? 'built-map' : 'built', {
   vertPars: 'attribute vec2 aAt; attribute float aGlow; varying float vGlow, vDown, vWall; varying vec3 vAt;',
   vert: `${VERT} vGlow = aGlow; vDown = max(0., -normal.y); vWall = 1. - abs(normal.y); vAt = (modelMatrix * vec4(position, 1.)).xyz;`,
   fragPars: 'varying float vGlow, vDown, vWall; varying vec3 vAt; uniform float uNight;',
   frag: `{ float near = 1. - smoothstep(25., 90., distance(cameraPosition.xz, vAt.xz));
     if (near > 0. && abs(vGlow) < .6) diffuseColor.rgb *= 1. + near * (.2 * (vnoise(vAt.xz * 1.3 + vAt.y) - .5) + vWall * .16 * (vnoise(vec2((vAt.x + vAt.z) * 7., vAt.y * .8)) - .6)); }`,
   fragEnd: 'outgoingLight += diffuseColor.rgb * (vGlow < 0. ? -vGlow : vGlow * uNight + vDown * .2 * (1. - uNight));',
-});
+}));
