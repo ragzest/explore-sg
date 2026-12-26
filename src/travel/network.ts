@@ -18,7 +18,7 @@ export interface Edge {
   w: Float32Array; up: Float32Array;
   cls: number; half: number; limit: number; flags: number; level: number; name: string;
 }
-interface Near { e: Edge; x: number; y: number; dist: number; at: number; dx: number; dy: number; half: number; up: number }
+interface Near { e: Edge; x: number; y: number; dist: number; at: number; dx: number; dy: number; half: number; up: number; /** On the left of the line, looking along it. */ left?: boolean }
 
 /** Closest point on an edge, with the direction of travel there. */
 export function nearest(e: Edge, x: number, y: number): Near {
@@ -28,7 +28,7 @@ export function nearest(e: Edge, x: number, y: number): Near {
     const ax = p[i - 2], ay = p[i - 1], ex = p[i] - ax, ey = p[i + 1] - ay, l2 = ex * ex + ey * ey;
     if (!l2) continue;
     const t = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / l2)), px = ax + ex * t, py = ay + ey * t, q = (x - px) ** 2 + (y - py) ** 2;
-    if (q < best) { best = q; const l = Math.sqrt(l2), k = i / 2; out = { e, x: px, y: py, dist: Math.sqrt(q), at: d[k - 1] + l * t, dx: ex / l, dy: ey / l, half: w[k - 1] + (w[k] - w[k - 1]) * t, up: up[k - 1] + (up[k] - up[k - 1]) * t }; }
+    if (q < best) { best = q; const l = Math.sqrt(l2), k = i / 2; out = { e, x: px, y: py, dist: Math.sqrt(q), at: d[k - 1] + l * t, dx: ex / l, dy: ey / l, half: w[k - 1] + (w[k] - w[k - 1]) * t, up: up[k - 1] + (up[k] - up[k - 1]) * t, left: ex * (y - ay) - ey * (x - ax) > 0 }; }
   }
   return out;
 }
@@ -307,10 +307,20 @@ export class NetworkCourse implements Course {
   }
   /** Metres beside a footpath that may be used just now, to get round something that stands on it. */
   private verge = 0;
-  private room({ e, half, dx, dy }: Near, body: Body, heading?: number) {
+  private room(n: Near, body: Body, heading?: number) {
+    const { e, half, dx, dy } = n;
     // Standing askew, a car takes more of the road: its wheels reach out in front and behind
     const askew = heading === undefined || e.cls > 6 ? 0 : Math.min(ASKEW, Math.abs(dy * Math.sin(heading) - dx * Math.cos(heading)));
-    return Math.max(0.12, half - (body.width / 2) * Math.sqrt(1 - askew * askew) - (body.wheelbase / 2) * askew - 0.1) + (e.cls > 6 && half > e.half - 0.1 ? this.verge : 0);
+    const own = (body.width / 2) * Math.sqrt(1 - askew * askew) + (body.wheelbase / 2) * askew + 0.1, room = Math.max(0.12, half - own) + (e.cls > 6 && half > e.half - 0.1 ? this.verge : 0);
+    return this.bit !== F.CAR || n.dist <= room || n.dist > 20 ? room : Math.max(room, this.paved(e, n.at, !!n.left) - own);
+  }
+
+  /** Metres from the middle line to the far edge of the outermost lane on one side. The line is not always in the middle of the lanes. */
+  private paved(e: Edge, at: number, left: boolean) {
+    const set = e.cls <= 6 ? this.net.lanesOf(e) : null, long = e.d[e.d.length - 1];
+    let far = 0;
+    if (set) for (const way of [1, -1]) for (let l = (way > 0 ? set.ahead : set.back).length - 1; l >= 0; l--) far = Math.max(far, offset(set, way, l, way > 0 ? at : long - at, long) * (left ? way : -way) + 1.6);
+    return far;
   }
 
   /** What stands in the way at the height of the road we are on. Flyovers pass over things on the ground. */
@@ -353,8 +363,9 @@ export class NetworkCourse implements Course {
     if (!n) return { x: from.x, y: from.y, hit: 1 };
     let { x, y } = to, hit = 0;
     if (!inside) {
-      const k = this.room(n, body, to.heading) / n.dist;
-      x = n.x + (to.x - n.x) * k; y = n.y + (to.y - n.y) * k; hit = over;
+      // Whoever is out there already, from a route or because the road has just loaded, comes back little by little
+      const was = nearest(n.e, from.x, from.y).dist, room = Math.max(this.room(n, body, to.heading), Math.min(n.dist, was - 0.03)), k = room / n.dist;
+      x = n.x + (to.x - n.x) * k; y = n.y + (to.y - n.y) * k; hit = Math.max(0, n.dist - room);
       // A long way out means the data moved under us, not a kerb
       if (Math.hypot(x - from.x, y - from.y) > 4) return { x: from.x, y: from.y, hit: 1 };
     }
@@ -485,9 +496,7 @@ export class NetworkCourse implements Course {
       if (turn > 0.03) max = Math.min(max, Math.sqrt((body.grip * 0.5 * Math.max(4, go + body.wheelbase * 1.2)) / turn + 2 * body.brake * 0.35 * Math.max(0, gone - 4)));
       h = nh;
       if (!aim && left <= 0.01) {
-        const lane = this.marked(e, way, s, side), most = Math.max(0, q.half - 1.1);
-        // Never against the kerb, where the road is narrower than its lanes
-        const o = lane === null ? this.lane(e, q.half) : Math.max(-most, Math.min(most, lane));
+        const o = this.marked(e, way, s, side) ?? this.lane(e, q.half);
         aim = { x: q.x - q.dy * way * o, y: q.y + q.dx * way * o, maxSpeed: 0 }; }
       if (go >= room - 1e-3) {
         const end = way > 0 ? e.b : e.a;
@@ -514,7 +523,7 @@ export class NetworkCourse implements Course {
   /** Faces the other way in the opposite lane. */
   turn(at: Pose): Pose {
     if (!this.now) return at;
-    const n = nearest(this.now, at.x, at.y), h = Math.atan2(n.dx, n.dy), way = Math.cos(at.heading - h) >= 0 ? -1 : 1, usual = this.lane(this.now, n.half), o = Math.min(this.marked(this.now, way, n.at, usual) ?? usual, Math.max(0, n.half - 0.5));
+    const n = nearest(this.now, at.x, at.y), h = Math.atan2(n.dx, n.dy), way = Math.cos(at.heading - h) >= 0 ? -1 : 1, usual = this.lane(this.now, n.half), o = Math.min(this.marked(this.now, way, n.at, usual) ?? usual, Math.max(0, Math.max(n.half, this.paved(this.now, n.at, way > 0)) - 0.5));
     return { x: n.x - n.dy * way * o, y: n.y + n.dx * way * o, heading: wrap(way > 0 ? h : h + Math.PI) };
   }
 }

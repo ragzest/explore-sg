@@ -88,8 +88,8 @@ describe('riding and driving', () => {
             if (Math.hypot(e.p[0] - c.x, e.p[1] - c.y) > e.d[e.d.length - 1] + 14) continue;
             const n = nearest(e, c.x, c.y), way = n.dx * Math.sin(c.heading) + n.dy * Math.cos(c.heading), set = net.lanesOf(e), long = e.d[e.d.length - 1];
             if (n.dist > 14 || Math.abs(way) < 0.97 || !set || e.cls > 5 || long < 16 || !(e.flags & (way > 0 ? F.FWD : F.BACK))) continue;
-            const w = Math.sign(way), left = ((c.y - n.y) * n.dx - (c.x - n.x) * n.dy) * w, most = Math.max(0, n.half - 1.1);
-            (w > 0 ? set.ahead : set.back).forEach((_, l) => { const o = offset(set, w, l, w > 0 ? n.at : long - n.at, long); miss = Math.min(miss, Math.abs(Math.max(-most, Math.min(most, o)) - left)); });
+            const w = Math.sign(way), left = ((c.y - n.y) * n.dx - (c.x - n.x) * n.dy) * w;
+            (w > 0 ? set.ahead : set.back).forEach((_, l) => { const o = offset(set, w, l, w > 0 ? n.at : long - n.at, long); miss = Math.min(miss, Math.abs(o - left)); });
           }
           if (miss < Infinity) { all++; if (miss > 0.6) off++; }
         }

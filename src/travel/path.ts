@@ -45,6 +45,13 @@ export class Path {
       }
       X = A; Y = B;
     }
+    // Corners that the front wheel cannot turn into are drawn wider, until it can. Drawn trips have none
+    if (route.trip) for (let pass = 0, most = Math.tan(body.steer * 0.8) / body.wheelbase; pass < 60; pass++) {
+      const tight: number[] = [];
+      for (let i = 1; i < n - 1; i++) if (Math.abs(wrap(Math.atan2(X[i + 1] - X[i], Y[i + 1] - Y[i]) - Math.atan2(X[i] - X[i - 1], Y[i] - Y[i - 1]))) > most * Math.hypot(X[i + 1] - X[i - 1], Y[i + 1] - Y[i - 1]) / 2) tight.push(i);
+      if (!tight.length) break;
+      for (const i of tight) for (let j = Math.max(1, i - 3); j <= Math.min(n - 2, i + 3); j++) { X[j] = (X[j - 1] + 2 * X[j] + X[j + 1]) / 4; Y[j] = (Y[j - 1] + 2 * Y[j] + Y[j + 1]) / 4; }
+    }
     this.x = X; this.y = Y;
     this.s = new Float32Array(n);
     for (let i = 1; i < n; i++) this.s[i] = this.s[i - 1] + Math.hypot(X[i] - X[i - 1], Y[i] - Y[i - 1]);
