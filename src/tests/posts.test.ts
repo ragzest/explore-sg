@@ -22,6 +22,6 @@ test('the lamp hangs over the lots, and the post blocks vehicles', () => {
   const p = { x: 10, y: 20, heading: 0 }, [x, up, south, high] = headsOf([p], () => 4), at = pole(p);
   expect([x, up]).toEqual([10, 4]); expect(-south).toBeGreaterThan(20.5); expect(high).toBeGreaterThan(5);
   let north = -Infinity; for (let i = 0; i < at.length; i += 3) north = Math.max(north, -at[i + 2]);
-  expect(north).toBeGreaterThan(20.9); // the arm points the way the row faces
+  expect(north).toBeGreaterThan(21); // the arm points the way the row faces
   expect(solidsOf([p])[0]).toMatchObject({ x: 10, y: 20, z0: 0 });
 });

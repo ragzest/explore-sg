@@ -6,7 +6,7 @@ export interface Post { x: number; y: number; /** the way the lamp reaches, radi
 interface Row { x: number; y: number; heading: number; n: number }
 
 const WIDE = 2.4;
-export const HIGH = 6, REACH = 0.9;
+export const HIGH = 8, REACH = 1.1;
 /** Metres from the kerb to the post, on the line between two lots, where neither car comes. */
 const IN = 0.2;
 /** Metres between two posts at least, and lots a row must have to get any. */
