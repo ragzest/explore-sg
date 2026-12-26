@@ -153,7 +153,8 @@ def main():
     shapes = shapely.transform(shapes, lambda c: scene(c[:, 0], c[:, 1]))
     ground = drawn()
 
-    coast = walk(ground[0], 1)
+    # Some beaches reach further out than the land they lie on
+    coast = walk(shapely.union(ground[0], ground[6]), 1)
     at = shapely.points(coast[:, :2])
     i, j = shapely.STRtree(shapes).query(at, predicate="dwithin", distance=REACH)
     order = np.lexsort((shapely.distance(at[i], shapes[j]), weak[j], i))    # nearest, but weak ones last
