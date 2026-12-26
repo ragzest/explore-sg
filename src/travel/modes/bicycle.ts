@@ -1,4 +1,4 @@
-import { cycleModel } from '../cycles';
+import { rideModel } from '../garage';
 import { F, NetworkCourse, network } from '../network';
 import { cycleSound } from '../sounds';
 import { tours } from '../tours';
@@ -11,6 +11,6 @@ export const bicycle: TravelMode = {
   home: { x: 2560, y: -8170, heading: 1 },
   course: (ctx) => new NetworkCourse(network(ctx), F.BIKE, { oneWay: true, prefer: (e) => (e.flags & F.CYCLE ? -25 : 0) }),
   routes: (ctx) => tours(ctx, 'bicycle', 5.8),
-  model: () => cycleModel('city'),
+  model: (_, chosen) => rideModel(chosen?.id ?? 'city', chosen?.colour),
   sound: cycleSound,
 };

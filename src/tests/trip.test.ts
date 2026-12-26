@@ -104,8 +104,27 @@ describe('calculated trips', () => {
     }
   }, 60000);
 
+  it('swaps the model on the way, without leaving the old one behind', async () => {
+    const { travel, route, tick } = await set();
+    const made: string[] = [], gone: string[] = [], painted: string[] = [];
+    travel.follow(route); tick(3);
+    travel.mode!.model = (_, pick) => {
+      const root = new THREE.Group(); root.name = pick!.id; made.push(pick!.id);
+      root.userData = { dispose: () => gone.push(pick!.id), paint: (c: string) => painted.push(c) };
+      return { root, update() {} };
+    };
+    const { x, y, speed } = travel.pose;
+    travel.choose('suv'); travel.choose('suv', '#1b1d20'); travel.choose('taxi');
+    expect([made, gone, painted]).toEqual([['suv', 'taxi'], ['suv'], ['#1b1d20']]);
+    expect(travel.pose).toMatchObject({ x, y, speed });
+    tick(2);
+    expect(travel.trip()).toMatchObject({ manual: false });
+  }, 60000);
+
   it('knows every car and bicycle', async () => {
     const { travel, tick } = await set();
+    const colours = VEHICLES.map((v) => v.colours.length);
+    expect(Math.min(...colours)).toBeGreaterThan(1);
     expect(new Set(VEHICLES.map((v) => v.id)).size).toBe(11);
     for (const v of VEHICLES.filter((q) => q.mode === 'car')) { travel.choose(v.id); tick(0.2); expect(travel.mode!.body).toBe(v.body); expect(travel.chosen('car')!.vehicle.id).toBe(v.id); }
     for (const v of VEHICLES) expect(v.body.wheelbase, v.id).toBeLessThan(v.body.length);
