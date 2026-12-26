@@ -115,11 +115,12 @@ describe('solid things on the road', () => {
 });
 
 describe('solid things on a guided trip', () => {
-  const trip = (body: typeof car, things: Solid[], mover?: Mover, seconds = 40, then?: (t: number) => void) => {
+  const trip = (body: typeof car, things: Solid[], mover?: Mover, seconds = 40, then?: (t: number) => void, off?: Ahead['off']) => {
     undo.push(solids.add(things));
     const src = (_x: number, _y: number, _r: number, see: (m: Mover) => void) => { if (mover) see(mover); };
     solids.moving.add(src); undo.push(() => { solids.moving.delete(src); solids.movers.length = 0; });
     const path = new Path({ id: 'a', name: 'a', points: [0, 0, 0, 300], speed: 10 } as never, body), ahead = new Ahead(), all = mover ? [...things, mover] : things;
+    ahead.off = off;
     let s = 5, v = 0, deep = 0;
     for (let t = 0; t < seconds; t += 0.02) {
       then?.(t); if (mover) { mover.y += mover.speed * 0.02; solids.refresh(0, s); }
@@ -147,6 +148,15 @@ describe('solid things on a guided trip', () => {
     undo.pop()!();
     const c = trip(car, [], walk(), 40);
     expect(c.deep).toBe(0); expect(c.s).toBeLessThan(100);
+  });
+  it('steps aside only as far as the road goes', () => {
+    const walk = (): Mover => ({ ...box(0.1, 40), w: 0.5, l: 0.4, z1: 1.8, id: 1, kind: 'person', speed: 1.2 });
+    // Stairs on the left: only the right is open. Then a path too narrow on both sides
+    const r = trip(bike, [], walk(), 40, undefined, (p) => Math.max(0, -p.x - 0.1));
+    expect(r.s).toBeGreaterThan(160); expect(r.deep).toBe(0);
+    undo.pop()!();
+    const n = trip(bike, [], walk(), 40, undefined, (p) => Math.max(0, Math.abs(p.x) - 0.3));
+    expect(n.s).toBeLessThan(100); expect(Math.abs(n.aside)).toBeLessThan(0.45);
   });
   it('stays behind people on a bicycle where there is no room beside them', () => {
     const r = trip(bike, [{ ...box(-1.4, 150), l: 300, w: 1 }, { ...box(1.4, 150), l: 300, w: 1 }], { ...box(0, 40), w: 0.5, l: 0.4, z1: 1.8, id: 1, kind: 'person', speed: 1.2 }, 40);

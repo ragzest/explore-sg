@@ -64,7 +64,7 @@ export class Travel {
   /** Height that the camera stays under while the craft is below a low roof. */
   private roof = Infinity;
   /** How hard the last bump still shakes the camera, 0 to 1. */
-  private shake = 0; private nextKnock = 0; private stuck = 0;
+  private shake = 0; private nextKnock = 0; private stuck = 0; private lift = 0;
   private blend: { t: number; dur: number; pos: THREE.Vector3; quat: THREE.Quaternion; fov: number; /** Flies past here, high above the street behind the craft. */ via?: THREE.Vector3 } | null = null;
   private guided: Guided | null = null;
   /** The trip while the craft keeps to its line by itself. */
@@ -341,6 +341,7 @@ export class Travel {
     // Boats keep clear of each other through their own course, and a cable car hangs from its cable
     const line = this.tracked ? this.course?.light?.(c, c.speed, body, false, points) : null;
     if (typeof line === 'number') want = Math.min(want, Math.sqrt(2 * body.brake * 0.3 * line));
+    g.ahead.off = this.tracked && this.course?.off ? (p, body) => this.course!.off!(p, body) : undefined;
     if (!this.mode!.fixed && this.mode!.id !== 'boat' && dt) want = Math.min(want, g.ahead.look(g.path, g.s, c.speed, body, g.path.route.levels ? (s) => { const p = g.path.at(s); return g.path.surface(s, this.host) - this.host.ground(p.x, p.y); } : this.height - this.host.ground(c.x, c.y), dt, Math.min(typeof line === 'number' ? line : Infinity, g.wait > 0 || g.paused || this.menu ? 0 : stop ? Math.max(0, stop.s - g.s) : Infinity), this.course?.rank?.()));
     if (g.ahead.bell) { g.ahead.bell = false; this.horn(); }
     if (g.wait > 0) { g.wait -= dt; want = 0; if (g.wait <= 0) g.stop++; }
@@ -381,9 +382,14 @@ export class Travel {
     let knock = 0;
     for (let k = 0; k < n; k++) { const v = Math.abs(c.speed); this.last = step(c, input, mode.body, course, dt / n); if (this.last.struck) knock = Math.max(knock, v - Math.abs(c.speed)); }
     if (knock > 0.35 && this.time > this.nextKnock) { this.nextKnock = this.time + 0.5; this.shake = Math.min(1, 0.25 + knock * 0.35); if (this.audio && this.out && this.sound) thud(this.audio, this.out, this.shake); }
-    // Held at the end of a road: turn round there
-    this.stuck = this.last.end && input.throttle && !input.steer && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
-    if (this.stuck > 0.9) { this.stuck = 0; this.turn(); }
+    // Held at the end of a road: up or down the stairs if there are any, and otherwise, or when steering, turn round there
+    if (this.lift > 0 && (this.lift -= dt) <= 0) { const at = course.carry?.(c); if (at) this.jump(at); }
+    this.stuck = this.last.end && input.throttle && this.lift <= 0 && Math.abs(c.speed) < 0.6 ? this.stuck + dt : 0;
+    if (this.stuck > 0.9) {
+      this.stuck = 0;
+      if (input.steer || !course.climb?.(c)) this.turn();
+      else { this.lift = 0.45; this.host.canvas.animate?.([{ opacity: 1 }, { opacity: 0, offset: 0.4 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], 1000); }
+    }
     if (this.guided) this.along(dt);
   }
 

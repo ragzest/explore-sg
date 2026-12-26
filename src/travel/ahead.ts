@@ -1,6 +1,6 @@
 import { wrap, type Path } from './path';
 import { AHEAD, HEAD, Q, STEP, depth, later, solids, type Mover, type Solid, type Way } from './solids';
-import type { Body } from './types';
+import type { Body, Pose } from './types';
 
 const one: Solid[] = [];
 /** Seconds behind something that waits, before going round it, and before giving up on it so that no trip is stuck for good. */
@@ -16,6 +16,8 @@ export class Ahead {
   readonly plan: Way = { way: new Float32Array(AHEAD * Q), step: 2, held: Infinity, gap: Infinity, lead: 0 };
   /** Set when it is time to ring. Whoever rings clears it. */
   bell = false; private ring = 0;
+  /** Metres that the craft would stand off the road there, 0 on it. Keeps it out of stairs, walls and water that are not in the list of solid things. */
+  off?: (at: Pose, body: Body) => number;
   private jam = false; private want = 0; private speed = Infinity; private next = 0; private held = 0; private back = 0; private pass = 0;
   /** The most that the craft may do now, in metres a second. `up` is how high its road lies above the ground, there and further on. */
   look(path: Path, s: number, v: number, body: Body, up: number | ((s: number) => number), dt: number, held = Infinity, rank = 6) {
@@ -65,24 +67,31 @@ export class Ahead {
       for (let i = 0; i < at.length; i++) for (const o of list) { if (!which(o)) continue; one[0] = o; let hit = depth(one, at[i], body, 0.12) > 0; if (!hit && !(o as Partial<Mover>).settles && (one[0] = later(o, at[i].heading, ((i + 1) * 1.5) / Math.max(2, v))) !== o) hit = depth(one, at[i], body, 0.12) > 0; if (hit) return { room: i * 1.5, o, heading: at[i].heading }; }
       return null;
     };
+    // Never further off the road than the line itself. Where the road there is not known yet, the line tells nothing
+    const off = this.off && poses(0).map((p) => this.off!(p, body)), roads = new Map<number, boolean>();
+    const road = (o: number) => {
+      let ok = roads.get(o);
+      if (ok === undefined) roads.set(o, (ok = !off || poses(o).every((p, i) => off[i] > 1.5 || this.off!(p, body) <= off[i] + 0.1)));
+      return ok;
+    };
     // Things that stay: the smallest step aside that gets past them, first towards the middle of the road
     const most = this.held < PATIENCE ? (body.width < 1 ? 1.2 : 2.2) : 3.4, fixed = (o: Solid) => !waits(o);
     let best = 0, room = free(poses(0), fixed)?.room ?? Infinity;
-    for (let k = 0.4; k <= most && room < Infinity; k += 0.4) for (const o of [k, -k]) { const r = free(poses(o), fixed)?.room ?? Infinity; if (r > room + 1.4) { room = r; best = o; } }
+    for (let k = 0.4; k <= most && room < Infinity; k += 0.4) for (const o of [k, -k]) { if (!road(o)) continue; const r = free(poses(o), fixed)?.room ?? Infinity; if (r > room + 1.4) { room = r; best = o; } }
     // One that waits in the next lane and sticks out a little: a small step aside, rather than waiting for each other
     const waiting = (o: Solid) => waits(o) && (o as Mover).speed < 0.3;
-    if (!best && room === Infinity && free(poses(0), waiting)) for (const o of [0.4, -0.4, 0.8, -0.8]) if (!free(poses(o), (x) => fixed(x) || waiting(x))) { best = o; break; }
+    if (!best && room === Infinity && free(poses(0), waiting)) for (const o of [0.4, -0.4, 0.8, -0.8]) if (road(o) && !free(poses(o), (x) => fixed(x) || waiting(x))) { best = o; break; }
     // A bicycle passes people who walk ahead as soon as there is room beside them, with a ring of the bell
     const walker = (o: Solid) => (o as Partial<Mover>).kind === 'person' && body.width < 1;
     if (!best && room === Infinity) {
       if (free(poses(this.want), walker)) for (const o of [0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6]) {
-        if (free(poses(o), (x) => fixed(x) || waiting(x) || walker(x))) continue;
+        if (!road(o) || free(poses(o), (x) => fixed(x) || waiting(x) || walker(x))) continue;
         best = o;
         if (this.ring <= 0) { this.bell = true; this.ring = 8; }
         break;
       }
       // Still beside them
-      else if (this.want && free(poses(0), walker)) best = this.want;
+      else if (this.want && free(poses(0), walker) && road(this.want)) best = this.want;
     }
     this.ring -= 0.12;
     if (best) { this.want = best; this.back = 0.6; } else if ((this.back -= 0.12) <= 0) this.want = 0;

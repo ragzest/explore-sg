@@ -129,6 +129,27 @@ describe('riding and driving', () => {
     expect(rises).toBeGreaterThan(20);
   }, 60000);
 
+  it('carries a bicycle over the stairs where a path ends below a bridge, and back', async () => {
+    const bike = MODES.find((m) => m.id === 'bicycle')!;
+    // The overhead bridge over Pan-Island Expressway in MacPherson, where a user was stranded
+    const { net } = around(5887, -4142, { ground: () => 0, deck: () => 0 }), course = new NetworkCourse(net, F.BIKE, { oneWay: true });
+    const c: Craft = { ...(await course.place(5862, -4143, Math.PI / 2))!, speed: 0, steer: 0, side: 0 };
+    c.heading = Math.PI / 2;
+    let last;
+    for (let i = 0; i < 400; i++) last = step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033);
+    expect(last!.end).toBe(true); expect(last!.warning).toContain('Stairs'); expect(course.height(c.x, c.y)).toBeLessThan(0.5);
+    // Steering there turns round, and the way back is open
+    const back = course.turn(c); expect(Math.sin(back.heading)).toBeLessThan(-0.9);
+    const up = course.climb(c)!; expect(up.up).toBeGreaterThan(4);
+    const ride = () => { let far = 0; for (let i = 0; i < 700; i++) { step(c, { throttle: 1, brake: 0, steer: 0 }, bike.body, course, 0.033); far += c.speed * 0.033; } return far; };
+    Object.assign(c, course.carry(c), { speed: 0 });
+    expect(course.height(c.x, c.y)).toBeGreaterThan(4); expect(ride()).toBeGreaterThan(30);
+    // Across the expressway it goes down again on the other side
+    expect(c.y).toBeLessThan(-4185); expect(course.climb(c)!.up).toBeLessThan(-4);
+    Object.assign(c, course.carry(c), { speed: 0 });
+    expect(course.height(c.x, c.y)).toBeLessThan(0.5); expect(ride()).toBeGreaterThan(30);
+  });
+
   it('drives a calculated trip without corners that the wheels cannot take, or kinks on an expressway', () => {
     const car = MODES.find((m) => m.id === 'car')!, bike = MODES.find((m) => m.id === 'bicycle')!;
     // The mapped line steps 8 m aside within 10 m, and the ramp in Punggol Park folds back every 3 m

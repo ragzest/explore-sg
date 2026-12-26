@@ -44,6 +44,8 @@ const up0 = (e: Edge) => e.up[0], up1 = (e: Edge) => e.up[e.up.length - 1];
 const levelOf = (e: Edge) => (e.flags & F.BRIDGE ? Math.max(1, e.level) : Math.max(0, e.level));
 /** Metres up or down that no wheel takes at once. */
 const RISE = 0.8;
+/** The stairs of a footbridge end at most this far from where they begin, metres. */
+const STAIRS = 25;
 /** Added to the number of a junction for the paths that meet high above it. */
 const HIGH = 2 ** 33;
 /** Metres above the ground, as far as it is known: the height of a road on a bridge is that of its deck. */
@@ -373,7 +375,60 @@ export class NetworkCourse implements Course {
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
     const wrong = this.wrong(e, forward ? 1 : -1);
     const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
-    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.net.stair(forward ? e.b : e.a) ? 'Only stairs or a lift from here' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.climb(to) ? 'Stairs. Keep going to carry it, or steer to turn round' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
+  }
+
+  private climbs = new Map<string, (Pose & { edge: Edge; up: number }) | null>();
+  /**
+   * Where a path ends below a bridge, or on one: the way on, up or down the stairs or by the lift. There the rider carries the bicycle.
+   * The stairs themselves are not in the network. So it looks for the end of a bridge from the ground, and for any path on the ground from a bridge.
+   */
+  climb(at: Pose): (Pose & { up: number }) | null {
+    const e = this.now;
+    if (!e || e.cls < 7) return null;
+    const n = nearest(e, at.x, at.y), way = n.dx * Math.sin(at.heading) + n.dy * Math.cos(at.heading) >= 0 ? 1 : -1, node = way > 0 ? e.b : e.a, last = e.d.length - 1;
+    if ((way > 0 ? e.d[last] - n.at : n.at) > 7 || this.others(node, e)) return null;
+    const key = `${this.net.edges.size} ${node}`;
+    let to = this.climbs.get(key);
+    if (to !== undefined) return to;
+    const i = way > 0 ? last : 0, x = e.p[i * 2], y = e.p[i * 2 + 1], high = e.up[i];
+    let least = Infinity;
+    to = null;
+    const see = (o: Edge, dist: number, s: number, dir: number, up: number) => {
+      const score = dist - Math.min(60, dir > 0 ? o.d[o.d.length - 1] - s + this.reach(o.b, o) : s + this.reach(o.a, o)) * 0.4;
+      if (score >= least) return;
+      least = score;
+      const q = along(o, s + dir * Math.min(1.2, o.d[o.d.length - 1] / 2));
+      to = { x: q.x, y: q.y, heading: Math.atan2(q.dx * dir, q.dy * dir), edge: o, up: up - high };
+    };
+    for (const o of this.net.edges.values()) {
+      if (o === e || o.cls < 7 || !(o.flags & this.bit) || Math.hypot(o.p[0] - x, o.p[1] - y) > o.d[o.d.length - 1] + STAIRS) continue;
+      const end = o.d.length - 1;
+      for (const b of [false, true]) {
+        const k = b ? end : 0, dist = Math.hypot(o.p[k * 2] - x, o.p[k * 2 + 1] - y);
+        if (dist < STAIRS && Math.abs(o.up[k] - high) > RISE && (high > RISE || !this.others(b ? o.b : o.a, o))) see(o, dist, b ? o.d[end] : 0, b ? -1 : 1, o.up[k]);
+      }
+      if (high <= RISE) continue;
+      const m = nearest(o, x, y);
+      if (m.dist < STAIRS && m.up < RISE && m.at > 1.3 && m.at < o.d[end] - 1.3) for (const dir of [1, -1]) see(o, m.dist, m.at, dir, m.up);
+    }
+    this.climbs.set(key, to);
+    return to;
+  }
+  /** Puts the craft at the other end of the stairs. */
+  carry(at: Pose): Pose | null {
+    const to = this.climb(at) as (Pose & { edge: Edge }) | null;
+    if (!to) return null;
+    this.enter(to.edge);
+    return { x: to.x, y: to.y, heading: to.heading };
+  }
+  private others(node: number, e: Edge) { return (this.net.at.get(node) ?? []).some((o) => o !== e && o.flags & this.bit); }
+  /** Metres of road that can be reached from a junction without going back, up to 60. */
+  private reach(node: number, from: Edge) {
+    const seen = new Set([from]), queue = [node];
+    let far = 0;
+    while (queue.length && far < 60) for (const o of this.net.at.get(queue.shift()!) ?? []) if (!seen.has(o) && o.flags & this.bit) { seen.add(o); far += o.d[o.d.length - 1]; queue.push(o.a, o.b); }
+    return far;
   }
 
   /** Follows the road ahead, through junctions, taking the branch the user leans towards. */
@@ -387,6 +442,11 @@ export class NetworkCourse implements Course {
     const line = this.light(at, speed, body);
     if (line !== null) { g.red = true; g.open = g.maxSpeed; g.maxSpeed = Math.min(g.maxSpeed, Math.sqrt(2 * body.brake * 0.35 * line)); g.hold = true; }
     return steer ? g : this.dodge(at, speed, g, body);
+  }
+  off(at: Pose, body: Body) {
+    let least = Infinity;
+    for (const e of this.near) { const n = nearest(e, at.x, at.y); least = Math.min(least, n.dist - this.room(n, body, at.heading)); if (least <= 0) return 0; }
+    return least;
   }
   private clear(at: Pose, to: { x: number; y: number }, body: Body) {
     for (const t of [0.3, 0.6]) {

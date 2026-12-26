@@ -80,6 +80,12 @@ export interface Course {
   rank?(): number;
   /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
   track?(at: Pose, level?: number): boolean;
+  /** Metres that the craft would stand outside every road around here that it may use, 0 inside. */
+  off?(at: Pose, body: Body): number;
+  /** Where this way ends at stairs or a lift: carries the craft to the other end of them. Null where there are none. */
+  carry?(at: Pose): Pose | null;
+  /** The same without going there, and how many metres up it is. */
+  climb?(at: Pose): (Pose & { up: number }) | null;
   /** Turn round where a U-turn does not fit. */
   turn?(at: Pose): Pose;
 }
