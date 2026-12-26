@@ -529,6 +529,7 @@ const FRAG = /* glsl */ `
             bool home = (st == 8 || st == 9) && id.y < .5;
             if (home && start < .1 && fract(rc * 5.) < .55) { view = frontDoor(q.xy - vec2(w * .5, 0.), .8, fract(rc * 31.), wall, px); gGlow = keepGlow; }
             else if (!hdb) { float m = abs(q.x - (box.x + box.z) * .5); view = mix(view, vec3(.3), 1. - smoothstep(.03, .03 + px, m)); }
+            if ((st == 6 || st == 7) && role != 3 && box.z - box.x > 1.8) { vec3 before = view; view = terraceLife(view, q.xy, box, h21(id + floor(seed * 255.) + 3.), wall, px); gGlow = mix(gGlow, keepGlow + view * .09 * uNight, step(.02, distance(before, view))); }
           } else if (kind == DECK) {
             view = vec3(.10); float c = fract(q.x / 2.5), k = h21(vec2(floor(q.x / 2.5) + id.x * 3., id.y + seed * 60.));
             if (k > .3 && c > .12 && c < .88 && q.y < 1.45) view = mix(vec3(.55), .4 + .35 * cos(6.283 * (k * 3. + vec3(0., .33, .67))), .6) * step(.35, q.y) * (q.y > .95 ? .25 : 1.) * .5;
