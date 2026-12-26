@@ -26,7 +26,7 @@ vec3 lamplight(vec3 at, vec3 n){
   rim *= smoothstep(-4., -1.5, up) * (1. - smoothstep(.4 * high, 1. * high, up));
   // Seen from the air, whole streets shine at once, and an eye that takes them all in finds them dimmer and more golden
   vec3 eye = uLampBox.z < .0015 ? vec3(.42, .33, .21) : vec3(1.);
-  return eye * mix(vec3(1., .82, .56), vec3(1., .91, .75), l.a / l.r) * (l.r / (1. + .4 * l.r)) * rim * /* where many lamps overlap, an eye gets used to it */ uLampBox.w * (.62 + .38 * n.y);
+  return eye * mix(/* LED street lamps */ vec3(1., .89, .71), vec3(1., .95, .87), l.a / l.r) * (l.r * l.r / ((.14 + l.r) * (1. + .3 * l.r))) * rim * /* where many lamps overlap, an eye gets used to it */ uLampBox.w * (.62 + .38 * n.y);
 }
 #endif`;
 THREE.ShaderChunk.lights_fragment_end = `
@@ -58,7 +58,7 @@ export class LampMap {
         varying vec2 vHeights; varying float vFloor;
         void main(){
           float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard;
-          float e = 1. / (1. + 7.5 * r * r); e *= e * (1. - r * r);
+          float e = 1. / (1. + 11. * r * r); e *= e * (1. - r * r);
           if (vFloor > 0.) e *= vFloor;
           gl_FragColor = vec4(e, e * vHeights, vFloor > 0. ? e : 0.);
         }`,
