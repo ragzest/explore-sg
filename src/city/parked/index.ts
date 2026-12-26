@@ -35,16 +35,18 @@ export function guest(x: number, y: number, heading: number, kind: number, wide:
   return { name: name === 'bike' ? 'parked' : name, x: x + Math.cos(heading) * aside + Math.sin(heading) * along, y: y - Math.sin(heading) * aside + Math.cos(heading) * along, heading: heading + askew, colour: [c.r, c.g, c.b], tone: chance(x, y, 7) };
 }
 
-/** The lines around each lot, and the asphalt in it. */
-export function paint(spots: (Spot & { way: number; wide: number; long: number })[]) {
-  const P = new Float32Array(spots.length * 12), L = new Float32Array(spots.length * 16), X = new Uint32Array(spots.length * 6);
+/** The lines around each lot, and the asphalt in it. `ground` has corners x, y of triangles of plain asphalt below the lots. */
+export function paint(spots: (Spot & { way: number; wide: number; long: number })[], ground: number[] = []) {
+  const M = ground.length / 2, N = spots.length * 4, P = new Float32Array((N + M) * 3), L = new Float32Array((N + M) * 4), X = new Uint32Array(M + spots.length * 6);
+  // The lots come later in the list of triangles, so that they lie on top
+  for (let i = 0; i < M; i++) { P.set([ground[i * 2], 0, -ground[i * 2 + 1]], (N + i) * 3); L.set([0, 0, 99, 99], (N + i) * 4); X[i] = N + i; }
   spots.forEach((s, i) => {
     const c = Math.cos(s.way), d = Math.sin(s.way), w = s.wide / 2, l = s.long / 2;
     [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => {
       const u = a * (w + 0.08), v = b * (l + 0.08);
       P.set([s.x + c * u + d * v, 0, -(s.y - d * u + c * v)], (i * 4 + k) * 3); L.set([u, v, w, l], (i * 4 + k) * 4);
     });
-    X.set([0, 1, 2, 0, 2, 3].map((k) => i * 4 + k), i * 6);
+    X.set([0, 1, 2, 0, 2, 3].map((k) => i * 4 + k), M + i * 6);
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aLot', new THREE.BufferAttribute(L, 4)); g.setIndex(new THREE.BufferAttribute(X, 1));

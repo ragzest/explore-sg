@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patch } from '../../engine/materials';
+import type { Sections } from '../../data/schema';
 import type { Open, Spot } from '../types';
 
 /** What the edge of the water is made of. Keep in step with pipeline/city/shore.py */
@@ -61,13 +62,19 @@ function heap(colours: string[], rows: number, size: number, reach: number, top:
   const out: THREE.BufferGeometry[] = [];
   for (let r = 0; r < rows; r++) {
     const n = Math.round(STEP / (size * 1.55)), t = r / (rows - 1);
-    for (let i = 0; i < n; i++) out.push(boulder(size * rnd(0.75, 1.2), ((i + 0.5 + (r % 2 ? 0.35 : 0)) / n - 0.5) * STEP + rnd(-0.2, 0.2), top * (1 - t) - 0.1, 0.6 - t * reach + rnd(-0.3, 0.3), colours[Math.floor(rnd(0, colours.length))]));
+    for (let i = 0; i < n; i++) {
+      // Tipped from a lorry, not laid in rows
+      const d = Math.min(1, Math.max(0, t + rnd(-0.62, 0.62) / (rows - 1)));
+      out.push(boulder(size * rnd(0.7, 1.45), ((i + rnd(0, 1)) / n - 0.5) * STEP, top * (1 - d) - 0.1, 0.6 - d * reach, colours[Math.floor(rnd(0, colours.length))]));
+    }
   }
   return mergeGeometries(out)!;
 }
 /** The same slope as one bumpy strip. */
 function slope(colour: string, reach: number, top: number) {
   const g = new THREE.PlaneGeometry(STEP * 1.04, reach, 5, 2).rotateX(-Math.PI / 2).translate(0, 0, 0.6 - reach / 2), p = g.getAttribute('position');
+  // A ragged edge in the water
+  for (let i = 0; i < p.count; i++) if (p.getZ(i) < 0.5 - reach * 0.9) p.setZ(i, p.getZ(i) + rnd(-0.1, 0.3) * reach);
   for (let i = 0; i < p.count; i++) p.setY(i, Math.max(0.05, top * (1 + (p.getZ(i) - 0.6) / reach) + rnd(-0.25, 0.35)));
   const flat = g.toNonIndexed();
   flat.computeVertexNormals();
@@ -114,16 +121,19 @@ const wall = () => mergeGeometries([box(STEP + 0.1, 2.6, 1.2, 0, -0.9, -0.3, '#a
 const NEAR: Record<number, THREE.BufferGeometry> = {
   [BUND]: heap(GRANITE, 4, 1.05, 6, 0.9), [ROCKS]: heap(NATURAL, 5, 0.8, 8, 0.5), [WALL]: wall(), [BANK]: bank(), [PROMENADE]: promenade(), [CANAL]: canal(true), [DRAIN]: drain(), [GATE]: gate(true),
 };
+/** How far a model stands out over the water, in metres. */
+const OUT: Record<number, number> = { [BUND]: 6, [ROCKS]: 8 };
 const FAR: Record<number, THREE.BufferGeometry> = {
   [BUND]: slope('#97928a', 6, 1.2), [ROCKS]: slope('#8a7159', 8, 0.7), [WALL]: box(STEP + 0.1, 2.9, 1.4, 0, -0.85, -0.3, '#c0bbb0'), [PROMENADE]: box(STEP + 0.1, 2.6, 1.3, 0, -0.95, -0.2, '#d2cdc2'), [CANAL]: canal(false), [GATE]: gate(false),
 };
 
-/** Every corner follows the ground below it, so the pieces join up on a slope. */
+/** Both ends of a step are cut to fit its neighbours, as in a picture frame. Then every corner follows the ground below it. */
 const DRAPE = /* glsl */ `
   #ifdef USE_INSTANCING
+    transformed.x -= transformed.z * mix(aJoin.x, aJoin.y, clamp(transformed.x / ${STEP}. + .5, 0., 1.));
     transformed.y = max(transformed.y + terra((instanceMatrix * vec4(transformed, 1.)).xz).x * uLift, .02);
   #endif`;
-const BLADE = 'attribute float aBlade; uniform float uTime;';
+const BLADE = 'attribute vec2 aJoin; attribute float aBlade; uniform float uTime;';
 /** Reeds grow in patches and sway. */
 const GROW = /* glsl */ `
   #ifdef USE_INSTANCING
@@ -139,12 +149,16 @@ const depth = patch(new THREE.MeshDepthMaterial(), 'shore-depth', { vertPars: BL
 /** Wet sand and foam. x runs along the shore, and the strip reaches 4 m up the beach and 14 m out. */
 const strip = new THREE.PlaneGeometry(STEP * 1.02, 18, 1, 3).rotateX(-Math.PI / 2).translate(0, 0.05, -5);
 const surf = patch(new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false }), 'shore-surf', {
-  vertPars: 'attribute float aSwash; varying vec3 vSurf; varying float vSwash;',
+  vertPars: 'attribute vec2 aJoin; attribute float aSwash; varying vec3 vSurf; varying float vSwash;',
   vert: `${DRAPE}\n vSwash = aSwash; vSurf = vec3((instanceMatrix * vec4(position, 1.)).xz, -position.z);`,
-  fragPars: 'varying vec3 vSurf; varying float vSwash; uniform float uTime, uData;',
+  // The noise of the map counts in metres from the middle of the island. Finer noise far out there runs out of digits and
+  // smears into streaks, so this one starts again every 128 cells
+  fragPars: `varying vec3 vSurf; varying float vSwash; uniform float uTime, uData;
+    float fine(vec2 p){ vec2 i = floor(p), f = p - i, a = mod(i, 128.), b = mod(i + 1., 128.); f = f*f*(3.-2.*f);
+      return mix(mix(h21(a), h21(vec2(b.x, a.y)), f.x), mix(h21(vec2(a.x, b.y)), h21(b), f.x), f.y); }`,
   frag: /* glsl */ `
     vec2 p = vSurf.xy; float out_ = vSurf.z, bend = (vnoise(p * .035) - .5) * 5. + (vnoise(p * .16) - .5) * 1.6;
-    float froth = vnoise(p * 1.9 + uTime * .15) * .55 + vnoise(p * 4.7 - uTime * .2) * .45, foam = 0., reach = 0.;
+    float froth = fine(p * 1.9 + uTime * .15) * .55 + fine(p * 4.7 - uTime * .2) * .45, foam = 0., reach = 0.;
     // Three waves on their way in. Each breaks, runs up the sand and drains away
     for (int i = 0; i < 3; i++) {
       float t = fract(uTime * .085 + float(i) / 3. + vnoise(p * .008) * .8), at = mix(12., -2.6 * vSwash, 1. - pow(1. - t, 1.7)) + bend * (.35 + .65 * (1. - t));
@@ -159,9 +173,25 @@ const surf = patch(new THREE.MeshLambertMaterial({ transparent: true, depthWrite
     diffuseColor.a = clamp(foam * .92 + wet, 0., 1.);`,
 });
 
-function lay(model: THREE.BufferGeometry, material: THREE.Material, spots: Spot[], size: ArrayLike<number>, shadow = false) {
-  const m = new THREE.InstancedMesh(model, material, spots.length), at = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+/** `reach` is how far the model stands out over the water. */
+function lay(model: THREE.BufferGeometry, material: THREE.Material, spots: Spot[], tile: Sections, reach: number, shadow = false) {
+  const size = tile.p_len, join = new Float32Array(spots.length * 2), g = new THREE.BufferGeometry();
+  spots.forEach((s, i) => {
+    const long = size[s.i] / 10; let l = (tile.p_left[s.i] - 128) / 127, r = (tile.p_right[s.i] - 128) / 127;
+    // In a tight bay both ends lean inwards. They must not pass each other
+    const lost = (Math.max(l, 0) + Math.max(-r, 0)) * reach, k = lost > long * 0.9 ? (long * 0.9) / lost : 1;
+    if (l > 0) l *= k;
+    if (r < 0) r *= k;
+    join[i * 2] = l * STEP / long; join[i * 2 + 1] = r * STEP / long;
+  });
+  // The model is shared by every tile, only the cuts are its own
+  for (const [name, a] of Object.entries(model.attributes)) g.setAttribute(name, a);
+  g.setIndex(model.index); g.boundingSphere = model.boundingSphere;
+  g.setAttribute('aJoin', new THREE.InstancedBufferAttribute(join, 2));
+  const m = new THREE.InstancedMesh(g, material, spots.length), at = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), k = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   spots.forEach((s, i) => m.setMatrixAt(i, at.compose(p.set(s.x, 0, -s.y), q.setFromAxisAngle(up, -s.heading), k.set(size[s.i] / 10 / STEP, 1, 1))));
+  // Frees the cuts, and not a model that others share. The surf has a copy of its own
+  m.addEventListener('dispose', () => { if (!g.hasAttribute('aSwash')) for (const name of Object.keys(model.attributes)) g.deleteAttribute(name); g.setIndex(null); g.dispose(); });
   m.computeBoundingSphere(); m.boundingSphere!.radius += 200;
   m.castShadow = shadow; m.receiveShadow = true; m.customDepthMaterial = depth;
   return m;
@@ -170,15 +200,15 @@ function lay(model: THREE.BufferGeometry, material: THREE.Material, spots: Spot[
 const open: Open = ({ lite }) => ({
   rings: [150, 900],
   block(spots, tile, lod) {
-    const g = new THREE.Group(), size = tile.p_len, models = lod ? FAR : NEAR;
+    const g = new THREE.Group(), models = lod ? FAR : NEAR;
     for (const kind of [BUND, ROCKS, WALL, BANK, PROMENADE, CANAL, GATE, DRAIN]) {
       const own = spots.filter((s) => s.kind === kind);
-      if (own.length && models[kind]) g.add(lay(models[kind], solid, own, size, !lod && !lite));
+      if (own.length && models[kind]) g.add(lay(models[kind], solid, own, tile, OUT[kind] ?? 0.5, !lod && !lite));
     }
     const sea = spots.filter((s) => s.kind <= WALL);
     if (sea.length) {
       // Its own copy of the strip, because the strength of the waves differs from step to step
-      const s = strip.clone().setAttribute('aSwash', new THREE.InstancedBufferAttribute(Float32Array.from(sea, (v) => (v.kind === BEACH ? 1 : 0.1)), 1)), m = lay(s, surf, sea, size);
+      const s = strip.clone().setAttribute('aSwash', new THREE.InstancedBufferAttribute(Float32Array.from(sea, (v) => (v.kind === BEACH ? 1 : 0.1)), 1)), m = lay(s, surf, sea, tile, 14);
       m.userData.own = true; m.renderOrder = -7;
       g.add(m);
     }
