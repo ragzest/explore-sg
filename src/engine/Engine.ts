@@ -247,7 +247,7 @@ export class Engine {
       }
       return out;
     };
-    split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5);
+    split(o.surface, o.surfaceChunks, surfaceMaterial(), -17.5, 8000);
     split(o.ground, o.groundChunks, this.mat.ground, -17, 8000);
     // The dark edge of far roads is thinner than a pixel from the ground, so road trips leave it out: 4 calls and 100,000 triangles
     this.roadMeshes.push(...split(o.roads, o.roadChunks, this.mat.roadCase, -11, -Infinity), ...split(o.roads, o.roadChunks, this.mat.roadFill, -10, 5000));
@@ -270,6 +270,11 @@ export class Engine {
     this.buildRail(o);
     this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
+    // A landmark is drawn as far out as the buildings around it, or less when it is small. The giants show from anywhere
+    for (const g of this.marks.root.children) {
+      const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).length(), reach = size > 300 ? 25000 : Math.min(8000, size * 70);
+      g.traverse((o) => { if (o instanceof THREE.Mesh) this.pieces.push({ o, x: g.position.x, z: g.position.z, reach }); });
+    }
     // Ships and boats can come a little later, and the map works without them
     void Waters.meta(this.url('')).then((m) => {
       if (this.disposed) return;
