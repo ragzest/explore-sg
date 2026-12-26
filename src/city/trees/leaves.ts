@@ -56,8 +56,8 @@ function spray(c: CanvasRenderingContext2D, o: Spray, r: () => number) {
 }
 /** A palm leaf, base at the left edge and tip at the right. */
 function frond(c: CanvasRenderingContext2D, r: () => number) {
-  for (const layer of [0, 1]) for (let i = 0; i < 74; i++) for (const s of [-1, 1]) {
-    const t = (i + r() * 0.6) / 74, x = 6 + t * (S - 30), l = S * 0.46 * Math.sin(Math.PI * Math.min(1, 0.16 + 0.86 * t)) * (0.8 + 0.2 * r()), lean = 0.5 + 0.45 * t;
+  for (const layer of [0, 1]) for (let i = 0; i < 40; i++) for (const s of [-1, 1]) {
+    const t = (i + r() * 0.6) / 40, x = 6 + t * (S - 30), l = S * 0.46 * Math.sin(Math.PI * Math.min(1, 0.16 + 0.86 * t)) * (0.8 + 0.2 * r()), lean = 0.5 + 0.45 * t;
     c.fillStyle = `hsl(${84 + 18 * r()} ${40 + 8 * r()}% ${(layer ? 25 : 16) + 13 * r()}%)`;
     c.beginPath(); c.moveTo(x - 2, S / 2); c.quadraticCurveTo(x + l * lean * 0.45, S / 2 + s * l * 0.62, x + l * lean, S / 2 + s * l); c.quadraticCurveTo(x + l * lean * 0.62, S / 2 + s * l * 0.5, x + 3.4, S / 2); c.fill();
   }

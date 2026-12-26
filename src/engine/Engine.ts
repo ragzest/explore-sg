@@ -19,6 +19,7 @@ import { PALETTES, RAMPS, SKIES, vecs, type DataKind, type Mode, type Sky, type 
 import { skyAt } from './hours';
 import { AIR } from './air';
 import { Halos } from './halos';
+import { sunLeft, Weather } from './weather';
 import { buildSky, type Dome } from './sky';
 import { mirrorSky } from './reflect';
 import { Gate } from './gate';
@@ -35,6 +36,8 @@ import type { Pose, TravelMode, TravelState } from '../travel/types';
 import type { Job, JobOf, OverviewData, StreetTile, TileData } from './worker';
 
 /** Colour of a street lit by lamps, on what they do not shine at directly. */
+// Rain clouds by day and by night, and where their weak light comes from
+const GREY = new THREE.Color('#a4acb3'), GREY_NIGHT = new THREE.Color('#3a3a40'), ABOVE = new THREE.Vector3(0.03, 1, 0.02).normalize();
 const LAMPS = new THREE.Color('#938d8b');
 const SHADE = new THREE.Color('#e9edf3');
 /** Sunlight in the open is white. The map warms it, which suits a model on a table. */
@@ -56,6 +59,8 @@ export type Layer = 'hdb' | 'buildings' | 'roads' | 'green' | 'water' | 'mrt' | 
 export interface Picked { tile: number; id: number; meta: BuildingMeta; cat: number; levels: number; year: number; src: number; height: number; ground: number; x: number; y: number }
 export interface Status { ready: boolean; loaded: number; pending: number; distance: number; bearing: number; x: number; y: number; error?: string }
 interface Events { building(p: Picked | null): void; label(kind: LabelKind, i: number): void; status(s: Status): void; travel?(s: TravelState | null): void; /** The graphics card dropped everything. */ lost?(): void }
+/** Something from outside the city that is drawn and moves with it, such as the markers of Game Mode. */
+export interface Guest { root: THREE.Object3D; tick(dt: number): void; /** Right after the picture is drawn, while it can still be copied. */ drawn?(): void; dispose?(): void }
 export interface View { x: number; y: number; dist: number; polar?: number; azimuth?: number }
 
 const DATA_KINDS: DataKind[] = ['year', 'levels', 'type', 'source'];
@@ -101,6 +106,10 @@ export class Engine {
   private pieces: { o: THREE.Mesh; x: number; z: number; /** How far off it shows on a trip, */ reach: number; /** and on the map. */ map?: number }[] = [];
   private streets?: StreetLayer;
   private halos?: Halos;
+  private weather?: Weather;
+  private own = new THREE.Vector4();
+  private hushed: THREE.Object3D[] = []; // moving things that cast no shadow while it rains
+  private gloom = 0; // how far the clouds were when the reflected sky was last made
   private estates?: Estates;
   private rail = new THREE.Group();
   private borders = new THREE.Group();
@@ -161,6 +170,7 @@ export class Engine {
   /** The line of a planned journey. */
   readonly way: RouteLine;
   private busStops?: BusStops; private host: Host;
+  private guest: Guest | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private labelRoot: HTMLElement, readonly index: Index, private on: Events, private opts: { still?: boolean; base?: string; city?: string } = {}) {
     const coarse = matchMedia('(pointer: coarse)').matches;
@@ -279,6 +289,7 @@ export class Engine {
     this.scene.add(this.streets.root);
     this.scene.add((this.estates = new Estates(this.lite)).root);
     this.scene.add((this.halos = new Halos(this.renderer)).points);
+    this.scene.add((this.weather = new Weather(this.sun)).drops);
     this.buildRail(o);
     this.marks = buildLandmarks(this.index.landmarks, (x, y) => land.at(x, y));
     this.scene.add(this.marks.root);
@@ -455,6 +466,13 @@ export class Engine {
     this.flyTo({ x, y, dist: 900, polar: 0.95 });
   }
 
+  /** Lets a guest into the city, or sees it off. There is one at a time, and none in Explore and Map. */
+  invite(make: ((host: Host) => Guest) | null) {
+    if (this.guest) { this.scene.remove(this.guest.root); this.guest.dispose?.(); }
+    this.guest = make?.(this.host) ?? null;
+    if (this.guest) this.scene.add(this.guest.root);
+  }
+
   // ------------------------------------------------------------ tiles
   loadTile(i: number): Promise<Tile> {
     const have = this.tiles.get(i);
@@ -547,7 +565,21 @@ export class Engine {
     for (const p of this.pieces) p.o.layers.set((trip ? Math.hypot(p.x - c.x, p.z - c.z) > p.reach * far * this.reach : Math.hypot(p.x - c.x, p.z - c.z, c.y) > (p.map ?? Infinity) * this.reach) ? 31 : 0);
   }
 
+  /**
+   * In the rain the shadow map says what is dry. It is drawn about once a second, so a moving car would leave dry patches
+   * behind it. Under clouds nobody misses the shadow of a car, which has a dark spot below it anyway.
+   */
+  private hush() {
+    const on = this.weather?.overhead ?? false;
+    if (!on) { if (this.hushed.length) { for (const o of this.hushed) o.castShadow = true; this.hushed = []; this.renderer.shadowMap.needsUpdate = true; } return; }
+    const from = this.hushed.length, take = (o: THREE.Object3D) => { if (o.castShadow) { o.castShadow = false; this.hushed.push(o); } };
+    this.scene.traverse((o) => { if ((o as THREE.InstancedMesh).instanceMatrix?.usage === THREE.DynamicDrawUsage) take(o); });
+    this.travel.rig.traverse(take);
+    if (this.hushed.length > from) this.renderer.shadowMap.needsUpdate = true;
+  }
+
   private stream() {
+    this.hush();
     this.halos?.gather(this.camera.position, U.uStreet.value > 0.5 && this.layers.roads);
     if (this.estates?.update(this.camera)) this.renderer.shadowMap.needsUpdate = true;
     this.showFar();
@@ -726,6 +758,9 @@ export class Engine {
   setTime(t: Time) { this.skyTo = SKIES[t]; this.settle = 1; }
   /** Any hour of the day, 0 to 24. */
   setHour(h: number) { this.skyTo = skyAt(h); this.settle = 1; }
+  /** How hard it rains at street level, from 0 to 1. Clouds, rain and wet ground take their time unless it is `instant`. */
+  setRain(want: number, instant = false) { if (this.weather) { this.weather.want = want; if (instant) this.weather.update(0, U.uStreet.value, this.own, true); } }
+  get rain() { return this.weather?.want ?? 0; }
   /** The current view as a picture. */
   photo() { this.renderer.render(this.scene, this.camera); return new Promise<Blob | null>((ok) => this.canvas.toBlob(ok, 'image/jpeg', 0.93)); }
   setData(kind: DataKind) {
@@ -797,6 +832,16 @@ export class Engine {
     }
   }
 
+  private storm(dt: number) {
+    const w = this.weather, t = this.travel;
+    if (!w) return;
+    // No rain inside your own car, bus or cable car
+    const { x, y } = t.pose, c = this.camera.position, cabin = ['car', 'bus', 'cablecar'].includes(t.mode?.id ?? '');
+    if (!cabin) this.own.w = 0; else if (t.view === 'first') this.own.set(c.x, c.y + 1.6, c.z, 2.2); else this.own.set(x, this.landAt(x, y) + 2.2, -y, 1.7);
+    w.update(dt, t.active ? U.uStreet.value : 0, this.own);
+    if (Math.abs(U.uCloud.value - this.gloom) > 0.24 || (U.uCloud.value !== this.gloom && U.uCloud.value % 1 === 0)) { this.gloom = U.uCloud.value; this.mirrored = false; }
+  }
+
   private shadows() {
     const trip = this.travel.active, dist = this.controls.getDistance(), R = trip ? 210 : THREE.MathUtils.clamp(dist * 0.62, 170, 26000), cam = this.sun.shadow.camera;
     const size = this.sun.shadow.mapSize.x, texel = (2 * R) / size, step = Math.max(texel * 24, R * 0.08);
@@ -805,7 +850,7 @@ export class Engine {
     if (trip) { const a = this.travel.pose.heading; t.x += Math.sin(a) * R * 0.55; t.z -= Math.cos(a) * R * 0.55; }
     // Move in coarse steps so the map is only redrawn when the view has really changed
     const q = (v: number) => Math.round(v / step) * step, r = 2 ** (Math.ceil(Math.log2(R) * 4) / 4);
-    const y = Math.round(t.y / (r * 0.1)) * r * 0.1, key = `${q(t.x)},${y},${q(t.z)},${r}`;
+    const y = Math.round(t.y / (r * 0.1)) * r * 0.1, storm = this.weather?.overhead ?? false, key = `${q(t.x)},${y},${q(t.z)},${r},${storm}`;
     if (key !== this.shadowKey) {
       this.shadowKey = key;
       cam.left = cam.bottom = -r; cam.right = cam.top = r; cam.near = 1; cam.far = r * 4 + 2000; cam.updateProjectionMatrix();
@@ -813,11 +858,14 @@ export class Engine {
       this.sun.target.position.set(q(t.x), y, q(t.z));
       this.renderer.shadowMap.needsUpdate = true;
     }
-    this.sun.position.copy(this.sun.target.position).addScaledVector(this.sky.dir, r * 2 + 600);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(storm ? ABOVE : this.sky.dir, r * 2 + 600);
   }
 
+  /** Kept, because asking the page for it in every frame makes the browser lay the page out there and then. */
+  private size = [0, 0];
   private resize = () => {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+    this.size = [w, h];
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -886,6 +934,7 @@ export class Engine {
       if (f.t >= 1) this.flight = null;
     } else this.controls.update();
     if (!trip) this.keepAbove(dt);
+    this.guest?.tick(dt);
     const dist = this.controls.getDistance();
     this.camera.near = trip ? (this.travel.view === 'first' ? 0.12 : 0.4) : Math.max(4, dist * 0.04); this.camera.far = trip ? 30000 : dist * 6 + 45000; this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.Fog;
@@ -904,6 +953,7 @@ export class Engine {
       this.railLine.visible = !this.travel.active && m.opacity > 0;
     }
     this.look(dt);
+    this.storm(dt);
     if (this.settle > 0) this.mirrored = false; else if (!this.mirrored && U.uStreet.value > 0.01) this.mirrored = mirrorSky(this.renderer, this.dome, this.sky.ground);
     // Hard tropical light and deep shade on the street, softer light on the map
     const street = U.uStreet.value * (1 - this.sky.night) ** 2;
@@ -914,13 +964,24 @@ export class Engine {
     // The sky of the street, and the same air between here and there
     const a = this.air, s = this.sky, on = U.uStreet.value;
     a.zenith.copy(s.zenith); a.haze.copy(s.haze); a.glow.copy(s.glow); a.sun.copy(s.sun).lerp(NOON, 0.8 * street * THREE.MathUtils.smoothstep(s.dir.y, 0.35, 0.68));
+    // Under rain clouds: one grey from edge to edge, lit by the city after dark
+    const cloud = U.uCloud.value * on, storm = this.weather?.overhead ?? false;
+    if (cloud > 0) {
+      this.tint.copy(GREY).lerp(GREY_NIGHT, s.night).multiplyScalar(1 - 0.18 * U.uRain.value); a.haze.lerp(this.tint, cloud); a.zenith.lerp(this.tint.multiplyScalar(0.8), cloud);
+    }
     U.uSky.value.copy(s.horizon).lerp(a.haze, on); U.uZenith.value.copy(s.top).lerp(a.zenith, on);
     fog.color.copy(s.horizon).lerp(shown(this.tint.copy(a.haze), this.renderer.toneMappingExposure), on);
     // Humid air: a building a kilometre away has already paled a little
-    AIR.x = trip ? 1 / (13000 - 4000 * s.night) : 0;
+    AIR.x = trip ? 1 / (13000 - 4000 * s.night) + cloud / 9000 + U.uRain.value / 1300 : 0;
     this.sun.intensity = this.sky.sunPower * (1 + 0.87 * street) * (1 - 0.45 * near); this.hemi.intensity = this.sky.ambient * (1 - 0.27 * street + 0.5 * lit - 0.6 * near);
     this.hemi.color.copy(this.shade).lerp(LAMPS, 0.6 * lit + 0.32 * near).lerp(SHADE, 0.9 * street);
     this.hemi.groundColor.copy(this.sky.ground).lerp(LAMPS, 0.8 * near); this.sun.color.copy(a.sun).lerp(MOON, 0.9 * near);
+    if (cloud > 0) {
+      const faint = THREE.MathUtils.smoothstep(cloud, 0.97, 1);
+      this.sun.intensity = storm ? (0.5 - 0.4 * s.night) * faint : this.sun.intensity * sunLeft(cloud);
+      this.sun.color.lerp(SHADE, storm ? 1 : 0); this.hemi.color.lerp(SHADE, 0.8 * cloud * (1 - s.night));
+      this.hemi.intensity *= 1 + 0.35 * cloud * (1 + 0.6 * s.night) + 2.2 * U.uFlash.value;
+    }
     this.renderer.toneMappingExposure = this.sky.exposure * (1 + 0.1 * street);
     this.dome.position.copy(this.camera.position); this.dome.visible = U.uStreet.value > 0.01;
     this.halos?.tick(this.renderer.getPixelRatio());
@@ -938,7 +999,8 @@ export class Engine {
     }
     this.way.update(dt, trip ? 0 : dist, U.uPx.value, trip ? this.travel.trip() : null);
     this.draw(now, fixed !== undefined);
-    this.labels?.update(this.camera, this.canvas.clientWidth, this.canvas.clientHeight, now, U.uLift.value);
+    this.guest?.drawn?.();
+    this.labels?.update(this.camera, this.size[0], this.size[1], now, U.uLift.value);
     if (pending >= 0 && now > this.nextStatus) {
       this.nextStatus = now + 400;
       if (!trip) this.on.status({ ready: true, loaded: this.tiles.size, pending, distance: dist, bearing: this.controls.getAzimuthalAngle(), x: this.controls.target.x, y: -this.controls.target.z });
@@ -947,16 +1009,17 @@ export class Engine {
 
   private draw(now: number, still: boolean) {
     const map = this.renderer.shadowMap;
-    if (still) { this.renderer.render(this.scene, this.camera); return; }
+    if (still) { this.renderer.render(this.scene, this.camera); this.weather?.keep(this.renderer, this.camera); return; }
     // Everything that arrives asks for new shadows, often many frames in a row. A few times a second is enough for all of them
     if (map.needsUpdate || this.owed) { map.needsUpdate = now >= this.nextShadow; this.owed = !map.needsUpdate; }
     if (map.needsUpdate) this.nextShadow = now + (this.reach < 1 ? 600 : this.travel.active ? 250 : 60);
     this.gate.render(this.scene, this.camera);
     if (this.gate.shadows) this.owed = true;
+    this.weather?.keep(this.renderer, this.camera);
   }
 
   dispose() {
-    this.disposed = true;
+    this.disposed = true; this.weather?.dispose();
     this.renderer.setAnimationLoop(null);
     removeEventListener('resize', this.resize);
     this.city?.dispose(); this.travel.dispose(); this.worker.terminate(); this.controls.dispose(); this.labels?.dispose();

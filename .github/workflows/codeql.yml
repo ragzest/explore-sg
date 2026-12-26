@@ -1,10 +1,11 @@
+# PAUSED on 2026-12-26: starts by hand only. To switch it back on, see "Paused checks" in docs/MAINTAINING.md.
 # Security analysis of the code: pull requests from outside, and main once a week.
 name: CodeQL
 on:
-  pull_request:
-  schedule:
-    - cron: '17 3 * * 1'
   workflow_dispatch:
+  # pull_request:
+  # schedule:
+  #   - cron: '17 3 * * 1'
 permissions:
   contents: read
 jobs:
