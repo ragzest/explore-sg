@@ -5,13 +5,14 @@ import { wrap } from '../path';
 import { solids } from '../solids';
 import { hiss, noise, outdoors } from '../sounds';
 import type { Context, Course, Eyes, Model, Motion, Move, Pose, Route, Sound, TravelMode } from '../types';
-import { HULLS, Wake, buildBoat } from './boats';
+import { ride, type Rider } from '../rider';
+import { HELM, HULLS, Wake, buildBoat } from './boats';
 
 /** Top speeds in m/s: about 12, 25 and 6 knots. Eyes sit at the helm of each boat. */
 const KIND: Record<BoatKind, { top: number; swell: number; eyes: Eyes }> = {
   bumboat: { top: 6, swell: 0.025, eyes: { back: 20, up: 7.5, ahead: 3, eye: [0, 2.05, 3.3], tilt: 0.04 } },
   launch: { top: 13, swell: 0.16, eyes: { back: 33, up: 13, ahead: 4, eye: [0, 5.15, -3.5], tilt: 0.06 } },
-  electric: { top: 3.2, swell: 0.02, eyes: { back: 11, up: 4.6, ahead: 1.5, eye: [0, 1.72, -0.75], tilt: 0.05 } },
+  electric: { top: 3.2, swell: 0.02, eyes: { back: 11, up: 4.6, ahead: 1.5, eye: [0, 2, -0.6], tilt: 0.05 } },
 };
 const CRUISE: Record<string, number> = { river: 4, kallang: 5, ubin: 6 };
 
@@ -91,11 +92,26 @@ export class WaterCourse implements Course {
   height(x: number, y: number) { return this.ctx.ground(x, y) + swell(x, y, performance.now() / 1000, KIND[now.kind].swell); }
 }
 
+/** Someone stands at the wheel, both hands on it, and shifts their weight with the boat. */
+function steer(who: Rider, { feet: [x, y, z], wheel: [wx, wy, wz], r, lean }: Helm, m: Motion, dt: number) {
+  // The camera at the helm stands behind the shoulders, where cut-off sleeves would show
+  if (!(who.root.visible = m.view !== 'first')) return;
+  const sway = Math.sin(m.time * 0.9) * 0.012, turned = Math.max(-0.5, Math.min(0.5, m.steer));
+  who.trunk(hips.set(x + sway, y + 0.93, z + 0.03), [-0.04, 0.05, 0.05], m, dt);
+  for (const s of [-1, 1]) {
+    const side = s < 0 ? '.L' : '.R', a = (s < 0 ? Math.PI - 0.25 : 0.25) - turned, up = Math.sin(a) * r;
+    who.step(side, spot.set(x + s * 0.13, y + 0.004, z - 0.06 + s * 0.05), 0, 0.2);
+    who.hold(side, spot.set(wx + Math.cos(a) * r, wy + up * Math.cos(lean), wz - up * Math.sin(lean)));
+  }
+}
+const hips = new THREE.Vector3(), spot = new THREE.Vector3();
+type Helm = NonNullable<(typeof HELM)[BoatKind]>;
+
 function model(ctx: Context): Model {
   const root = new THREE.Group(), fleet = (['bumboat', 'launch', 'electric'] as const).map((k) => {
     const b = buildBoat(k), wake = new Wake(HULLS[k].beam * 0.9, b.stern + HULLS[k].length);
     root.add(b.root);
-    return { ...b, wake };
+    return { ...b, wake, helm: HELM[k], skipper: HELM[k] && ride(b.root, false) };
   });
   // One wake at a time, laid on the water itself
   for (const b of fleet) root.add(b.wake.mesh);
@@ -115,6 +131,7 @@ function model(ctx: Context): Model {
         face.set(-e[8], 0, -e[10]).normalize();
         at.set(e[12], 0, e[14]).addScaledVector(face, -b.stern);
         b.root.rotation.x = Math.min(0.05, Math.max(0, m.speed) * 0.0038); // the bow lifts with speed
+        if (b.helm && b.skipper?.now) steer(b.skipper.now, b.helm, m, dt);
         b.wake.update(dt, at.x, at.z, Math.atan2(face.x, -face.z), Math.min(1, Math.abs(m.speed) / KIND[b.kind].top), light.set('#ffffff').lerp(dark, m.night), (x, z) => ctx.ground(x, -z));
       }
     },
