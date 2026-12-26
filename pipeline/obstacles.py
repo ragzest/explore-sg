@@ -42,7 +42,7 @@ def discs():
         add(s["p_xy"].reshape(-1, 2)[one] * UNIT + mid, np.maximum(.1, s["p_r"][one] / 2 * TRUNK))
     for mid, s in tiles(CITY / "planting"):
         up = s["p_kind"] > 0                                   # the first kind is the soil around a tree
-        add(s["p_xy"].reshape(-1, 2)[up] * UNIT + mid, .4, True)
+        add(s["p_xy"].reshape(-1, 2)[up] * UNIT + mid, np.where(s["p_kind"][up] < 6, .4, 1.), True)      # 6 and up are beds two metres wide
     for mid, s in tiles(CITY / "furniture"):
         at, kind = s["p_xy"].reshape(-1, 2) * UNIT + mid, s["p_kind"]
         add(at, np.array(FURNITURE)[kind])
