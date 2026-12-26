@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batches, batched, type Held } from './batch';
 import type { Mesh, Piece } from './geometry';
-import { CLOSER, NEARER, SURFACE, U, patch } from './materials';
+import { NEARER, SURFACE, U, own, patch } from './materials';
 import { picture } from './picture';
 import { RoadsideKit } from './roadside-layer';
 import type { StreetTile } from './worker';
@@ -70,9 +70,9 @@ vec4 used(vec2 p, float u, float x, float code, float away){
 /** Paint on the road. Thin lines are widened to about a pixel and faded by the same factor, so they never flicker. */
 function paintMaterial(deck: boolean) {
   const m = new THREE.MeshLambertMaterial({ depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }); // the picture itself stays solid
-  return batched(patch(m, `street-paint-${deck}`, {
+  return batched(own(patch(m, 'street-paint', {
     flat: true,
-    vertPars: 'attribute vec2 aOff; attribute vec4 aRoad; uniform float uPx, uStreet; varying vec4 vM; varying float vFade, vSide; flat varying float vTint;',
+    vertPars: 'attribute vec2 aOff; attribute vec4 aRoad; uniform float uPx, uStreet; uniform vec2 uLay; varying vec4 vM; varying float vFade, vSide; flat varying float vTint;',
     vert: /* glsl */ `
       transformed.y *= uLift;
       float half_ = abs(aRoad.y), gone = distance((modelMatrix * vec4(transformed, 1.)).xyz, cameraPosition), wide = max(half_, .55 * uPx * gone);
@@ -80,7 +80,7 @@ function paintMaterial(deck: boolean) {
       vec2 dash = vec2(mod(aRoad.z, 256.), floor(aRoad.z / 256.)) / 20.;
       vM = vec4(aRoad.x, dash, gone); vFade = min(1., half_ / wide * 1.15) * (1. - smoothstep(900., 1500., gone)); vTint = aRoad.w; vSide = aRoad.y;
       if (vTint > 5.5) { vM.y = aRoad.z; vM.z = 0.; vFade = gone < 140. ? uStreet : 0.; }`,
-    vertEnd: (deck ? CLOSER.replace('(.15 + .0012 * L)', '(.3 + .0024 * L)') : NEARER) + 'if (vFade <= 0.) gl_Position = vec4(0., 0., 2., 1.);',
+    vertEnd: NEARER.replace('(3. + .004 * L)', '(uLay.x + uLay.y * L)') + 'if (vFade <= 0.) gl_Position = vec4(0., 0., 2., 1.);',
     fragPars: `varying vec4 vM; varying float vFade, vSide; flat varying float vTint; uniform float uNight; ${SURFACE}${WORN}`,
     fragEnd: 'outgoingLight += diffuseColor.rgb * LAMPLIGHT * uNight * uStreet;',
     frag: /* glsl */ `
@@ -98,7 +98,7 @@ function paintMaterial(deck: boolean) {
       float solid = vTint > 2.5 ? uStreet * (1. - smoothstep(60., 125., vM.w)) * (vTint > 3.5 && vTint < 4.5 ? .75 : 1.) : worn * mix(.8, .95, uStreet);
       diffuseColor = vec4(col, on * vFade * solid);
       if (vTint > 5.5) { diffuseColor = used(vec2(p.x, -p.y), vM.x, vSide, floor(vM.y + .5), vM.w); diffuseColor.a *= vFade; gTar = uStreet; }`,
-  }));
+  }), { uLay: deck ? new THREE.Vector2(0.3, 0.0024) : new THREE.Vector2(3, 0.004) }));
 }
 
 const kerbMaterial = () => batched(patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'street-kerb', {
