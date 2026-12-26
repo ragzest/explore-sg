@@ -90,11 +90,13 @@ export function heavyWheels(x: number, r: number, width: number, axles: number[]
   }));
 }
 const tails = (x: number, y: number, f: number, w: number, h: number) => [1, -1].flatMap((s) => !detail.fine ? [box(w, h * 0.8, 0.05, s * x, y, f, REAR)] : [box(w + 0.04, h + 0.04, 0.04, s * x, y, f, DARK), box(w, h * 0.5, 0.05, s * x, y + h * 0.22, f - 0.01, REAR), box(w, h * 0.2, 0.05, s * x, y - h * 0.14, f - 0.01, ['#c9742a']), box(w, h * 0.18, 0.05, s * x, y - h * 0.36, f - 0.01, ['#c8cbc9'])]);
+/** An axle between two wheels, on springs under a frame whose bottom is at height `y`. */
+export const axle = (x: number, r: number, f: number, y: number) => [box(x * 2 - 0.14, 0.13, 0.13, 0, r, f, DARK), ...[1, -1].map((s) => box(0.07, y - r + 0.04, 0.55, s * 0.38, (y + r) / 2, f, DARK))];
 /** What sits under and behind the load: frame, tank, side rails, rear lamps, bumper bar and the speed limit every lorry shows. */
 export function frame(F: number, B: number, W: number, y: number, tank: number, rails: [number, number][]) {
-  const parts = [...[1, -1].map((s) => box(0.09, 0.2, F - B, s * 0.38, y, (F + B) / 2, DARK)), ...tails(W * 0.82, y - 0.03, B - 0.02, 0.3, 0.15), box(W * 1.7, 0.1, 0.08, 0, y - 0.28, B + 0.06, ['#d9d9d4']), box(0.5, 0.11, 0.03, 0, y + 0.0, B - 0.03, PLATE),
+  const parts = [...[1, -1].flatMap((s) => [box(0.09, 0.2, F + 1 - B, s * 0.38, y, (F + 1 + B) / 2, DARK), box(0.08, 0.3, 0.07, s * 0.38, y - 0.18, B + 0.06, DARK)]), box(W * 1.96, 0.1, 0.06, 0, y - 0.02, B + 0.01, DARK), box(W - 0.8, 0.07, 0.6, W / 2, y - 0.08, tank, DARK), ...tails(W * 0.82, y - 0.03, B - 0.02, 0.3, 0.15), box(W * 1.7, 0.1, 0.08, 0, y - 0.28, B + 0.06, ['#d9d9d4']), box(0.5, 0.11, 0.03, 0, y + 0.0, B - 0.03, PLATE),
     look(new THREE.CylinderGeometry(0.26, 0.26, 0.95, detail.fine ? 16 : 8).rotateX(Math.PI / 2).translate(W - 0.3, y - 0.14, -tank), ['#9aa0a2'])];
-  for (const [a, b] of rails) for (const s of [1, -1]) { for (const h of detail.fine ? [y - 0.05, y - 0.25] : [y - 0.15]) parts.push(box(0.03, 0.09, a - b, s * (W - 0.03), h, (a + b) / 2, ['#b9bcba'])); if (detail.fine) for (const f of [a - 0.15, b + 0.15]) parts.push(box(0.04, 0.42, 0.05, s * (W - 0.07), y - 0.08, f, DARK)); }
+  for (const [a, b] of rails) for (const s of [1, -1]) { parts.push(box(W - 0.4, 0.05, 0.06, s * (W / 2 + 0.18), y - 0.05, (a + b) / 2, DARK)); for (const h of detail.fine ? [y - 0.05, y - 0.25] : [y - 0.15]) parts.push(box(0.03, 0.09, a - b, s * (W - 0.03), h, (a + b) / 2, ['#b9bcba'])); if (detail.fine) for (const f of [a - 0.15, b + 0.15]) parts.push(box(0.04, 0.42, 0.05, s * (W - 0.07), y - 0.08, f, DARK)); }
   if (detail.fine) parts.push(look(new THREE.CylinderGeometry(0.13, 0.13, 0.012, 20).rotateX(Math.PI / 2).translate(-W * 0.4, y + 0.02, -(B - 0.035)), ['#f2f2ee']), look(new THREE.TorusGeometry(0.115, 0.018, 4, 20).translate(-W * 0.4, y + 0.02, -(B - 0.045)), ['#b91d1a']));
   return parts;
 }
