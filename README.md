@@ -45,7 +45,7 @@ Explore Singapore in 3D: fly over the whole island, or travel through it by bicy
 | `Space` | Brake |
 | `Shift` | Go faster on the bicycle |
 | Drag, scroll | Look around, zoom |
-| `C` | Switch between the seat and the view from behind |
+| `C` | Next camera: from behind, from the seat, from above, free |
 | `G` | Guided routes, or cable car lines |
 | `P` | Wait, or continue, on a route |
 | `T` | Turn round |

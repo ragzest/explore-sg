@@ -102,6 +102,8 @@ export interface Route {
   names?: [number, string][];
   stops?: Stop[];
   loop?: boolean;
+  /** Calculated from where the craft stands: it never jumps onto the route, and the user may take the wheel for a while. */
+  trip?: boolean;
   /** Metres below the street at each point, for ramps and tunnels, and what is overhead there (RAMP, TUNNEL or HALL in tunnels.ts, 255 for the open street). */
   down?: Float32Array; cover?: Uint8Array;
   /** Metres between the start and the end wall of the hall it is in. */
@@ -126,7 +128,9 @@ export interface Sound { update(m: Motion): void; horn?(): void; stop(): void }
 /** Where sound goes. The same object for as long as the page has one AudioContext. */
 export interface Speaker { readonly audio: AudioContext; readonly out: AudioNode }
 
-export type View = 'third' | 'first';
+/** From behind, from the seat, from high above and behind, and a camera that stays where the user turns it. */
+export type View = 'third' | 'first' | 'high' | 'free';
+export const VIEWS: View[] = ['third', 'first', 'high', 'free'];
 export interface Eyes {
   /** Third person: metres behind, metres up, and how far ahead of the craft to look. */
   back: number; up: number; ahead: number;
@@ -169,9 +173,22 @@ export interface TravelMode {
   sound?(audio: AudioContext, out: AudioNode): Sound;
 }
 
+/** How far a calculated trip is, for directions and the time of arrival. */
+export interface Trip {
+  route: Route;
+  /** Metres along the route's points, metres to go, and metres in all. */
+  s: number; left: number; length: number;
+  speed: number;
+  /** Nearest point on the route. */
+  x: number; y: number;
+  /** The user drives, or the craft cannot get back to the line by itself: a new route is needed. */
+  manual: boolean; off: boolean;
+  arrived: boolean;
+}
+
 /** Sent to the interface a few times a second. */
 export interface TravelState {
-  mode: string; view: View; speed: number;
+  mode: string; /** Id in vehicles.ts, for cars and bicycles. */ vehicle?: string; view: View; speed: number;
   name?: string; limit?: number; /** Metres since the first ride. */ distance?: number; limitGuess?: boolean; warning?: string; note?: string;
   route?: { id: string; name: string; progress: number; paused: boolean; next?: string; nextIn?: number; waiting?: boolean; /** Index of the next stop. */ stop: number };
   loading: boolean; sound: boolean; paused: boolean;
