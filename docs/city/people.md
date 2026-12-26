@@ -52,5 +52,5 @@ People use the drawn bridges, park connectors and boardwalks that a path leads t
 ## Gaps
 
 - Nobody walks on the pavements of road bridges, uses underpasses or void decks, or goes in or out of a shop. 127 of the 308 MRT entrances have no way in, because no path comes within 25 m of the door or the escalators do not fit.
-- There are no umbrellas, and nobody pushes a pram or uses a wheelchair or a pram.
+- Umbrellas are only against the sun. They stay open under covered walkways, and two adults side by side have none. Nobody pushes a pram or uses a wheelchair.
 - Trees in closed forest are stored as clumps, so people on a forest trail do not see them. Things that change with time, such as passengers at bus stops, are not in their way either.

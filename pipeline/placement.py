@@ -136,8 +136,8 @@ def lanes():
 
 
 @cache
-def buses():
-    """The line that a bus drives at street level, in pieces of about 4 m. As `laneLine` in src/travel/busroute.ts does. Not in the tunnels and halls of the tunnels part."""
+def buses(halls=False):
+    """The line that a bus drives at street level, in pieces of about 4 m. As `laneLine` in src/travel/busroute.ts does. Not in the tunnels and halls of the tunnels part, unless asked."""
     s = unpack((PUBLIC / "bus" / "bus.bin").read_bytes())[1]
     lanes = unpack((PUBLIC / "bus" / "lanes.bin").read_bytes())[1]
     ends, last = np.cumsum(s["leg_n"].astype(int)), np.cumsum(lanes["o_n"].astype(int))
@@ -164,6 +164,8 @@ def buses():
     turn = np.round(np.arctan2(got[:, 2] - got[:, 0], got[:, 3] - got[:, 1]) / np.pi * 4) % 8
     _, one = np.unique(np.column_stack([np.floor((got[:, :2] + got[:, 2:]) / 8), turn]), axis=0, return_index=True)
     line = shapely.linestrings(got[one].reshape(-1, 2, 2))
+    if halls:
+        return line
     s = unpack((CITY / "tunnels" / "roads.bin").read_bytes())[1]
     below = shapely.buffer(lines(s["l_xy"].reshape(-1, 2) / 10, s["l_n"].astype(int)), s["l_half"] / 10 + 2, quad_segs=2)
     i, j = STRtree(below).query(line, predicate="intersects")

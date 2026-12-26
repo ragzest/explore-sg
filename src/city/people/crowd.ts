@@ -143,7 +143,7 @@ export interface Walker {
   /** Numbers from 0 to 1 that pick colours. */ top: number; bottom: number; skin: number;
   e: Path; way: 1 | -1; s: number; /** Metres left of the middle of the path. */ off: number; lane: number; next: Path | null;
   /** Stands here and does not walk. */ still: boolean; /** Waits this far before the kerb. */ back: number; waiting: boolean;
-  /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
+  /** Walks beside this person. */ lead: Walker | null; /** Came with this person, and walks beside them again above the escalator. */ pal: Walker | null; /** Has another adult beside them, too close for an open umbrella. */ close: boolean; /** Stands on an escalator. */ rides: boolean; age: number; /** Seconds at the kerb so far, and seconds without getting on. */ held: number; stuck: number; pushed: boolean; /** Time since the last step, whether there was one in this frame, and in which frames they come. */ due: number; moved: boolean; slot: number; /** Where the path would have them now. */ px: number; py: number;
 }
 interface Mover { x: number; y: number; heading: number; speed: number }
 /** A vehicle: `w` across and `l` along its heading. */
@@ -326,7 +326,7 @@ export class Crowd {
     if (!pal || still || runs) return;
     const kin = LOOKS[look].with, other = child ? (this.random() < 0.5 ? index.get('boy')! : index.get('girl')!) : index.get(kin[Math.floor(this.random() * kin.length)])!;
     const two = this.person(other, e, e.well === undefined ? s : s - way * STEP, way, false);
-    two.lead = two.pal = one; two.phone = false; one.phone = false;
+    two.lead = two.pal = one; two.phone = false; one.phone = false; one.close = two.close = !child;
     one.pace = two.pace = Math.min(one.pace, two.pace);
     this.all.push(two);
   }
@@ -337,7 +337,7 @@ export class Crowd {
     const r = this.random, l = LOOKS[look], lane = still ? (r() < 0.5 ? 1 : -1) : 0.25 + 0.75 * r(), off = below(e, s) === undefined ? this.lane(e, s, way, lane * e.room) : e.room, p = along(e, s), h = Math.atan2(p.dx * way, p.dy * way);
     const w: Walker = {
       look, x: p.x - p.dy * way * off, y: p.y + p.dx * way * off, up: p.up, heading: still ? h + (lane > 0 ? Math.PI / 2 : -Math.PI / 2) + (r() - 0.5) * 1.6 : h, speed: still ? 0 : l.pace, pace: l.pace * (0.88 + 0.26 * r()), phase: r(), runs: false, bag: r() < 0.65,
-      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
+      phone: l.phone && r() < (still ? 0.7 : 0.16), tall: 0.95 + 0.1 * r(), top: r(), bottom: r(), skin: r(), e, way, s, off, lane, next: null, still, back: 0.9 + 2.3 * r(), waiting: false, lead: null, pal: null, close: false, rides: below(e, s) !== undefined, age: 0, held: 0, stuck: 0, pushed: false, due: 0, moved: false, slot: Math.floor(r() * 4), px: 0, py: 0,
     };
     w.px = w.x; w.py = w.y; w.next = this.choose(w);
     return w;

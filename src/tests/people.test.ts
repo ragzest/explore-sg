@@ -3,11 +3,12 @@ import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { Crowd, K, mayCross, Paths, readPaths, type Path } from '../city/people/crowd';
-import { bake, BONES, CLIPS, ROWS, SEAT, WIDTH } from '../city/people/gait';
+import { bake, BONES, CLIPS, SEAT, WIDTH } from '../city/people/gait';
 import { guests } from '../city/people/guests';
 import { Shoppers } from '../city/people/shoppers';
 import { LOOKS } from '../city/people/looks';
 import { jointsOf, slices } from '../city/people/rider';
+import { UMBRELLA, withUmbrella } from '../city/people/umbrella';
 import type { City } from '../city/types';
 import { parseContainer } from '../data/container';
 import { readLanes, Traffic } from '../city/traffic/drive';
@@ -48,11 +49,38 @@ describe('people', () => {
       if (!LOOKS[n].sport) continue;
       const joints = jointsOf(casts[n >> 2], n % 4), { data, running, stride } = bake(joints), low: number[] = [];
       expect(running / stride).toBeGreaterThan(1.25); expect(running / stride).toBeLessThan(2.2);
-      for (let row = CLIPS.run.from; row < ROWS; row++) {
+      for (let row = CLIPS.run.from; row < CLIPS.run.from + CLIPS.run.frames; row++) {
         const y = (bone: string, x: number, h: number, z: number) => { const o = (row * WIDTH + BONES.indexOf(bone) * 3 + 0) * 4 + 4; return data[o] * x + data[o + 1] * h + data[o + 2] * z + data[o + 3]; };
         low.push(Math.min(...['L', 'R'].flatMap((s) => { const a = joints[BONES.indexOf(`foot.${s}`)], b = joints[BONES.indexOf(`toe.${s}`)]; return [y(`foot.${s}`, a.x, 0, a.z), y(`foot.${s}`, b.x, 0, b.z)]; })));
       }
       expect(Math.min(...low)).toBeGreaterThan(-0.01); expect(Math.max(...low)).toBeGreaterThan(0.03); expect(Math.max(...low)).toBeLessThan(0.2);
+    }
+  });
+  it('hold an umbrella upright over their head, clear of it and of their body', () => {
+    for (let n = 0; n < LOOKS.length; n++) {
+      if (LOOKS[n].child) continue;
+      const joints = jointsOf(casts[n >> 2], n % 4), { data } = bake(joints), head = joints[BONES.indexOf('head')], bare = new THREE.BufferGeometry(), tall = head.y + 0.22;
+      const one = (name: string, size: number, v: number[]) => bare.setAttribute(name, new THREE.BufferAttribute(new Float32Array(v), size));
+      one('position', 3, [0, tall, 0]); one('normal', 3, [0, 1, 0]); one('aRgb', 3, [0, 0, 0]); one('uv', 2, [0, 0]); one('aBone', 3, [4, 4, 4]); one('aWeight', 3, [255, 0, 0]); one('aPart', 1, [0]); one('aNear', 1, [0]);
+      bare.setIndex(new THREE.BufferAttribute(new Uint32Array([0, 0, 0]), 1));
+      const g = withUmbrella(bare, data, joints), at = g.getAttribute('position'), bone = g.getAttribute('aBone'), part = g.getAttribute('aPart');
+      expect(g.index!.count / 3).toBeLessThan(100);
+      const move = (row: number, b: number, p: THREE.Vector3) => { const o = (row * WIDTH + b * 3) * 4, r = (k: number) => data[o + k * 4] * p.x + data[o + k * 4 + 1] * p.y + data[o + k * 4 + 2] * p.z + data[o + k * 4 + 3]; return new THREE.Vector3(r(0), r(1), r(2)); };
+      for (const c of [CLIPS.walkHold, CLIPS.hold]) for (let row = c.from; row < c.from + c.frames; row++) {
+        const top = move(row, 4, new THREE.Vector3(head.x, tall, head.z)), cloth = [];
+        for (let i = 1; i < at.count; i++) { expect(part.getX(i)).toBe(UMBRELLA); const p = move(row, bone.getX(i), new THREE.Vector3().fromBufferAttribute(at, i)); if (i <= 34) cloth.push(p); }
+        // There is cloth over the whole head, with room between
+        const tent = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), ...cloth]), tri = [...g.index!.array].slice(3).filter((_, k, a) => a.slice(k - (k % 3), k - (k % 3) + 3).every((v) => v <= 34));
+        tent.setIndex(tri);
+        const mesh = new THREE.Mesh(tent, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+        for (const [x, z] of [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.14], [0, -0.14]]) {
+          const [hit] = new THREE.Raycaster(new THREE.Vector3(top.x + x, top.y - 0.3, top.z + z), new THREE.Vector3(0, 1, 0)).intersectObject(mesh);
+          expect(hit?.point.y ?? 0, `${LOOKS[n].id} ${x} ${z}`).toBeGreaterThan(top.y + 0.02);
+        }
+        // The hand stays on the stick
+        const hand = move(row, BONES.indexOf('hand.R'), joints[BONES.indexOf('hand.R')]), foot = move(row, bone.getX(at.count - 1), new THREE.Vector3().fromBufferAttribute(at, at.count - 2));
+        expect(hand.distanceTo(foot)).toBeLessThan(0.17);
+      }
     }
   });
   it('sit on a seat with their feet on the floor', () => {
