@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { U } from '../../engine/materials';
 import type { Sections } from '../../data/schema';
+import { along } from '../../engine/spill';
 import { Builder } from '../build';
+import { glow } from '../glow';
 import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
 import { COOKED, FLOOR, FRESH, SHUT, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seatingOf, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
@@ -97,6 +99,7 @@ const open: Open = async (city) => {
         await breathe();
       }
       const mesh = b.mesh(material);
+      glow(mesh, city, refs.flatMap((r) => along(all[r].ring.flatMap(([u, v]) => place(all[r], u, v)), all[r].ring.length)), 0.7);
       mesh.addEventListener('added', () => refs.forEach((r) => inside(r, 1)));
       mesh.addEventListener('removed', () => refs.forEach((r) => inside(r, -1)));
       return mesh;
