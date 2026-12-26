@@ -1,5 +1,5 @@
 import { STYLE, type BuildingMeta, type Sections } from '../data/schema';
-import { FLOOR, GROUND, ROOM, bayWidth, lobbySide, opening, room, shift } from './facades-hdb';
+import { FLOOR, GROUND, ROOM, bayWidth, bold, lobbySide, opening, room, shift } from './facades-hdb';
 import { Buf, pointInRing, polygons, type Lay } from './geometry';
 import { boxOf, coresOf, deckAt, decksOf, footing, hdbTone, isHDB, liftSide, roundBox, runs, spotOf, streetTint, styleOf, towersOf } from './solids';
 
@@ -38,6 +38,8 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
     const spot = spotOf(flat), seed = Math.floor(spot * 255.99), tint = streetTint(meta[s.b_id[i]], spot), type = s.b_flat?.[i] ?? 0, tone = hdbTone(s, i, style, tint);
     const b = boxOf(flat, n), side = liftSide(flat, n, b.angle, seed), slab = b.w > b.d * 2.2, ax = Math.cos(b.angle), ay = Math.sin(b.angle), r = runs(flat, 0, n);
     const pale = tone.map((v) => v + (235 - v) * 0.35), land = level[i], bw = bayWidth(style);
+    // Sunshades: teal on red and yellow blocks, amber on blue and green ones
+    const shade = !bold(style, tint) ? pale : Math.floor(tint * 7.99) % 2 ? [190, 105, 22] : [10, 82, 102];
     blocks.push(b.x + ox, -(b.y + oy), b.w, b.d, b.angle, land, top);
     let salt = seed * 7919 + 17;
     const chance = () => { salt = Math.imul(salt ^ (salt >>> 15), 2246822519) + 0x9e3779b9; salt ^= salt >>> 13; return (salt >>> 0) / 4294967296; };
@@ -95,7 +97,7 @@ export function estate(s: Sections, scale: number, meta: BuildingMeta[], ox: num
             continue;
           }
           if (kind === ROOM.BATH) continue;
-          if (style < 3) put(true, u, y + head + 0.08, wide + 0.36, 0.08, 0.48, pale, PART.CONCRETE);
+          if (style < 3 || shade !== pale) put(true, u, y + head + 0.08, wide + 0.36, shade === pale ? 0.08 : 0.2, 0.48, shade, PART.CONCRETE);
           if (style === 3 && kind === ROOM.LIVING) put(true, u, y + sill - 0.14, wide + 0.3, 0.14, 0.4, pale, PART.CONCRETE);
           if (style < 4 && kind === ROOM.BED && chance() < 0.72) {
             const at = u + (q % 2 ? 0.25 : -0.25);

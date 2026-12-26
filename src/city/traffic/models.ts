@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { DARK, DO, FRONT, GLASS, PAINT, PLATE, REAR, RIM, TYRE, box, detail, limb, look, pair, pebble, rolls, solid, wheels, type Look } from './shapes';
 import { CARS, carBody, type Car } from './car';
-import { cab, cityBus, frame, heavyWheels, panelVan } from './heavy';
+import { cityBus } from './coach';
+import { cab, frame, heavyWheels, panelVan } from './heavy';
 export { DO };
 
 const car = (name: Car) => () => [...carBody(name), ...wheels(CARS[name].W - 0.02, CARS[name].r, 0.22, CARS[name].axles, false)];

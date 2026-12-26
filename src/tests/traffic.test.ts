@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Traffic, readLanes, type Kind , STRIDE } from '../city/traffic/drive';
+import { AXLES } from '../city/traffic/coach';
 import { MODELS, model } from '../city/traffic/models';
 import { parseContainer } from '../data/container';
 import { signal } from '../engine/signals';
@@ -20,6 +21,16 @@ function city() {
   for (let x = 0; x <= 2; x++) for (let y = -6; y <= -4; y++) { const k = `${x}_${y}`; net.add(k, x, y, read(`data/nav/${k}.bin`), names); flow.give(k, readLanes(read(`city/traffic/lanes_${k}.bin`))); }
   return { net, flow };
 }
+
+describe('buses', () => {
+  for (const [name, decks, high] of [['single', 1, 3.2], ['bus', 2, 4.4]] as const) it(`${name}: real size, wheels under the arches, light enough for far away`, () => {
+    const g = model(name), n = (g.index?.count ?? g.attributes.position.count) / 3; g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    expect(max.z - min.z).toBeGreaterThan(11.5); expect(max.z - min.z).toBeLessThan(12.6);
+    expect(max.y).toBeGreaterThan(high - 0.3); expect(max.y).toBeLessThan(high + 0.3); expect(Math.abs(min.y)).toBeLessThan(0.05);
+    expect(AXLES[decks].length).toBe(decks + 1); expect(n).toBeLessThan(1400);
+  });
+});
 
 describe('traffic', () => {
   it('has lanes on the left of the centre line in every two-way road', () => {

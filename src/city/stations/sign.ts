@@ -39,7 +39,7 @@ export class Boards {
   private draw(k: number, i: number) {
     const { g } = this, x = (k % COLS) * W, y = Math.floor(k / COLS) * H, [name, codes] = this.names[i];
     g.save(); g.beginPath(); g.rect(x, y, W, H); g.clip();
-    g.fillStyle = '#22282b'; g.fillRect(x, y, W, H);
+    g.fillStyle = '#17383f'; g.fillRect(x, y, W, H);
     g.textBaseline = 'middle'; g.textAlign = 'center';
     let at = x + 12;
     g.font = '700 28px "Helvetica Neue", Arial, sans-serif';

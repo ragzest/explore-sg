@@ -4,7 +4,7 @@ import type { Sections } from '../../data/schema';
 import { Builder } from '../build';
 import { guests, type Guest } from '../people/guests';
 import type { Open } from '../types';
-import { COOKED, FLOOR, FRESH, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
+import { COOKED, FLOOR, FRESH, SHUT, TABLE, YARD, core, diners, furnish, halls, items, name, overhead, place, seatingOf, seen, shell, surfaces, upstairs, type Hall, type Item } from './hall';
 import { skin } from './skin';
 import { levelOf, upper, uppers } from './upper';
 
@@ -45,7 +45,7 @@ const open: Open = async (city) => {
   let serving = -1, from = [0, 0];
   const serve = (h: Hall, list: Item[]) => {
     people.length = 0;
-    const { x, y } = city.focus, near = list.map((t) => ({ t, d: Math.hypot(t.x - x, t.y - y) })).sort((a, b) => a.d - b.d).map((o) => o.t), open_ = near.filter((t) => t.kind === COOKED && t.seed >= 0.1), fresh = near.filter((t) => t.kind === FRESH);
+    const { x, y } = city.focus, near = list.map((t) => ({ t, d: Math.hypot(t.x - x, t.y - y) })).sort((a, b) => a.d - b.d).map((o) => o.t), open_ = near.filter((t) => t.kind === COOKED && t.seed >= SHUT), fresh = near.filter((t) => t.kind === FRESH);
     from = [x, y];
     const add = (t: Item, right: number, out: number, turn: number, id: number) => {
       const f = [Math.sin(t.face), Math.cos(t.face)];
@@ -58,7 +58,7 @@ const open: Open = async (city) => {
     fresh.filter((t) => (t.seed * 7) % 1 < 0.6).slice(0, SELLERS).forEach((t) => add(t, (t.seed * 13) % 1 - 0.5, -0.95, 0, 7.3));
     fresh.filter((t) => (t.seed * 19) % 1 < 0.4).slice(0, BUYERS).forEach((t) => { add(t, 0.45, 1.5, Math.PI - 0.2, 5.1); if ((t.seed * 17) % 1 < 0.3) add(t, -0.35, 1.55, Math.PI + 0.2, 3.7); });
     const served = people.length;
-    for (const t of near) { if (t.kind === TABLE) people.push(...diners(t, city.ground(t.x, t.y) + FLOOR)); else if (t.kind === YARD) for (const g of diners(t, city.ground(t.x, t.y))) { outside.add(g); people.push(g); } if (people.length >= served + DINERS) break; }
+    for (const t of near) { if (t.kind === TABLE) people.push(...diners(t, city.ground(t.x, t.y) + FLOOR, seatingOf(h))); else if (t.kind === YARD) for (const g of diners(t, city.ground(t.x, t.y))) { outside.add(g); people.push(g); } if (people.length >= served + DINERS) break; }
   };
   let wait = 0;
   const reach = all.map((h) => Math.max(...h.ring.map((p) => Math.hypot(...p)))); // from the middle to the farthest corner

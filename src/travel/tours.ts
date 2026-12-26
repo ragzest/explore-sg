@@ -1,6 +1,6 @@
 import type { Context, Route } from './types';
 
-type Tour = Pick<Route, 'id' | 'name' | 'note' | 'loop' | 'names' | 'levels' | 'side'> & { points: number[]; /** km/h, empty for bicycles. */ limits: number[] };
+type Tour = Pick<Route, 'id' | 'name' | 'note' | 'loop' | 'names' | 'levels' | 'side' | 'up'> & { points: number[]; /** km/h, empty for bicycles. */ limits: number[] };
 let file: Promise<Record<string, Tour[]>> | undefined;
 
 /** Guided trips planned by pipeline/tours.py over the same network that free movement uses. `speed` is in m/s. */
