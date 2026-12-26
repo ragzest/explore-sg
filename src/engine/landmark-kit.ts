@@ -24,7 +24,7 @@ export const M = {
   fall: mat('#ffffff', { side: THREE.DoubleSide, emissive: '#cfe6f0', emissiveIntensity: 0.55 }),
   flood: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#fff0d2', emissiveIntensity: 0 }),
   path: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: '#ffd070', emissiveIntensity: 0 }), veil: mat('#a9d3dc', { transparent: true, opacity: 0.42, depthWrite: false, emissive: '#ffcf87', emissiveIntensity: 0 }),
-  vault: mat('#9cc6d1', { transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, emissive: '#ffcf87', emissiveIntensity: 0 }),
+  vault: mat('#9cc6d1', { transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, emissive: '#ffcf87', emissiveIntensity: 0 }),
   /** Coated glass: clear when you look straight through it, a mirror of the sky at a slant. */
   silver: slanted(new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, transparent: true, opacity: 0.34, shininess: 60, specular: '#b9c8d0', emissive: '#ffcf87', emissiveIntensity: 0 })),
   shade: mat('#b3aa98', { side: THREE.DoubleSide }), dusk: mat('#6f8e97', { emissive: '#ffc06a', emissiveIntensity: 0 }), pillow: mat('#cfe3ea', { side: THREE.DoubleSide, emissive: '#e8f2ff', emissiveIntensity: 0 }),

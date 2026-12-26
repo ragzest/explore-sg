@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Sections } from '../../data/schema';
 import { polygons } from '../../engine/geometry';
-import { patch } from '../../engine/materials';
+import { own, patch } from '../../engine/materials';
 import type { Open, Spot } from '../types';
 
 // Keep in step with pipeline/city/piers.py
@@ -53,9 +53,9 @@ const AFLOAT = /* glsl */ `
   #ifdef USE_INSTANCING
     transformed.y += max(terra(instanceMatrix[3].xz).x * uLift - REST, 0.) / length(instanceMatrix[1].xyz);
   #endif`;
-const items = (key: string, rest: number) => patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), `piers-${key}`, { vert: AFLOAT.replace('REST', rest.toFixed(2)) });
+const items = (rest: number) => own(patch(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'piers-items', { vertPars: 'uniform float uRest;', vert: AFLOAT.replace('REST', 'uRest') }), { uRest: rest });
 const shade = patch(new THREE.MeshDepthMaterial(), 'piers-depth', { vert: AFLOAT.replace('REST', '0.6') });
-const afloat = items('afloat', 0.6), fixed = items('fixed', 2.4);
+const afloat = items(0.6), fixed = items(2.4);
 
 const deckMaterial = patch(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), 'piers-deck', {
   vertPars: 'attribute vec4 aDeck; attribute vec2 aFoot; varying vec3 vDeck; varying vec2 vAt; varying float vTop;',

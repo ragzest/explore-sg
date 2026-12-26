@@ -15,7 +15,7 @@ const BEHIND = `vec2 off_ = cameraPosition.xz - (modelMatrix * vec4(aAt.x, 0., a
   if (cameraPosition.y > (aAt.w + 8.) * uLift && dot(off_, off_) < 14400. && dot(off_, onWall(vec3(0., 0., 1.)).xz) < -.3) gl_Position = vec4(0., 0., 2., 1.);`;
 
 const make = (glass: boolean) => {
-  const m = patch(new THREE.MeshLambertMaterial(glass ? { transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide } : {}), `fittings${glass}`, {
+  const m = patch(new THREE.MeshLambertMaterial(glass ? { transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true } : {}), `fittings${glass}`, {
     vertPars: `${PLACE} uniform vec3 uCat[14]; uniform float uGlass, uData; varying vec3 vTone;`, vert: VERT,
     vertEnd: `${HIDE} ${BEHIND} vTone = mix(mix(uCat[cat], aCol.rgb / 255., mix(.62, 1., uGlass)), vec3(.8, .82, .83), uData);`,
     fragPars: 'varying vec3 vTone; uniform float uNight;', frag: `diffuseColor.rgb = vTone * mix(vec3(1.), vec3(.50, .56, .74), uNight);`,
