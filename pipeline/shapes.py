@@ -12,6 +12,7 @@ import pyarrow.parquet as pq
 import shapely
 
 from build import project
+from city.heights_at import ground
 from config import RAW, ROOT
 
 GREEN = "#76C82E"                                   # the colour every mapped piece of a Supertree has
@@ -19,11 +20,18 @@ GROVE = (3410, -8624, 90)                           # x, y, reach
 TERMINAL = "0d5501ed-70e8-4833-9978-00eb8de2fb1e"   # the Flyer's three-storey terminal, a ring round a garden
 LOBBIES = ["w827847308", "w827847309"]              # the hotel's glass halls between its towers
 MEMORIALS = ("06800cfb-5853-4ecf-a208-c37426f168c1", "67b8f41b-936e-42ff-ae17-0f1616ba9a4f")
+# Two bridges of the Southern Ridges as mapped, from end to end, and metres above the ground at both ends, as city/walkways.py has them
+RIDGES = dict(waves=([(-2085, -9197), (-2055, -9227), (-2036, -9245), (-2008, -9265), (-1967, -9284), (-1890, -9310)], .1, 6.1),
+              alexandra=([(-3440.5, -8814.2), (-3428.4, -8822.9), (-3409.4, -8832.1), (-3389.1, -8837.3), (-3362.7, -8839.5)], 6.1, 6.1))
 # Places of worship and a pagoda that are mapped as plain outlines
 WORSHIP = dict(thianhock="42e8ba0a-9696-4623-a8e7-e7ac11116d8f", chijmes="f0b46bbf-4994-4dfa-9507-703287f61ef0",
                shepherd="70c1db00-56e1-4642-aca9-9afc1f50f29b", pagoda="853b741b-a775-4f99-b7d6-4389c3befaef")
 # From end to end along the middle, x and y: as OpenStreetMap has the paths of Cavenagh and Anderson Bridge and the lanes of Elgin Bridge
 BRIDGES = dict(cavenagh=[2103.1, -8085, 2133.1, -8139], anderson=[2165, -8009, 2220, -8053], elgin=[1797, -7808.5, 1761.5, -7864])
+# Clarke Quay: its blocks of warehouses (two of them lie on two outlines), and what its canopies, its terrace and its ride are mapped as
+QUAY = dict(foundry=("9609cf3e",), cannery=("c7b0ee86",), merchants=("78454363",), blockd=("27e81ff3",), east=("7bf5887b",), small=("0ef08ba4",), traders=("f56e9dbe", "20991f31"))
+OPEN = ("5eeede99", "e9d2adf6", "a1542ada", "5d764df1", "fa3931d2", "f7309d10")
+STREETS = [(1354, -7698), [(1396, -7594), (1280, -7667), (1316, -7783), (1415, -7728)]]      # the crossing with its fountain, and the ends of the four streets
 KIOSKS = ("069660fb-34ad-4cbb-898c-44cde294378a", "67436c5b-c6c0-4d9e-ab2d-a846343f74b8")
 
 
@@ -37,6 +45,36 @@ def axis(g):
     box = shapely.get_coordinates(shapely.minimum_rotated_rectangle(g))
     side = max((box[1] - box[0], box[2] - box[1]), key=lambda v: np.hypot(*v))
     return [*np.round((box[0] + box[2]) / 2, 1).tolist(), *np.round(side / np.hypot(*side), 4).tolist()]
+
+
+def ridge(points, first, last):
+    """A place in the middle, and the deck in steps of 3 m: metres east and north of there, and above the ground there. It runs straight from end to end."""
+    land, line = ground(), shapely.LineString(points)
+    xy = shapely.get_coordinates(line.interpolate(np.linspace(0, line.length, int(line.length / 3) + 1)))
+    x, y = np.round(xy[len(xy) // 2], 1)
+    z = np.linspace(*(land(xy[[0, -1]]) + (first, last)), len(xy)) - land(np.array([[x, y]]))
+    return dict(x=float(x), y=float(y), path=np.round(np.column_stack([xy - (x, y), z]), 2).ravel().tolist())
+
+
+def quay(by, river):
+    """Clarke Quay round its crossing: metres east and north, and above the ground there. The blocks with the ground at every corner, the four streets, the river's edge and the ride."""
+    land, (x, y) = ground(), STREETS[0]
+    level = lambda xy: np.round(np.column_stack([np.asarray(xy) - (x, y), land(np.asarray(xy, float)) - land(np.array([[x, y]], float))]), 1).ravel().tolist()
+    blocks = {}
+    for name, parts in QUAY.items():
+        g = shapely.union_all([by[k] for k in parts]).buffer(.3, join_style="mitre").buffer(-.3, join_style="mitre")
+        g = shapely.simplify(g.buffer(-4, join_style="mitre").buffer(4, join_style="mitre"), 1.2)
+        g = max(shapely.get_parts(g), key=shapely.area)
+        blocks[name] = level(shapely.get_coordinates(shapely.orient_polygons(g))[:-1])
+    edge = shapely.line_merge(shapely.union_all([g.boundary for g in river]).intersection(shapely.box(1334, -7792, 1508, -7710)))
+    edge = max(shapely.get_parts(edge), key=shapely.length)
+    edge = shapely.get_coordinates(edge.interpolate(np.linspace(0, edge.length, int(edge.length / 6) + 1)))
+    if edge[0, 0] > edge[-1, 0]:
+        edge = edge[::-1]
+    edge = [edge[edge[:, 0] < 1412], edge[edge[:, 0] > 1444]]      # between them trees stand where a street meets the river
+    streets = [level(shapely.get_coordinates(shapely.LineString([(x, y), e]).interpolate(np.linspace(0, 1, 13), normalized=True))) for e in STREETS[1]]
+    ride = by["5d764df1"].centroid
+    return dict(x=x, y=y, blocks=blocks, streets=streets, edge=[level(q) for q in edge], ride=level([(ride.x, ride.y)]))
 
 
 def main():
@@ -103,7 +141,14 @@ def main():
         parts = [q for r, q in zip(pieces, areas) if r["building_id"] == k]
         rest = g.difference(shapely.union_all(parts))
         stood += parts + ([rest] if rest.area > 1 else [])
-    civic = dict(worship={k: axis(ids[v]) for k, v in WORSHIP.items()}, memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
+    keys = {*OPEN, *(k for q in QUAY.values() for k in q)}
+    by_id = {r["id"][:8]: g for r, g in zip(owners, outlines) if r["id"][:8] in keys}
+    assert len(by_id) == len(keys)
+    stood += by_id.values()                         # and what the tiles draw of the roof beyond the buildings under it
+    stood += [q for q in shapely.get_parts(by_id["5eeede99"].difference(shapely.union_all([g for k, g in by_id.items() if k != "5eeede99"]))) if q.area > 1]
+    names, waters = load("water", ["names"])
+    river = [g for r, g in zip(names, waters) if (r["names"] or {}).get("primary") == "Singapore River"]
+    civic = dict(quay=quay(by_id, river), ridges={k: ridge(*v) for k, v in RIDGES.items()}, worship={k: axis(ids[v]) for k, v in WORSHIP.items()}, memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
 
     gone = np.round([[t[0], t[1]] for t in sorted(trees)] + [[p.x, p.y] for p in inside + [shapely.Point(2196.6, -8149.6)] + [g.representative_point() for g in stood]], 1).ravel().tolist()
     out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], skyway=sky, civic=civic, terminal=sorted(tiers, key=lambda t: t["base"]))

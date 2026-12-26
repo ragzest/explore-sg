@@ -61,7 +61,7 @@ describe('close-up landmarks', () => {
       expect(triangles).toBeGreaterThan(200); expect(triangles).toBeLessThan(20000);
       top[id] = box.max.y;
     }
-    expect(Object.keys(top).sort()).toEqual(['anderson', 'cavenagh', 'cenotaph', 'chijmes', 'civilian', 'elgin', 'pagoda', 'shepherd', 'thianhock']);
+    expect(Object.keys(top).sort()).toEqual(['alexandra', 'anderson', 'canopies', 'cavenagh', 'cenotaph', 'chijmes', 'civilian', 'elgin', 'pagoda', 'quay', 'shepherd', 'terraces', 'thianhock', 'waves']);
     expect(top.chijmes).toBeGreaterThan(34); expect(top.chijmes).toBeLessThan(38);
     expect(top.civilian).toBeCloseTo(68, 0); expect(top.cenotaph).toBeGreaterThan(17.5); expect(top.cenotaph).toBeLessThan(18.8);
   });

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { boxOf } from './solids';
-import { M, mesh, Pile, v } from './landmark-kit';
+import { bar, M, mesh, Pile, v } from './landmark-kit';
 import { WORSHIP } from './worship';
+import { alexandra, waves } from './ridges';
+import { quay } from './quay';
 import shapes from './shapes.json';
 
 /**
@@ -11,12 +13,6 @@ import shapes from './shapes.json';
  */
 const WHITE = '#f4f2ec', PAINT = '#dfe2df', GRANITE = '#b9b1a3', PALE = '#e6dfd0', PAVING = '#c9c1b3', SHADOW = '#8f8a80', BRONZE = '#5c4a34';
 
-/** A straight bar of w by h between two points. */
-function bar(p: Pile, a: THREE.Vector3, b: THREE.Vector3, w: number, h: number, color: string) {
-  const d = b.clone().sub(a), flat = Math.hypot(d.x, d.z), g = new THREE.BoxGeometry(d.length(), h, w);
-  g.rotateZ(Math.atan2(d.y, flat)).rotateY(-Math.atan2(d.z, d.x));
-  p.add(g.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), color);
-}
 /** A square block that narrows towards the top. */
 function taper(p: Pile, x: number, z: number, y0: number, y1: number, low: number, high: number, color: string, lean = [0, 0]) {
   const g = new THREE.BoxGeometry(1, y1 - y0, 1), q = g.attributes.position;
@@ -180,10 +176,17 @@ export function civic(): Place[] {
     BRIDGES[id](p, Math.hypot(x1 - x0, y1 - y0) / 2);
     put(id, (x0 + x1) / 2, (y0 + y1) / 2, Math.atan2(y1 - y0, x1 - x0), p);
   }
+  for (const [id, draw] of [['waves', waves], ['alexandra', alexandra]] as const) {
+    const { x, y, path } = shapes.civic.ridges[id], p = new Pile();
+    draw(p, path);
+    put(id, x, y, 0, p);
+  }
   for (const [id, [x, y, east, north]] of Object.entries(shapes.civic.worship)) {
     const p = new Pile();
     WORSHIP[id].draw(p);
     put(id, x, y, Math.atan2(north, east) + WORSHIP[id].turn, p);
   }
+  const { x, y, groups } = quay();
+  for (const [id, group] of Object.entries(groups)) out.push({ id, x, y, group });
   return out;
 }

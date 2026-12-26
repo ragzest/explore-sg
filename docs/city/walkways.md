@@ -17,7 +17,7 @@
 | Bridges for cycling that have no such room | A slope goes on down along the mapped path, 14 m long for each metre up where there is room and at least 6 m. It stays 4.2 m above any road and clear of buildings. Without room, the bridge keeps its lift tower |
 | Stairs whose mapped line ends on a drawn road | No stair or ramp is lower than 4.2 m above asphalt. 173 flights are made shorter and steeper (at least 7.5 m long), 51 move aside by up to 1.2 m, 91 turn on their landing towards the nearest free pavement, and 23 become lift towers because nothing fits |
 | Low decks | End where the drawn asphalt begins |
-| Widths | 2.6 m, cycling 3.4 m, stairs 2.2 m. Cavenagh Bridge 7 m |
+| Widths | 2.6 m, cycling 3.4 m, stairs 2.2 m. Cavenagh Bridge 7 m, Henderson Waves 6 m |
 | Piers | At least 14 m apart, never on a road, nor in water used by boats |
 | Bougainvillea | On every footbridge over a road. Common on real ones, but not recorded one by one |
 
@@ -25,7 +25,7 @@ The deck follows the ground below it at a fixed height, so a long bridge over a 
 
 **Checked:** four bridges against the positions in Wikipedia, each within 120 m.
 
-**Gaps:** the Helix is a landmark model and the jet bridges at Changi belong to the airport part, so both are left out here. Special shapes such as Henderson Waves and Alexandra Arch are plain decks. LTA publishes how many overhead bridges there are (553 in 2017), but not where, so completeness is not measured. Pieces inside mapped buildings are cut away.
+**Gaps:** the Helix is a landmark model and the jet bridges at Changi belong to the airport part, so both are left out here. The shapes of Henderson Waves, Alexandra Arch and Cavenagh Bridge come from `src/engine/ridges.ts` and `civic.ts`; this part draws only their decks and railings. Henderson Waves runs straight from bank to bank instead of following the ground. LTA publishes how many overhead bridges there are (553 in 2017), but not where, so completeness is not measured. Pieces inside mapped buildings are cut away.
 
 `pipeline/city/spans.py` and `src/city/span.ts` cut lines into short straight spans with mitred corners, for any part made of lines.
 
