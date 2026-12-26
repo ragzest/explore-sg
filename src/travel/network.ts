@@ -378,7 +378,7 @@ export class NetworkCourse implements Course {
     const e = n.e, forward = n.dx * hx + n.dy * hy >= 0;
     const wrong = this.wrong(e, forward ? 1 : -1);
     const last = e.d[e.d.length - 1], ends = (forward ? last - n.at : n.at) < 7 && !(this.net.at.get(forward ? e.b : e.a) ?? []).some((o) => o !== e && o.flags & this.bit);
-    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.climb(to) ? 'Stairs. Keep going to carry it, or steer to turn round' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
+    return { x, y, hit, along: hit ? Math.atan2(n.dx, n.dy) + (forward ? 0 : Math.PI) : undefined, name: e.name || (e.cls > 6 ? PATHS[e.flags & F.CYCLE ? 1 : 0] : e.flags & F.LINK ? 'Slip road' : 'Service road'), limit: e.limit / 3.6, limitGuess: !!(e.flags & F.GUESS), end: ends && (!this.opts.oneWay || (e.flags & (F.FWD | F.BACK)) === (F.FWD | F.BACK)), warning: ends ? (this.climb(to) ? 'Stairs. Keep going to carry it, or steer to turn round' : 'The road ends here') : wrong ? 'Wrong way' : undefined };
   }
 
   private climbs = new Map<string, (Pose & { edge: Edge; up: number }) | null>();

@@ -221,7 +221,8 @@ function finish(raw: Raw[], legs: number): Line {
       if (l < 0.4 || (l < 8 && dx * q.dx + dy * q.dy < l * 0.55)) continue;
     }
     if (line.starts[q.leg] < 0) line.starts[q.leg] = n / 2;
-    if (q.e.name !== name) { name = q.e.name; line.names.push([n / 2, name]); }
+    const called = q.e.name || (q.e.flags & F.LINK ? 'Slip road' : '');
+    if (called !== name) { name = called; line.names.push([n / 2, name]); }
     P.push(q.x, q.y); line.side.push(q.off); line.levels.push(level(q.e)); line.limits.push(q.e.limit / 3.6); line.up.push(q.up);
     line.middle.push(q.x + q.dy * q.off, q.y - q.dx * q.off);
   }

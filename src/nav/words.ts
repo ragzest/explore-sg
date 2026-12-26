@@ -23,7 +23,7 @@ export function timeAt(turns: Turn[], length: number, seconds: number, s: number
 const ORDINAL = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
 /** The instruction in words. */
 export function words(t: Turn): string {
-  const onto = t.road ? ` onto ${t.road}` : '';
+  const onto = !t.road ? '' : t.stay ? ` to stay on ${t.road}` : ` onto ${t.road}`;
   switch (t.kind) {
     case 'start': return t.road ? `Set off along ${t.road}` : 'Set off';
     case 'left': case 'right': return `Turn ${t.kind}${onto}`;
