@@ -138,6 +138,8 @@ export class Pile {
     this.list.push(q);
     return this;
   }
+  /** Takes in shapes that another pile has painted already, such as a copy that was turned. */
+  keep(painted: THREE.BufferGeometry) { this.list.push(painted); return this; }
   /** A box centred on (x, z), standing on y. */
   box(x: number, y: number, z: number, w: number, h: number, d: number, color: string) { return this.add(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), color); }
   /** A turned shape: [radius, height] pairs from the bottom up. */

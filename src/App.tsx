@@ -146,8 +146,8 @@ export default function App() {
     const every = setInterval(() => {
       const t = engine.current?.travel;
       if (!old) { if (performance.now() - asked > 60000) void look(); return; }
-      // Never in the middle of a drive, or while somebody looks around
-      if ((!t?.active || t.pose.speed < 0.3) && (document.hidden || performance.now() - touched > 60000)) { remember(engine.current); heading(t?.active || location.hash ? null : 'map'); renew(); }
+      // Never in the middle of a drive, in the air, or while somebody looks around
+      if ((!t?.active || (t.pose.speed < 0.3 && (!t.flight || t.flight.air.landed))) && (document.hidden || performance.now() - touched > 60000)) { remember(engine.current); heading(t?.active || location.hash ? null : 'map'); renew(); }
     }, 2000);
     document.addEventListener('visibilitychange', look); addEventListener('focus', look);
     return () => { clearInterval(every); for (const a of acts) removeEventListener(a, touch); document.removeEventListener('visibilitychange', look); removeEventListener('focus', look); };

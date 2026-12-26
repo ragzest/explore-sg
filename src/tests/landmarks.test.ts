@@ -70,14 +70,15 @@ describe('close-up landmarks', () => {
     expect(all.max.y).toBeGreaterThan(163); expect(all.max.y).toBeLessThan(167);
     expect(Math.abs(all.max.x + l.x - Math.max(...x))).toBeLessThan(12);
   });
-  it('memorials and river bridges are as tall as published, and small', () => {
+  it('memorials and river bridges are as tall as published, and within the budget', () => {
     const top: Record<string, number> = {};
     for (const { id, group } of civic()) {
       const { triangles, box } = measure((g) => g.add(group));
       expect(triangles).toBeGreaterThan(200); expect(triangles).toBeLessThan(20000);
       top[id] = box.max.y;
     }
-    expect(Object.keys(top).sort()).toEqual(['anderson', 'cavenagh', 'cenotaph', 'civilian', 'elgin']);
+    expect(Object.keys(top).sort()).toEqual(['anderson', 'cavenagh', 'cenotaph', 'chijmes', 'civilian', 'elgin', 'pagoda', 'shepherd', 'thianhock']);
+    expect(top.chijmes).toBeGreaterThan(34); expect(top.chijmes).toBeLessThan(38);
     expect(top.civilian).toBeCloseTo(68, 0); expect(top.cenotaph).toBeGreaterThan(17.5); expect(top.cenotaph).toBeLessThan(18.8);
   });
 });

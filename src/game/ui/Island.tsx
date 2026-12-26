@@ -36,7 +36,7 @@ export function Island({ game, index }: { game: Game; index: Index }) {
   const shown = PLACES.filter((p) => (area ? p.area === area || p.kind === 'waters' : p.kind !== 'neighbourhood' || save.found[p.id]) && (p.kind !== 'hidden' || save.found[p.id])), dot = box[2] / (innerWidth < 860 ? 75 : 130);
   const p = place.get(at), found = p && save.found[p.id], here = game.engine.travel.active ? game.engine.travel.pose : save.at, info = index.areas.find((a) => a.name === area), list = AREAS.get(area) ?? [];
   const ways = RIDES.filter((m) => (p ? suits(p, m.id) : m.id !== 'boat')), way = ways.find((m) => m.id === mode) ?? ways[0];
-  const verb = { car: 'Drive', boat: 'Sail' }[way.id as string] ?? 'Ride';
+  const verb = { car: 'Drive', boat: 'Sail', helicopter: 'Fly' }[way.id as string] ?? 'Ride';
   const count = list.filter((q) => save.found[q.id]).length;
   // Names that would lie over another one wait until their place is chosen
   const names: Place[] = [];
