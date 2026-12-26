@@ -35,6 +35,8 @@ data/raw  --build.py-->  public/data  --worker-->  typed arrays  -->  Engine (th
 | Rendering | `src/engine/Engine.ts`, `materials.ts`, `palette.ts`, `landmarks.ts`, `monuments.ts`, `landmark-kit.ts`, `labels.ts` |
 | City parts: street objects, stations, trees and so on | `pipeline/city/`, `src/city/`, see [STANDARDS.md](STANDARDS.md) |
 | Travel modes | `src/travel/`, network from `pipeline/nav.py` |
+| Search | `src/search/`, addresses from `pipeline/addresses.py` |
+| Journeys: planning, directions, the line on the road | `src/nav/`, road map from `pipeline/routing.py`, see [NAVIGATION.md](NAVIGATION.md) |
 | Interface | `src/App.tsx`, `src/ui/` |
 | Title screen and logo | `src/landing/`, see [BRAND.md](BRAND.md) |
 

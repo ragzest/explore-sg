@@ -143,7 +143,7 @@ The browser gets a grid of distances to the nearest obstacle, always rounded dow
 - Cars can drive the long road tunnels that `pipeline/city/tunnels.py` draws. Tunnels that are not drawn are left out, except short underpasses, which stay so that roads connect and are drawn on the surface. Bicycles are kept off expressways.
 - The network is cut within 0.65 m of a building outline (1.2 m on service roads for cars), so a road that really passes under a building ends there for now. Small low outlines, under 150 m² and 8 m tall, do not close a public road: they stand where a footbridge or covered walkway crosses.
 
-`pipeline/tours.py` plans the guided routes over that network. `pipeline/tours.json` lists the places each one goes through, which are our choice. The way between them follows mapped roads, one-way streets included, and mapped paths.
+`pipeline/tours.py` plans the guided routes over that network. `pipeline/tours.json` lists the places each one goes through, which are our choice. The way between them follows mapped roads, one-way streets included, and mapped paths. Journeys to any place, and the addresses in the search, are in [NAVIGATION.md](NAVIGATION.md).
 
 ## Coordinates
 
@@ -172,6 +172,8 @@ python pipeline/shelters.py           # 1 minute, after buslanes.py, city/linkwa
 python pipeline/nav.py                # about 65 s, must follow build.py: roads and paths for bicycles and cars
 python pipeline/footing.py            # about 5 min, must follow nav.py, decks.py, streets.py, city/walkways.py and city/tunnels.py: keeps riders between the kerbs, off the water and out of footbridge stairs
 python pipeline/tours.py              # about 10 s, must follow footing.py: guided routes
+python pipeline/routing.py            # about 50 s, must follow nav.py: the road map for journeys
+python pipeline/addresses.py          # about 5 s, must follow build.py and nav.py: street addresses and places for the search
 for f in pipeline/city/*.py; do python $f; done   # city parts, last: some read the steps above
 python -m pytest pipeline
 ```
