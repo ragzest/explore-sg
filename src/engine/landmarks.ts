@@ -5,6 +5,7 @@ import { loft, localRing, M, mesh, oriented, v } from './landmark-kit';
 import { kiosks, merlion } from './merlion';
 import { artscience, jewel } from './icons';
 import { cloudforest, esplanade, flowerdome, stadium } from './domes';
+import { lightLeaves } from './foliage';
 import { flyer } from './flyer';
 import { supertrees } from './gardens';
 import { MONUMENTS } from './monuments';
@@ -17,7 +18,8 @@ import { shoppes } from './shoppes';
  */
 /** Eased by the engine so landmarks light up after dark. */
 export function lightLandmarks(night: number) {
-  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34; M.petal.emissiveIntensity = night * 0.16; M.skylight.emissiveIntensity = night * 0.8; M.path.emissiveIntensity = night * 0.5; M.silver.emissiveIntensity = night * 0.2; M.silver.opacity = 0.86 - night * 0.3; M.veil.emissiveIntensity = M.vault.emissiveIntensity = night * 0.6; M.dusk.emissiveIntensity = night * 0.8; M.pillow.emissiveIntensity = night * 0.55;
+  lightLeaves(night);
+  M.glass.emissiveIntensity = night * 0.55; M.trunk.emissiveIntensity = night * 0.55; M.canopy.emissiveIntensity = night * 0.9; M.gold.emissiveIntensity = night * 0.6; M.rooms.emissiveIntensity = night * 0.85; M.flood.emissiveIntensity = night * 0.34; M.petal.emissiveIntensity = night * 0.16; M.skylight.emissiveIntensity = night * 0.8; M.path.emissiveIntensity = night * 0.5; M.silver.emissiveIntensity = night * 0.2; M.silver.opacity = 0.34 - night * 0.12; M.veil.emissiveIntensity = M.vault.emissiveIntensity = night * 0.6; M.dusk.emissiveIntensity = night * 0.8; M.pillow.emissiveIntensity = night * 0.55;
 }
 
 const BUILD: Record<string, (l: Landmark, g: THREE.Group, rise: (x: number, y: number) => number) => ((t: number) => void) | void> = {
