@@ -177,7 +177,54 @@ const FRAG_PARS = /* glsl */ `${TERRA}
       col = mix(col, goods.rgb * (k == 0 ? .95 : .6), goods.a);
     }
     return mix(vec3(dot(col, vec3(.3, .6, .1))), col, .74);
-  }${CITY}${WALLS}${HDB}${TERRACE}
+  }
+  /**
+   * What shopkeepers put into the five-foot way before their shop: their goods on low stands, bolts of cloth and garlands on a rail, stools and
+   * tables where people eat, pots of plants elsewhere. p is where the ray enters, reach how deep it gets. Returns the colour, and how deep that is or 0.
+   */
+  vec4 wayside(vec2 p, float reach, float w, float x, int st, float u, float seed, float bays, float px){
+    vec2 per = max(rD.xy / max(rD.z, 1e-3), vec2(-60.)); vec4 got = vec4(0.); float n0 = floor((p.x + per.x * 1.6) / w);
+    if (reach < 1.1 || abs(n0) > 6.) return got;
+    float hs, slot = tradeAt(st, x + n0, w, u, seed, bays, hs), door = .22 + (w - .44) * (.2 + .6 * fract(hs * 7.)), rest = fract(hs * 23.), pick_ = fract(hs * 41.);
+    if (rest < .10 + .22 * uNight) return got; // shut
+    bool film = slot == 3. || slot == 4. || slot == 11. || slot == 12., eat = slot == 0. || slot == 8. || slot == 17. || slot == 18. || slot == 22. || slot == 24. || slot == 27. || slot == 38.;
+    bool cloth = slot == 28. || slot == 19. || slot == 33., strings = slot == 7. || slot == 31., goods = stocked(slot) && !film && pick_ < .8, pots = !goods && !eat && pick_ > .35;
+    float far = length(vWp - cameraPosition), foot = px * (1. + 1.6 / far);
+    // Goods on a stand, drawn five times one behind the other, which gives them sides
+    if (goods || pots) for (int k = 4; k >= 0; k--) {
+      float z = 1.5 + float(k) * .08; if (z > reach) continue;
+      vec2 at = p + per * z; at.x -= n0 * w;
+      float side = at.x < door ? 0. : 1., lift = pots ? .02 : .3 + .25 * fract(hs * 57. + side * .4), tall = pots ? .8 : .7;
+      if (at.x < .32 || at.x > w - .32 || abs(at.x - door) < .95 || at.y < 0. || at.y > lift + tall || (pots && min(at.x - .32, w - .32 - at.x) > .75)) continue;
+      if (at.y < lift) { float leg = pots ? 0. : step(.12, at.y) * step(.09, abs(fract(at.x / .62) - .5) * .62); got = vec4(mix(vec3(.24, .17, .11), k == 0 ? vec3(.45, .33, .21) : vec3(.05), leg * (k == 0 ? step(at.y, lift - .05) * .6 + .4 : 1.)), z); continue; }
+      vec4 g = shopArt(pots ? 7. : slot, 2, vec2(fract(at.x / 2.1 + hs * 5.), (at.y - lift) / tall), foot / vec2(2.1, tall));
+      if (g.a > .5) got = vec4(g.rgb * (k == 0 ? .95 : .55), z);
+    }
+    // Lengths of cloth, or strings of flowers and packets, on a rail under the ceiling
+    if ((cloth || strings) && reach > 1.3) {
+      vec2 at = p + per * 1.3; at.x -= n0 * w; float step_ = cloth ? .34 : .13, i = floor(at.x / step_), f = fract(at.x / step_), h = h21(vec2(i, hs * 90.)), end = cloth ? 1.25 + .3 * h : 1.75 + .35 * h;
+      if (at.x > .4 && at.x < w - .4 && abs(at.x - door) > (cloth ? .8 : .5) && at.y < 2.62 && at.y > 2.58) got = vec4(vec3(.35), 1.3);
+      else if (at.x > .4 && at.x < w - .4 && abs(at.x - door) > (cloth ? .8 : .5) && at.y < 2.58 && at.y > end) {
+        if (cloth && f < .9) {
+          vec3 dye = pow(.5 + .42 * cos(6.283 * (h * 5.3 + vec3(0., .33, .6))), vec3(1.6)); float hem = step(at.y, end + .16) + step(abs(at.y - end - .24), .02);
+          got = vec4(mix(dye, vec3(.72, .5, .14), min(hem, 1.) * .8) * (.72 + .28 * cos(f * 21. + h * 6.)), 1.3);
+        } else if (strings) {
+          float bead = length(vec2((f - .5) * step_, (fract(at.y / .055) - .5) * .055));
+          if (bead < .034) got = vec4((h < .4 ? vec3(.85, .36, .03) : h < .7 ? vec3(.86, .82, .70) : h < .85 ? vec3(.80, .58, .05) : vec3(.55, .05, .08)) * (1.1 - bead * 12.), 1.3);
+        }
+      }
+    }
+    // Plastic stools around small tables
+    if (eat && pick_ < .75 && reach > 1.25) for (int k = 1; k >= 0; k--) {
+      float z = 1.25 - .3 * float(1 - k); vec2 at = p + per * z; at.x -= n0 * w;
+      if (at.x < .5 || at.x > w - .5 || abs(at.x - door) < .9 || at.y < 0. || at.y > .8) continue;
+      float run = fract((at.x + hs * 3.) / 1.55) * 1.55 - .775; vec3 tint_ = pick_ < .3 ? vec3(.62, .05, .04) : pick_ < .5 ? vec3(.05, .16, .42) : vec3(.72, .42, .04);
+      if (k == 1) { if (abs(run) < .32 && at.y > .71 && at.y < .75) got = vec4(vec3(.72, .70, .65), z); else if (abs(run) < .025 && at.y < .72 || abs(run) < .2 && at.y < .04) got = vec4(vec3(.16), z); }
+      else { float s = abs(abs(run) - .5); if (at.y < .45 && (at.y > .40 ? s < .155 : abs(s - .11 - .05 * (1. - at.y / .45)) < .02 || at.y > .2 && at.y < .23 && s < .14)) got = vec4(tint_ * (at.y > .4 ? 1. : .75), z); }
+    }
+    return got;
+  }
+${CITY}${WALLS}${HDB}${TERRACE}
   // Lit windows too far away to draw one by one. Each point of light stands for a block of 1, 2, 4... bays and floors, so that it never
   // gets smaller than a pixel or two, and a tower stays dark with single lights instead of glowing evenly
   vec3 lights(vec2 at, vec2 size, float many, float cool, float seed, float level){
@@ -415,6 +462,11 @@ const FRAG = /* glsl */ `
             if (g.y > hang) { view = shut(g, st == 10 && hang == 0. ? fract(hs * 61.) : .1, px); view = mix(view, vec3(.16), hang > 0. ? line(g.y, hang, .04, px) : 0.); gGlow = keepGlow; sun = sunny(q, box); ao = .8; }
           }
         } else if (kind == SHOP && st == 10) { view = face == 3 ? mix(vec3(.55, .30, .24), vec3(.62, .58, .5), step(.5, fract(floor(q.x / .3) * .5 + floor(q.z / .3) * .5))) : face < 3 ? pillar(q, wall, seed, px) : wall * .8; gGlow += vec3(1., .8, .5) * view * .25 * uNight; }
+        if (kind == SHOP && st == 10) {
+          vec4 thing = wayside(p, q.z, w, id.x, st, u, seed, bays, px);
+          if (thing.w > 0.) { vec3 at = vec3(p + rD.xy / max(rD.z, 1e-3) * thing.w, thing.w); view = thing.rgb; n = vWorldN; sun = sunny(at, box); ao = .75; gGlow = keepGlow + thing.rgb * vec3(1., .85, .6) * .4 * uNight; }
+          else if (face == 3 && q.z > 1.4) view *= .7;
+        }
         if (kind == DECK) { view *= face == 4 ? .5 : 1.; }
         gGlow += vec3(1., .93, .78) * view * lampOn * (kind == DECK ? .35 : .75) * (face == 4 ? 1.4 : 1.);
         // Glass balustrade on private balconies
