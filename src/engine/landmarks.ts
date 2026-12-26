@@ -3,6 +3,7 @@ import type { Landmark } from '../data/schema';
 import { U } from './materials';
 import { loft, localRing, M, mesh, oriented, v } from './landmark-kit';
 import { kiosks, merlion } from './merlion';
+import { civic } from './civic';
 import { artscience, jewel } from './icons';
 import { cloudforest, esplanade, flowerdome, stadium } from './domes';
 import { bayfront } from './bayfront';
@@ -62,6 +63,13 @@ export function buildLandmarks(list: Landmark[], land: (x: number, y: number) =>
     g.position.set(l.x, 0, -l.y);
     g.userData.landmark = l.id;
     g.userData.land = land(l.x, l.y);
+    root.add(g);
+  }
+  for (const { id, x, y, group } of civic()) {
+    // Wrapped, because the engine sets the scale of every model by the map's style
+    const g = new THREE.Group().add(group);
+    g.position.set(x, 0, -y);
+    Object.assign(g.userData, { landmark: id, land: land(x, y) });
     root.add(g);
   }
   return { root, tick: () => ticks.forEach((f) => f(U.uTime.value)) };

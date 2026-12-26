@@ -7,7 +7,7 @@ import { AHEAD, Q, type Way } from '../../travel/solids';
 
 export { offset, readLanes, type LaneSet } from './lanes';
 
-export interface Kind { name: string; length: number; width: number; /** Share of traffic. */ share: number; /** Top speed, m/s. */ top: number; /** Highest road class it uses, 6 being service roads. */ least: number }
+export interface Kind { name: string; length: number; width: number; /** Share of traffic. */ share: number; /** May use bus lanes. */ bus?: boolean; /** Top speed, m/s. */ top: number; /** Highest road class it uses, 6 being service roads. */ least: number }
 /** Something to brake for: the rider, or another vehicle. */
 export interface Thing { x: number; y: number; heading: number; speed: number; length: number; width?: number; /** Somebody on foot. */ afoot?: boolean; /** Height above the sea. */ z?: number; /** The user. */ mine?: boolean; /** Where the user's guided trip is about to go. */ plan?: Way }
 interface Place { x: number; y: number; dx: number; dy: number }
@@ -69,6 +69,16 @@ export class Traffic {
   private bans = new Set<string>();
   /** Turns that signs forbid, from public/data/nav/turns.bin: tile and number of the edge one comes from and of the one that is closed. */
   forbid(ban: ArrayLike<number>) { for (let i = 0; i + 5 < ban.length; i += 6) this.bans.add(`${ban[i]}_${ban[i + 1]}:${ban[i + 2]}>${ban[i + 3]}_${ban[i + 4]}:${ban[i + 5]}`); }
+  private kept = new Map<string, boolean>();
+  /** Which bus lanes hold now: LTA's normal ones run on weekdays from 7.30 to 9.30 and 17 to 20 o'clock, the full-day ones from 7.30 to 23. */
+  hours = { peak: false, day: false };
+  /** Roads whose leftmost lane is a bus lane, from public/data/nav/buslanes.bin: tile, number, direction, and whether it holds all day. */
+  busOnly(lane: ArrayLike<number>) { for (let i = 0; i + 4 < lane.length; i += 5) this.kept.set(`${lane[i]}_${lane[i + 1]}:${lane[i + 2]}${lane[i + 3] ? '+' : '-'}`, lane[i + 4] === 1); }
+  /** The first lane from the left that a vehicle of this kind may use. */
+  private leftmost(kind: number, e: Edge, way: number) {
+    const full = this.kept.get(e.id + (way > 0 ? '+' : '-'));
+    return full === undefined || !(full ? this.hours.day : this.hours.peak) || this.kinds[kind].bus ? 0 : 1;
+  }
   /** Whether a sign forbids driving from `e`, over the pieces of a junction, into `o`. */
   forbidden(e: Edge, over: Edge[], o: Edge) { return this.bans.size > 0 && (this.bans.has(`${e.id}>${o.id}`) || over.some((p) => this.bans.has(`${p.id}>${o.id}`))); }
   clear() { this.all.length = 0; this.near = []; this.look = 0; this.fresh = true; }
@@ -112,8 +122,8 @@ export class Traffic {
     let r = this.random() * this.total, pick = this.near[0];
     for (const n of this.near) { pick = n; if ((r -= n.weight) <= 0) break; }
     if (!pick) return;
-    const { e, set } = pick, all = set.ahead.length + set.back.length, i = Math.floor(this.random() * all), way = i < set.ahead.length ? 1 : -1, lane = way > 0 ? i : i - set.ahead.length;
-    const long = e.d[e.d.length - 1], from = this.random() * long * 0.75, kind = this.kind(e.cls), o = offset(set, way, lane, from, long);
+    const { e, set } = pick, all = set.ahead.length + set.back.length, i = Math.floor(this.random() * all), way = i < set.ahead.length ? 1 : -1;
+    const long = e.d[e.d.length - 1], from = this.random() * long * 0.75, kind = this.kind(e.cls), lane = Math.max(this.leftmost(kind, e, way), way > 0 ? i : i - set.ahead.length), o = offset(set, way, lane, from, long);
     const at = point(e, way, from), px = at.x - at.dy * way * o, py = at.y + at.dx * way * o;
     if (Math.hypot(px - x, py - y) < away || this.all.some((v) => {
       const dx = px - v.x, dy = py - v.y, sx = Math.sin(v.heading), sy = Math.cos(v.heading), beside = Math.abs(dx * sy - dy * sx) > 2.7 && Math.abs(sx * at.dx + sy * at.dy) > 0.9, room = (v.length + this.kinds[kind].length) / 2;
@@ -242,7 +252,7 @@ export class Traffic {
   }
 
   private choose(v: Vehicle, now: Leg): Leg | null {
-    const { e, way, lane } = now, end = point(e, way, e.d[e.d.length - 1]), set = this.lanesOf(e)!, n = (way > 0 ? set.ahead : set.back).length, least = Math.max(5, this.kinds[v.kind].least);
+    const { e, way, lane } = now, end = point(e, way, e.d[e.d.length - 1]), set = this.lanesOf(e)!, n = (way > 0 ? set.ahead : set.back).length, least = Math.max(5, this.kinds[v.kind].least), left = this.leftmost(v.kind, e, way);
     const list: { leg: Leg; w: number; turn: number }[] = [];
     let sum = 0;
     // The short pieces inside a junction are only passed over: what counts is the road one leaves by
@@ -257,7 +267,7 @@ export class Traffic {
         // No U-turns, in one go or in two
         if (a > 2.3 || (Math.abs(turn + (now.turned ?? 0)) > 2.4 && !this.round(e))) continue;
         // Turn left from the left lane and right from the right one
-        const fits = a < 0.5 || n < 2 ? 1 : turn > 0 ? (lane === n - 1 ? 1 : 0.03) : lane === 0 ? 1 : 0.03;
+        const fits = a < 0.5 || n < 2 ? 1 : turn > 0 ? (lane === n - 1 ? 1 : 0.03) : lane <= left ? 1 : 0.03;
         const weight = share * (a < 0.5 ? 1 : 0.35) * fits * (o.cls === 6 ? 0.04 : o.cls > e.cls + 2 ? 0.25 : 1);
         list.push({ leg: { e: o, way: w, lane: 0, from: 0, over, turned: last < 32 ? turn + (now.turned ?? 0) : 0 }, w: weight, turn }); sum += weight;
       }
@@ -266,12 +276,12 @@ export class Traffic {
     let r = this.random() * sum;
     const got = list.find((l) => (r -= l.w) <= 0) ?? list[0];
     if (!got) return null;
-    const { leg, turn } = got, to = this.lanesOf(leg.e)!, offs = leg.way > 0 ? to.ahead : to.back;
-    if (Math.abs(turn) > 0.5) leg.lane = turn > 0 ? offs.length - 1 : 0;
+    const { leg, turn } = got, to = this.lanesOf(leg.e)!, offs = leg.way > 0 ? to.ahead : to.back, first = this.leftmost(v.kind, leg.e, leg.way);
+    if (Math.abs(turn) > 0.5) leg.lane = turn > 0 ? offs.length - 1 : first;
     else {
       const { x, y } = this.place(now, set, e.d[e.d.length - 1]);
       let best = Infinity;
-      offs.forEach((_, i) => { const p = this.place({ ...leg, lane: i }, to, 0), d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; leg.lane = i; } });
+      offs.forEach((_, i) => { if (i < first) return; const p = this.place({ ...leg, lane: i }, to, 0), d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; leg.lane = i; } });
     }
     return leg;
   }
@@ -563,7 +573,7 @@ export class Traffic {
 }
 
 /** Point and direction of travel at a distance along an edge, counted from the end where the traffic enters. */
-function point(e: Edge, way: number, s: number) {
+export function point(e: Edge, way: number, s: number) {
   const { p, d } = e, at = way > 0 ? s : d[d.length - 1] - s;
   let i = 1;
   while (i < d.length - 1 && d[i] < at) i++;

@@ -21,7 +21,7 @@ body:
     attributes:
       label: Address from the address bar
       description: It holds the exact view.
-      placeholder: https://explore-sg-2026.vercel.app/#go=car,2290,-8135,3.1
+      placeholder: https://explore-sg.app/#go=car,2290,-8135,3.1
   - type: input
     id: device
     attributes:

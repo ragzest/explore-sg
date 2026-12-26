@@ -11,7 +11,7 @@ Explore Singapore in 3D: fly over the whole island, travel through it by bicycle
 [![Map data: ODbL and others](https://img.shields.io/badge/map%20data-ODbL%20and%20others-0f2f38)](THIRD_PARTY_NOTICES.md)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-2f7d5b)](CONTRIBUTING.md)
 
-**[Open the live site](https://explore-sg-2026.vercel.app)** · [Contribute](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Data](docs/DATA.md) · [Roadmap](docs/ROADMAP.md) · [Licences](THIRD_PARTY_NOTICES.md)
+**[Open the live site](https://explore-sg.app)** · [Contribute](CONTRIBUTING.md) · [Architecture](docs/ARCHITECTURE.md) · [Data](docs/DATA.md) · [Roadmap](docs/ROADMAP.md) · [Licences](THIRD_PARTY_NOTICES.md)
 
 ![Marina Bay on the map, with landmarks and MRT stations labelled](docs/images/map.jpg)
 
