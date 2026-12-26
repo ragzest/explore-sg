@@ -14,20 +14,21 @@ interface Kind {
   flat?: number; roots?: 'stilts' | 'aerial' | 'buttress'; limbs?: number;
 }
 export const KINDS: Record<(typeof SHAPES)[number], Kind> = {
-  rain: { h: 18, r: 11, bole: 0.24, trunk: 0.62, crown: 'umbrella', lobes: 26, cells: [[CELL.FINE, 1]], cards: 620, card: 2.7, bark: '#a39584', flat: 0.42, limbs: 7 },
-  angsana: { h: 17, r: 7.5, bole: 0.26, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.DROOP, 1]], cards: 520, card: 2.4, bark: '#a8997f', flat: 0.85, limbs: 6 },
-  flame: { h: 13, r: 5.6, bole: 0.3, trunk: 0.3, crown: 'umbrella', lobes: 17, cells: [[CELL.FINE, 0.74], [CELL.YELLOW, 0.26]], cards: 420, card: 2, bark: '#b3a691', flat: 0.6, limbs: 5 },
-  broad: { h: 13, r: 4.6, bole: 0.27, trunk: 0.3, crown: 'dome', lobes: 17, cells: [[CELL.BROAD, 1]], cards: 440, card: 1.8, bark: '#978b7b', flat: 0.9, limbs: 5 },
-  pink: { h: 8.5, r: 3, bole: 0.3, trunk: 0.16, crown: 'dome', lobes: 12, cells: [[CELL.LIGHT, 0.72], [CELL.PINK, 0.28]], cards: 280, card: 1.35, bark: '#b5aa99', flat: 0.7, limbs: 5 },
-  palm: { h: 10, r: 2.8, bole: 0.78, trunk: 0.2, crown: 'palm', lobes: 0, cells: [[CELL.FROND, 1]], cards: 17, card: 3.1, bark: '#c2baa9' },
-  forest: { h: 28, r: 7, bole: 0.42, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.FOREST, 1]], cards: 480, card: 2.7, bark: '#b0a897', flat: 0.7, limbs: 6, roots: 'buttress' },
-  mangrove: { h: 8, r: 3.4, bole: 0.26, trunk: 0.13, crown: 'dome', lobes: 12, cells: [[CELL.MANGROVE, 1]], cards: 280, card: 1.5, bark: '#8f7f6e', flat: 0.7, limbs: 4, roots: 'stilts' },
-  small: { h: 5, r: 2.2, bole: 0.24, trunk: 0.09, crown: 'dome', lobes: 10, cells: [[CELL.GLOSSY, 0.55], [CELL.LIGHT, 0.45]], cards: 220, card: 1.05, bark: '#a09380', flat: 0.85, limbs: 4 },
-  conifer: { h: 15, r: 2.7, bole: 0.14, trunk: 0.22, crown: 'column', lobes: 18, cells: [[CELL.NEEDLE, 1]], cards: 360, card: 1.7, bark: '#8f7e6c', flat: 0.7, limbs: 0 },
-  fig: { h: 17, r: 9, bole: 0.2, trunk: 0.8, crown: 'dome', lobes: 24, cells: [[CELL.GLOSSY, 1]], cards: 600, card: 2.4, bark: '#aaa091', flat: 0.75, limbs: 8, roots: 'aerial' },
+  rain: { h: 18, r: 11, bole: 0.24, trunk: 0.62, crown: 'umbrella', lobes: 26, cells: [[CELL.FINE, 1]], cards: 620, card: 2.7, bark: '#c9c1b0', flat: 0.42, limbs: 7 },
+  angsana: { h: 17, r: 7.5, bole: 0.26, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.DROOP, 1]], cards: 520, card: 2.4, bark: '#cdc3ad', flat: 0.85, limbs: 6 },
+  flame: { h: 13, r: 5.6, bole: 0.3, trunk: 0.3, crown: 'umbrella', lobes: 17, cells: [[CELL.FINE, 0.74], [CELL.YELLOW, 0.26]], cards: 420, card: 2, bark: '#d3cab8', flat: 0.6, limbs: 5 },
+  broad: { h: 13, r: 4.6, bole: 0.27, trunk: 0.3, crown: 'dome', lobes: 17, cells: [[CELL.BROAD, 1]], cards: 440, card: 1.8, bark: '#bdb4a4', flat: 0.9, limbs: 5 },
+  pink: { h: 8.5, r: 3, bole: 0.3, trunk: 0.16, crown: 'dome', lobes: 12, cells: [[CELL.LIGHT, 0.72], [CELL.PINK, 0.28]], cards: 280, card: 1.35, bark: '#d2c9b9', flat: 0.7, limbs: 5 },
+  palm: { h: 10, r: 2.8, bole: 0.78, trunk: 0.2, crown: 'palm', lobes: 0, cells: [[CELL.FROND, 1]], cards: 17, card: 3.1, bark: '#dcd6c8' },
+  forest: { h: 28, r: 7, bole: 0.42, trunk: 0.5, crown: 'dome', lobes: 20, cells: [[CELL.FOREST, 1]], cards: 480, card: 2.7, bark: '#cfc8b8', flat: 0.7, limbs: 6, roots: 'buttress' },
+  mangrove: { h: 8, r: 3.4, bole: 0.26, trunk: 0.13, crown: 'dome', lobes: 12, cells: [[CELL.MANGROVE, 1]], cards: 280, card: 1.5, bark: '#ab9c8a', flat: 0.7, limbs: 4, roots: 'stilts' },
+  small: { h: 5, r: 2.2, bole: 0.24, trunk: 0.09, crown: 'dome', lobes: 10, cells: [[CELL.GLOSSY, 0.55], [CELL.LIGHT, 0.45]], cards: 220, card: 1.05, bark: '#c0b5a2', flat: 0.85, limbs: 4 },
+  conifer: { h: 15, r: 2.7, bole: 0.14, trunk: 0.22, crown: 'column', lobes: 18, cells: [[CELL.NEEDLE, 1]], cards: 360, card: 1.7, bark: '#ab9a86', flat: 0.7, limbs: 0 },
+  fig: { h: 17, r: 9, bole: 0.2, trunk: 0.8, crown: 'dome', lobes: 24, cells: [[CELL.GLOSSY, 1]], cards: 600, card: 2.4, bark: '#cbc3b5', flat: 0.75, limbs: 8, roots: 'aerial' },
 };
 export const SIZES = SHAPES.map((s) => KINDS[s]);
 
+const MOSS = new THREE.Color('#7d8059');
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
 
 /** Collects triangles. `aLeaf` is 0 on wood and 1 on leaves; colour carries the shade inside the crown. */
@@ -55,7 +56,10 @@ export class Builder {
         const w = (s / sides) * Math.PI * 2, d = x.clone().multiplyScalar(Math.cos(w)).addScaledVector(y, Math.sin(w));
         // Trunks are never quite round
         const swell = fine ? 1 + 0.07 * Math.sin(w * 3 + k * 0.7) + 0.04 * Math.sin(w * 5 - k * 1.3) : 1;
-        return this.put(p.clone().addScaledVector(d, radii[k] * swell), d, s / sides, k % 2, cell, c, 0);
+        // Pale crusts of lichen, damp dark streaks, and moss near the ground, as on most trunks in this climate
+        const spot = Math.sin(w * 2 + p.y * 1.9 + p.x) * Math.sin(w * 3 - p.y * 2.7 + 1.3), low = Math.max(0, 1 - Math.max(0, p.y) / 1.6);
+        const skin = fine ? c.clone().multiplyScalar(0.92 + 0.26 * spot).lerp(MOSS, 0.42 * low * (0.6 + 0.4 * Math.sin(w + 1))) : c;
+        return this.put(p.clone().addScaledVector(d, radii[k] * swell), d, s / sides, k % 2, cell, skin, 0);
       }));
     });
     for (let k = 0; k < rows.length - 1; k++) for (let s = 0; s < sides; s++) { const [a, b] = [rows[k], rows[k + 1]]; this.i.push(a[s], a[s + 1], b[s], b[s], a[s + 1], b[s + 1]); }

@@ -100,7 +100,7 @@ def lanes(xy, half, oneway):
 CELL, RIM, SPAN = .25, 40, 18            # metres: one square of the map of the road, its margin, how far to look sideways
 
 
-@functools.lru_cache(12)
+@functools.lru_cache(20)
 def shapes(tx, ty):
     """Rings in scene metres of the road surface and the buildings on the ground in a tile."""
     out, c = {"road": [], "built": []}, (np.array([tx, ty]) + .5) * TILE_M
@@ -127,12 +127,14 @@ def tile_ids():
     return {(t[0], t[1]): i for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"])}
 
 
-def free(tx, ty):
-    """A map of the tile: 1 where a wheel may go, 2 where a building stands on the road, 3 for a parking lot."""
-    side, origin = round((TILE_M + 2 * RIM) / CELL), np.array([tx, ty]) * TILE_M - RIM
-    img = Image.new("L", (side, side))
+def free(low, high):
+    """A map of the ground between two corners: 1 where a wheel may go, 2 where a building stands on the road, 3 for a parking lot."""
+    origin, side = low - RIM, np.ceil((high - low + 2 * RIM) / CELL).astype(int)
+    img = Image.new("L", tuple(side.tolist()))
     pen = ImageDraw.Draw(img)
-    near = [shapes(tx + i, ty + j) for i in (-1, 0, 1) for j in (-1, 0, 1)]
+    # Buildings are kept in the tile of their middle, so those of the tiles around count too
+    (a, b), (c, d) = np.floor(low / TILE_M).astype(int) - 1, np.ceil(high / TILE_M).astype(int) + 1
+    near = [shapes(i, j) for i in range(a, c) for j in range(b, d)]
 
     def fill(kind, value):
         found = []
@@ -146,10 +148,10 @@ def free(tx, ty):
                 pen.polygon([tuple(v) for v in (part - origin) / CELL], fill=0 if k else value)
     fill("road", 1)
     road = np.asarray(img).copy()
-    img.paste(0, (0, 0, side, side))
+    img.paste(0, (0, 0, *img.size))
     fill("built", 1)
     road[(np.asarray(img) > 0) & (road > 0)] = 2
-    img.paste(0, (0, 0, side, side))
+    img.paste(0, (0, 0, *img.size))
     for k in free.lots.query(shapely.box(*origin, *(origin + side * CELL))):
         pen.polygon([tuple(v) for v in (shapely.get_coordinates(free.lots.geometries[k]) - origin) / CELL], fill=1)
     road[(np.asarray(img) > 0) & (road == 1)] = 3
@@ -239,7 +241,7 @@ def follow(line, usual, field, origin, oneway, mine, bridge):
     n = np.column_stack([-t[:, 1], t[:, 0]])
     o = np.arange(-SPAN, SPAN + .01, CELL)
     cell = np.floor((xy[:, None] + n[:, None] * o[None, :, None] - origin) / CELL).astype(int)
-    seen = field[np.clip(cell[..., 1], 0, len(field) - 1), np.clip(cell[..., 0], 0, len(field) - 1)]
+    seen = field[np.clip(cell[..., 1], 0, field.shape[0] - 1), np.clip(cell[..., 0], 0, field.shape[1] - 1)]
     own, deck = share(xy, *mine), onto(xy, t, bridge)
     if bridge:
         seen = np.zeros_like(seen)                                      # the ground below
@@ -276,6 +278,8 @@ def follow(line, usual, field, origin, oneway, mine, bridge):
             gap = [max(a - out[i, j], out[i, j] - b, 0) for a, b in runs]
             if min(gap) < (12 if oneway else 5):
                 room[i, j] = runs[int(np.argmin(gap))]
+            else:                                                       # beside the road altogether: back onto what lies under the mapped line
+                room[i, j] = next((r for r in runs if r[0] <= 0 <= r[1]), (np.nan, np.nan))
         keep(out[i], room[i], 1.25)
     for _ in range(2):
         p = np.pad(out, ((2, 2), (0, 0)), mode="edge")
@@ -340,7 +344,8 @@ def cut(key):
     centre = np.array([tx + 0.5, ty + 0.5]) * TILE_M
     pts = s["e_xy"].reshape(-1, 2) / 10 + centre
     spots, halts = [], []
-    field, origin = free(tx, ty)
+    corner = np.array([tx, ty]) * TILE_M
+    whole = free(corner, corner + TILE_M)
     out = {k: [] for k in ("n", "k", "off", "stop_e", "stop_at", "stop_way", "stop_group", "stop_phase")}
     at, known, km = 0, 0.0, 0.0
     for i, n in enumerate(s["e_n"]):
@@ -368,6 +373,9 @@ def cut(key):
         if cls <= 5:
             km += line.length
             known += line.length * real
+        # A long road leaves its tile. Beyond the rim it needs a map of its own
+        inner = (raw.min(0) > corner - RIM + SPAN).all() and (raw.max(0) < corner + TILE_M + RIM - SPAN).all()
+        field, origin = whole if inner else free(raw.min(0), raw.max(0))
         paths, inside = follow(line, ahead + back, field, origin, oneway, (name, s["e_half"][i] / 10, s["e_level"][i]), up)
         if inside > 3 and cls >= 5 and not up:
             out["n"] += [0, 0]                                          # a driveway into a building

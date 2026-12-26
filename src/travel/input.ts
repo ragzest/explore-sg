@@ -8,6 +8,8 @@ export class Input {
   /** Camera offset the user is holding, radians, and the zoom factor. */
   yaw = 0; pitch = 0; zoom = 1;
   looking = false;
+  /** The view stays where it was turned to. */
+  still = false;
   private idle = 0;
   private held = new Set<string>();
   private pads = new Set<string>();
@@ -36,7 +38,7 @@ export class Input {
       last = [e.clientX, e.clientY]; this.idle = 0;
     });
     for (const k of ['pointerup', 'pointercancel'] as const) on(window, k, () => { last = null; this.looking = false; });
-    on(canvas, 'wheel', (e) => { e.preventDefault(); this.zoom = Math.max(0.55, Math.min(5, this.zoom * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+    on(canvas, 'wheel', (e) => { e.preventDefault(); this.zoom = Math.max(0.55, Math.min(this.still ? 14 : 5, this.zoom * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
   }
 
   /** On-screen buttons: 'up', 'down', 'left' or 'right'. */
@@ -46,7 +48,7 @@ export class Input {
     const is = (k: string) => (this.held.has(k) || this.pads.has(k) ? 1 : 0);
     this.throttle = is('up'); this.brake = is('down'); this.steer = is('right') - is('left'); this.sprint = !!is('sprint');
     // The view swings back behind the craft once it moves and the user has let go
-    if (!this.looking && speed > 1.5 && (this.idle += dt) > 1.6) { const k = Math.exp(-dt * 2.2); this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw)) * k; this.pitch *= k; }
+    if (!this.looking && !this.still && speed > 1.5 && (this.idle += dt) > 1.6) { const k = Math.exp(-dt * 2.2); this.yaw = Math.atan2(Math.sin(this.yaw), Math.cos(this.yaw)) * k; this.pitch *= k; }
   }
   release() { this.held.clear(); this.pads.clear(); }
   dispose() { this.off.forEach((f) => f()); }

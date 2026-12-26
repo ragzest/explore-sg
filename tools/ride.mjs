@@ -26,6 +26,8 @@ const ride = async (hash) => {
     gl.linkProgram = function (p) { since.set(p, performance.now()); linkProgram.call(this, p); };
     gl.getProgramParameter = function (p, k) { return k === DONE ? performance.now() - since.get(p) > 300 : getProgramParameter.call(this, p, k); };
   });
+  // A file that is asked for under a wrong address comes back as the page itself
+  page.on('response', (r) => { if (/\.(bin|json|webp|png|mp3|ogg)(\?|$)/.test(r.url()) && (!r.ok() || /html/.test(r.headers()['content-type'] ?? ''))) errors.push(`no such file: ${new URL(r.url()).pathname}`); });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // Roads arrive late, as on a slow connection
@@ -91,6 +93,48 @@ const ride = async (hash) => {
   console.log(`${hash}: ${got.frames} frames, script ${got.script.toFixed(0)} ms in the third longest step (${got.slowest}), ${got.waited} shaders waited for, ${got.shadows.toFixed(1)} shadow redraws a second, ${got.calls} calls, ${got.triangles.toFixed(2)} M triangles; around a rider who stands ${Math.round(got.live.standing.people * 100)}% of people and ${Math.round(got.live.standing.traffic * 100)}% of traffic move, in the menu ${Math.round(got.live.menu.people * 100)}% and ${Math.round(got.live.menu.traffic * 100)}%${over.length ? `\n  TOO MUCH: ${over.join('; ')}` : ''}`);
   return over.length;
 };
+/** The title screen stops the drawing behind it a moment after loading. It once did so to people who had gone in already. */
+const drawing = async (page) => {
+  await page.waitForTimeout(2500);
+  const from = await page.evaluate(() => window.drawn);
+  return page.waitForFunction((n) => window.drawn > n, from, { timeout: 20000 }).then(() => true, () => false);
+};
+/** Somebody opens the map before the city has loaded, and looks for a block of flats. */
+const search = async () => {
+  const page = await browser.newPage({ viewport: { width: 640, height: 360 } }), errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  // The rides below never see the map, so its shaders are checked here. The live version does not report a broken one by itself
+  await page.addInitScript(() => { const gl = WebGL2RenderingContext.prototype, link = gl.linkProgram; window.programs = []; gl.linkProgram = function (p) { link.call(this, p); window.programs.push([this, p]); }; });
+  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; }; });
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.click('.landing .over');
+  await page.waitForSelector('.landing', { state: 'detached', timeout: 120000 });
+  const alive = await drawing(page);
+  await page.fill('input', '415B Fernvale'); await page.waitForSelector('[role=option]', { timeout: 60000 }); await page.keyboard.press('Enter');
+  // The address follows the view: x, y and distance, and then the building
+  const there = await page.waitForFunction(() => { const v = location.hash.slice(1).split(',').map(Number); return v.length === 7 && v[2] < 2000; }, null, { timeout: 60000 }).then(() => true, () => false);
+  errors.push(...await page.evaluate(() => window.programs.filter(([gl, p]) => gl.isProgram(p) && !gl.getProgramParameter(p, gl.LINK_STATUS))
+    .map(([gl, p]) => `shader: ${gl.getAttachedShaders(p).map((s) => gl.getShaderInfoLog(s)).join(' ').trim().slice(0, 120) || gl.getProgramInfoLog(p)}`)));
+  console.log(`Search on a first visit: ${there ? 'flew there' : 'NEVER GOT THERE'}${alive ? '' : ', FROZEN'}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
+  await page.close();
+  return there && alive && !errors.length ? 0 : 1;
+};
+/** The graphics card drops the page, as it may on a small computer: the page has to come back in the same place by itself. */
+const lost = async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
+  await page.addInitScript(() => {
+    for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; };
+    window.fresh = true;
+  });
+  await page.goto(`http://127.0.0.1:${port}/#go=bicycle,1700,2500,0.6`);
+  const riding = () => page.waitForFunction(() => window.fresh && document.querySelector('main.trip'), null, { timeout: 120000 });
+  await riding();
+  await page.evaluate(() => { window.fresh = false; document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); });
+  const back = await riding().then(() => drawing(page), () => false), there = page.url().includes('#go=bicycle,1');
+  console.log(`After losing the graphics card: ${back && there ? 'riding again' : 'NEVER CAME BACK'}`);
+  await page.close();
+  return back && there ? 0 : 1;
+};
 /**
  * Somebody opens the site for the first time and clicks at once. With `update`, a new version replaces the one they opened
  * and its files are gone, `before` they click or `during` the loading: the page has to load the new one by itself.
@@ -99,7 +143,7 @@ const visit = async (update) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 180 } }), page = await context.newPage(), url = `http://127.0.0.1:${port}/`, errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   // Only whether the ride starts counts here, and drawing without a graphics card takes minutes on a slow machine
-  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => {}; });
+  await page.addInitScript(() => { for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[k] = () => { window.drawn = (window.drawn ?? 0) + 1; }; });
   // The worst moment to click is when the page is already on its way out
   if (update === 'during') await page.addInitScript(() => { if (!sessionStorage.getItem('left')) addEventListener('beforeunload', () => { sessionStorage.setItem('left', '1'); document.querySelector('.landing .start').click(); }); });
   let gone = update === 'during', loads = 0;
@@ -116,12 +160,13 @@ const visit = async (update) => {
   const from = Date.now();
   // Riding, with the title screen out of the way
   const riding = await page.waitForFunction(() => location.hash.startsWith('#go=bicycle') && document.querySelector('main.trip') && !document.querySelector('.landing'), null, { timeout: 120000 }).then(() => true, () => false);
-  const name = update === 'before' ? 'Start after an update' : update ? 'Start during an update' : 'Start on a first visit', ok = riding && !errors.length && (!update || loads > 1);
-  console.log(`${name}: ${riding ? `riding after ${((Date.now() - from) / 1000).toFixed(0)} s` : 'NEVER STARTED'}${update ? `, page loaded ${loads} times` : ''}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
+  const alive = riding && await drawing(page);
+  const name = update === 'before' ? 'Start after an update' : update ? 'Start during an update' : 'Start on a first visit', ok = riding && alive && !errors.length && (!update || loads > 1);
+  console.log(`${name}: ${riding ? `riding after ${((Date.now() - from) / 1000).toFixed(0)} s` : 'NEVER STARTED'}${riding && !alive ? ', then FROZEN' : ''}${update ? `, page loaded ${loads} times` : ''}${errors.length ? `  ERRORS: ${errors.join('; ').slice(0, 400)}` : ''}`);
   await page.unrouteAll({ behavior: 'ignoreErrors' }); await context.close();
   return ok ? 0 : 1;
 };
-let bad = (await visit('')) + (await visit('before')) + (await visit('during'));
+let bad = (await visit('')) + (await visit('before')) + (await visit('during')) + (await search()) + (await lost());
 for (const hash of rides) bad += await ride(hash);
 await browser.close(); await server.close();
 process.exit(bad ? 1 : 0);

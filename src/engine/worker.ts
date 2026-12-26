@@ -7,13 +7,15 @@ import { buildRoadside } from './roadside';
 import { buildStreets } from './streets';
 import { readLanes } from '../city/traffic/lanes';
 import { FOLLOW, Terrain } from './terrain';
-import { chunks, ground, packedLines, pieces, ribbons, type Mesh } from './geometry';
+import { chunks, ground, largestFirst, packedLines, pieces, ribbons, type Mesh } from './geometry';
 import { estate } from './estate';
 import { fittings } from './fittings';
 import { blockNumbers, extrude } from './solids';
 import { bounds } from './walls-hit';
 
-export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; rail: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile' | 'streets'; url: string; x: number; y: number });
+export type Job = { id: number } & ({ type: 'overview'; url: string; terrain: string; roads: string; decks: string; rail: string; tileSize: number; tiles: [number, number][]; cuts: number[] } | { type: 'tile'; url: string; x: number; y: number } | { type: 'streets'; url: string; lanes: string; x: number; y: number });
+/** A job before it has its number. */
+export type JobOf<T> = T extends unknown ? Omit<T, 'id'> : never;
 
 let terrain: Promise<Terrain>, flyovers: Promise<Decks>;
 /** Points inside buildings that a city part draws instead, as x, y pairs in scene metres. */
@@ -43,7 +45,9 @@ async function overview(job: Extract<Job, { type: 'overview' }>) {
   const split = splitByTile(s, job.tiles.length);
   const solids = job.tiles.map(([tx, ty], t) => {
     const ox = (tx + 0.5) * job.tileSize, oy = (ty + 0.5) * job.tileSize;
-    return lists[t].length ? extrude(cut(split[t], 1, cutsNear(ox, oy, job.tileSize)), 1, false, [], undefined, ox, oy, (x, y) => land.at(x + ox, y + oy)) : null;
+    if (!lists[t].length) return null;
+    const all = extrude(cut(split[t], 1, cutsNear(ox, oy, job.tileSize)), 1, false, [], undefined, ox, oy, (x, y) => land.at(x + ox, y + oy));
+    return { ...all, ...largestFirst(all) };
   });
   const surface = land.surface();
   return { ground: groundMesh, groundChunks: chunks(groundMesh, 6000), surfaceChunks: chunks(surface, 6000), roads, roadChunks: chunks(roads, 12000), deck: body, deckChunks: chunks(body, 3000), deckTop: top, deckTopChunks: chunks(top, 3000), surface, rail: ribbons(rail, FOLLOW), railLines: rail.map((r) => ({ xy: r.xy as Float32Array, cls: r.cls, up: !!r.y })), solids };
@@ -70,7 +74,7 @@ function splitByTile(s: Sections, n: number): Sections[] {
   }));
 }
 
-async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number }>) {
+async function tile({ url, x: ox, y: oy }: Extract<Job, { type: 'tile' }>) {
   const [whole, meta, land] = await Promise.all([loadContainer(`${url}.bin`), fetch(`${url}.json`).then((r) => r.json() as Promise<BuildingMeta[]>), terrain]);
   const s = cut(whole, 0.1, cutsNear(ox, oy, 1500).map((v, i) => v - (i % 2 ? oy : ox)));
   const lay = (x: number, y: number) => land.at(x + ox, y + oy);
@@ -83,8 +87,8 @@ async function tile({ url, x: ox, y: oy }: Extract<Job, { url: string; x: number
   };
 }
 
-async function streets({ url, x, y }: Extract<Job, { url: string; x: number }>) {
-  const key = url.match(/([^/]+)\.bin$/)![1], lanes = Promise.all([loadContainer(url.replace('/streets/', '/nav/')), loadContainer(new URL(`/city/traffic/lanes_${key}.bin`, self.location.origin).href)]).then(([nav, l]) => ({ nav, lanes: readLanes(l) }), () => undefined);
+async function streets({ url, lanes: from, x, y }: Extract<Job, { type: 'streets' }>) {
+  const lanes = Promise.all([loadContainer(url.replace('/streets/', '/nav/')), loadContainer(from)]).then(([nav, l]) => ({ nav, lanes: readLanes(l) }), () => undefined);
   const [s, r, land, decks, used] = await Promise.all([loadContainer(url), loadContainer(url.replace('/streets/', '/roadside/')), terrain, flyovers, lanes]);
   const side = buildRoadside(r, land, decks, x, y), d = buildStreets(s, land, decks, x, y, used);
   // Squares of half a kilometre, so what is out of view or too fine to see from there is skipped

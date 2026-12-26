@@ -18,10 +18,12 @@ MOST = {
     "trips-deck": 2,           # 4 m each, at the end of a bridge
     "riders-road": 9040,       # points of 5 m, of more than a million
     "traffic-stale": 0,
-    "traffic-walls": 795,
-    "traffic-road": 6970,
+    "traffic-walls": 776,
+    "traffic-road": 1953,      # ramps and covered streets count as road since 26 December
+    "paint-road": 16,
+    "kerbs-walls": 0,
     "buses-walls": 26,        # pieces of 4 m on the line the bus drives, not stretches of the middle of the road
-    "buses-road": 7607,        # the same
+    "buses-road": 1560,        # the same, and ramps count as road
     "stops": 0,
     "stops-red": 7,            # no room beside the path there
     "people-walls": 0,
