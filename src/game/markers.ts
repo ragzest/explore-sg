@@ -25,6 +25,7 @@ export class Markers {
   private marks: { column: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; ring: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> }[] = [];
   private bubble: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; private foot: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private arrows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private rings: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]; private torus: THREE.BufferGeometry;
   private time = 0;
 
   constructor(readonly at: (x: number, y: number) => number) {
@@ -40,6 +41,10 @@ export class Markers {
     this.arrows = add(g, this.arrow);
     this.arrows.frustumCulled = false;
     this.arrows.material.color.set('#ffd24a');
+    // Every point takes its colour from the white rim of the picture
+    const t = (this.torus = new THREE.TorusGeometry(1, 0.045, 10, 56)), white = t.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < white.count; i++) white.setXY(i, 0.5, 0.9375);
+    this.rings = [0, 1].map(() => add(t, this.hoop));
   }
 
   /** `raise` is how far the player is above the ground, on a flyover for example. */
@@ -61,33 +66,46 @@ export class Markers {
     });
   }
 
+  /** Rings to fly through: the next one, and faintly the one after it. `turn` is the way through, in radians from north. */
+  hoops(list: { x: number; y: number; z: number; turn: number }[], size: number) {
+    this.rings.forEach((r, i) => {
+      const g = list[i];
+      r.visible = !!g;
+      if (!g) return;
+      const k = size * (i ? 0.92 : 1 + 0.025 * Math.sin(this.time * 2.6));
+      r.position.set(g.x, g.z, -g.y); r.rotation.set(0, -g.turn, 0); r.scale.setScalar(k);
+      r.material.color.set(i ? '#fff3cf' : '#ffc61a'); r.material.opacity = i ? 0.45 : 1;
+    });
+  }
+
   /** The picture of whoever one races against. */
   face(picture: THREE.Texture | null, colour: string) {
     if (this.bubble.material.map !== this.hoop) this.bubble.material.map?.dispose();
     this.bubble.material.map = picture ?? this.hoop; this.foot.material.color.set(colour);
   }
   /** Somebody's earlier ride: a ring on the road and a face above it. */
-  ghost(at: { x: number; y: number; d: number } | null, camera: THREE.Camera, raise: number, size: number) {
+  ghost(at: { x: number; y: number; d: number; z?: number } | null, camera: THREE.Camera, raise: number, size: number) {
     this.bubble.visible = this.foot.visible = !!at;
     if (!at) return;
-    const y = this.at(at.x, at.y) + (at.d < 250 ? raise * Math.max(0, 1 - at.d / 250) : 0), k = Math.max(1.1, Math.min(9, at.d * 0.045)) * size;
+    const y = at.z ?? this.at(at.x, at.y) + (at.d < 250 ? raise * Math.max(0, 1 - at.d / 250) : 0), k = Math.max(1.1, Math.min(9, at.d * 0.045)) * size;
     this.foot.position.set(at.x, y + 0.2, -at.y); this.foot.scale.set(1.1 * size, 1, 1.1 * size);
     this.bubble.position.set(at.x, y + 1.9 * size + k / 2, -at.y); this.bubble.scale.set(k, k, k); this.bubble.quaternion.copy(camera.quaternion);
     this.bubble.material.opacity = Math.min(0.95, at.d / 9);
   }
 
-  /** Arrows on the way, from `s` metres along a line on. */
-  lead(line: ArrayLike<number> | null, along: Float32Array | null, s: number, raise: number, up?: ArrayLike<number>) {
+  /** Arrows on the way, from `s` metres along a line on. `air` gives heights above the sea, and then they are as large as a helicopter needs. */
+  lead(line: ArrayLike<number> | null, along: Float32Array | null, s: number, raise: number, up?: ArrayLike<number>, air?: ArrayLike<number>) {
     this.arrows.visible = !!line;
     if (!line || !along) return;
     const p = this.arrows.geometry.getAttribute('position') as THREE.BufferAttribute, end = along[along.length - 1];
+    const big = air ? 7 : 1, gap = GAP * (air ? 5 : 1);
     let k = 1;
     for (let i = 0; i < ARROWS; i++) {
-      const at = (Math.floor(s / GAP) + 1 + i) * GAP + 3;
+      const at = (Math.floor(s / gap) + 1 + i) * gap + 3;
       while (k < along.length - 1 && along[k] < at) k++;
       const l = along[k] - along[k - 1] || 1, f = (at - along[k - 1]) / l, ax = line[k * 2 - 2], ay = line[k * 2 - 1], dx = (line[k * 2] - ax) / l, dy = (line[k * 2 + 1] - ay) / l;
-      const x = ax + dx * f * l, y = ay + dy * f * l, on = at < end && at - s > 6, lift = up && up[k] >= 0 ? up[k] : raise, w = on ? 0.6 : 0, h = on ? 0.75 : 0;
-      const put = (n: number, side: number, ahead: number) => { const qx = x + dy * side * w + dx * ahead * h, qy = y - dx * side * w + dy * ahead * h; p.setXYZ(i * 4 + n, qx, this.at(qx, qy) + lift + 0.16, -qy); };
+      const x = ax + dx * f * l, y = ay + dy * f * l, on = at < end && at - s > 6 * big, lift = up && up[k] >= 0 ? up[k] : raise, w = on ? 0.6 * big : 0, h = on ? 0.75 * big : 0, z = air ? air[k - 1] + (air[k] - air[k - 1]) * f : 0;
+      const put = (n: number, side: number, ahead: number) => { const qx = x + dy * side * w + dx * ahead * h, qy = y - dx * side * w + dy * ahead * h; p.setXYZ(i * 4 + n, qx, air ? z : this.at(qx, qy) + lift + 0.16, -qy); };
       put(0, -1, -1); put(1, 1, -1); put(2, 1, 1); put(3, -1, 1);
     }
     p.needsUpdate = true;
@@ -96,6 +114,6 @@ export class Markers {
   dispose() {
     this.face(null, '#fff'); this.card.dispose();
     for (const m of this.root.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]) m.material.dispose();
-    this.arrows.geometry.dispose(); this.tube.dispose(); this.flat.dispose(); this.light.dispose(); this.hoop.dispose(); this.arrow.dispose();
+    this.arrows.geometry.dispose(); this.torus.dispose(); this.tube.dispose(); this.flat.dispose(); this.light.dispose(); this.hoop.dispose(); this.arrow.dispose();
   }
 }

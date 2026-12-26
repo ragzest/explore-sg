@@ -4,13 +4,14 @@ Land with HDB blocks is zoned residential, so the pavilions, bin centres, substa
 houses, with windows, front doors and garden walls. Real landed houses stand close together. A house without a name or an address
 that is near an HDB block, and has no more than a few others beside it, is taken for a service building of the estate.
 
-HDB's register also lists buildings without homes, shops or a market. They were drawn as rows of shops. Large ones that carry several
+HDB's register also lists buildings without homes, shops or a market. They were drawn as rows of shops, as were some without a record. Those whose name says that they hold shops stay shops. Large ones that carry several
 blocks are the car parks of newer precincts, with a garden on the roof. The others are service and community buildings.
 
 build.py runs this near the end. It also works on tiles that were built before: it edits public/data/tiles in place and changes nothing
 when run again. Afterwards run overlaps.py, because roofs move, and what draws around houses: city/gardens.py, city/plots.py.
 """
 import json
+import re
 
 import numpy as np
 import shapely
@@ -31,6 +32,9 @@ OPEN_M2 = 15, 160           # pavilions and shelters between blocks
 GUESSED = H.SRC_NEIGHBOURS, H.SRC_TYPE, H.SRC_SATELLITE     # the satellite sees trees and blocks beside something this small
 ONE_STOREY_M2 = 400
 DECK_M2, DECK_YEAR = 2000, 2000     # smaller or older podiums are something else
+DECK_LEVELS = 2             # taller ones are complexes with shops and a hawker centre, such as Woodleigh Village
+SHOPS = re.compile(r"\b(mall|shopping|hawker|market|hub|plaza)\b", re.I)     # the register does not know every one of them
+BLOCK_DM = 300              # nothing but a block of flats is this tall here
 GARDEN = 7                  # in b_flat of a car park: it has a garden on its roof
 DECK_FLOOR_M, PARAPET_M = 3.4, 1.1
 
@@ -42,17 +46,28 @@ def open_sided(area, slender, alone, luck):
 
 def sort(write=True):
     """Gives them their new kind, and returns how many there were."""
-    files, solids, kind, bare, year, parts, empty, built = [], [], [], [], [], [], [], []
+    named = set()
+    files, solids, kind, bare, year, parts, empty, built, levels = [], [], [], [], [], [], [], [], []
     for i, t in enumerate(json.loads((OUT / "index.json").read_text())["tiles"]):
         path = OUT / "tiles" / f"{i}.bin"
         meta, s = unpack(path.read_bytes())
         names = json.loads(path.with_suffix(".json").read_text())
         files.append((path, meta, s, len(solids)))
         solids += [o.g for o in read(s, 10, (np.array(t[:2]) + .5) * TILE_M, lambda k: k, 0, False)]
-        kind += s["b_style"].tolist()
         year += np.where(s["b_cat"] == H.HDB_HOME, s["b_year"], 0).tolist()
-        empty += ((s["b_cat"] == H.HDB_OTHER) & (s["b_style"] == S.HDB_SHOPS) & (s["b_ground"] == S.VOID_DECK) & (s["b_base"] == 0)).tolist()
+        called = np.array([bool(SHOPS.search(n.get("n", ""))) for n in names], bool)[s["b_id"]]
+        # What an earlier run got wrong: shopping centres that HDB sold, and a block of flats without a record
+        odd = (s["b_cat"] == H.HDB_OTHER) & (s["b_style"] == S.PLAIN) & (s["b_base"] == 0)
+        style = np.select([odd & (s["b_top"] > BLOCK_DM), odd & called], [S.HDB_BLOCK, S.HDB_SHOPS], s["b_style"].astype(int))
+        tall = (s["b_style"] == S.CARPARK) & (s["b_flat"] == GARDEN) & (s["b_levels"] > DECK_LEVELS)
+        style[tall] = S.HDB_SHOPS
+        if (style != s["b_style"]).any():
+            s["b_style"], s["b_flat"] = style.astype(s["b_style"].dtype), np.where(tall, 0, s["b_flat"]).astype(s["b_flat"].dtype)
+            named.add(path)
+        kind += s["b_style"].tolist()
+        empty += ((s["b_cat"] == H.HDB_OTHER) & (s["b_style"] == S.HDB_SHOPS) & ~called & (s["b_top"] <= BLOCK_DM) & (s["b_ground"] == S.VOID_DECK) & (s["b_base"] == 0)).tolist()
         built += s["b_year"].tolist()
+        levels += s["b_levels"].tolist()
         bare += [not set(names[k]) - {"o"} for k in s["b_id"]]
         parts += np.bincount(s["b_id"], minlength=1)[s["b_id"]].tolist()
     g, kind, bare, year, parts = np.array(solids, object), np.array(kind), np.array(bare), np.array(year), np.array(parts)
@@ -74,6 +89,9 @@ def sort(write=True):
     a, b = STRtree(g[blocks]).query(g[empty], predicate="dwithin", distance=1)
     deck = (np.bincount(np.unique(a * len(g) + b) // len(g), minlength=len(empty)) >= 2) & (shapely.area(g[empty]) > DECK_M2) & (np.array(built)[empty] > DECK_YEAR - 1900)
 
+    stay = (shapely.area(g[empty]) > DECK_M2) & (np.array(levels)[empty] > DECK_LEVELS)
+    empty, deck = empty[~stay], deck[~stay]
+
     for path, meta, s, first in files:
         here = (empty >= first) & (empty < first + len(s["b_id"]))
         if here.any():
@@ -83,7 +101,7 @@ def sort(write=True):
             s["b_flat"][k] = np.where(on, GARDEN, s["b_flat"][k])
             s["b_top"][k] = np.where(on, np.rint((np.maximum(s["b_levels"][k], 1) * DECK_FLOOR_M + PARAPET_M) * 10), s["b_top"][k])
         mine = (found >= first) & (found < first + len(s["b_id"]))
-        if not mine.any() and not here.any():
+        if not mine.any() and not here.any() and path not in named:
             continue
         k, on, size = found[mine] - first, pavilion[mine], area[mine]
         s = {name: v.copy() for name, v in s.items()}

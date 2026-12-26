@@ -69,4 +69,4 @@ export const THEMES: Theme[] = [
 ];
 export const theme = (now: number) => THEMES[Math.floor((new Date(`${week(now)}T00:00:00Z`).getTime() / DAY + 3) / 7) % THEMES.length];
 /** The route of the week, for everybody the same, to beat one's own time on. */
-export const weekly = (now: number) => { const all = MISSIONS.filter((m) => !m.season && m.goal.type === 'route' && m.goal.timed); return all[Math.floor(dice(`race${week(now)}`)() * all.length)]; };
+export const weekly = (now: number) => { const all = MISSIONS.filter((m) => !m.season && m.cat !== 'air' && m.goal.type === 'route' && m.goal.timed); return all[Math.floor(dice(`race${week(now)}`)() * all.length)]; };
