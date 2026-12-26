@@ -79,6 +79,8 @@ export interface Course {
   light?(at: Pose, speed: number, body: Body, /** Whatever its colour, and however late. */ any?: boolean, /** The middle of the road of a guided trip so many metres on. */ route?: (ahead: number) => Pose): number | null;
   /** How minor the road is that the craft is on. The higher gives way to the lower. */
   rank?(): number;
+  /** The road or path that the craft is on, by its id in the network, whether it goes against the traffic there, and the side with more room to turn round: -1 left, 1 right. */
+  road?(at: Pose): { id: string; against: boolean; room: -1 | 1 } | undefined;
   /** Told where a guided trip is, so that `height` and a later `move` know which road that is. False when unknown. */
   track?(at: Pose, level?: number): boolean;
   /** Metres that the craft would stand outside every road around here that it may use, 0 inside. */

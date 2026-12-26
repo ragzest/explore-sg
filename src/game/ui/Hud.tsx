@@ -3,7 +3,7 @@ import { VIEWS, type TravelState } from '../../travel/types';
 import { Icon } from '../../ui/icons';
 import { courseOf, medals, MEDALS, mission } from '../core/missions';
 import { KINDS, place } from '../core/data';
-import type { Game } from '../Game';
+import { ROUND, type Game } from '../Game';
 import { Bar, clock, Face, far, Glyph } from './parts';
 
 function Radar({ game }: { game: Game }) {
@@ -15,7 +15,7 @@ function Radar({ game }: { game: Game }) {
       if (now < next || !ref.current || !game.engine.travel.active) return;
       next = now + 66;
       const t = game.engine.travel, reach = t.mode && t.mode.body.maxSpeed > 12 ? 300 : 210;
-      t.where.line = game.save.active ? game.route?.line ?? null : null;
+      t.where.line = game.way;
       t.where.draw(ref.current, 132, t.pose, reach, game.hour > 19.4);
       game.radar(ref.current.getContext('2d')!, 132, reach);
     };
@@ -52,7 +52,7 @@ export function Hud({ game, trip }: { game: Game; trip: TravelState }) {
         {m.goal.type === 'route' && m.goal.clean && <p className="pace"><Glyph name="shield" size={16} />Bump into nothing</p>}
         {off && <p className="pace">Counts only by {m.modes.join(' or ')}</p>}
       </section>}
-      {g && <div className="aim" aria-live="off"><svg width="34" height="34" viewBox="-12 -12 24 24" style={{ transform: `rotate(${g.turn}rad)` }} aria-hidden><path d="M0-10 7 8 0 4-7 8Z" /></svg><span><b>{g.name}</b>{far(g.d)}</span></div>}
+      {g && <div className="aim" aria-live="off"><svg width="34" height="34" viewBox="-12 -12 24 24" style={{ transform: `rotate(${g.turn}rad)` }} aria-hidden><path d="M0-10 7 8 0 4-7 8Z" /></svg><span><b>{g.name}</b>{Math.abs(g.turn) > ROUND ? `Turn round to the ${g.turn > 0 ? 'right' : 'left'}` : far(g.d)}</span></div>}
       {!g && live.warm > 0 && <div className={`aim warm w${live.warm}`}><Glyph name="hidden" size={26} /><span><b>{['Something is hidden near here', 'You are getting warm', 'It is very close'][live.warm - 1]}</b></span></div>}
       {tick && <p className="tick" key={tick}>{tick}</p>}
       {gain && <div className={`gain k-${gain.kind}`} key={gain.key} role="status" style={gain.kind === 'place' ? ({ '--c': KINDS[place.get(gain.id)!.kind].colour } as React.CSSProperties) : undefined}>

@@ -328,7 +328,7 @@ export default function App() {
       {about && index && <About index={index} parts={engine.current?.city?.list.map((l) => l.m) ?? []} close={() => setAbout(false)} />}
       {error && <div className="veil"><section className="panel about" role="alert"><h2>The city didn’t load</h2><p>{error}</p><button className="primary" onClick={() => location.reload()}>Try again</button></section></div>}
     </main>
-    {game && !landing && ready && index && engine.current && canvas.current && <Suspense fallback={<p className="panel say">Opening your passport…</p>}><GameMode engine={engine.current} canvas={canvas.current} index={index} trip={trip} switcher={<ModeSwitch now="game" pick={experience} />} onExit={experience} link={invited.current} /></Suspense>}
+    {game && !landing && ready && index && engine.current && planner.current && canvas.current && <Suspense fallback={<p className="panel say">Opening your passport…</p>}><GameMode engine={engine.current} ways={planner.current} canvas={canvas.current} index={index} trip={trip} switcher={<ModeSwitch now="game" pick={experience} />} onExit={experience} link={invited.current} /></Suspense>}
     {landing && <Landing going={entering} ready={ready} failed={!!error} time={sky} setTime={(t) => { picked.current = true; setSky(t); }} onEnter={enter} onGone={gone} />}
   </>);
 }

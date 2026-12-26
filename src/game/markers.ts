@@ -77,7 +77,7 @@ export class Markers {
   }
 
   /** Arrows on the way, from `s` metres along a line on. */
-  lead(line: Float32Array | null, along: Float32Array | null, s: number, raise: number) {
+  lead(line: ArrayLike<number> | null, along: Float32Array | null, s: number, raise: number, up?: ArrayLike<number>) {
     this.arrows.visible = !!line;
     if (!line || !along) return;
     const p = this.arrows.geometry.getAttribute('position') as THREE.BufferAttribute, end = along[along.length - 1];
@@ -86,8 +86,8 @@ export class Markers {
       const at = (Math.floor(s / GAP) + 1 + i) * GAP + 3;
       while (k < along.length - 1 && along[k] < at) k++;
       const l = along[k] - along[k - 1] || 1, f = (at - along[k - 1]) / l, ax = line[k * 2 - 2], ay = line[k * 2 - 1], dx = (line[k * 2] - ax) / l, dy = (line[k * 2 + 1] - ay) / l;
-      const x = ax + dx * f * l, y = ay + dy * f * l, on = at < end && at - s > 6, w = on ? 0.6 : 0, h = on ? 0.75 : 0;
-      const put = (n: number, side: number, ahead: number) => { const qx = x + dy * side * w + dx * ahead * h, qy = y - dx * side * w + dy * ahead * h; p.setXYZ(i * 4 + n, qx, this.at(qx, qy) + raise + 0.16, -qy); };
+      const x = ax + dx * f * l, y = ay + dy * f * l, on = at < end && at - s > 6, lift = up && up[k] >= 0 ? up[k] : raise, w = on ? 0.6 : 0, h = on ? 0.75 : 0;
+      const put = (n: number, side: number, ahead: number) => { const qx = x + dy * side * w + dx * ahead * h, qy = y - dx * side * w + dy * ahead * h; p.setXYZ(i * 4 + n, qx, this.at(qx, qy) + lift + 0.16, -qy); };
       put(0, -1, -1); put(1, 1, -1); put(2, 1, 1); put(3, -1, 1);
     }
     p.needsUpdate = true;
