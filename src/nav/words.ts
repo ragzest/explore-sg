@@ -19,3 +19,21 @@ export function timeAt(turns: Turn[], length: number, seconds: number, s: number
   for (const t of turns) { if (t.time === undefined) continue; if (t.at <= s) a = { at: t.at, time: t.time }; else { b = { at: t.at, time: t.time }; break; } }
   return b.at > a.at ? a.time + ((b.time - a.time) * (s - a.at)) / (b.at - a.at) : b.time;
 }
+
+const ORDINAL = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
+/** The instruction in words. */
+export function words(t: Turn): string {
+  const onto = t.road ? ` onto ${t.road}` : '';
+  switch (t.kind) {
+    case 'start': return t.road ? `Set off along ${t.road}` : 'Set off';
+    case 'left': case 'right': return `Turn ${t.kind}${onto}`;
+    case 'slight-left': case 'slight-right': return `Bear ${t.kind.slice(7)}${onto}`;
+    case 'keep-left': case 'keep-right': return `Keep ${t.kind.slice(5)}${t.road ? ` for ${t.road}` : ''}`;
+    case 'back': return `Turn round${onto}`;
+    case 'exit': return `Take the slip road${t.road ? ` to ${t.road}` : ''}`;
+    case 'merge': return `Join ${t.road}`;
+    case 'roundabout': return `At the roundabout, take the ${ORDINAL[t.exit ?? 1] ?? `${t.exit}th`} exit${onto}`;
+    case 'on': return `Continue on ${t.road}`;
+    case 'arrive': return t.road ? `Arrive at ${t.road}${t.side ? `, on your ${t.side}` : ''}` : 'Arrive';
+  }
+}

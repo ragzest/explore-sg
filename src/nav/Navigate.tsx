@@ -12,8 +12,7 @@ import { SearchBar } from '../ui/SearchBar';
 import { TurnSign, VehicleArt } from './art';
 import type { Navigator } from './client';
 import type { Craft, Journey } from './planner';
-import { words } from './turns';
-import { arrival, far, minutes, next, timeAt } from './words';
+import { arrival, far, minutes, next, timeAt, words } from './words';
 import './nav.css';
 
 export interface Place { name: string; x: number; y: number }
