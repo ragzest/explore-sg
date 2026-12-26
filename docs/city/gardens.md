@@ -17,3 +17,4 @@
 - Walls and gates are solid for riders. The parked cars are in `standing`, so the traffic part draws them.
 - Houses that stand far back, or that no street is mapped for, have no yard yet.
 - **Order:** after the building tiles, the terrain, the streets, the trees, the furniture, the footpaths, the lots and the [mapped fences](fences.md). It takes about a minute.
+- **Afterwards** run `pipeline/city/plots.py`, which gives [a garden wall](plots.md) to the houses that get no yard here.
