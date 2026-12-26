@@ -86,6 +86,8 @@ export interface Course {
   carry?(at: Pose): Pose | null;
   /** The same without going there, and how many metres up it is. */
   climb?(at: Pose): (Pose & { up: number }) | null;
+  /** Past small things that pin the craft: where it goes on. Undefined while it is right to wait, null when there is no way past. */
+  round?(at: Pose, body: Body, waited: number): Pose | null | undefined;
   /** Turn round where a U-turn does not fit. */
   turn?(at: Pose): Pose;
 }
