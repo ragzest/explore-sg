@@ -5,8 +5,8 @@ import { LIT, Lit, Sparks, type P3, type Shine } from './lit';
 import shapes from './shapes.json';
 
 /**
- * The Supertree Grove. Where the twelve trees stand, how tall and thick they are, and the line of the OCBC Skyway are
- * mapped; the walkway hangs 22 m up. Everything else follows photographs taken in the grove at dusk: dark red ribs that run
+ * The Supertree Grove, and the three trees each of the Silver and the Golden Garden. Where the twelve trees of the grove
+ * stand, how tall and thick they are, and the line of the OCBC Skyway are mapped, the other six partly (pipeline/shapes.py); the walkway hangs 22 m up. Everything else follows photographs taken in the grove at dusk: dark red ribs that run
  * up the planted trunk and fork into a wide crown without a rim, a funnel of pale cloth inside, white struts round its edge,
  * and small lamps at the forks. After dark the grove is lit warm white, and every two minutes it plays a light show.
  */
@@ -17,10 +17,10 @@ const REST = 40, SHOW = 80;
 /** How far the show is on at a time, from 0 to 1. */
 export const showing = (t: number) => { const s = t % (REST + SHOW); return Math.max(0, Math.min(1, (s - REST) / 4, (REST + SHOW - s) / 4)); };
 
-function tree(lit: Lit, lamps: Sparks, cx: number, cz: number, h: number, foot: number, n: number, kind: 'plain' | 'hub' | 'lookout') {
+function tree(lit: Lit, lamps: Sparks, cx: number, cz: number, h: number, foot: number, n: number, kind: 'plain' | 'hub' | 'lookout', up = 0) {
   const R = h * 0.35, waist = foot * 0.7, funnel = R * 0.38, tip = kind === 'lookout' ? 0.95 : 1;
   const skin = (f: number) => foot * (1 - 0.3 * Math.sin((Math.min(f, WAIST) / WAIST) * Math.PI * 0.5));
-  const at = (a: number, r: number, y: number): P3 => [cx + Math.cos(a) * r, y, cz + Math.sin(a) * r];
+  const at = (a: number, r: number, y: number): P3 => [cx + Math.cos(a) * r, y + up, cz + Math.sin(a) * r];
   /** The crown: a from round the tree, s from the neck (0) to the tips (1), which rise fast and then spread. */
   const crown = (a: number, s: number, d = 0): P3 => at(a, waist + 0.3 + (R - waist) * s ** 1.2, h * (0.58 + (tip - 0.58) * (1 - Math.max(0, 1 - s) ** 1.9)) + d);
   const warm = n % 3 === 1 || kind === 'hub' ? '#ffb27c' : '#ffd998';
@@ -47,7 +47,7 @@ function tree(lit: Lit, lamps: Sparks, cx: number, cz: number, h: number, foot: 
   // Ferns and cycads round the foot
   for (let i = 0; i < 18; i++) {
     const a = hash(i, n + 60) * 6.283, d = foot + 0.9 + hash(i, n + 61) * 2.6, r = 0.7 + 0.7 * hash(i, n + 62);
-    for (const turn of [a, a + 1.5708]) { const x = Math.cos(turn) * r, z = Math.sin(turn) * r, [px, , pz] = at(a, d, 0); lit.quad([[px - x, -0.1, pz - z], [px + x, -0.1, pz + z], [px + x, r * 1.7, pz + z], [px - x, r * 1.7, pz - z]], [Math.cos(a), 0.8, Math.sin(a)], '#b9c4a0', { ...leaf(a, 0, hash(i, n)), power: 0.35 * beam(a, 0) + 0.05 }, i % 3 ? 'spiky' : 'fern'); }
+    for (const turn of [a, a + 1.5708]) { const x = Math.cos(turn) * r, z = Math.sin(turn) * r, [px, , pz] = at(a, d, 0), y = up - 0.1, top = up + r * 1.7; lit.quad([[px - x, y, pz - z], [px + x, y, pz + z], [px + x, top, pz + z], [px - x, top, pz - z]], [Math.cos(a), 0.8, Math.sin(a)], '#b9c4a0', { ...leaf(a, 0, hash(i, n)), power: 0.35 * beam(a, 0) + 0.05 }, i % 3 ? 'spiky' : 'fern'); }
   }
 
   // Ribs up the trunk, which cross in the crown and then fork again and again
@@ -151,7 +151,7 @@ function skyway(lit: Lit, lamps: Sparks, l: Landmark, trees: { cx: number; cz: n
   }
 }
 
-export function supertrees(l: Landmark, g: THREE.Group) {
+export function supertrees(l: Landmark, g: THREE.Group, rise: (x: number, y: number) => number) {
   const near = new Lit(), lamps = new Sparks(), hubs: { cx: number; cz: number }[] = [];
   const ends = shapes.skyway.map((w) => [w[w.length - 2], w[w.length - 1]]);
   const all = shapes.trees.map(([x, y, h, foot], n) => {
@@ -160,6 +160,7 @@ export function supertrees(l: Landmark, g: THREE.Group) {
     return t;
   });
   skyway(near, lamps, l, all, hubs);
+  shapes.sisters.forEach(([x, y, h, foot], n) => tree(near, lamps, x - l.x, -(y - l.y), h, foot, n + 20, 'plain', rise(x, y)));
   g.add(near.mesh(), lamps.points());
   return () => { LIT.show.value = showing(U.uTime.value) * Math.min(1, LIT.night.value * 1.4); };
 }

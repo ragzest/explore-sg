@@ -16,6 +16,11 @@ from config import RAW, ROOT
 
 GREEN = "#76C82E"                                   # the colour every mapped piece of a Supertree has
 GROVE = (3410, -8624, 90)                           # x, y, reach
+# The other six trees, three each in the Silver and the Golden Garden: x, y, top, radius at the foot. The silver ones are mapped
+# as plain round buildings, 26 to 30 m high. The golden ones are not mapped: they stand in the middle of the three circles that
+# make up a building's outline, where satellite heights show three peaks. Their heights are estimates.
+SILVER = [(3340.2, -8356.6, 26, 2.6), (3363.3, -8352.5, 26, 2.6), (3367.6, -8375.2, 30, 3)]
+GOLDEN = [(3599.3, -8556.6, 26, 2.6), (3631.1, -8562.8, 32, 3), (3614.5, -8589.6, 30, 2.8)]
 TERMINAL = "0d5501ed-70e8-4833-9978-00eb8de2fb1e"   # the Flyer's three-storey terminal, a ring round a garden
 LOBBIES = ["w827847308", "w827847309"]              # the hotel's glass halls between its towers
 MEMORIALS = ("06800cfb-5853-4ecf-a208-c37426f168c1", "67b8f41b-936e-42ff-ae17-0f1616ba9a4f")
@@ -105,8 +110,8 @@ def main():
         stood += parts + ([rest] if rest.area > 1 else [])
     civic = dict(worship={k: axis(ids[v]) for k, v in WORSHIP.items()}, memorials=[outer(g, .5) for g in memorials], bridges=BRIDGES)
 
-    gone = np.round([[t[0], t[1]] for t in sorted(trees)] + [[p.x, p.y] for p in inside + [shapely.Point(2196.6, -8149.6)] + [g.representative_point() for g in stood]], 1).ravel().tolist()
-    out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], skyway=sky, civic=civic, terminal=sorted(tiers, key=lambda t: t["base"]))
+    gone = np.round([[t[0], t[1]] for t in sorted(trees)] + [[t[0], t[1]] for t in SILVER] + [[p.x, p.y] for p in inside + [shapely.Point(2196.6, -8149.6)] + [g.representative_point() for g in stood]], 1).ravel().tolist()
+    out = dict(gone=gone, sands=sands, kiosks=[outer(g) for g in kiosks], trees=[np.round(t, 1).tolist() for t in sorted(trees)], sisters=[*SILVER, *GOLDEN], skyway=sky, civic=civic, terminal=sorted(tiers, key=lambda t: t["base"]))
     path = ROOT / "src" / "engine" / "shapes.json"
     path.write_text(json.dumps(out, separators=(",", ":")) + "\n")
     print(f"{path.name}: {len(trees)} trees, {len(sky)} skyway pieces, {len(tiers)} terminal floors, {path.stat().st_size / 1024:.0f} KB")
