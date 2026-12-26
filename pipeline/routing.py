@@ -211,8 +211,22 @@ def build(edges, bit, name):
         "out": ("u1", angle(0)), "end": ("u1", angle(1)), "n": ("u2", [len(c["run"]) for c in keep]), "refs": ("i4", delta(refs)),
         "count": ("u2", tile_sizes(edges)), "ban": ("u4", np.array(bans, int).reshape(-1))})
     (NAV / f"plan-{name}.bin").write_bytes(data)
+    if bans:
+        (NAV / "turns.bin").write_bytes(pack({"ban": ("i2", turns(edges, keep, bans))}))
     km = sum(c["len"] for c in keep) / 1000
     print(f"{name}: {len(keep)} links between {len(number)} junctions, {km:.0f} km ({km / sum(c['len'] for c in chains) * 1000:.1%} of what is open), {len(bans)} forbidden turns, {len(data) / 1e6:.2f} MB")
+
+
+def turns(edges, chains, bans):
+    """The same forbidden turns for the traffic, which looks only one edge ahead and does not load the plan: tile x and y and number of the edge
+    it comes from, and of the edge it may not go on to. A road in the middle is left out, because traffic passes over the short pieces in a junction."""
+    seen, name = collections.Counter(), []
+    for e in edges:
+        name.append([*(int(v) for v in e["tile"].split("_")), seen[e["tile"]]])
+        seen[e["tile"]] += 1
+    first = lambda k: chains[k >> 1]["run"][-1 if k & 1 else 0][0]        # an odd number is the link driven against its line
+    last = lambda k: chains[k >> 1]["run"][0 if k & 1 else -1][0]
+    return np.array(sorted({(*name[last(a)], *name[first(b)]) for a, _, b in bans}), "i2").ravel()
 
 
 def tile_sizes(edges):

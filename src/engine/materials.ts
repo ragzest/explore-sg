@@ -387,6 +387,9 @@ export const concreteMaterial = () => patch(new THREE.MeshLambertMaterial({ colo
       if (!level) {
         float run = vnoise(vec2(at.x * .8, at.y * .03)) * .55 + vnoise(vec2(at.x * 2.9, at.y * .11)) * .45;
         stone *= mix(vec3(1.), vec3(.42, .43, .40), smoothstep(.45, .85, run) * (.45 + .5 * n));
+        // Joints between the panels, every four metres
+        float px = fwidth(at.x), joint = abs(fract(at.x / 4.) - .5) * 4.;
+        stone *= 1. - .55 * (1. - smoothstep(.012, .012 + px, joint)) * min(1., .03 / px);
       }
       diffuseColor.rgb = mix(diffuseColor.rgb, stone, seen);
     }`,
